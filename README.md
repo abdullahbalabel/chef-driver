@@ -425,7 +425,8 @@ Chef Driver is a private fork of [Glide](https://github.com/kendrekaran/glide) (
 ## Agent look and several agents at once
 
 - **Icon cursor.** The cursor is the Chef icon (a fuzzy green "play" character) hanging down-right of the target, with a small aim dot on the exact click point, a breathing halo in the agent's colour and a name pill. `CHEF_CURSOR=arrow` brings back the arrow.
-- **One look per agent.** Chef keeps the green icon and the light blue accent. Any other `--agent-name` gets the same icon in its own colour (a stable hue from the name) and the pill, halo, rings, trail and screen glow follow that colour. Own picture: put `<name>.png` in `~/Library/Application Support/ChefDriver/skins/` or pass `--skin file.png`.
+- **One colour per agent.** Chef is green all the way: icon, pill, halo and screen glow. Every other agent gets the same icon in its own colour from a palette (coral, blue, purple, orange, magenta, cyan, gold, teal), the one its name hashes to or the next free one, so agents on screen together never share a colour. Own picture: put `<name>.png` in `~/Library/Application Support/ChefDriver/skins/` or pass `--skin file.png`.
+- **Shared screen glow.** The screen-edge glow is split between the agents that are working, each in its own colour (running agents tell each other through small files in `~/Library/Application Support/ChefDriver/agents`).
 - **Several agents at once.** Every `ChefDriver --run-task` is its own process with its own cursor, so agents can work together, each in its own app. Do not give two agents the same app (they would share one keyboard), and do not run two on a browser at the same time (browsers use the real pointer).
 - **Buttons first.** In background mode a click on a control is done with the accessibility action (AXPress) when the app offers it, then falls back to a posted click.
 - Icon: Icons8 (https://icons8.com), "Play". The free licence needs a link back to Icons8.

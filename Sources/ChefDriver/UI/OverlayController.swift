@@ -525,13 +525,47 @@ final class OverlayController: OverlayPresenting {
         let name = AgentIdentity.clean(raw)
         AgentIdentity.name = name
         AgentSkin.apply(name: name, skinPath: skinPath)
+        registerSelf(working: false)
         rebuildWindows()
+    }
+
+    // MARK: - Agents on screen together
+
+    private var glowTimer: Timer?
+    private var glowSlice = (index: 0, count: 1)
+
+    /// Tells the other Chef Driver processes who this agent is and whether it is working.
+    private func registerSelf(working: Bool) {
+        AgentRegistry.write(AgentRecord(pid: getpid(), name: AgentIdentity.name, paletteIndex: AgentIdentity.paletteIndex,
+                                        start: AgentRegistry.startTime, working: working))
+    }
+
+    /// Works out which part of the screen glow belongs to this agent among the agents that are working now.
+    private func syncGlowSlice(force: Bool = false) {
+        let active = AgentRegistry.live().filter(\.working).sorted { ($0.start, $0.pid) < ($1.start, $1.pid) }
+        let me = getpid()
+        let index = active.firstIndex { $0.pid == me } ?? 0
+        let count = max(1, active.count)
+        guard force || index != glowSlice.index || count != glowSlice.count else { return }
+        glowSlice = (index, count)
+        withoutImplicitAnimations { overlays.forEach { $0.setGlowSlice(index: index, count: count) } }
     }
 
     func setWorking(_ isWorking: Bool) {
         guard isWorking != working else { return }
         working = isWorking
         if isWorking { updateWindowVisibility() }
+        registerSelf(working: isWorking)
+        if isWorking {
+            syncGlowSlice(force: true)
+            glowTimer?.invalidate()
+            glowTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
+                MainActor.assumeIsolated { self?.syncGlowSlice() }
+            }
+        } else {
+            glowTimer?.invalidate()
+            glowTimer = nil
+        }
 
         let breathe = !reduceMotion
         withoutImplicitAnimations {
@@ -575,6 +609,7 @@ final class OverlayController: OverlayPresenting {
             let breathe = !reduceMotion
             withoutImplicitAnimations {
                 overlays.forEach { $0.setGlow(visible: true, breathing: breathe) }
+                overlays.forEach { $0.setGlowSlice(index: glowSlice.index, count: glowSlice.count) }
             }
         }
         // The cursor re-appears on the next move; a stale position on a changed layout is misleading.
@@ -660,6 +695,8 @@ private final class OverlayScreenLayers {
     private let glow = CALayer()
     /// Carries the slow breathing animation inside `glow`.
     private let glowBreath = CALayer()
+    /// The four glow edges (top, bottom, left, right), kept so the glow can be limited to one agent's share.
+    private var edgeLayers: [CAGradientLayer] = []
 
     init(screen: NSScreen) {
         quartzFrame = ScreenGeometry.quartzFrame(of: screen)
@@ -699,7 +736,8 @@ private final class OverlayScreenLayers {
             glow.isHidden = true
             glowBreath.frame = flipped.bounds
             glow.addSublayer(glowBreath)
-            for edge in Self.edgeGradients(size: size) { glowBreath.addSublayer(edge) }
+            edgeLayers = Self.edgeGradients(size: size)
+            for edge in edgeLayers { glowBreath.addSublayer(edge) }
             flipped.addSublayer(glow)
 
             // Bounds origin = the screen's Quartz origin, so sublayers use global coordinates directly.
@@ -717,6 +755,32 @@ private final class OverlayScreenLayers {
     /// Adds a drawing (in Quartz global coordinates) beneath the cursor badge.
     func addDrawing(_ layer: CALayer) {
         annotationContainer.insertSublayer(layer, below: cursor)
+    }
+
+    /// Limits the glow to this agent's share of the screen edges when several agents are working: agent
+    /// `index` of `count` gets the index-th part of every edge, with soft overlaps so the colours blend.
+    func setGlowSlice(index: Int, count: Int) {
+        for (n, edge) in edgeLayers.enumerated() {
+            guard count > 1 else {
+                edge.mask = nil
+                continue
+            }
+            let horizontal = n < 2 // top and bottom run left to right; left and right run top to bottom
+            let start = CGFloat(index) / CGFloat(count)
+            let end = CGFloat(index + 1) / CGFloat(count)
+            let feather: CGFloat = 0.035
+            let rampUpFrom = index == 0 ? 0 : max(0, start - feather)
+            let rampUpTo = index == 0 ? 0 : start + feather
+            let rampDownFrom = index == count - 1 ? 1 : end - feather
+            let rampDownTo = index == count - 1 ? 1 : min(1, end + feather)
+            let mask = CAGradientLayer()
+            mask.frame = edge.bounds
+            mask.colors = [NSColor.clear.cgColor, NSColor.black.cgColor, NSColor.black.cgColor, NSColor.clear.cgColor]
+            mask.locations = [rampUpFrom, rampUpTo, rampDownFrom, rampDownTo].map { NSNumber(value: Double($0)) }
+            mask.startPoint = horizontal ? CGPoint(x: 0, y: 0.5) : CGPoint(x: 0.5, y: 0)
+            mask.endPoint = horizontal ? CGPoint(x: 1, y: 0.5) : CGPoint(x: 0.5, y: 1)
+            edge.mask = mask
+        }
     }
 
     func setGlow(visible: Bool, breathing: Bool) {
@@ -752,7 +816,7 @@ private final class OverlayScreenLayers {
 
     /// Four thin edge gradients. Each straddles its edge with a symmetric clear → accent → clear
     /// ramp, so the visible half fades inward regardless of the gradient's unit-space orientation.
-    private static func edgeGradients(size: CGSize) -> [CALayer] {
+    private static func edgeGradients(size: CGSize) -> [CAGradientLayer] {
         let thickness: CGFloat = 44 // wider glow (owner request, 21 Dec 2026)
         let glowBlue = AgentIdentity.accent
         let colors = [NSColor.clear.cgColor, glowBlue.withAlphaComponent(0.95).cgColor, NSColor.clear.cgColor]
@@ -1081,6 +1145,7 @@ enum AgentIdentity {
     /// The picture on the cursor (nil falls back to the arrow) and the colour of everything around it.
     nonisolated(unsafe) static var skin: CGImage?
     nonisolated(unsafe) static var accent: NSColor = OverlayPalette.blue
+    nonisolated(unsafe) static var paletteIndex = -1
     static var accentSoft: NSColor { accent.withAlphaComponent(0.2) }
 
     /// A short, single-line version of a requested name; an empty one falls back to the default.

@@ -3,38 +3,50 @@ import CoreImage
 
 /// An agent's look on screen: the icon on its cursor and its accent colour (name pill, halo, glow, rings, trail).
 ///
-/// Chef, the default agent, keeps the original icon and the light blue accent. Any other name gets the same
-/// icon in its own colour (a stable hue worked out from the name), or its own picture: a PNG at
-/// `~/Library/Application Support/ChefDriver/skins/<name>.png`, or the file given with `--skin <file.png>`.
+/// The icon and the accent always match. Chef, the default agent, keeps the original green icon with a green
+/// accent. Every other agent gets the same icon in its own colour from `palette`: the colour its name hashes to,
+/// or the next free one when another agent that is running already has it, so agents on screen at the same time
+/// never share a colour. An own picture is a PNG at `~/Library/Application Support/ChefDriver/skins/<name>.png`
+/// or the file given with `--skin <file.png>`.
 enum AgentSkin {
-    /// The hue of the original green icon (0...1), the starting point for every other agent's colour.
-    private static let baseHue: CGFloat = 0.27
+    /// Hue (degrees) of the original green icon and of Chef's accent.
+    static let chefHue: Double = 97
+    /// Hues for the other agents, well apart from each other and from green: coral, blue, purple, orange,
+    /// magenta, cyan, gold, teal.
+    static let palette: [Double] = [8, 212, 272, 30, 320, 185, 50, 160]
 
     static func apply(name: String, skinPath: String?) {
         let isDefault = name.caseInsensitiveCompare(AgentIdentity.defaultName) == .orderedSame
-        let degrees = isDefault ? 0 : hueDegrees(for: name)
+        var paletteIndex = -1
+        var hue = chefHue
+        if !isDefault {
+            let taken = Set(AgentRegistry.live().filter { $0.pid != getpid() }.map(\.paletteIndex))
+            var index = Int(stableHash(name) % UInt64(palette.count))
+            var tries = 0
+            while taken.contains(index), tries < palette.count {
+                index = (index + 1) % palette.count
+                tries += 1
+            }
+            paletteIndex = index
+            hue = palette[index]
+        }
         var image = customImage(name: name, path: skinPath)
         if image == nil {
             image = baseImage()
-            if degrees != 0, let base = image, let moved = hueShifted(base, degrees: degrees) { image = moved }
+            if hue != chefHue, let base = image, let moved = hueShifted(base, degrees: hue - chefHue) { image = moved }
         }
         AgentIdentity.skin = image
-        if isDefault {
-            AgentIdentity.accent = OverlayPalette.blue
-        } else {
-            let hue = (baseHue + CGFloat(degrees) / 360).truncatingRemainder(dividingBy: 1)
-            AgentIdentity.accent = NSColor(hue: hue, saturation: 0.55, brightness: 1, alpha: 1)
-        }
+        AgentIdentity.paletteIndex = paletteIndex
+        AgentIdentity.accent = NSColor(hue: CGFloat(hue / 360), saturation: 0.62, brightness: 0.97, alpha: 1)
     }
 
-    /// A stable colour turn (40...319 degrees) for a name, so the same agent always looks the same.
-    static func hueDegrees(for name: String) -> Double {
+    private static func stableHash(_ name: String) -> UInt64 {
         var hash: UInt64 = 1_469_598_103_934_665_603
         for byte in name.lowercased().utf8 {
             hash ^= UInt64(byte)
             hash = hash &* 1_099_511_628_211
         }
-        return 40 + Double(hash % 280)
+        return hash
     }
 
     private static func baseImage() -> CGImage? {
