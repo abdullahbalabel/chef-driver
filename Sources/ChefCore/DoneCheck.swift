@@ -63,7 +63,7 @@ public enum DoneCheck {
     static func isAppName(_ target: String) -> Bool {
         let name = normalized(target)
         guard !name.isEmpty else { return false }
-        return !name.contains(":") && !name.contains("/") && !name.hasPrefix("~") && !name.contains(".")
+        return !name.contains(":") && !name.contains("/") && !name.contains("\\") && !name.hasPrefix("~") && !name.contains(".")
     }
 
     /// Lenient app-name match: case-insensitive, ".app" ignored, either name inside the other ("Chrome"
@@ -74,7 +74,7 @@ public enum DoneCheck {
         let a = normalized(opened)
         let b = normalized(front)
         guard !a.isEmpty, !b.isEmpty else { return true }
-        if a.contains(b) || b.contains(a) || b == "finder" { return true }
+        if a.contains(b) || b.contains(a) || b == "finder" || b == "file explorer" { return true }
         let compact = a.filter { !$0.isWhitespace }
         guard compact.count >= 3, let last = bundleID?.split(separator: ".").last?.lowercased() else { return false }
         return last.contains(compact)
@@ -82,7 +82,7 @@ public enum DoneCheck {
 
     private static func normalized(_ name: String) -> String {
         var n = name.trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: "\"'“”‘’"))).lowercased()
-        if n.hasSuffix(".app") { n.removeLast(4) }
+        if n.hasSuffix(".app") || n.hasSuffix(".exe") { n.removeLast(4) }
         return n
     }
 }

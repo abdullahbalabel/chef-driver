@@ -33,6 +33,7 @@ public struct KeyCombo: Equatable, Sendable {
     }
 
     public var displayName: String {
+        if HostPlatform.isWindows { return windowsDisplayName }
         let mods = modifiers.map { m -> String in
             switch m {
             case .command: return "⌘"
@@ -43,6 +44,21 @@ public struct KeyCombo: Equatable, Sendable {
             }
         }.joined()
         let base = mods + key
+        return repeatCount > 1 ? "\(base)×\(repeatCount)" : base
+    }
+
+    /// "Ctrl+Shift+T".
+    private var windowsDisplayName: String {
+        let mods = modifiers.map { m -> String in
+            switch m {
+            case .command: return "Win"
+            case .shift: return "Shift"
+            case .option: return "Alt"
+            case .control: return "Ctrl"
+            case .function: return "Fn"
+            }
+        }
+        let base = (mods + (key.isEmpty ? [] : [key.prefix(1).uppercased() + key.dropFirst()])).joined(separator: "+")
         return repeatCount > 1 ? "\(base)×\(repeatCount)" : base
     }
 }

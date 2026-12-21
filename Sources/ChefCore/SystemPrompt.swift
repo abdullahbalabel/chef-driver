@@ -8,7 +8,20 @@ public enum SystemPrompt {
 
     /// A one-turn example for API models that drift out of the command format without one
     /// (see `HTTPModelConfig.exampleUser`). Same message format as a real task.
-    public static let exampleUser = TurnMessage.task("open the Downloads folder", observation: """
+    public static var exampleUser: String { HostPlatform.isWindows ? windowsExampleUser : macExampleUser }
+    public static var exampleReply: String { HostPlatform.isWindows ? "open \"Downloads\"\nlook" : "key cmd+alt+l\nlook" }
+
+    private static let windowsExampleUser = TurnMessage.task("open the Downloads folder", observation: """
+        <screen time="12:00:00">
+        app: File Explorer  window: "Home"
+        canvas: 1280x720  cursor: 640,400
+        elements:
+        #1 button "Back" @22,60
+        #2 row "Desktop" @90,200
+        running apps: File Explorer, Microsoft Edge
+        </screen>
+        """)
+    private static let macExampleUser = TurnMessage.task("open the Downloads folder", observation: """
         <screen time="12:00:00">
         app: Finder  window: "Recents"
         canvas: 1280x800  cursor: 640,400
@@ -18,7 +31,6 @@ public enum SystemPrompt {
         running apps: Finder, Safari
         </screen>
         """)
-    public static let exampleReply = "key cmd+alt+l\nlook"
 
     public static let base = #"""
     You are Chef Driver, a real-time assistant that operates the user's Mac alongside them. You see the screen as a list of UI elements (and sometimes a screenshot) inside <screen> blocks; the user's instructions come inside <user> tags. You act by writing commands. You are fast: act immediately, never explain your plan.
@@ -101,6 +113,7 @@ public enum SystemPrompt {
         // Trading mode (owner request, 18 Dec 2026): GLIDE_TRADER=1 appends the day-trading playbook.
         // The base prompt (how Chef Driver controls the Mac) is kept whole; this only adds a role on top.
         let trader = ProcessInfo.processInfo.environment["GLIDE_TRADER"] == "1"
+        let base = HostPlatform.isWindows ? WindowsPrompt.adapt(Self.base) : Self.base
         var prompt = trader ? base + "\n\n" + traderPlaybook : base
         if !custom.isEmpty { prompt += "\n\n# The user's preferences\n" + custom }
         return prompt

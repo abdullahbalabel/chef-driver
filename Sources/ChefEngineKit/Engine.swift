@@ -1,1 +1,133 @@
+import ChefCore
 import Foundation
+
+/// The agent loop behind a desktop host: takes the host's messages, runs tasks, reports back.
+@MainActor
+public final class Engine: AgentUI {
+    public static let protocolVersion = 1
+
+    private let host: DesktopHost
+    private let perception: HostPerception
+    private let executor: HostExecutor
+    private var settings = EngineSettings()
+    private var controller: AgentController!
+    /// The host's front app, from its last `front` message, for instant commands.
+    private var frontBundle: String?
+
+    public init(host: DesktopHost, session: ClaudeSessioning? = nil) {
+        HostPlatform.current = .windows
+        self.host = host
+        perception = HostPerception(host: host)
+        executor = HostExecutor(host: host, perception: perception)
+        let session = session ?? SwitchingSession(settings: { [weak self] in self?.settings ?? EngineSettings() })
+        controller = AgentController(session: session, perception: perception, executor: executor, ui: self,
+                                     settings: { [weak self] in self?.settings.agent ?? AgentSettings() })
+        controller.frontmostBundleID = { [weak self] in self?.frontBundle }
+    }
+
+    /// Handles one message from the host.
+    public func receive(_ message: [String: Any]) async {
+        switch message["type"] as? String {
+        case "configure":
+            settings = EngineSettings(json: message)
+            controller.settingsChanged()
+        case "submit":
+            frontBundle = message["frontBundle"] as? String
+            controller.submit(message["text"] as? String ?? "", source: message["voice"] as? Bool == true ? .voice : .typed)
+        case "stop": controller.stop()
+        case "newConversation": controller.newConversation()
+        case "prewarm": controller.prewarm()
+        case "userTookOver": controller.userTookOver()
+        case "userResumed": controller.userResumed()
+        case "providers": host.notify("providers", ["providers": Self.providers()])
+        case "test": await test(EngineSettings(json: message))
+        case "models": await listModels(EngineSettings(json: message))
+        case "shutdown": controller.stop()
+        default: host.notify("log", ["text": "unknown message \(message["type"] as? String ?? "?")"])
+        }
+    }
+
+    static func providers() -> [[String: Any]] {
+        let claude: [String: Any] = [
+            "id": "claude", "title": "Claude Code (your Claude subscription)", "defaultModel": "haiku",
+            "models": ["haiku", "sonnet", "opus"], "needsKey": false, "customURL": false, "local": false,
+            "note": "Install Claude Code, run claude once in a terminal and sign in. No API key needed.",
+        ]
+        return [claude] + ModelPreset.all.map { preset in
+            var entry: [String: Any] = [
+                "id": preset.id, "title": preset.title, "defaultModel": preset.defaultModel, "models": preset.models,
+                "needsKey": preset.needsAPIKey, "customURL": preset.allowsCustomBaseURL, "local": preset.isLocal,
+                "baseURL": preset.baseURL.absoluteString, "note": preset.setupNote,
+            ]
+            if let help = preset.keyHelpURL { entry["keyURL"] = help.absoluteString }
+            return entry
+        }
+    }
+
+    private func test(_ settings: EngineSettings) async {
+        let ok: Bool
+        let text: String
+        if let config = settings.apiConfig(), config.backend != .openCode {
+            let result = await HTTPModelSession.testConnection(config)
+            (ok, text) = (result.ok, result.message)
+        } else if settings.preset != nil {
+            let path = await OpenCodeCLI.resolve()
+            (ok, text) = (path != nil, path == nil ? "OpenCode isn't installed. Get it from opencode.ai." : "OpenCode is installed.")
+        } else {
+            let status = await ClaudeCLI.status(override: settings.claudePath)
+            (ok, text) = (status.isInstalled && status.loggedIn, status.detail ?? (status.loggedIn ? "Signed in" : "Not signed in"))
+        }
+        host.notify("testResult", ["ok": ok, "text": text])
+    }
+
+    private func listModels(_ settings: EngineSettings) async {
+        do {
+            var models: [String] = []
+            if let preset = settings.preset, let config = settings.apiConfig(), config.backend != .openCode {
+                models = config.backend == .ollama ? await HTTPModelSession.ollamaModels(baseURL: config.baseURL)
+                    : try await HTTPModelSession.listModels(config, modelsURL: preset.modelsURL)
+            }
+            host.notify("models", ["provider": settings.provider, "models": models])
+        } catch {
+            host.notify("models", ["provider": settings.provider, "models": [String](), "error": error.localizedDescription])
+        }
+    }
+
+    // MARK: AgentUI
+
+    public func agentPhaseChanged(_ phase: AgentPhase) {
+        var params: [String: Any] = ["busy": phase.isBusy]
+        switch phase {
+        case .idle: params["phase"] = "idle"
+        case .starting: params["phase"] = "starting"
+        case .thinking: params["phase"] = "thinking"
+        case .acting: params["phase"] = "acting"
+        case .confirming: params["phase"] = "confirming"
+        case .paused: params["phase"] = "paused"
+        case .error(let text):
+            params["phase"] = "error"
+            params["text"] = text
+        }
+        host.notify("phase", params)
+    }
+
+    public func agentActivity(_ text: String?) { host.notify("activity", ["text": text ?? ""]) }
+    public func agentSaid(_ text: String) { host.notify("said", ["text": text]) }
+    public func agentError(_ text: String) { host.notify("error", ["text": text]) }
+    public func agentTaskStarted(_ instruction: String) { host.notify("taskStarted", ["text": instruction]) }
+
+    /// Anything but a clear yes from the host counts as no.
+    public func agentConfirm(_ question: String) async -> Bool {
+        let answer = try? await host.call("confirm", ["text": question])
+        return answer?["approved"] as? Bool == true
+    }
+
+    public func agentMetrics(_ m: TurnMetrics) {
+        var params: [String: Any] = [:]
+        if let v = m.firstTokenMs { params["firstTokenMs"] = v }
+        if let v = m.firstActionMs { params["firstActionMs"] = v }
+        if let v = m.turnMs { params["turnMs"] = v }
+        if let v = m.perceptionMs { params["perceptionMs"] = v }
+        host.notify("metrics", params)
+    }
+}

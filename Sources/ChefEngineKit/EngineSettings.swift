@@ -1,0 +1,106 @@
+import ChefCore
+import Foundation
+
+/// What the host sends in `configure`. The API key arrives over the private pipe, stays in memory, and is never
+/// written or logged; the host keeps it in the Windows Credential Manager.
+public struct EngineSettings: Equatable, Sendable {
+    /// "claude", or a `ModelPreset` id ("deepseek", "opencode", "ollama", …).
+    public var provider = "claude"
+    public var model = ""
+    public var baseURL: URL?
+    public var apiKey = ""
+    public var effort = "low"
+    public var maxSteps = 40
+    public var screenshots = ScreenshotPolicy.auto
+    public var customInstructions = ""
+    public var claudePath = ""
+    public var instantCommands = true
+
+    public init() {}
+
+    public init(json: [String: Any]) {
+        provider = json["provider"] as? String ?? provider
+        model = (json["model"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        baseURL = (json["baseURL"] as? String).flatMap { $0.isEmpty ? nil : URL(string: $0) }
+        apiKey = (json["apiKey"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        effort = json["effort"] as? String ?? effort
+        maxSteps = min(max(JSON.int(json["maxSteps"]) ?? maxSteps, 1), 200)
+        screenshots = (json["screenshots"] as? String).flatMap(ScreenshotPolicy.init(rawValue:)) ?? screenshots
+        customInstructions = json["customInstructions"] as? String ?? ""
+        claudePath = json["claudePath"] as? String ?? ""
+        instantCommands = json["instantCommands"] as? Bool ?? true
+    }
+
+    public var preset: ModelPreset? { provider == "claude" ? nil : ModelPreset.preset(id: provider) }
+
+    /// The settings the agent loop reads. API models are named "<provider>/<model>", so a change of provider
+    /// counts as a change of model.
+    var agent: AgentSettings {
+        let name = preset.map { "\($0.id)/\(model.isEmpty ? $0.defaultModel : model)" } ?? (model.isEmpty ? "haiku" : model)
+        return AgentSettings(model: name, effort: effort, maxStepsPerTask: maxSteps, screenshotPolicy: screenshots,
+                             customInstructions: customInstructions, claudePath: claudePath, instantCommands: instantCommands)
+    }
+
+    /// The API request settings, or nil for Claude Code.
+    func apiConfig() -> HTTPModelConfig? {
+        guard let preset else { return nil }
+        var config = preset.makeConfig(model: model.isEmpty ? preset.defaultModel : model, apiKey: apiKey,
+                                       systemPrompt: SystemPrompt.build(customInstructions: customInstructions),
+                                       baseURL: preset.allowsCustomBaseURL ? baseURL : nil)
+        config.exampleUser = SystemPrompt.exampleUser
+        config.exampleReply = SystemPrompt.exampleReply
+        return config
+    }
+}
+
+/// Forwards to the backend of the selected provider; a change takes effect at the next start or restart, which
+/// the agent loop triggers when the settings change.
+@MainActor
+final class SwitchingSession: ClaudeSessioning {
+    var eventHandler: ((ClaudeEvent) -> Void)? { didSet { active?.eventHandler = eventHandler } }
+    var terminationHandler: ((String?) -> Void)? { didSet { active?.terminationHandler = terminationHandler } }
+
+    private enum Kind { case claude, http, openCode }
+    private let settings: @MainActor () -> EngineSettings
+    private var sessions: [Kind: ClaudeSessioning] = [:]
+    private var active: ClaudeSessioning?
+
+    init(settings: @escaping @MainActor () -> EngineSettings) { self.settings = settings }
+
+    var isRunning: Bool { active?.isRunning ?? false }
+    var keepsEarlierScreens: Bool { active?.keepsEarlierScreens ?? true }
+    func start() throws { try select().start() }
+    func restart(config: ClaudeLaunchConfig?) throws { try select().restart(config: config) }
+    func interrupt() { active?.interrupt() }
+    func shutdown() { active?.shutdown() }
+
+    func send(text: String, imageJPEG: Data?, priority: MessagePriority?) throws {
+        guard let active else { throw ClaudeSessionError.notRunning }
+        try active.send(text: text, imageJPEG: imageJPEG, priority: priority)
+    }
+
+    private func select() -> ClaudeSessioning {
+        let current = settings()
+        let kind: Kind = current.preset.map { $0.backend == .openCode ? .openCode : .http } ?? .claude
+        let target = sessions[kind] ?? make(kind)
+        sessions[kind] = target
+        if active !== target {
+            active?.eventHandler = nil
+            active?.terminationHandler = nil
+            active?.shutdown()
+            target.eventHandler = eventHandler
+            target.terminationHandler = terminationHandler
+            active = target
+        }
+        return target
+    }
+
+    private func make(_ kind: Kind) -> ClaudeSessioning {
+        let settings = self.settings
+        switch kind {
+        case .claude: return ClaudeSession(configProvider: { ClaudeCLI.makeLaunchConfig(settings: settings().agent) })
+        case .http: return HTTPModelSession(configProvider: { settings().apiConfig() })
+        case .openCode: return OpenCodeSession(configProvider: { settings().apiConfig() })
+        }
+    }
+}

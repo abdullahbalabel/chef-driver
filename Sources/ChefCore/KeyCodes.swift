@@ -59,8 +59,10 @@ public enum KeyCodes {
 
     /// Modifier word → modifier.
     public static func modifier(named raw: String) -> KeyModifier? {
+        // Models that learned on Macs write cmd+c on Windows too: there it means Ctrl.
+        if HostPlatform.isWindows, ["cmd", "command", "⌘"].contains(raw.lowercased()) { return .control }
         switch raw.lowercased() {
-        case "cmd", "command", "⌘", "meta", "super", "win": return .command
+        case "cmd", "command", "⌘", "meta", "super", "win", "windows": return .command
         case "shift", "⇧": return .shift
         case "opt", "option", "alt", "⌥": return .option
         case "ctrl", "control", "ctl", "⌃": return .control

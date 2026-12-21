@@ -88,6 +88,9 @@ enum RiskGate {
                     return RiskQuestion(text: "Press Return in \(appName)? It sends the message.", waiverWords: ["send"])
                 }
             }
+            if HostPlatform.isWindows, let question = windowsKeyQuestion(combos, appName: appName, screen: screen, openedApp: openedApp) {
+                return question
+            }
             let inMail = openedApp.map { normalizedAppName($0) == "mail" } ?? (screen?.bundleID == "com.apple.mail")
             if inMail, combos.contains(where: { $0.key == "d" && Set($0.modifiers) == [.command, .shift] }) {
                 return RiskQuestion(text: "Send the message (⇧⌘D)?", waiverWords: ["send"])
@@ -97,6 +100,29 @@ enum RiskGate {
         default:
             return nil
         }
+    }
+
+    /// Windows shortcuts that send, delete or close without a button: Alt+S in Outlook, Shift+Delete anywhere,
+    /// Delete in File Explorer.
+    private static func windowsKeyQuestion(_ combos: [KeyCombo], appName: String, screen: ScreenObservation?,
+                                           openedApp: String?) -> RiskQuestion? {
+        let app = normalizedAppName(appName)
+        for combo in combos {
+            let modifiers = Set(combo.modifiers)
+            if combo.key == "s", modifiers == [.option], app.contains("outlook") {
+                return RiskQuestion(text: "Send the message (Alt+S)?", waiverWords: ["send"])
+            }
+            guard combo.key == "forwarddelete" || combo.key == "delete" else { continue }
+            if combo.key == "forwarddelete", modifiers == [.shift] {
+                return RiskQuestion(text: "Delete permanently in \(appName) (Shift+Delete)? It skips the Recycle Bin.", waiverWords: [])
+            }
+            let inExplorer = openedApp == nil && screen?.bundleID == "win.explorer"
+                && screen?.focusedElement?.isTextInput != true
+            if combo.key == "forwarddelete", modifiers.isEmpty, inExplorer {
+                return RiskQuestion(text: "Move the selected items to the Recycle Bin (Delete)?", waiverWords: ["delete"])
+            }
+        }
+        return nil
     }
 
     // MARK: Model-written confirms
@@ -134,7 +160,7 @@ enum RiskGate {
         ["send"], ["post"], ["publish"], ["submit"], ["reply"], ["tweet"],
         ["buy"], ["purchase"], ["pay"], ["place", "order"], ["place", "your", "order"], ["order", "now"],
         ["checkout"], ["check", "out"], ["proceed", "to", "checkout"], ["transfer"],
-        ["delete"], ["remove"], ["erase"], ["discard"], ["empty", "trash"], ["empty", "bin"],
+        ["delete"], ["remove"], ["erase"], ["discard"], ["empty", "trash"], ["empty", "bin"], ["empty", "recycle", "bin"],
         ["move", "to", "trash"], ["move", "to", "bin"], ["uninstall"], ["sign", "out"], ["log", "out"],
     ]
 
@@ -256,7 +282,7 @@ enum RiskGate {
             #"(^|[\s;&|(])mkfs"#, #"diskutil\s+(erase|partition|zero)"#, #"(^|[\s;&|(])dd\s+if="#,
             #"chmod\s+-R\s"#, #"chown\s+-R\s"#, #":\(\)\s*\{"#, #"git\s+push\s+(-f|--force)"#,
         ]
-        for pattern in patterns {
+        for pattern in patterns + (HostPlatform.isWindows ? windowsShellPatterns : []) {
             if let match = text.range(of: pattern, options: .regularExpression) {
                 // The match may begin with the whitespace before the command.
                 let start = text[match].firstIndex { !$0.isWhitespace } ?? match.lowerBound
@@ -269,6 +295,14 @@ enum RiskGate {
         return nil
     }
 
+    /// cmd and PowerShell commands that delete, format, run downloads or change the system. Case-insensitive.
+    private static let windowsShellPatterns = [
+        #"(?i)(^|[\s;&|(])(del|erase|rd|rmdir)\s+[^\n]*/[sqf]\b"#, #"(?i)\b(remove-item|ri|rm|del|rmdir)\b[^\n]*\s-(r|recurse|fo|force)[a-z]*\b"#,
+        #"(?i)(^|[\s;&|(])format(\.com)?\s+[a-z]:"#, #"(?i)\b(format-volume|clear-disk|initialize-disk|diskpart|remove-partition)\b"#,
+        #"(?i)\b(iex|invoke-expression)\b"#, #"(?i)\breg(\.exe)?\s+delete\b"#, #"(?i)\b(shutdown|restart-computer|stop-computer)\b"#,
+        #"(?i)\bvssadmin\s+delete\b"#, #"(?i)\bcipher\s+/w"#, #"(?i)\bset-executionpolicy\b"#, #"(?i)-(e|en|enc|encodedcommand)\s+[a-z0-9+/=]{16,}"#,
+    ]
+
     // MARK: Messaging apps (Return sends)
 
     private static let messagingBundleIDs: Set<String> = [
@@ -276,6 +310,8 @@ enum RiskGate {
         "net.whatsapp.WhatsApp", "desktop.WhatsApp", "ru.keepcoder.Telegram", "org.telegram.desktop",
         "com.microsoft.teams", "com.microsoft.teams2", "org.whispersystems.signal-desktop",
         "com.facebook.archon.developerID", "jp.naver.line.mac", "com.tencent.xinWeChat", "com.skype.skype",
+        "win.slack", "win.discord", "win.whatsapp", "win.telegram", "win.ms-teams", "win.teams", "win.signal", "win.line",
+        "win.wechat", "win.skype",
     ]
 
     private static let messagingAppNames: Set<String> = [
@@ -292,7 +328,7 @@ enum RiskGate {
 
     private static func normalizedAppName(_ name: String) -> String {
         var n = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        if n.hasSuffix(".app") { n.removeLast(4) }
+        if n.hasSuffix(".app") || n.hasSuffix(".exe") { n.removeLast(4) }
         return n
     }
 }

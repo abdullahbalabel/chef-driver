@@ -19,6 +19,34 @@ public enum InstantCommands {
     ///   - lastScroll: The last instant scroll and when it ran, for "again" / "more".
     public static func actions(for instruction: String, frontmostBundleID: String? = nil, frontIsSelf: Bool = false,
                                lastScroll: (at: Date, dy: Int)? = nil, now: Date = Date()) -> [Action]? {
+        if HostPlatform.isWindows, let actions = macActions(for: instruction, frontmostBundleID: frontmostBundleID,
+                                                            frontIsSelf: frontIsSelf, lastScroll: lastScroll, now: now) {
+            return actions.map(windowsAction)
+        }
+        if HostPlatform.isWindows { return nil }
+        return macActions(for: instruction, frontmostBundleID: frontmostBundleID, frontIsSelf: frontIsSelf,
+                          lastScroll: lastScroll, now: now)
+    }
+
+    /// The same request with Windows shortcuts.
+    private static func windowsAction(_ action: Action) -> Action {
+        guard case let .key(combos) = action else { return action }
+        return .key(combos.map { combo in
+            switch (combo.key, combo.modifiers) {
+            case ("[", [.command]): return KeyCombo(modifiers: [.option], key: "left")
+            case ("]", [.command]): return KeyCombo(modifiers: [.option], key: "right")
+            case ("]", [.command, .shift]): return KeyCombo(modifiers: [.control], key: "tab")
+            case ("[", [.command, .shift]): return KeyCombo(modifiers: [.control, .shift], key: "tab")
+            case ("z", [.command, .shift]): return KeyCombo(modifiers: [.control], key: "y")
+            default:
+                return KeyCombo(modifiers: combo.modifiers.map { $0 == .command ? .control : $0 }, key: combo.key,
+                                repeatCount: combo.repeatCount)
+            }
+        })
+    }
+
+    private static func macActions(for instruction: String, frontmostBundleID: String?, frontIsSelf: Bool,
+                                   lastScroll: (at: Date, dy: Int)?, now: Date) -> [Action]? {
         let text = normalized(instruction)
         guard !text.isEmpty, text.count <= 60 else { return nil }
         if frontIsSelf, globalShortcuts[text] != nil || tabShortcuts[text] != nil || browserShortcuts[text] != nil {
@@ -171,11 +199,14 @@ public enum KnownApps {
         "com.apple.Safari", "com.apple.SafariTechnologyPreview", "com.google.Chrome", "com.google.Chrome.canary",
         "company.thebrowser.Browser", "com.brave.Browser", "com.microsoft.edgemac", "org.mozilla.firefox",
         "com.operasoftware.Opera", "com.vivaldi.Vivaldi", "app.zen-browser.zen", "org.chromium.Chromium",
+        // Windows apps: "win." and the program's name.
+        "win.msedge", "win.chrome", "win.firefox", "win.brave", "win.opera", "win.vivaldi", "win.arc", "win.zen",
     ]
 
     /// Apps where ⌘T, ⌘W and ⇧⌘[ ] mean tabs: the browsers, Finder and the terminals.
     public static let tabbedBundleIDs: Set<String> = browserBundleIDs.union([
         "com.apple.finder", "com.apple.Terminal", "com.googlecode.iterm2",
+        "win.explorer",
     ])
 }
 
@@ -203,6 +234,17 @@ public enum AppNotes {
         "com.googlecode.iterm2": "Return runs the typed command: check commands before sending Return",
         "com.microsoft.VSCode": "⇧⌘P opens the command palette; ⌘P opens a file by name",
         "com.apple.TextEdit": "⌘N makes a document; ⌘S saves",
+        "win.msedge": "ctrl+l focuses the address bar; ctrl+t opens a tab; type a URL then Return to load it",
+        "win.chrome": "ctrl+l focuses the address bar; ctrl+t opens a tab; type a URL then Return to load it",
+        "win.firefox": "ctrl+l focuses the address bar; ctrl+t opens a tab",
+        "win.explorer": "ctrl+l focuses the path bar (type a path then Return); F2 renames; Delete moves the selection to the Recycle Bin (destructive)",
+        "win.outlook": "ctrl+n starts a message; alt+s and ctrl+enter send it (needs confirmation)",
+        "win.olk": "ctrl+n starts a message; ctrl+enter sends it (needs confirmation)",
+        "win.slack": "ctrl+k jumps to a channel or person; Return sends a message; shift+enter adds a line break",
+        "win.discord": "ctrl+k jumps to a channel or server; Return sends a message",
+        "win.windowsterminal": "Return runs the typed command: check commands before sending Return",
+        "win.code": "ctrl+shift+p opens the command palette; ctrl+p opens a file by name",
+        "win.systemsettings": "the search box at the top left finds a setting by name",
     ]
 
     private static let lock = NSLock()
