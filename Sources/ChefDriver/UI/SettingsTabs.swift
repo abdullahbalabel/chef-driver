@@ -41,14 +41,14 @@ struct SettingsToggleRow: View {
     var body: some View {
         Toggle(isOn: $isOn) {
             VStack(alignment: .leading, spacing: 3) {
-                Text(title).font(.system(size: 13.5, weight: .heavy, design: .rounded))
+                Text(title).font(.system(size: 14, weight: .semibold, design: .rounded))
                 Text(detail)
                     .font(.system(size: 11.5))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .toggleStyle(ChunkyToggleStyle())
+        .toggleStyle(GlowToggleStyle())
         .padding(.vertical, 3)
     }
 }
@@ -91,9 +91,14 @@ struct SettingsAgentsTab: View {
     @AppStorage(AgentOptions.Key.playfulBar, store: AgentOptions.store) private var playfulBar = true
     @AppStorage(AgentOptions.Key.windowGlow, store: AgentOptions.store) private var windowGlow = true
     @AppStorage(AgentOptions.Key.followScreen, store: AgentOptions.store) private var followScreen = true
+    @AppStorage(AgentOptions.Key.teamMode, store: AgentOptions.store) private var teamMode = false
 
     var body: some View {
         Section {
+            SettingsToggleRow(
+                title: "Work as a team",
+                detail: "A task that can be split goes to several agents at once, each in its own app. They agree on the plan on screen and pass each other what they find. The three-people button in the bar does the same.",
+                isOn: $teamMode)
             SettingsToggleRow(
                 title: "Share the screen between agents",
                 detail: "When two or more agents work at the same time, each one gets its own part of the screen (halves for two, quarters for four) using macOS window tiling, so they never get in each other's way. Turn off to let every agent use the whole screen.",

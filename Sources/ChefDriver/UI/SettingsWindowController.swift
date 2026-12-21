@@ -13,24 +13,27 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
 
     /// `autosavesFrame: false` (debug snapshots) leaves the user's saved window frame alone.
     init(settings: AppSettings, claudeStatus: @escaping () async -> ClaudeStatus, permissions: PermissionsProviding,
-         autosavesFrame: Bool = true) {
+         autosavesFrame: Bool = true, tab: SettingsTab? = nil) {
         self.autosavesFrame = autosavesFrame
         permissionMonitor = UIPermissionMonitor(permissions: permissions)
         self.claudeStatus = UIClaudeStatusModel(fetch: claudeStatus)
         window = UIEditableWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 800, height: 680),
-            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            contentRect: NSRect(x: 0, y: 0, width: 980, height: 720),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered,
             defer: true)
         super.init()
 
         window.title = "Chef Driver Settings"
+        window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
+        window.isMovableByWindowBackground = true
         window.isReleasedWhenClosed = false
-        window.minSize = NSSize(width: 720, height: 520)
-        if autosavesFrame { window.setFrameAutosaveName("ChefDriverSettingsWindowV2") }
+        window.minSize = NSSize(width: 860, height: 560)
+        if autosavesFrame { window.setFrameAutosaveName("ChefDriverSettingsWindowV3") }
         let host = NSHostingView(rootView: SettingsView(
             settings: settings, permissions: permissionMonitor, claude: self.claudeStatus,
-            onDone: { [weak window] in window?.close() }))
+            onDone: { [weak window] in window?.close() }, tab: tab ?? .general))
         // Only enforce the minimum size; the user may resize the window freely.
         host.sizingOptions = [.minSize]
         window.contentView = host
@@ -41,7 +44,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     func show() {
         if !hasBeenShown {
             hasBeenShown = true
-            if !autosavesFrame || !window.setFrameUsingName("ChefDriverSettingsWindowV2") { window.center() }
+            if !autosavesFrame || !window.setFrameUsingName("ChefDriverSettingsWindowV3") { window.center() }
         }
         keepOnScreen()
         NSApp.activate()
@@ -97,7 +100,7 @@ private struct SettingsView: View {
     @StateObject private var providerState = UIProviderSetupState()
     /// Closes the window (Done button, Esc).
     var onDone: () -> Void = {}
-    @State private var tab: SettingsTab = SettingsTab(rawValue: DebugOptions.value(after: "--settings-tab", in: CommandLine.arguments) ?? "") ?? .general
+    @State var tab: SettingsTab
 
     private static let efforts = ["low", "medium", "high"]
     private static let screenshotWidths = [1024, 1280, 1568]
@@ -109,19 +112,21 @@ private struct SettingsView: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            SettingsSidebar(tab: $tab, onDone: onDone)
+            SettingsSidebar(tab: $tab, mood: tab == .permissions && permissionsReady ? .proud : tab.mood, onDone: onDone)
             form
-                .background(Color.uiAccent.opacity(0.10))
         }
-        .toggleStyle(ChunkyToggleStyle())
-        .tint(Color.uiAccent)
-        .frame(minWidth: 720, minHeight: 520)
+        .background { Aurora(phase: Double(SettingsTab.allCases.firstIndex(of: tab) ?? 0) / 6, strength: 0.85) }
+        .animation(.easeInOut(duration: 1.1), value: tab)
+        .toggleStyle(GlowToggleStyle())
+        .controlSize(.large)
+        .tint(Look.mint)
+        .frame(minWidth: 860, minHeight: 560)
     }
 
     private var form: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-            SettingsPageTitle(tab: tab)
+            VStack(alignment: .leading, spacing: 24) {
+            SettingsPageTitle(tab: tab, shortcut: settings.hotKey.displayName)
             switch tab {
             case .general:
                 providerSection
@@ -144,11 +149,14 @@ private struct SettingsView: View {
                 permissionsSection
             }
             }
-            .padding(26)
+            .padding(.horizontal, 34)
+            .padding(.vertical, 28)
+            .frame(maxWidth: 820)
+            .frame(maxWidth: .infinity)
             .id(tab)
-            .transition(.asymmetric(insertion: .move(edge: .trailing).combined(with: .opacity), removal: .opacity))
+            .transition(.asymmetric(insertion: .opacity, removal: .identity))
         }
-        .animation(.spring(response: 0.45, dampingFraction: 0.75), value: tab)
+        .scrollIndicators(.never)
         .onAppear(perform: resetProviderState)
         .onChange(of: settings.providerID) { _, _ in resetProviderState() }
     }
@@ -243,7 +251,7 @@ private struct SettingsView: View {
                         .frame(width: 52, alignment: .trailing)
                 }
             }
-            Toggle("Speak replies", isOn: $settings.speakReplies)
+            SettingsToggleRow(title: "Speak replies", detail: "Chef reads his answers out loud.", isOn: $settings.speakReplies)
         } header: {
             Text("Voice")
         } footer: {
@@ -322,6 +330,8 @@ private struct SettingsView: View {
             }
         }
     }
+
+    private var permissionsReady: Bool { PermissionKind.allCases.filter(\.isRequired).allSatisfy { permissions.state($0) == .granted } }
 
     private var claudeChoices: [ModelChoice] {
         ModelChoice.claude.contains { $0.id == settings.model } ? ModelChoice.claude : ModelChoice.claude + [ModelChoice.named(settings.model)]

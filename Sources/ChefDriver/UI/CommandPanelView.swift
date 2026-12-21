@@ -1601,13 +1601,17 @@ private extension AnyTransition {
 }
 
 /// Chef on the icon, solid: he turns to watch the pointer. Falls back to the picture when there is no figure.
-private struct ChefFigure: View {
+struct ChefFigure: View {
     let size: CGFloat
-    let still: Bool
+    var still = false
+    /// nil: this agent's own colour, the app's mood, and eyes that follow the pointer.
+    var hue: Double?
+    var mood: ChefMood?
+    var gaze: CGVector?
 
     var body: some View {
-        if let hue = AgentIdentity.figureHue {
-            FigureLayer(side: size * 2.3, hue: hue, still: still)
+        if let hue = hue ?? AgentIdentity.figureHue {
+            FigureLayer(side: size * 2.3, hue: hue, still: still, mood: mood, gaze: gaze)
                 .frame(width: size * 2.3, height: size * 2.3)
                 .shadow(color: .black.opacity(0.4), radius: 4, x: 3, y: 5)
                 .frame(width: size, height: size)
@@ -1620,13 +1624,21 @@ private struct ChefFigure: View {
         let side: CGFloat
         let hue: Double
         let still: Bool
+        let mood: ChefMood?
+        let gaze: CGVector?
         func makeNSView(context: Context) -> FigureView { FigureView(side: side, hue: hue) }
-        func updateNSView(_ view: FigureView, context: Context) { view.still = still }
+        func updateNSView(_ view: FigureView, context: Context) {
+            view.mood = mood
+            view.gaze = gaze
+            view.still = still
+        }
         static func dismantleNSView(_ view: FigureView, coordinator: ()) { view.still = true }
     }
 }
 
-private final class FigureView: NSView {
+final class FigureView: NSView {
+    var mood: ChefMood? { didSet { if mood != oldValue { wake() } } }
+    var gaze: CGVector? { didSet { if gaze != oldValue { wake() } } }
     private let canvas: ChefCanvas?
     private var pose = ChefPose.rest
     private var goal = ChefPose.rest
@@ -1682,10 +1694,11 @@ private final class FigureView: NSView {
 
     private func watchPointer() {
         guard let window, window.isVisible else { return }
-        if let life = canvas?.chef.life, life.wantsBlink || !life.atRest { wake() }
+        if let life = canvas?.chef.life, life.wantsBlink || !life.atRest || mood == .talking { wake() }
         if wasAt != window.frame.origin { wake() }
         let mouse = NSEvent.mouseLocation, me = window.convertPoint(toScreen: convert(CGPoint(x: bounds.midX, y: bounds.midY), to: nil))
-        let dx = Double(mouse.x - me.x), dy = Double(mouse.y - me.y), distance = hypot(dx, dy)
+        let dx = gaze.map { Double($0.dx) * 420 } ?? Double(mouse.x - me.x), dy = gaze.map { Double($0.dy) * 420 } ?? Double(mouse.y - me.y)
+        let distance = hypot(dx, dy)
         var next = ChefPose.rest
         if distance > 1 {
             let pull = min(1, distance / 420)
@@ -1715,8 +1728,8 @@ private final class FigureView: NSView {
         if let place, let wasAt { speed = CGVector(dx: (place.x - wasAt.x) / dt, dy: -(place.y - wasAt.y) / dt) }
         let moved = place != wasAt
         wasAt = place
-        canvas?.chef.advance(dt, pose: pose, mood: ChefFeelings.mood, speed: speed)
+        canvas?.chef.advance(dt, pose: pose, mood: mood ?? ChefFeelings.mood, speed: speed)
         canvas?.draw(pose)
-        if !moved, canvas?.chef.life.atRest ?? true, abs(goal.yaw - pose.yaw) + abs(goal.pitch - pose.pitch) < 0.3 { clock.stop() }
+        if !moved, mood != .talking, canvas?.chef.life.atRest ?? true, abs(goal.yaw - pose.yaw) + abs(goal.pitch - pose.pitch) < 0.3 { clock.stop() }
     }
 }

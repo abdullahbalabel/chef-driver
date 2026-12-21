@@ -139,6 +139,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             return
         }
+        if let page = DebugOptions.value(after: "--show-settings", in: arguments) ?? DebugOptions.value(after: "--show-setup", in: arguments) {
+            // Only that window, for looking at it: no agent, and (with --demo-permissions) nothing allowed yet.
+            let demo = arguments.contains("--demo-permissions")
+            let shown: PermissionsProviding = demo ? DemoPermissions() : permissions
+            let status: () async -> ClaudeStatus = { [settings] in await ClaudeCLI.status(override: settings.claudePath) }
+            NSApp.setActivationPolicy(.regular)
+            if arguments.contains("--show-setup") {
+                onboarding = OnboardingWindowController(settings: settings, claudeStatus: status, permissions: shown, hotKeyName: settings.hotKey.displayName, step: Int(page))
+                onboarding?.onFinish = { exit(0) }
+                onboarding?.show()
+            } else {
+                settingsWindow = SettingsWindowController(settings: settings, claudeStatus: status, permissions: shown, autosavesFrame: false, tab: SettingsTab(rawValue: page))
+                settingsWindow.show()
+            }
+            return
+        }
         if let folder = DebugOptions.value(after: "--chef-sheet", in: arguments) {
             exit(ChefSheet.write(to: URL(fileURLWithPath: folder, isDirectory: true)) ? 0 : 1)
         }

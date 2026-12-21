@@ -5,7 +5,7 @@ import ChefCore
 struct DebugOptions {
     /// The flags that start a debug mode instead of the app. They read the screen, act on it, use saved
     /// keys or write files, so only debug builds accept them (see `AppDelegate`).
-    static let modeFlags = ["--bench", "--list-models", "--dry-run", "--run-task", "--team", "--dump-screen", "--panel-snapshot",
+    static let modeFlags = ["--bench", "--list-models", "--dry-run", "--run-task", "--team", "--show-settings", "--show-setup", "--dump-screen", "--panel-snapshot",
                             "--transcribe-bench"]
 
     /// `--model <id>`: "haiku" / "sonnet" / "opus" or "<preset>/<model>" (e.g. "openrouter/moonshotai/kimi-k3").
@@ -374,4 +374,17 @@ enum TeamCommand {
         case .failed, .stopped: return 1
         }
     }
+}
+
+/// Nothing is allowed until it is asked for, then it is a moment later (`--demo-permissions`): shows Setup as a new user sees it.
+@MainActor
+final class DemoPermissions: PermissionsProviding {
+    private var allowed: Set<PermissionKind> = []
+    func state(_ kind: PermissionKind) -> PermissionState { allowed.contains(kind) ? .granted : .notDetermined }
+    func request(_ kind: PermissionKind) async -> PermissionState {
+        try? await Task.sleep(for: .seconds(1.2))
+        allowed.insert(kind)
+        return .granted
+    }
+    func openSystemSettings(_ kind: PermissionKind) {}
 }

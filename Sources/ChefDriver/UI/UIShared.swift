@@ -374,13 +374,13 @@ struct UIPermissionRow: View {
         HStack(alignment: .center, spacing: 10) {
             UIStateIcon(state: state)
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.system(size: 13, weight: .medium))
+                Text(title).font(.system(size: 14, weight: .semibold, design: .rounded))
                 Text(detail).font(.system(size: 11.5)).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 8)
             if state == .granted {
-                Text("Granted").font(.system(size: 12)).foregroundStyle(.secondary)
+                Text("Allowed").font(.system(size: 12, weight: .medium, design: .rounded)).foregroundStyle(.secondary)
             } else {
                 HStack(spacing: 6) {
                     Button("Open System Settings", action: onOpenSettings)
@@ -390,9 +390,10 @@ struct UIPermissionRow: View {
                         if isRequesting {
                             ProgressView().controlSize(.small)
                         } else {
-                            Text("Grant")
+                            Text("Allow")
                         }
                     }
+                    .buttonStyle(GlowButtonStyle())
                     .disabled(isRequesting)
                 }
             }
@@ -408,7 +409,7 @@ struct UIStateIcon: View {
         Group {
             switch state {
             case .granted:
-                Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(.black.opacity(0.8), Look.lime)
             case .denied:
                 Image(systemName: "xmark.circle.fill").foregroundStyle(.red)
             case .notDetermined:

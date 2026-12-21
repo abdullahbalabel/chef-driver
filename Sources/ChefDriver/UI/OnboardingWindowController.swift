@@ -2,7 +2,8 @@ import AppKit
 import SwiftUI
 import ChefCore
 
-/// First-run window: the AI model (Claude Code or an API provider) plus the permissions Chef Driver needs, with live state.
+/// First-run window: Chef introduces himself and asks for one thing at a time: a brain (the AI model), eyes and hands
+/// (the two permissions), and, if the user likes, ears. What is there already is skipped.
 @MainActor
 final class OnboardingWindowController: NSObject, NSWindowDelegate {
     /// Called after the user presses Start or Continue anyway (the window is already closed).
@@ -13,13 +14,14 @@ final class OnboardingWindowController: NSObject, NSWindowDelegate {
     private let permissionMonitor: UIPermissionMonitor
     private let claudeStatus: UIClaudeStatusModel
 
+    /// `step`: opens on that page (tests).
     init(settings: AppSettings, claudeStatus: @escaping () async -> ClaudeStatus,
-         permissions: PermissionsProviding, hotKeyName: String) {
+         permissions: PermissionsProviding, hotKeyName: String, step: Int? = nil) {
         self.settings = settings
         permissionMonitor = UIPermissionMonitor(permissions: permissions)
         self.claudeStatus = UIClaudeStatusModel(fetch: claudeStatus)
         window = UIEditableWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 560, height: 640),
+            contentRect: NSRect(x: 0, y: 0, width: SetupView.size.width, height: SetupView.size.height),
             styleMask: [.titled, .closable, .fullSizeContentView],
             backing: .buffered,
             defer: true)
@@ -31,37 +33,18 @@ final class OnboardingWindowController: NSObject, NSWindowDelegate {
         window.isReleasedWhenClosed = false
         window.isMovableByWindowBackground = true
         window.delegate = self
-        let host = NSHostingView(rootView: OnboardingView(
+        window.appearance = NSAppearance(named: .darkAqua)
+        for button in [NSWindow.ButtonType.miniaturizeButton, .zoomButton] { window.standardWindowButton(button)?.isHidden = true }
+        let host = NSHostingView(rootView: SetupView(
             settings: settings,
             keys: APIKeyStore.shared,
             permissions: permissionMonitor,
             claude: self.claudeStatus,
             hotKeyName: hotKeyName,
             onFinish: { [weak self] in self?.finish() },
-            onHeightChange: { [weak self] height in self?.fitHeight(height) }))
-        // The window follows the content's height (step 1 grows with an API provider's rows) instead.
+            step: step.flatMap(SetupStep.init(rawValue:)) ?? .hello))
         host.sizingOptions = []
         window.contentView = host
-    }
-
-    /// Resizes the window to the content's ideal height, keeping its top edge (within the screen).
-    private func fitHeight(_ height: CGFloat) {
-        let target = ceil(height)
-        guard target > 0, abs(window.frame.height - target) > 0.5 else { return }
-        DispatchQueue.main.async { [weak self] in
-            MainActor.assumeIsolated {
-                guard let self else { return }
-                var frame = self.window.frame
-                let maxHeight = (self.window.screen ?? NSScreen.main)?.visibleFrame.height ?? target
-                let newHeight = min(target, maxHeight)
-                frame.origin.y += frame.height - newHeight
-                frame.size.height = newHeight
-                if let visible = (self.window.screen ?? NSScreen.main)?.visibleFrame, frame.minY < visible.minY {
-                    frame.origin.y = visible.minY
-                }
-                self.window.setFrame(frame, display: true, animate: false)
-            }
-        }
     }
 
     func show() {
@@ -99,270 +82,455 @@ final class OnboardingWindowController: NSObject, NSWindowDelegate {
     }
 }
 
+// MARK: - Steps
+
+enum SetupStep: Int, CaseIterable {
+    case hello, brain, eyes, hands, voice, ready
+
+    var title: String {
+        switch self {
+        case .hello: return "Hi, I'm Chef."
+        case .brain: return "Pick my brain."
+        case .eyes: return "Let me see."
+        case .hands: return "Lend me a hand."
+        case .voice: return "Rather talk?"
+        case .ready: return "We're ready."
+        }
+    }
+
+    var text: String {
+        switch self {
+        case .hello: return "Tell me what you want done on your Mac. I click, type and point things out while you watch, and I ask before anything risky."
+        case .brain: return "The AI model that reads your screen and decides the next step. You can change it whenever you like."
+        case .eyes: return "Screen Recording lets me look at the screen when the text on it isn't enough. Pictures go only to the AI model you picked."
+        case .hands: return "Accessibility lets me read buttons and fields, click and type for you. Password fields are always left out."
+        case .voice: return "Hold a conversation instead of typing. Your speech is turned into text on this Mac. You can skip this."
+        case .ready: return "Press the shortcut anywhere and tell me what you need. Press Esc twice to stop me at any moment."
+        }
+    }
+
+    var mood: ChefMood {
+        switch self {
+        case .hello: return .happy
+        case .brain: return .thinking
+        case .eyes: return .asking
+        case .hands: return .focused
+        case .voice: return .talking
+        case .ready: return .proud
+        }
+    }
+
+    var permissions: [PermissionKind] {
+        switch self {
+        case .eyes: return [.screenRecording]
+        case .hands: return [.accessibility]
+        case .voice: return [.microphone, .speechRecognition]
+        default: return []
+        }
+    }
+}
+
 // MARK: - View
 
-private struct OnboardingView: View {
+private struct SetupView: View {
+    static let size = CGSize(width: 960, height: 620)
+
     @ObservedObject var settings: AppSettings
     @ObservedObject var keys: APIKeyStore
     @ObservedObject var permissions: UIPermissionMonitor
     @ObservedObject var claude: UIClaudeStatusModel
     let hotKeyName: String
     let onFinish: () -> Void
-    let onHeightChange: (CGFloat) -> Void
-    @StateObject private var providerState = UIProviderSetupState()
+    @State var step: SetupStep
+    @State private var isForward = true
+    /// Something was just allowed: Chef is happy about it for a moment, then the next page comes.
+    @State private var celebrates = false
+    @StateObject private var provider = UIProviderSetupState()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            header
-                .padding(.top, 36)
-                .padding(.bottom, 24)
-            VStack(alignment: .leading, spacing: 0) {
-                OnboardingStep(number: 1, title: "AI model: " + (settings.apiPreset?.title ?? "Claude Code"),
-                               state: aiState, isBusy: !usesAPI && claude.isChecking) {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Picker("AI model", selection: Binding(get: { settings.providerID },
-                                                              set: { settings.selectProvider($0) })) {
-                            Text("Claude Code (subscription)").tag(AppSettings.claudeProviderID)
-                            Divider()
-                            ForEach(ModelPreset.all) { Text($0.title).tag($0.id) }
-                        }
-                        .labelsHidden()
-                        .frame(maxWidth: 300, alignment: .leading)
-                        if let preset = settings.apiPreset {
-                            VStack(alignment: .leading, spacing: 8) {
-                                UIProviderSetup(preset: preset, settings: settings, keys: keys,
-                                                state: providerState, compact: true)
-                                Text(settings.privacyNote(for: preset))
-                                    .font(.system(size: 11))
-                                    .foregroundStyle(.tertiary)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                        } else {
-                            claudeDetail
-                        }
-                    }
+        ZStack {
+            Aurora(phase: Double(step.rawValue) / 5).animation(.easeInOut(duration: 1.4), value: step)
+            HStack(spacing: 0) {
+                stage.frame(width: 400)
+                VStack(alignment: .leading, spacing: 0) {
+                    Spacer(minLength: 0)
+                    page
+                        .id(step)
+                        .transition(reduceMotion ? .opacity : .asymmetric(
+                            insertion: .modifier(active: Slide(x: isForward ? 70 : -70), identity: Slide(x: 0)),
+                            removal: .modifier(active: Slide(x: isForward ? -70 : 70), identity: Slide(x: 0))))
+                    Spacer(minLength: 0)
+                    footer
                 }
-                Divider().padding(.leading, 40)
-                permissionStep(number: 2, kinds: [.screenRecording], title: "Screen Recording") {
-                    Text("Lets Chef Driver see your screen. macOS may ask you to reopen Chef Driver after granting it.")
-                }
-                Divider().padding(.leading, 40)
-                permissionStep(number: 3, kinds: [.accessibility], title: "Accessibility") {
-                    Text(PermissionKind.accessibility.purpose)
-                }
-                Divider().padding(.leading, 40)
-                permissionStep(number: 4, kinds: [.microphone, .speechRecognition],
-                               title: "Microphone & Speech Recognition", optional: true) {
-                    Text("Talk to Chef Driver instead of typing. Speech is recognized on your Mac.")
-                }
+                .padding(.trailing, 54)
+                .padding(.top, 48)
+                .padding(.bottom, 32)
             }
-            .padding(.horizontal, 4)
-            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.primary.opacity(0.04)))
-            Spacer(minLength: 20)
-            footer
+            if step == .ready, !reduceMotion { Confetti() }
         }
-        .padding(.horizontal, 28)
-        .padding(.bottom, 24)
-        .background(Color.uiAccent.opacity(0.10))
-        .frame(width: 560)
-        .frame(minHeight: 620)
-        .fixedSize(horizontal: false, vertical: true)
-        .background(GeometryReader { proxy in
-            Color.clear.preference(key: OnboardingHeightKey.self, value: proxy.size.height)
-        })
-        .onPreferenceChange(OnboardingHeightKey.self) { onHeightChange($0) }
-        .frame(maxHeight: .infinity, alignment: .top)
-        .onAppear(perform: resetProviderState)
-        .onChange(of: settings.providerID) { _, _ in resetProviderState() }
-    }
-
-    private func resetProviderState() {
-        if let preset = settings.apiPreset, providerState.presetID != preset.id {
-            providerState.reset(for: preset, settings: settings)
+        .frame(width: Self.size.width, height: Self.size.height)
+        .preferredColorScheme(.dark)
+        .tint(Look.mint)
+        .onAppear(perform: resetProvider)
+        .onChange(of: settings.providerID) { _, _ in resetProvider() }
+        .onChange(of: isDone(step)) { was, now in
+            guard !was, now, !step.permissions.isEmpty else { return }
+            celebrate()
         }
     }
 
-    private var header: some View {
-        HStack(spacing: 16) {
-            SettingsFace(size: 84)
-                .shadow(color: .black.opacity(0.35), radius: 0, x: 3, y: 5)
-                .phaseAnimator([0.0, 1.0]) { face, phase in
-                    face.offset(y: -phase * 5).rotationEffect(.degrees(phase * 4 - 2))
-                } animation: { _ in .easeInOut(duration: 1.0) }
+    // MARK: Chef
+
+    private var mood: ChefMood { celebrates ? .proud : isDone(step) && step == .brain ? .happy : step.mood }
+
+    /// He floats over a pool of light and watches the pointer.
+    private var stage: some View {
+        ZStack {
+            Ellipse()
+                .fill(RadialGradient(colors: [Look.lime.opacity(0.5), Look.lime.opacity(0)], center: .center, startRadius: 0, endRadius: 170))
+                .frame(width: 340, height: 96)
+                .offset(y: 158)
+                .blur(radius: 6)
+            Circle()
+                .fill(RadialGradient(colors: [Look.lime.opacity(celebrates ? 0.5 : 0.22), .clear], center: .center, startRadius: 10, endRadius: 220))
+                .frame(width: 440, height: 440)
+                .animation(.easeOut(duration: 0.4), value: celebrates)
+            ChefFigure(size: 215, still: false, mood: mood)
+                .phaseAnimator(reduceMotion ? [0.0] : [0.0, 1.0]) { figure, phase in
+                    figure.offset(y: 8 - phase * 16)
+                } animation: { _ in .easeInOut(duration: 1.9) }
+                .scaleEffect(celebrates ? 1.12 : 1)
+                .rotationEffect(.degrees(celebrates ? -6 : 0))
+                .animation(.spring(response: 0.35, dampingFraction: 0.38), value: celebrates)
                 .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Hi, I'm Chef Driver!")
-                    .font(.system(size: 27, weight: .black, design: .rounded))
-                    .foregroundStyle(.white)
-                Text("Let me use your Mac with you. Type or talk; I click, type and point things out while you watch.")
-                    .font(.system(size: 13.5, weight: .semibold, design: .rounded))
-                    .foregroundStyle(.white.opacity(0.9))
-                    .fixedSize(horizontal: false, vertical: true)
-            }
         }
-        .padding(20)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            ZStack {
-                RoundedRectangle(cornerRadius: 26, style: .continuous).fill(Color.black.opacity(0.45)).offset(y: 6)
-                RoundedRectangle(cornerRadius: 26, style: .continuous).fill(Color.uiAccent)
-                RoundedRectangle(cornerRadius: 26, style: .continuous).strokeBorder(Color.black.opacity(0.45), lineWidth: 3)
-            }
-        )
-        .padding(.bottom, 6)
+        .frame(maxHeight: .infinity)
+        .padding(.leading, 20)
+    }
+
+    // MARK: Pages
+
+    private var page: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(step.title)
+                .font(Look.title(step == .hello || step == .ready ? 58 : 48))
+                .tracking(-1.4)
+                .foregroundStyle(LinearGradient(colors: [.white, .white.opacity(0.78)], startPoint: .top, endPoint: .bottom))
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+            Text(step.text)
+                .font(.system(size: 16.5, weight: .regular, design: .rounded))
+                .foregroundStyle(.white.opacity(0.72))
+                .lineSpacing(4)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: 440, alignment: .leading)
+            extra.padding(.top, 14)
+        }
     }
 
     @ViewBuilder
-    private var claudeDetail: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if let status = claude.status, !status.isInstalled {
-                Text("Install Claude Code, then run claude in Terminal once to sign in:")
-                UICommandSnippet(command: "curl -fsSL https://claude.ai/install.sh | bash")
-            } else if claude.isReady, let status = claude.status {
-                Text(status.version.map { "Claude Code \($0) is ready." } ?? "Claude Code is ready.")
-            } else {
-                Text("Chef Driver uses the Claude Code you already use in Terminal, with your subscription. If claude works in Terminal, you're set. If not, run it once and sign in:")
-            }
+    private var extra: some View {
+        switch step {
+        case .hello:
             HStack(spacing: 10) {
-                if !claude.isReady {
-                    UICommandSnippet(command: "claude")
-                }
-                Button("Re-check") { claude.recheck() }
-                    .disabled(claude.isChecking)
+                chip("cursorarrow.click.2", "Clicks")
+                chip("keyboard", "Types")
+                chip("scribble.variable", "Points things out")
             }
-            if let detail = claude.status?.detail, !detail.isEmpty, !claude.isReady {
-                Text(detail).font(.system(size: 11)).foregroundStyle(.tertiary)
-                    .textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
+        case .brain: brain
+        case .eyes, .hands: PermissionScene(name: step == .eyes ? "Screen & System Audio Recording" : "Accessibility", isAllowed: isDone(step))
+        case .voice:
+            HStack(spacing: 20) {
+                Image(systemName: isDone(.voice) ? "checkmark" : "mic.fill")
+                    .font(.system(size: 22, weight: .semibold))
+                    .foregroundStyle(isDone(.voice) ? AnyShapeStyle(Look.lime) : AnyShapeStyle(.white))
+                    .contentTransition(.symbolEffect(.replace))
+                VoiceBars(bars: 34, height: 60)
+            }
+            .padding(.horizontal, 26)
+            .padding(.vertical, 18)
+            .glass(28)
+            .tilts()
+        case .ready:
+            VStack(alignment: .leading, spacing: 26) {
+                Keycaps(shortcut: hotKeyName)
+                VStack(alignment: .leading, spacing: 9) {
+                    Text("Try one of these").font(.system(size: 12.5, weight: .semibold, design: .rounded)).foregroundStyle(.white.opacity(0.5))
+                    idea("Where do I change my wallpaper? Show me")
+                    idea("As a team: compare the heights of two towers in a table")
+                }
             }
         }
     }
 
-    private func permissionStep<Detail: View>(number: Int, kinds: [PermissionKind], title: String,
-                                              optional: Bool = false,
-                                              @ViewBuilder detail: () -> Detail) -> some View {
-        let state = PermissionState.uiCombined(kinds.map(permissions.state))
-        let requesting = kinds.contains { permissions.requesting.contains($0) }
-        let detailView = detail()
-        return OnboardingStep(number: number, title: title, optional: optional, state: state, isBusy: requesting) {
-            VStack(alignment: .leading, spacing: 8) {
-                detailView
-                if state != .granted {
-                    HStack(spacing: 10) {
-                        Button("Grant") { permissions.requestInOrder(kinds) }
-                            .buttonStyle(ChunkyButtonStyle())
-                            .disabled(requesting)
-                        Button("Open System Settings") {
-                            let missing = kinds.first { permissions.state($0) != .granted } ?? kinds[0]
-                            permissions.openSystemSettings(missing)
-                        }
-                        .buttonStyle(.link)
-                    }
+    private func chip(_ symbol: String, _ text: String) -> some View {
+        Label(text, systemImage: symbol)
+            .font(.system(size: 13, weight: .medium, design: .rounded))
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .glass(16)
+    }
+
+    private func idea(_ text: String) -> some View {
+        Text("“\(text)”")
+            .font(.system(size: 13.5, weight: .medium, design: .rounded))
+            .padding(.horizontal, 15)
+            .padding(.vertical, 9)
+            .glass(15)
+    }
+
+    // MARK: The AI model
+
+    private var brain: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 14) {
+                card(isOn: settings.apiPreset == nil, symbol: "sparkles", title: "Claude Code", detail: claudeLine) {
+                    settings.selectProvider(AppSettings.claudeProviderID)
                 }
+                card(isOn: settings.apiPreset != nil, symbol: "key.horizontal.fill", title: settings.apiPreset?.title ?? "Another model",
+                     detail: settings.apiPreset == nil ? "Your own key, or a model on this Mac" : aiReady ? "Ready" : "Needs a few details") {
+                    if settings.apiPreset == nil, let first = ModelPreset.all.first { settings.selectProvider(first.id) }
+                }
+            }
+            if let preset = settings.apiPreset {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Picker("Provider", selection: Binding(get: { settings.providerID }, set: { settings.selectProvider($0) })) {
+                            ForEach(ModelPreset.all) { Text($0.title).tag($0.id) }
+                        }
+                        UIProviderSetup(preset: preset, settings: settings, keys: keys, state: provider, compact: true)
+                        Text(settings.privacyNote(for: preset))
+                            .font(.system(size: 11)).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(18)
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .frame(height: 190)
+                .glass(18)
+            } else if !claude.isReady, !claude.isChecking {
+                HStack(spacing: 12) {
+                    Text(claude.status?.isInstalled == false ? "Install it, then run claude once:" : "Run it once in Terminal and sign in:")
+                        .font(.system(size: 13, design: .rounded)).foregroundStyle(.white.opacity(0.7))
+                    UICommandSnippet(command: claude.status?.isInstalled == false ? "curl -fsSL https://claude.ai/install.sh | bash" : "claude")
+                    Button("Check again") { claude.recheck() }.buttonStyle(GlowButtonStyle(filled: false))
+                }
+                .fixedSize()
             }
         }
     }
+
+    private var claudeLine: String {
+        guard let status = claude.status else { return claude.isChecking ? "Looking for it…" : "Uses your subscription" }
+        if !status.isInstalled { return "Not installed yet" }
+        return status.loggedIn ? "Found, signed in and ready" : "Found, not signed in"
+    }
+
+    private func card(isOn: Bool, symbol: String, title: String, detail: String, action: @escaping () -> Void) -> some View {
+        Button { withAnimation(.spring(response: 0.4, dampingFraction: 0.75)) { action() } } label: {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    Image(systemName: symbol).font(.system(size: 19, weight: .semibold))
+                        .foregroundStyle(isOn ? AnyShapeStyle(Look.lime) : AnyShapeStyle(.white.opacity(0.6)))
+                    Spacer()
+                    Image(systemName: isOn ? "checkmark.circle.fill" : "circle")
+                        .font(.system(size: 17))
+                        .foregroundStyle(isOn ? AnyShapeStyle(Look.lime) : AnyShapeStyle(.white.opacity(0.25)))
+                        .contentTransition(.symbolEffect(.replace))
+                }
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title).font(.system(size: 16, weight: .semibold, design: .rounded)).lineLimit(1)
+                    Text(detail).font(.system(size: 12, design: .rounded)).foregroundStyle(.white.opacity(0.6)).lineLimit(1).minimumScaleFactor(0.8)
+                }
+            }
+            .padding(18)
+            .frame(width: 222, alignment: .leading)
+            .glass(20, glow: isOn ? Look.lime : nil)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .tilts(6)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+
+    // MARK: Moving on
 
     private var footer: some View {
-        HStack(alignment: .center, spacing: 12) {
-            Text("Press \(hotKeyName) anywhere to wake me up")
-                .font(.system(size: 12, weight: .semibold, design: .rounded))
-                .foregroundStyle(.secondary)
-            Spacer()
-            Button("Continue anyway", action: onFinish)
-                .buttonStyle(.borderless)
-            Button(action: onFinish) {
-                Text("Start").frame(minWidth: 64)
+        HStack(spacing: 14) {
+            HStack(spacing: 7) {
+                ForEach(SetupStep.allCases, id: \.self) { item in
+                    Button { go(to: item) } label: {
+                        Capsule()
+                            .fill(item == step ? AnyShapeStyle(LinearGradient(colors: [Look.lime, Look.mint], startPoint: .leading, endPoint: .trailing))
+                                  : AnyShapeStyle(.white.opacity(item.rawValue < step.rawValue ? 0.5 : 0.17)))
+                            .frame(width: item == step ? 34 : 9, height: 9)
+                            .padding(.vertical, 8)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Step \(item.rawValue + 1) of \(SetupStep.allCases.count): \(item.title)")
+                }
             }
-            .buttonStyle(ChunkyButtonStyle())
+            Spacer()
+            if let skip = skipTitle {
+                Button(skip) { next() }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 13.5, weight: .medium, design: .rounded))
+                    .foregroundStyle(.white.opacity(0.55))
+            }
+            Button(action: primary) {
+                HStack(spacing: 8) {
+                    if isBusy { ProgressView().controlSize(.small) }
+                    Text(primaryTitle).contentTransition(.opacity)
+                }
+            }
+            .buttonStyle(GlowButtonStyle(large: true))
             .keyboardShortcut(.defaultAction)
-            .disabled(!requiredReady)
+            .disabled(isBusy || (step == .brain && !aiReady))
+        }
+        .frame(height: 50)
+    }
+
+    private var isBusy: Bool { step.permissions.contains { permissions.requesting.contains($0) } || (step == .brain && settings.apiPreset == nil && claude.isChecking) }
+
+    private var primaryTitle: String {
+        switch step {
+        case .hello: return "Let's go"
+        case .brain: return "Continue"
+        case .eyes, .hands, .voice: return isDone(step) ? "Continue" : step.permissions.contains { permissions.state($0) == .denied } ? "Open System Settings" : "Allow"
+        case .ready: return "Start"
         }
     }
 
-    private var usesAPI: Bool { settings.apiPreset != nil }
-
-    /// Step 1: the selected AI is usable (Claude Code signed in, or the provider has its key, base URL and
-    /// model).
-    private var aiState: PermissionState {
-        if settings.apiPreset != nil { return aiReady ? .granted : .denied }
-        return claudeState
+    private var skipTitle: String? {
+        switch step {
+        case .brain where !aiReady, .eyes where !isDone(.eyes), .hands where !isDone(.hands): return "Later"
+        case .voice where !isDone(.voice): return "Skip"
+        default: return nil
+        }
     }
 
-    private var aiReady: Bool {
-        if settings.apiPreset != nil { return settings.apiSetupProblem(keys: keys) == nil }
-        return claude.isReady
+    private func primary() {
+        switch step {
+        case .hello, .brain: next()
+        case .eyes, .hands, .voice:
+            if isDone(step) {
+                next()
+            } else if let denied = step.permissions.first(where: { permissions.state($0) == .denied }) {
+                permissions.request(denied) // asks where macOS still allows it
+                permissions.openSystemSettings(denied)
+            } else {
+                permissions.requestInOrder(step.permissions)
+            }
+        case .ready: onFinish()
+        }
     }
 
-    private var claudeState: PermissionState {
-        guard let status = claude.status else { return .notDetermined }
-        return status.isInstalled && status.loggedIn ? .granted : .denied
+    /// The next page that still has something to do.
+    private func next() {
+        var target = step.rawValue + 1
+        while let item = SetupStep(rawValue: target), !item.permissions.isEmpty, isDone(item) { target += 1 }
+        go(to: SetupStep(rawValue: target) ?? .ready)
     }
 
-    /// The AI model ready plus every required permission granted.
-    private var requiredReady: Bool {
-        aiReady && PermissionKind.allCases.filter(\.isRequired).allSatisfy { permissions.state($0) == .granted }
+    private func go(to target: SetupStep) {
+        guard target != step else { return }
+        isForward = target.rawValue > step.rawValue
+        celebrates = false
+        withAnimation(.spring(response: 0.55, dampingFraction: 0.86)) { step = target }
+    }
+
+    private func celebrate() {
+        let from = step
+        celebrates = true
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(1.5))
+            celebrates = false
+            if step == from { next() }
+        }
+    }
+
+    private var aiReady: Bool { settings.apiPreset != nil ? settings.apiSetupProblem(keys: keys) == nil : claude.isReady }
+
+    private func isDone(_ step: SetupStep) -> Bool {
+        step == .brain ? aiReady : !step.permissions.isEmpty && step.permissions.allSatisfy { permissions.state($0) == .granted }
+    }
+
+    private func resetProvider() {
+        if let preset = settings.apiPreset, provider.presetID != preset.id { provider.reset(for: preset, settings: settings) }
     }
 }
 
-/// The onboarding content's ideal height, so the window can fit it.
-private struct OnboardingHeightKey: PreferenceKey {
-    static let defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+/// Pages slide in and sharpen, and blur away.
+private struct Slide: ViewModifier {
+    let x: CGFloat
+    func body(content: Content) -> some View {
+        content.offset(x: x).blur(radius: abs(x) / 9).opacity(x == 0 ? 1 : 0)
+    }
 }
 
-/// One numbered checklist row with a live status icon.
-private struct OnboardingStep<Detail: View>: View {
-    let number: Int
-    let title: String
-    var optional = false
-    let state: PermissionState
-    let isBusy: Bool
-    @ViewBuilder let detail: () -> Detail
+/// What to press in System Settings, acted out: the pointer comes and turns Chef Driver on, until it really is.
+private struct PermissionScene: View {
+    let name: String
+    let isAllowed: Bool
+    @State private var isOn = false
+    @State private var pointer = CGSize(width: 40, height: 74)
+    @State private var pressed = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            ZStack {
-                if isBusy {
-                    ProgressView().controlSize(.small)
-                } else if state == .granted {
-                    UIStateIcon(state: .granted)
-                } else {
-                    Text("\(number)")
-                        .font(.system(size: 13, weight: .black, design: .rounded).monospacedDigit())
-                        .foregroundStyle(.white)
-                        .frame(width: 24, height: 24)
-                        .background(Circle().fill(Color.uiAccent))
-                        .overlay(Circle().strokeBorder(Color.black.opacity(0.45), lineWidth: 2))
-                }
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                ForEach([Color.red, .yellow, .green], id: \.self) { Circle().fill($0.opacity(0.75)).frame(width: 9, height: 9) }
+                Text(name).font(.system(size: 12, weight: .semibold)).foregroundStyle(.white.opacity(0.65)).padding(.leading, 6)
             }
-            .frame(width: 22, height: 20)
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 6) {
-                    Text(title).font(.system(size: 14.5, weight: .heavy, design: .rounded))
-                    if optional {
-                        Text("Optional").font(.system(size: 11)).foregroundStyle(.secondary)
+            .padding(14)
+            Rectangle().fill(.white.opacity(0.08)).frame(height: 1)
+            row("Another app", dim: true) { Image(systemName: "app.fill").font(.system(size: 24)).foregroundStyle(.white.opacity(0.3)) } toggle: { GlowSwitch(isOn: false) }
+            Rectangle().fill(.white.opacity(0.06)).frame(height: 1).padding(.leading, 58)
+            row("Chef Driver", dim: false) { SettingsFace(size: 28) } toggle: {
+                GlowSwitch(isOn: isOn || isAllowed, pressed: pressed)
+                    .overlay {
+                        if !isAllowed {
+                            Image(systemName: "cursorarrow").font(.system(size: 21, weight: .medium))
+                                .foregroundStyle(.white).shadow(color: .black, radius: 2)
+                                .scaleEffect(pressed ? 0.82 : 1)
+                                .offset(pointer)
+                        }
                     }
-                }
-                detail()
-                    .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
             }
-            Spacer(minLength: 0)
+            .background(Look.lime.opacity(isAllowed ? 0.16 : 0.06))
+        }
+        .frame(width: 440)
+        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .glass(20, glow: isAllowed ? Look.lime : nil)
+        .tilts()
+        .task(id: isAllowed) {
+            guard !isAllowed, !reduceMotion else { return }
+            while !Task.isCancelled {
+                withAnimation(.easeInOut(duration: 0.85)) { pointer = CGSize(width: 14, height: 11) }
+                try? await Task.sleep(for: .seconds(1.05))
+                withAnimation(.easeOut(duration: 0.12)) { pressed = true }
+                try? await Task.sleep(for: .seconds(0.16))
+                withAnimation(.spring(response: 0.3, dampingFraction: 0.6)) { pressed = false; isOn = true }
+                try? await Task.sleep(for: .seconds(1.7))
+                withAnimation(.easeInOut(duration: 0.6)) { pointer = CGSize(width: 40, height: 74); isOn = false }
+                try? await Task.sleep(for: .seconds(1.1))
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(isAllowed ? "\(name) is on for Chef Driver" : "In System Settings, turn on Chef Driver under \(name)")
+    }
+
+    private func row(_ title: String, dim: Bool, @ViewBuilder icon: () -> some View, @ViewBuilder toggle: () -> some View) -> some View {
+        HStack(spacing: 14) {
+            icon().frame(width: 30, height: 30)
+            Text(title).font(.system(size: 14, weight: .medium)).foregroundStyle(.white.opacity(dim ? 0.35 : 1))
+            Spacer()
+            toggle().opacity(dim ? 0.4 : 1)
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 14)
-        .background(
-            ZStack {
-                RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Color.uiAccent.opacity(state == .granted ? 0.35 : 0.9)).offset(y: 4)
-                RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Color(nsColor: .controlBackgroundColor))
-                RoundedRectangle(cornerRadius: 20, style: .continuous)
-                    .strokeBorder(Color.uiAccent.opacity(state == .granted ? 0.45 : 1), lineWidth: 2.5)
-            }
-        )
-        .padding(.bottom, 8)
-        .animation(.spring(response: 0.4, dampingFraction: 0.6), value: state == .granted)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Step \(number): \(title), \(state == .granted ? "done" : "not done")")
+        .padding(.vertical, 11)
     }
 }
