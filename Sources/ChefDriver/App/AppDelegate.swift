@@ -989,8 +989,9 @@ final class AgentUIFanout: AgentUI {
 
     func agentSaid(_ text: String) {
         onReply?(text)
-        panel.agentSaid(text)
-        overlay?.showAgentSpeech(text)
+        // With speech bubbles on, the reply is shown in the bubble on the agent's picture, not in the bar.
+        panel.agentSaid(text, inBubble: AgentOptions.speechBubbles && overlay != nil)
+        overlay?.showAgentReply(text)
         // Don't talk over the microphone: the recognizer would transcribe our own voice.
         if !speech.isListening { speaker.speak(text) }
     }

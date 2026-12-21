@@ -246,6 +246,8 @@ final class CommandPanelModel: ObservableObject {
         let text: String
         /// A follow-up instruction sent while the task was running.
         var isSteer = false
+        /// Shown in the agent's speech bubble on screen, so the bar's reply sheet leaves it out.
+        var inBubble = false
     }
 
     @Published var input = "" { didSet { refreshSurface() } }
@@ -330,10 +332,10 @@ final class CommandPanelModel: ObservableObject {
         self.modelID = modelID
     }
 
-    func append(_ role: Message.Role, _ text: String, isSteer: Bool = false) {
+    func append(_ role: Message.Role, _ text: String, isSteer: Bool = false, inBubble: Bool = false) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
-        messages.append(Message(role: role, text: trimmed, isSteer: isSteer))
+        messages.append(Message(role: role, text: trimmed, isSteer: isSteer, inBubble: inBubble))
         if messages.count > Self.messageLimit {
             messages.removeFirst(messages.count - Self.messageLimit)
         }
@@ -371,7 +373,7 @@ final class CommandPanelModel: ObservableObject {
     }
 
     /// The newest reply of the current task.
-    var latestReply: Message? { messages.last(where: { $0.role == .agent }) }
+    var latestReply: Message? { messages.last(where: { $0.role == .agent && !$0.inBubble }) }
 
     /// The newest message when it is an error (the Error surface shows it).
     var newestError: Message? { messages.last.flatMap { $0.role == .error ? $0 : nil } }

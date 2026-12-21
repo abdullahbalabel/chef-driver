@@ -108,10 +108,13 @@ protocol OverlayPresenting: AnyObject {
     func setWorking(_ working: Bool)
     /// A speech capsule under the agent's cursor with what the agent says (while working, or in reply to the user).
     func showAgentSpeech(_ text: String)
+    /// The agent's reply to the user: a bigger bubble that stays long enough to read, instead of the command bar.
+    func showAgentReply(_ text: String)
 }
 
 extension OverlayPresenting {
     func showAgentSpeech(_ text: String) {}
+    func showAgentReply(_ text: String) { showAgentSpeech(text) }
 }
 
 // MARK: - Command panel

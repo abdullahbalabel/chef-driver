@@ -297,7 +297,7 @@ private final class TaskRunnerUI: AgentUI {
     func agentActivity(_ text: String?) {}
     func agentSaid(_ text: String) {
         print("          say: \(text)")
-        overlay?.showAgentSpeech(text)
+        overlay?.showAgentReply(text)
     }
     func agentError(_ text: String) { print("          error: \(text)") }
     func agentConfirm(_ question: String) async -> Bool {

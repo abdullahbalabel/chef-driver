@@ -477,10 +477,20 @@ final class OverlayController: OverlayPresenting {
 
     /// Shows `text` in a capsule under the agent's cursor (it moves with the cursor) and keeps the cursor on
     /// screen while it can be read.
-    func showAgentSpeech(_ text: String) {
+    func showAgentSpeech(_ text: String) { presentSpeech(text, isReply: false) }
+
+    /// The final reply: a taller bubble on the agent's picture that stays until it can be read, and the agent waits
+    /// for it before it flies back into the bar.
+    func showAgentReply(_ text: String) { presentSpeech(text, isReply: true) }
+
+    /// Until when a speech bubble is meant to stay; the agent does not leave before that.
+    private var speechUntil = Date.distantPast
+
+    private func presentSpeech(_ text: String, isReply: Bool) {
         let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard AgentOptions.speechBubbles, !clean.isEmpty, let first = overlays.first else { return }
-        let duration = min(14, max(5, 3 + Double(clean.count) / 14))
+        let duration = isReply ? min(26, max(8, 4 + Double(clean.count) / 11)) : min(14, max(5, 3 + Double(clean.count) / 14))
+        speechUntil = Date().addingTimeInterval(duration)
         // The cursor must be on screen for the capsule to be seen.
         if !cursorShown {
             let frame = first.quartzFrame
@@ -491,7 +501,7 @@ final class OverlayController: OverlayPresenting {
             for overlay in overlays {
                 let badge = overlay.cursor
                 badge.sublayers?.filter { $0.name == "speech" }.forEach { $0.removeFromSuperlayer() }
-                let capsule = Self.buildSpeechCapsule(clean, scale: overlay.scale, nearRight: badge.position.x > overlay.quartzFrame.maxX - 360,
+                let capsule = Self.buildSpeechCapsule(clean, scale: overlay.scale, isReply: isReply, nearRight: badge.position.x > overlay.quartzFrame.maxX - 360,
                                                       nearBottom: badge.position.y > overlay.quartzFrame.maxY - 220)
                 badge.addSublayer(capsule)
                 OverlayDrawing.fadeIn(capsule, duration: 0.18, delay: 0, now: CACurrentMediaTime())
@@ -519,7 +529,7 @@ final class OverlayController: OverlayPresenting {
 
     /// A playful comic speech bubble: a tinted, thick-bordered rounded shape with a tail pointing up at the agent,
     /// a hard drop shadow, a rounded heavy font, a tilt, a springy pop-in and a gentle wobble.
-    private static func buildSpeechCapsule(_ text: String, scale: CGFloat, nearRight: Bool, nearBottom: Bool) -> CALayer {
+    private static func buildSpeechCapsule(_ text: String, scale: CGFloat, isReply: Bool = false, nearRight: Bool, nearBottom: Bool) -> CALayer {
         let accent = AgentIdentity.accent
         // The bubble is the agent colour itself; the border has the same colour, so the tail and the body read as one shape.
         let tint = accent
@@ -530,14 +540,15 @@ final class OverlayController: OverlayPresenting {
         let textColor: NSColor = luminance > 0.55 ? NSColor(srgbRed: 0.05, green: 0.06, blue: 0.12, alpha: 1) : .white
         var font = NSFont.systemFont(ofSize: 15.5, weight: .heavy)
         if let rounded = font.fontDescriptor.withDesign(.rounded), let f = NSFont(descriptor: rounded, size: 15.5) { font = f }
-        let maxWidth: CGFloat = 310
+        let maxWidth: CGFloat = isReply ? 380 : 310
+        let maxLines: CGFloat = isReply ? 11 : 5
         let padX: CGFloat = 17, padY: CGFloat = 11, tail: CGFloat = 15
         let lineHeight = ceil(font.ascender - font.descender + font.leading)
-        let bounds = (text as NSString).boundingRect(with: CGSize(width: maxWidth - padX * 2, height: lineHeight * 5),
+        let bounds = (text as NSString).boundingRect(with: CGSize(width: maxWidth - padX * 2, height: lineHeight * maxLines),
                                                       options: [.usesLineFragmentOrigin, .usesFontLeading],
                                                       attributes: [.font: font])
         let textWidth = min(maxWidth - padX * 2, ceil(bounds.width) + 10)
-        let textHeight = min(lineHeight * 5, ceil(bounds.height) + 6)
+        let textHeight = min(lineHeight * maxLines, ceil(bounds.height) + 6)
         let body = CGSize(width: max(70, textWidth + padX * 2 + 8), height: textHeight + padY * 2)
         let total = CGSize(width: body.width + 5, height: body.height + tail + 5) // room for the hard shadow
 
@@ -626,6 +637,15 @@ final class OverlayController: OverlayPresenting {
     func hideAgentCursor() {
         cursorHideTask?.cancel()
         cursorHideTask = nil
+        let wait = speechUntil.timeIntervalSinceNow
+        if cursorShown, wait > 0.2 {
+            cursorHideTask = Task { @MainActor [weak self] in
+                do { try await Task.sleep(for: .seconds(wait)) } catch { return }
+                self?.speechUntil = .distantPast
+                self?.hideAgentCursor()
+            }
+            return
+        }
         if cursorShown, !reduceMotion, flyIntoBar() { return }
         setCursorFloat(false)
         cursorShown = false

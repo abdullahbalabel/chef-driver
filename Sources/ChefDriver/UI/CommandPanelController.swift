@@ -522,10 +522,12 @@ final class CommandPanelController: PanelPresenting {
         if model.activity != pendingActivity { model.activity = pendingActivity }
     }
 
-    func agentSaid(_ text: String) {
-        model.append(.agent, text)
+    func agentSaid(_ text: String) { agentSaid(text, inBubble: false) }
+
+    func agentSaid(_ text: String, inBubble: Bool) {
+        model.append(.agent, text, inBubble: inBubble)
         // A reply that arrives after the task ended: show it if minimized.
-        if !model.phase.isBusy, model.outcome != nil, !isVisible {
+        if !inBubble, !model.phase.isBusy, model.outcome != nil, !isVisible {
             model.autoShown = true
             show()
             startCollapseTimer()
