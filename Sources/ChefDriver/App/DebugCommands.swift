@@ -191,8 +191,6 @@ enum TaskRunner {
         let ui = TaskRunnerUI()
         ui.overlay = overlay
         ui.team = team
-        // They agree on screen while the model is already thinking about the first step.
-        if let team { Task { await team.agree() } }
         let proxy = PrintingExecutorProxy(inner: executor)
         let agent = AgentController(session: session, perception: perception, executor: proxy, ui: ui,
                                     settings: { frozen })

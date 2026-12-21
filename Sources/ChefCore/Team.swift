@@ -128,7 +128,7 @@ public struct TeamScript: Codable, Equatable, Sendable {
         self.screen = screen
         var at = 0.35
         func turn(_ speaker: Int, _ text: String) -> Turn {
-            let length = min(2.3, max(1.15, 0.65 + Double(text.count) / 38))
+            let length = min(1.9, max(1, 0.5 + Double(text.count) / 46))
             defer { at += length }
             return Turn(speaker: speaker, start: at, length: length, text: text)
         }

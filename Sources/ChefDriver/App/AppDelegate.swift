@@ -105,6 +105,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let link = TeamLink(folder: folder, name: AgentIdentity.name) else { exit(2) }
             link.overlay = overlay
             TeamLink.shared = link
+            overlay.setWorking(true)
+            Task { await link.agree() } // on screen, while the model already thinks about the first step
         }
         executor = ActionExecutor(resolver: perception, overlay: overlay, settings: settings)
 
