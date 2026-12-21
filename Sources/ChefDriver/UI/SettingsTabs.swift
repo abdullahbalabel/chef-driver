@@ -110,7 +110,7 @@ struct SettingsAgentsTab: View {
         } header: {
             Text("Working together")
         } footer: {
-            Text("These two take effect for the next task.").font(.system(size: 11)).foregroundStyle(.secondary)
+            Text("These take effect for the next task.").font(.system(size: 11)).foregroundStyle(.secondary)
         }
         Section("How agents look") {
             SettingsToggleRow(
