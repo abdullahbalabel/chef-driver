@@ -327,6 +327,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // (or as soon as the background lookup finds the binary). This sends nothing to the model
         // and uses no tokens.
         agent.prewarm()
+        if let text = DebugOptions.value(after: "--submit", in: arguments) { submitToAgent(text, source: .typed) } // the whole app, as if it was typed in the bar
     }
 
     func applicationWillTerminate(_ notification: Notification) {
