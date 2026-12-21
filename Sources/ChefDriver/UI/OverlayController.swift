@@ -469,6 +469,90 @@ final class OverlayController: OverlayPresenting {
         return ring
     }
 
+    // MARK: - Agent speech capsule
+
+    private var speechHideTask: Task<Void, Never>?
+
+    /// Shows `text` in a capsule under the agent's cursor (it moves with the cursor) and keeps the cursor on
+    /// screen while it can be read.
+    func showAgentSpeech(_ text: String) {
+        let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty, let first = overlays.first else { return }
+        let duration = min(14, max(5, 3 + Double(clean.count) / 14))
+        // The cursor must be on screen for the capsule to be seen.
+        if !cursorShown {
+            let frame = first.quartzFrame
+            moveAgentCursor(to: CGPoint(x: frame.midX, y: frame.midY), duration: 0)
+        }
+        scheduleCursorAutoHide(after: duration + 0.5)
+        withoutImplicitAnimations {
+            for overlay in overlays {
+                let badge = overlay.cursor
+                badge.sublayers?.filter { $0.name == "speech" }.forEach { $0.removeFromSuperlayer() }
+                let capsule = Self.buildSpeechCapsule(clean, scale: overlay.scale, nearRight: badge.position.x > overlay.quartzFrame.maxX - 360,
+                                                      nearBottom: badge.position.y > overlay.quartzFrame.maxY - 220)
+                badge.addSublayer(capsule)
+                OverlayDrawing.fadeIn(capsule, duration: 0.18, delay: 0, now: CACurrentMediaTime())
+            }
+        }
+        speechHideTask?.cancel()
+        speechHideTask = Task { @MainActor [weak self] in
+            do { try await Task.sleep(for: .seconds(duration)) } catch { return }
+            guard let self else { return }
+            withoutImplicitAnimations {
+                for overlay in self.overlays {
+                    overlay.cursor.sublayers?.filter { $0.name == "speech" }.forEach { layer in
+                        let fade = CABasicAnimation(keyPath: "opacity")
+                        fade.fromValue = 1
+                        fade.toValue = 0
+                        fade.duration = 0.3
+                        layer.opacity = 0
+                        layer.add(fade, forKey: "fade")
+                        layer.removeFromSuperlayer()
+                    }
+                }
+            }
+        }
+    }
+
+    private static func buildSpeechCapsule(_ text: String, scale: CGFloat, nearRight: Bool, nearBottom: Bool) -> CALayer {
+        let accent = AgentIdentity.accent
+        let font = NSFont.systemFont(ofSize: 14, weight: .medium)
+        let maxWidth: CGFloat = 300
+        let padX: CGFloat = 14, padY: CGFloat = 9
+        let lineHeight = ceil(font.ascender - font.descender + font.leading)
+        let bounds = (text as NSString).boundingRect(with: CGSize(width: maxWidth - padX * 2, height: lineHeight * 5),
+                                                      options: [.usesLineFragmentOrigin, .usesFontLeading],
+                                                      attributes: [.font: font])
+        let textWidth = min(maxWidth - padX * 2, ceil(bounds.width))
+        let textHeight = min(lineHeight * 5, ceil(bounds.height))
+        let size = CGSize(width: textWidth + padX * 2, height: textHeight + padY * 2)
+        let capsule = CALayer()
+        capsule.name = "speech"
+        // The badge's icon is 68 pt at (6, 6) with the name pill under it (about 27 pt): the capsule goes below that.
+        let x: CGFloat = nearRight ? 80 - size.width : 6
+        let y: CGFloat = nearBottom ? -size.height - 10 : 112
+        capsule.frame = CGRect(x: x, y: y, width: size.width, height: size.height)
+        capsule.backgroundColor = NSColor(srgbRed: 0.98, green: 0.99, blue: 1, alpha: 0.97).cgColor
+        capsule.cornerRadius = min(18, size.height / 2)
+        capsule.borderColor = accent.cgColor
+        capsule.borderWidth = 2.2
+        capsule.shadowColor = NSColor.black.cgColor
+        capsule.shadowOpacity = 0.3
+        capsule.shadowRadius = 6
+        capsule.shadowOffset = CGSize(width: 0, height: 2)
+        let label = CATextLayer()
+        label.string = NSAttributedString(string: text, attributes: [
+            .font: font, .foregroundColor: NSColor(srgbRed: 0.05, green: 0.12, blue: 0.22, alpha: 1)])
+        label.isWrapped = true
+        label.truncationMode = .end
+        label.alignmentMode = .left
+        label.contentsScale = scale
+        label.frame = CGRect(x: padX, y: padY, width: textWidth, height: textHeight)
+        capsule.addSublayer(label)
+        return capsule
+    }
+
     func hideAgentCursor() {
         cursorHideTask?.cancel()
         cursorHideTask = nil

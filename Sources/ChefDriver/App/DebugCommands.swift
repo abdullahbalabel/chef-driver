@@ -166,6 +166,7 @@ enum TaskRunner {
         }
 
         let ui = TaskRunnerUI()
+        ui.overlay = overlay
         let proxy = PrintingExecutorProxy(inner: executor)
         let agent = AgentController(session: session, perception: perception, executor: proxy, ui: ui,
                                     settings: { frozen })
@@ -290,10 +291,14 @@ private final class PrintingExecutorProxy: ActionExecuting, ActionExecutorDelega
 @MainActor
 private final class TaskRunnerUI: AgentUI {
     private(set) var declined = 0
+    var overlay: OverlayPresenting?
 
     func agentPhaseChanged(_ phase: AgentPhase) {}
     func agentActivity(_ text: String?) {}
-    func agentSaid(_ text: String) { print("          say: \(text)") }
+    func agentSaid(_ text: String) {
+        print("          say: \(text)")
+        overlay?.showAgentSpeech(text)
+    }
     func agentError(_ text: String) { print("          error: \(text)") }
     func agentConfirm(_ question: String) async -> Bool {
         // Opt-in for supervised tests only (owner request, 18 Dec 2026): GLIDE_AUTO_APPROVE=1 approves.

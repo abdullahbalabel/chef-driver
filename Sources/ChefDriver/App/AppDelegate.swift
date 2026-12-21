@@ -106,6 +106,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             return
         }
+        if let demo = DebugOptions.value(after: "--demo-speech", in: arguments) {
+            // Shows the agent cursor with a speech capsule for a few seconds (no model needed).
+            overlay.setWorking(true)
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 400_000_000)
+                overlay.moveAgentCursor(to: CGPoint(x: 500, y: 300), duration: 0)
+                overlay.showAgentSpeech(demo)
+                try? await Task.sleep(nanoseconds: 9_000_000_000)
+                exit(0)
+            }
+            return
+        }
         if arguments.contains("--run-task") {
             perception.start()
             Task { [settings, perception, executor, permissions] in
@@ -122,6 +134,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         speaker = ReplySpeaker(settings: settings)
         speech = SpeechListener(settings: settings, voiceModel: VoiceModelStore.shared)
         uiFanout = AgentUIFanout(panel: panel, speaker: speaker, speech: speech)
+        uiFanout.overlay = overlay
 
         let settings = self.settings
         // Runs on the main actor at launch and on every hotkey press, so it must never block.
@@ -889,8 +902,11 @@ final class AgentUIFanout: AgentUI {
     func agentPhaseChanged(_ phase: AgentPhase) { panel.agentPhaseChanged(phase) }
     func agentActivity(_ text: String?) { panel.agentActivity(text) }
 
+    var overlay: OverlayPresenting?
+
     func agentSaid(_ text: String) {
         panel.agentSaid(text)
+        overlay?.showAgentSpeech(text)
         // Don't talk over the microphone: the recognizer would transcribe our own voice.
         if !speech.isListening { speaker.speak(text) }
     }

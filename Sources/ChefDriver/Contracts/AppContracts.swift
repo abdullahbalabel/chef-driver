@@ -106,6 +106,12 @@ protocol OverlayPresenting: AnyObject {
     func hideAgentCursor()
     /// A subtle screen-edge glow while the agent is working.
     func setWorking(_ working: Bool)
+    /// A speech capsule under the agent's cursor with what the agent says (while working, or in reply to the user).
+    func showAgentSpeech(_ text: String)
+}
+
+extension OverlayPresenting {
+    func showAgentSpeech(_ text: String) {}
 }
 
 // MARK: - Command panel

@@ -436,3 +436,7 @@ Chef Driver is a private fork of [Glide](https://github.com/kendrekaran/glide) (
 When several agents work at the same time, each takes its own vertical band of the main display (the same band as its part of the screen glow). Pin each agent to its app with `--app "<App>"`: the app's window is moved into the band, and clicks, moves, drags and scrolls outside the band are refused with a message telling the agent where its part is. A single agent has the whole screen. The band is kept until the task ends. `CHEF_NO_REGION=1` turns the division off, `CHEF_NO_TILE=1` keeps the refusal but does not move windows.
 
 Screen capture calls (`SCShareableContent`, `SCStream.startCapture`, `SCScreenshotManager`) are given a time limit (3 agents sharing the capture daemon could make a call never return), and a timeout is logged as `[capture] ... timed out`.
+
+## Speech capsule
+
+What an agent says (progress notes while it works, or its reply to the user) shows in a capsule under its cursor, in the agent's colour. It moves with the cursor, fades after a few seconds (longer for longer text) and keeps the cursor on screen while it can be read. `ChefDriver --demo-speech "text" [--agent-name N]` shows one for 9 seconds without a model.
