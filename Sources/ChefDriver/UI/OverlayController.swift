@@ -702,65 +702,35 @@ final class OverlayController: OverlayPresenting {
     /// The agent pops out of the command bar (which gulps as it lets go), drops a little, then swoops to where it
     /// works, stretching on the way and settling with a small bounce. Returns false when it should just fade in.
     private func emergeFromBar(_ badge: CALayer, to point: CGPoint, in overlay: OverlayScreenLayers) -> Bool {
+        // The agent pops into view right where it works, like a bubble: it grows past full size, then settles.
         guard AgentOptions.flyToBar, !reduceMotion else { return false }
-        let frame = overlay.quartzFrame
-        let bar = BarBeacon.publishedQuartzFrame()
-            ?? CGRect(x: frame.midX - 110, y: frame.minY, width: 220, height: 36)
-        let startScale: CGFloat = 0.3
-        let from = CGPoint(x: bar.midX - 40 * startScale, y: bar.midY - 40 * startScale)
-        let total = Self.barFlightDuration * 0.95
-        let dx = point.x - from.x, dy = point.y - from.y
-        let distance = max(1, hypot(dx, dy))
-        let drop = CGPoint(x: from.x, y: from.y + 30)
-        let bulge = min(110, 40 + distance * 0.12) * (dx >= 0 ? -1 : 1)
-        let swoosh = CGPoint(x: drop.x + (point.x - drop.x) * 0.6 - dy / distance * bulge,
-                             y: drop.y + (point.y - drop.y) * 0.6 + dx / distance * bulge)
-
-        let move = CAKeyframeAnimation(keyPath: "position")
-        move.values = [from, drop, swoosh, point].map { NSValue(point: $0) }
-        move.keyTimes = [0, 0.16, 0.62, 1]
-        move.calculationMode = .cubic
-        let sx = CAKeyframeAnimation(keyPath: "transform.scale.x")
-        sx.values = [startScale, 0.62, 1.2, 0.92, 1]
-        sx.keyTimes = [0, 0.16, 0.55, 0.8, 1]
-        let sy = CAKeyframeAnimation(keyPath: "transform.scale.y")
-        sy.values = [startScale, 0.5, 0.88, 1.1, 1]
-        sy.keyTimes = [0, 0.16, 0.55, 0.8, 1]
-        let tilt = CAKeyframeAnimation(keyPath: "transform.rotation.z")
-        tilt.values = [0, 0.3, -0.26, 0.1, 0]
-        tilt.keyTimes = [0, 0.16, 0.5, 0.78, 1]
+        let total: CFTimeInterval = 0.3
+        let grow = CAKeyframeAnimation(keyPath: "transform.scale")
+        grow.values = [0.05, 1.18, 0.94, 1]
+        grow.keyTimes = [0, 0.5, 0.78, 1]
+        grow.calculationMode = .cubic
         let fade = CAKeyframeAnimation(keyPath: "opacity")
         fade.values = [0, 1, 1]
-        fade.keyTimes = [0, 0.1, 1]
+        fade.keyTimes = [0, 0.3, 1]
         fade.calculationMode = .linear
-        for animation in [move, sx, sy, tilt, fade] {
+        for animation in [grow, fade] {
             animation.duration = total
             animation.fillMode = .backwards
-            if animation !== move, animation !== fade { animation.calculationMode = .cubic }
         }
-        badge.add(move, forKey: "emerge")
-        badge.add(sx, forKey: "emergeSX")
-        badge.add(sy, forKey: "emergeSY")
-        badge.add(tilt, forKey: "emergeTilt")
-        badge.add(fade, forKey: "emergeFade")
-        BarBeacon.postArrival(accent: AgentIdentity.accent, delay: 0)
+        badge.add(grow, forKey: "popIn")
+        badge.add(fade, forKey: "popInFade")
         return true
     }
 
-    /// How long the flight into the command bar takes.
     static let barFlightDuration: TimeInterval = 0.85 * (Double(ProcessInfo.processInfo.environment["CHEF_FLIGHT_SLOW"] ?? "") ?? 1)
 
     /// The agent leaves like a cartoon character: it crouches and tilts back, springs up in a swoosh over the
     /// screen, shrinks as it nears the command bar at the top, and is swallowed by it (the bar gulps in the
     /// agent's colour). Returns false when there is nothing to fly.
     private func flyIntoBar() -> Bool {
-        guard AgentOptions.flyToBar, cursorShown, let first = overlays.first else { return false }
-        let bar = BarBeacon.publishedQuartzFrame()
-            ?? CGRect(x: first.quartzFrame.midX - 110, y: first.quartzFrame.minY + 8, width: 220, height: 36)
-        let endScale: CGFloat = 0.3
-        // The icon hangs about (40, 40) down-right of the pointer tip; it lands in the middle of the bar.
-        let target = CGPoint(x: bar.midX - 40 * endScale, y: bar.midY - 40 * endScale)
-        let total = Self.barFlightDuration
+        // The agent leaves the way it came: it swells a little, then shrinks away in place.
+        guard AgentOptions.flyToBar, cursorShown, !overlays.isEmpty else { return false }
+        let total: CFTimeInterval = 0.22
         cursorShown = false
         transientCount += 1
         cursorHideTask?.cancel()
@@ -768,55 +738,24 @@ final class OverlayController: OverlayPresenting {
             for overlay in overlays {
                 let badge = overlay.cursor
                 badge.sublayers?.filter { $0.name == "speech" }.forEach { $0.removeFromSuperlayer() }
-                let from = badge.presentation()?.position ?? badge.position
                 badge.removeAllAnimations()
-                badge.position = target
                 badge.opacity = 0
-
-                // Crouch back away from the bar, then a high swoosh to it.
-                let dx = target.x - from.x, dy = target.y - from.y
-                let distance = max(1, hypot(dx, dy))
-                let ux = dx / distance, uy = dy / distance
-                let back = CGPoint(x: from.x - ux * 22, y: from.y - uy * 22 + 6)
-                // The swoosh bulges sideways (perpendicular to the flight) so it loops instead of going straight.
-                let bulge = min(130, 50 + distance * 0.16) * (dx >= 0 ? 1 : -1)
-                let swoosh = CGPoint(x: back.x + (target.x - back.x) * 0.62 - uy * bulge,
-                                     y: back.y + (target.y - back.y) * 0.62 + ux * bulge)
-
-                let move = CAKeyframeAnimation(keyPath: "position")
-                move.values = [from, back, swoosh, target].map { NSValue(point: $0) }
-                move.keyTimes = [0, 0.18, 0.62, 1]
-                move.calculationMode = .cubic
-                move.duration = total
-                move.fillMode = .both
-                badge.add(move, forKey: "fly")
-
-                // Squash before the jump, stretch while launching, then shrink into the bar.
-                let sx = CAKeyframeAnimation(keyPath: "transform.scale.x")
-                sx.values = [1, 1.22, 0.82, 0.7, endScale]
-                sx.keyTimes = [0, 0.16, 0.32, 0.7, 1]
-                let sy = CAKeyframeAnimation(keyPath: "transform.scale.y")
-                sy.values = [1, 0.74, 1.22, 0.7, endScale]
-                sy.keyTimes = [0, 0.16, 0.32, 0.7, 1]
-                let tilt = CAKeyframeAnimation(keyPath: "transform.rotation.z")
-                tilt.values = [0, -0.32, 0.34, -0.22, 0]
-                tilt.keyTimes = [0, 0.16, 0.45, 0.75, 1]
+                let shrink = CAKeyframeAnimation(keyPath: "transform.scale")
+                shrink.values = [1, 1.14, 0.05]
+                shrink.keyTimes = [0, 0.3, 1]
+                shrink.calculationMode = .cubic
                 let fade = CAKeyframeAnimation(keyPath: "opacity")
-                fade.values = [1, 1, 1, 0]
-                fade.keyTimes = [0, 0.7, 0.88, 1]
-                for animation in [sx, sy, tilt, fade] {
+                fade.values = [1, 1, 0]
+                fade.keyTimes = [0, 0.6, 1]
+                fade.calculationMode = .linear
+                for animation in [shrink, fade] {
                     animation.duration = total
-                    animation.calculationMode = .cubic
                     animation.fillMode = .both
                 }
-                fade.calculationMode = .linear
-                badge.add(sx, forKey: "flySX")
-                badge.add(sy, forKey: "flySY")
-                badge.add(tilt, forKey: "flyTilt")
-                badge.add(fade, forKey: "flyFade")
+                badge.add(shrink, forKey: "popOut")
+                badge.add(fade, forKey: "popOutFade")
             }
         }
-        BarBeacon.postArrival(accent: AgentIdentity.accent, delay: total * 0.92)
         afterDelay(total + 0.05) { [weak self] in
             guard let self else { return }
             self.transientCount -= 1
