@@ -134,6 +134,7 @@ enum TaskRunner {
             print("usage: ChefDriver --run-task \"<instruction>\" [--model <id>] [--base-url <url>]")
             return 2
         }
+        overlay?.setWorking(true) // glow and screen place at once, not only after the model and the CLI are ready
         let modelID = options.modelID ?? settings.model
         var agentSettings = settings.agentSettings
         agentSettings.model = modelID

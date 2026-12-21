@@ -9,13 +9,34 @@ import ApplicationServices
 enum AgentRegion {
     private(set) static var slice = (index: 0, count: 1)
     private static var lastTiled: (index: Int, count: Int)?
+    /// Bumped on every new placement so a delayed step of an older one (other agents were still joining) does nothing.
+    private static var placement = 0
 
-    /// This agent's band in Quartz coordinates, or nil when it works alone.
+    /// The macOS window-tiling item for this agent and its part of the screen. Two agents: left and right half.
+    /// Three: the first takes the left half, the others the right quarters. Four or more: the four quarters.
+    private static func layout(index: Int, count: Int) -> (menu: String, unit: CGRect) {
+        switch count {
+        case ...1: return ("", CGRect(x: 0, y: 0, width: 1, height: 1))
+        case 2: return index == 0 ? ("Left", CGRect(x: 0, y: 0, width: 0.5, height: 1)) : ("Right", CGRect(x: 0.5, y: 0, width: 0.5, height: 1))
+        case 3:
+            switch index {
+            case 0: return ("Left", CGRect(x: 0, y: 0, width: 0.5, height: 1))
+            case 1: return ("Top Right", CGRect(x: 0.5, y: 0, width: 0.5, height: 0.5))
+            default: return ("Bottom Right", CGRect(x: 0.5, y: 0.5, width: 0.5, height: 0.5))
+            }
+        default:
+            let names = ["Top Left", "Top Right", "Bottom Left", "Bottom Right"]
+            let i = index % 4
+            return (names[i], CGRect(x: i % 2 == 0 ? 0 : 0.5, y: i < 2 ? 0 : 0.5, width: 0.5, height: 0.5))
+        }
+    }
+
+    /// This agent's part of the screen in Quartz coordinates, or nil when it works alone.
     static var current: CGRect? {
         guard slice.count > 1, ProcessInfo.processInfo.environment["CHEF_NO_REGION"] == nil else { return nil }
         let frame = usableFrame()
-        let width = frame.width / CGFloat(slice.count)
-        return CGRect(x: frame.minX + width * CGFloat(slice.index), y: frame.minY, width: width, height: frame.height)
+        let u = layout(index: slice.index, count: slice.count).unit
+        return CGRect(x: frame.minX + frame.width * u.minX, y: frame.minY + frame.height * u.minY, width: frame.width * u.width, height: frame.height * u.height)
     }
 
     /// Called whenever the number of working agents or this agent's place among them changes.
@@ -27,7 +48,33 @@ enum AgentRegion {
         slice = (index, count)
         lastTiled = (index, count)
         if ProcessInfo.processInfo.environment["CHEF_NO_TILE"] == nil, let app = TargetApp.resolve(), let region = current {
-            tile(app: app, into: region.insetBy(dx: 10, dy: 10))
+            let name = layout(index: index, count: count).menu
+            // The macOS tiling items only work for the front app, so bring it forward for a moment first.
+            placement += 1
+            let mine = placement
+            // Wait a moment first: agents that start together register one after the other, and the place
+            // of each depends on how many there are.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+                MainActor.assumeIsolated {
+                    guard mine == placement else { return }
+                    app.activate()
+                }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.7) {
+                MainActor.assumeIsolated {
+                    guard mine == placement else { return }
+                    let usedMenu = pressTilingItem(app: app, name: name)
+                    // Fall back to placing the window by hand when the app has no tiling menu or the item did nothing.
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) {
+                        MainActor.assumeIsolated {
+                            guard mine == placement else { return }
+                            if !usedMenu || !windowMatches(app: app, region: region) {
+                                tile(app: app, into: region.insetBy(dx: 10, dy: 10))
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -41,6 +88,49 @@ enum AgentRegion {
         guard let screen = NSScreen.screens.first else { return .zero }
         let visible = screen.visibleFrame
         return CGRect(x: visible.minX, y: ScreenGeometry.primaryHeight - visible.maxY, width: visible.width, height: visible.height)
+    }
+
+    /// Window > Move & Resize > `name` (the same tiling macOS offers), pressed through accessibility.
+    private static func pressTilingItem(app: NSRunningApplication, name: String) -> Bool {
+        let axApp = AXUIElementCreateApplication(app.processIdentifier)
+        func children(_ e: AXUIElement) -> [AXUIElement] {
+            var ref: CFTypeRef?
+            guard AXUIElementCopyAttributeValue(e, kAXChildrenAttribute as CFString, &ref) == .success else { return [] }
+            return ref as? [AXUIElement] ?? []
+        }
+        func title(_ e: AXUIElement) -> String? {
+            var ref: CFTypeRef?
+            guard AXUIElementCopyAttributeValue(e, kAXTitleAttribute as CFString, &ref) == .success else { return nil }
+            return ref as? String
+        }
+        func child(_ e: AXUIElement, titled t: String) -> AXUIElement? {
+            for c in children(e) {
+                if title(c) == t { return c }
+                if let inner = children(c).first, title(inner) == nil || true, let hit = children(c).first(where: { title($0) == t }) { return hit }
+            }
+            return nil
+        }
+        var bar: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(axApp, kAXMenuBarAttribute as CFString, &bar) == .success, let bar else { return false }
+        guard let windowMenu = children(bar as! AXUIElement).first(where: { title($0) == "Window" }),
+              let moveResize = child(windowMenu, titled: "Move & Resize"),
+              let item = child(moveResize, titled: name) else { return false }
+        return AXUIElementPerformAction(item, kAXPressAction as CFString) == .success
+    }
+
+    private static func windowMatches(app: NSRunningApplication, region: CGRect) -> Bool {
+        let axApp = AXUIElementCreateApplication(app.processIdentifier)
+        var ref: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(axApp, kAXMainWindowAttribute as CFString, &ref) == .success, let ref,
+              CFGetTypeID(ref) == AXUIElementGetTypeID() else { return false }
+        let window = ref as! AXUIElement
+        var posRef: CFTypeRef?, sizeRef: CFTypeRef?
+        var origin = CGPoint.zero, size = CGSize.zero
+        guard AXUIElementCopyAttributeValue(window, kAXPositionAttribute as CFString, &posRef) == .success,
+              AXUIElementCopyAttributeValue(window, kAXSizeAttribute as CFString, &sizeRef) == .success,
+              AXValueGetValue(posRef as! AXValue, .cgPoint, &origin), AXValueGetValue(sizeRef as! AXValue, .cgSize, &size) else { return false }
+        return abs(origin.x - region.minX) < 40 && abs(origin.y - region.minY) < 40
+            && abs(size.width - region.width) < 80 && abs(size.height - region.height) < 80
     }
 
     /// Moves and resizes the app's main window into `region` (windows that cannot be resized only move).
