@@ -302,6 +302,22 @@ final class OverlayController: OverlayPresenting {
 
     /// A slow float while the cursor is on screen (removed when it hides, so an idle overlay costs nothing).
     private func setCursorFloat(_ on: Bool) {
+        for halo in overlays.compactMap({ overlay in
+            overlay.cursor.sublayers?.first { $0.name == "pointer" }?.sublayers?.first { $0.name == "aura" }
+        }) {
+            if on, !reduceMotion, halo.animation(forKey: "breathe") == nil {
+                let breathe = CABasicAnimation(keyPath: "opacity")
+                breathe.fromValue = 0.45
+                breathe.toValue = 1
+                breathe.duration = 1.3
+                breathe.autoreverses = true
+                breathe.repeatCount = .infinity
+                breathe.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                halo.add(breathe, forKey: "breathe")
+            } else if !on {
+                halo.removeAnimation(forKey: "breathe")
+            }
+        }
         for layer in cursorSublayers(named: "pointer") + cursorSublayers(named: "pill") {
             if on {
                 guard !reduceMotion, layer.animation(forKey: "float") == nil else { continue }
@@ -760,11 +776,12 @@ private final class OverlayScreenLayers {
     /// The agent cursor: a large rounded arrow (light blue body, white rim, thin dark edge, blue glow) whose tip is
     /// the layer's origin, with a bold name pill below-right. Bigger than the system pointer so it is easy to follow.
     private static func buildCursorBadge(in badge: CALayer, scale: CGFloat) {
-        let grow: CGFloat = 1.9
+        let grow: CGFloat = 2.0
         let base = CGMutablePath()
+        // A slim arrow; the thick round-joined strokes below turn every corner into a soft curve.
         base.addLines(between: [
-            CGPoint(x: 0, y: 0), CGPoint(x: 0, y: 17), CGPoint(x: 4.6, y: 13),
-            CGPoint(x: 7.6, y: 19.6), CGPoint(x: 10.2, y: 18.5), CGPoint(x: 7.2, y: 12), CGPoint(x: 13, y: 12),
+            CGPoint(x: 0.6, y: 0.6), CGPoint(x: 0.6, y: 17.6), CGPoint(x: 4.6, y: 13.6),
+            CGPoint(x: 7.2, y: 20.0), CGPoint(x: 9.6, y: 19.0), CGPoint(x: 7.1, y: 12.9), CGPoint(x: 12.8, y: 12.4),
         ])
         base.closeSubpath()
         var enlarge = CGAffineTransform(scaleX: grow, y: grow)
@@ -777,7 +794,7 @@ private final class OverlayScreenLayers {
         edge.path = path
         edge.fillColor = NSColor(srgbRed: 0.03, green: 0.16, blue: 0.34, alpha: 0.95).cgColor
         edge.strokeColor = edge.fillColor
-        edge.lineWidth = 7.5
+        edge.lineWidth = 9
         edge.lineJoin = .round
         edge.contentsScale = scale
         edge.shadowColor = OverlayPalette.blue.cgColor
@@ -790,7 +807,7 @@ private final class OverlayScreenLayers {
         rim.path = path
         rim.fillColor = NSColor.white.cgColor
         rim.strokeColor = NSColor.white.cgColor
-        rim.lineWidth = 4.6
+        rim.lineWidth = 6
         rim.lineJoin = .round
         rim.contentsScale = scale
         pointer.addSublayer(rim)
@@ -806,6 +823,27 @@ private final class OverlayScreenLayers {
         mask.path = path
         body.mask = mask
         pointer.addSublayer(body)
+
+        let shine = CAGradientLayer() // glass highlight over the upper left
+        shine.frame = path.boundingBox
+        shine.colors = [NSColor.white.withAlphaComponent(0.75).cgColor, NSColor.white.withAlphaComponent(0).cgColor]
+        shine.startPoint = CGPoint(x: 0, y: 0)
+        shine.endPoint = CGPoint(x: 0.85, y: 0.65)
+        shine.contentsScale = scale
+        let shineMask = CAShapeLayer()
+        shineMask.path = path
+        shine.mask = shineMask
+        pointer.addSublayer(shine)
+
+        let aura = CAGradientLayer() // soft blue halo around the pointer
+        aura.name = "aura"
+        aura.type = .radial
+        aura.frame = CGRect(x: -34, y: -30, width: 88, height: 88)
+        aura.colors = [OverlayPalette.blue.withAlphaComponent(0.5).cgColor, OverlayPalette.blue.withAlphaComponent(0).cgColor]
+        aura.startPoint = CGPoint(x: 0.5, y: 0.5)
+        aura.endPoint = CGPoint(x: 1, y: 1)
+        aura.contentsScale = scale
+        pointer.insertSublayer(aura, at: 0)
         badge.addSublayer(pointer)
 
         let text = AgentIdentity.name // the agent name under the cursor: --agent-name, default "Chef"
