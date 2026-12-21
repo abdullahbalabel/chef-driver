@@ -229,7 +229,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if needsSetup {
             showOnboarding()
         } else {
-            showPanel()
+            showPanel(focus: !Island.enabled)
         }
 
         Task { await refreshClaudeStatus() }
@@ -256,8 +256,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // MARK: Panel
 
-    private func showPanel() {
-        panel.focusInput()
+    private func showPanel(focus: Bool = true) {
+        if focus { panel.focusInput() } else { panel.showIcon() }
         agent.prewarm()
         session.warmUp()
         refreshSetupHintIfStale()
@@ -307,7 +307,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.perception.stop()
             self.perception.start()
             Task { await self.refreshClaudeStatus() }
-            self.showPanel()
+            self.showPanel(focus: !Island.enabled)
         }
         onboarding = controller
         controller.show()

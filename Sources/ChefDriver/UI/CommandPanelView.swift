@@ -57,10 +57,10 @@ struct CommandPanelView: View {
         .frame(width: model.width)
         .background {
             if Island.enabled {
+                // The island wears the colour of the agent that last came through it (a deep tone, so the text reads).
                 ZStack {
-                    Color(white: 0.13)
-                    LinearGradient(colors: [Color.uiAccent.opacity(0.10), Color.uiAccent.opacity(0.34)],
-                                   startPoint: .top, endPoint: .bottom)
+                    Self.islandFill(model.glowColors)
+                    LinearGradient(colors: [Color.white.opacity(0.12), Color.clear], startPoint: .top, endPoint: .bottom)
                 }
             } else {
                 CommandBarMaterial(radius: radius)
@@ -69,17 +69,15 @@ struct CommandPanelView: View {
         .clipShape(Self.barShape(radius))
         .overlay {
             if Island.enabled {
-                // The island has to stand out from the black notch and menu bar: a bright outline (the glow itself
-                // is drawn outside the pill, below).
-                Self.barShape(radius).stroke(Self.glowGradient(model.glowColors), lineWidth: 3)
-                    .allowsHitTesting(false)
+                // No outline: the glow lives outside the pill only (drawn below, behind it).
+                EmptyView()
             } else {
                 RoundedRectangle(cornerRadius: radius, style: .continuous)
                     .strokeBorder(AgentOptions.playfulBar ? Color.uiAccent.opacity(0.5) : Color.commandBarHairline,
                                   lineWidth: AgentOptions.playfulBar ? 1.5 : 0.5)
             }
         }
-        .modifier(IslandGlow(on: Island.enabled, reduceMotion: reduceMotion, colors: model.glowColors, shape: Self.barShape(radius)))
+        .modifier(IslandGlow(on: Island.enabled, reduceMotion: reduceMotion, colors: model.glowColors, shape: Self.barShape(radius), suppressed: model.glowSuppressed))
         .padding(.horizontal, Island.glowMargin)
         .padding(.bottom, Island.glowMargin)
         .keyframeAnimator(initialValue: BarGulp(), trigger: model.gulpTick) { content, value in
@@ -92,13 +90,13 @@ struct CommandPanelView: View {
                 .scaleEffect(x: value.x, y: value.y, anchor: model.anchor.unitPoint)
         } keyframes: { _ in
             KeyframeTrack(\.x) {
-                CubicKeyframe(1.1, duration: 0.09)
+                CubicKeyframe(1.04, duration: 0.09)
                 SpringKeyframe(0.95, duration: 0.16, spring: .bouncy)
                 SpringKeyframe(1.0, duration: 0.4, spring: .bouncy)
             }
             KeyframeTrack(\.y) {
-                CubicKeyframe(0.8, duration: 0.09)
-                SpringKeyframe(1.12, duration: 0.16, spring: .bouncy)
+                CubicKeyframe(0.9, duration: 0.09)
+                SpringKeyframe(1.05, duration: 0.16, spring: .bouncy)
                 SpringKeyframe(1.0, duration: 0.4, spring: .bouncy)
             }
             KeyframeTrack(\.ring) {
@@ -112,7 +110,7 @@ struct CommandPanelView: View {
             model.onContentHeightChange(height)
         }
         .scaleEffect(model.presentScale, anchor: model.anchor.unitPoint)
-        .animation(reduceMotion ? nil : .spring(response: 0.34, dampingFraction: 0.9), value: surface)
+        .animation(reduceMotion ? nil : (Island.enabled ? .spring(response: 0.42, dampingFraction: 0.66) : .spring(response: 0.34, dampingFraction: 0.9)), value: surface)
         // minHeight 0: until the window has grown, overflow goes below instead of the content
         // being centered and cut off at the top.
         .frame(maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: model.anchor.alignment)
@@ -127,6 +125,12 @@ struct CommandPanelView: View {
     static func glowGradient(_ colors: [Color]) -> LinearGradient {
         let palette = colors.isEmpty ? [Color.uiAccent] : colors
         return LinearGradient(colors: palette.count == 1 ? [palette[0], palette[0]] : palette, startPoint: .leading, endPoint: .trailing)
+    }
+
+    /// A deep tone of the agent's colour for the island body.
+    static func islandFill(_ colors: [Color]) -> Color {
+        let base = NSColor(colors.first ?? Color.uiAccent).usingColorSpace(.sRGB) ?? .black
+        return Color(nsColor: base.blended(withFraction: 0.3, of: .black) ?? base)
     }
 
     static func barShape(_ r: CGFloat) -> AnyShape {
@@ -248,19 +252,18 @@ private struct CommandBarRestingRow: View {
     @ObservedObject var model: CommandPanelModel
 
     var body: some View {
-        if Island.hasNotch {
+        if Island.enabled {
+            // Just the agent's face in a white badge; the text box opens when the pointer reaches it.
             let h = CommandPanelView.restingSize.height
-            HStack(spacing: 0) {
-                CommandBarGlyph(kind: model.setupHint != nil ? .ring : .ember)
-                    .frame(width: Island.sideWidth, height: h, alignment: .leading)
-                    .padding(.leading, 24)
-                    .frame(width: Island.sideWidth, alignment: .leading)
-                    .allowsHitTesting(false)
-                Color.clear.frame(width: Island.notchWidth, height: h)
-                CommandBarMicButton(isListening: false, diameter: 24, meter: nil) { model.onToggleVoice() }
-                    .frame(width: Island.sideWidth, height: h, alignment: .trailing)
-                    .padding(.trailing, 14)
-                    .frame(width: Island.sideWidth, alignment: .trailing)
+            HStack {
+                Spacer(minLength: 0)
+                ZStack {
+                    Circle().fill(Color.white.opacity(0.96))
+                    SettingsFace(size: 23)
+                }
+                .frame(width: 28, height: 28)
+                .shadow(color: .black.opacity(0.25), radius: 0, x: 0, y: 1.5)
+                Spacer(minLength: 0)
             }
             .frame(height: h)
             .background(CommandPanelDragArea(onClick: { model.onRowClicked() }, onDragStarted: { model.onDragStarted() },
@@ -1420,12 +1423,15 @@ private struct IslandGlow: ViewModifier {
     let reduceMotion: Bool
     let colors: [Color]
     let shape: AnyShape
+    let suppressed: Bool
 
     func body(content: Content) -> some View {
         if on {
             content.background {
                 shape.stroke(CommandPanelView.glowGradient(colors), lineWidth: 9)
                     .blur(radius: 8)
+                    .opacity(suppressed ? 0 : 1)
+                    .animation(.easeOut(duration: 0.18), value: suppressed)
                     .phaseAnimator([0.5, 1.0]) { glow, level in glow.opacity(reduceMotion ? 0.8 : level) } animation: { _ in
                         .easeInOut(duration: 1.3)
                     }

@@ -81,6 +81,7 @@ enum CommandBarSurface: Equatable {
         var errorDismissed = false
         var messageCount = 0
         var hasOutcome = false
+        var hoverOpen = false
     }
 
     static func resolve(_ s: Inputs) -> CommandBarSurface {
@@ -90,6 +91,7 @@ enum CommandBarSurface: Equatable {
         if s.busy { return (s.panelIsKey || s.hasInput) ? .steering : .working }
         if s.newestIsError && !s.errorDismissed { return .error }
         if s.panelIsKey { return s.messageCount > 1 ? .conversation : .typing }
+        if s.hoverOpen, Island.enabled { return .typing }
         if s.hasOutcome { return .finished }
         if s.hasInput { return .typing }
         return .resting
@@ -266,6 +268,10 @@ final class CommandPanelModel: ObservableObject {
 
     /// The pointer has rested on the bar (minimize X shows in the glyph column).
     @Published var isHovered = false
+    /// The island icon opens into the text box while the pointer is on it (and while it is being used).
+    @Published var hoverOpen = false { didSet { refreshSurface() } }
+    /// The outer glow is hidden while the bar moves or resizes, so it never shows the edge of its window.
+    @Published var glowSuppressed = false
     /// Words just committed by voice while idle, shown dimmed until the task picks them up.
     @Published var settlingTranscript: String? { didSet { refreshSurface() } }
     /// How the last task ended (Finished state); nil once it collapses.
@@ -437,7 +443,8 @@ final class CommandPanelModel: ObservableObject {
             newestIsError: messages.last?.role == .error,
             errorDismissed: errorDismissed,
             messageCount: messages.count,
-            hasOutcome: outcome != nil))
+            hasOutcome: outcome != nil,
+            hoverOpen: hoverOpen))
         if next != surface { surface = next }
     }
 }

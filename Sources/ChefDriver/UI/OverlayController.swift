@@ -212,6 +212,7 @@ final class OverlayController: OverlayPresenting {
         // Before the real pointer moves (and clicks): lets the command panel step out of the way.
         UIAgentPointer.postWillMove(to: point, duration: duration)
         let glide = reduceMotion ? 0 : max(0, duration)
+        lastCursorPoint = point
         let wasShown = cursorShown
         let startPoint = overlays.first.map { $0.cursor.presentation()?.position ?? $0.cursor.position }
         cursorShown = true
@@ -485,6 +486,8 @@ final class OverlayController: OverlayPresenting {
 
     /// Until when a speech bubble is meant to stay; the agent does not leave before that.
     private var speechUntil = Date.distantPast
+    /// Where the agent pointer last was (Quartz global points), so a reply bubble appears where it worked.
+    private var lastCursorPoint: CGPoint?
 
     private func presentSpeech(_ text: String, isReply: Bool) {
         let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -493,8 +496,19 @@ final class OverlayController: OverlayPresenting {
         speechUntil = Date().addingTimeInterval(duration)
         // The cursor must be on screen for the capsule to be seen.
         if !cursorShown {
+            // Where the agent was working: its last pointer position, else the middle of the window it controls,
+            // else the middle of the first screen.
+            var spot = lastCursorPoint
+            if spot == nil {
+                let me = getpid()
+                let app = TargetApp.resolve()
+                    ?? NSWorkspace.shared.frontmostApplication.flatMap { $0.processIdentifier == me ? nil : $0 }
+                if let app, let frame = Self.frontWindowFrame(pid: app.processIdentifier) {
+                    spot = CGPoint(x: frame.midX, y: frame.minY + min(frame.height * 0.3, 160))
+                }
+            }
             let frame = first.quartzFrame
-            moveAgentCursor(to: CGPoint(x: frame.midX, y: frame.midY), duration: 0)
+            moveAgentCursor(to: spot ?? CGPoint(x: frame.midX, y: frame.midY), duration: 0)
         }
         scheduleCursorAutoHide(after: duration + 0.5)
         withoutImplicitAnimations {
@@ -507,6 +521,7 @@ final class OverlayController: OverlayPresenting {
                 OverlayDrawing.fadeIn(capsule, duration: 0.18, delay: 0, now: CACurrentMediaTime())
             }
         }
+        streamSpeech(clean)
         speechHideTask?.cancel()
         speechHideTask = Task { @MainActor [weak self] in
             do { try await Task.sleep(for: .seconds(duration)) } catch { return }
@@ -523,6 +538,31 @@ final class OverlayController: OverlayPresenting {
                         layer.removeFromSuperlayer()
                     }
                 }
+            }
+        }
+    }
+
+    private var speechStreamTask: Task<Void, Never>?
+
+    /// The bubble is sized for the whole text, then the words appear letter by letter, quickly.
+    private func streamSpeech(_ text: String) {
+        speechStreamTask?.cancel()
+        speechStreamTask = nil
+        guard !reduceMotion else { return }
+        let labels = overlays.compactMap { overlay in
+            overlay.cursor.sublayers?.first { $0.name == "speech" }?.sublayers?.first { $0.name == "label" } as? CATextLayer
+        }
+        guard let attributes = (labels.first?.string as? NSAttributedString)?.attributes(at: 0, effectiveRange: nil) else { return }
+        let characters = Array(text)
+        let step = max(1, characters.count / 260 + 1)
+        withoutImplicitAnimations { labels.forEach { $0.string = NSAttributedString(string: "", attributes: attributes) } }
+        speechStreamTask = Task { @MainActor in
+            var shown = 0
+            while shown < characters.count {
+                shown = min(characters.count, shown + step)
+                let part = NSAttributedString(string: String(characters[0..<shown]), attributes: attributes)
+                withoutImplicitAnimations { labels.forEach { $0.string = part } }
+                do { try await Task.sleep(for: .milliseconds(14)) } catch { return }
             }
         }
     }
@@ -604,6 +644,7 @@ final class OverlayController: OverlayPresenting {
 
         let label = CATextLayer()
         label.string = NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: textColor])
+        label.name = "label"
         label.isWrapped = true
         label.truncationMode = .end
         label.alignmentMode = .left
@@ -906,6 +947,7 @@ final class OverlayController: OverlayPresenting {
     func setWorking(_ isWorking: Bool) {
         guard isWorking != working else { return }
         working = isWorking
+        if isWorking { lastCursorPoint = nil }
         defer { setWindowGlowActive(isWorking) }
         if isWorking { updateWindowVisibility() }
         registerSelf(working: isWorking)

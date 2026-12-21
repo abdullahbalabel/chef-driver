@@ -308,7 +308,37 @@ final class CommandPanelController: PanelPresenting {
         }
     }
 
+    /// The icon (island) mode never goes away: "hide" folds the text box back into the Chef icon.
     func hide() {
+        if Island.enabled, !isSnapshotMode {
+            collapseToIcon()
+            return
+        }
+        hideCompletely()
+    }
+
+    /// Shows the bar as the small Chef icon (without taking the keyboard).
+    func showIcon() {
+        show()
+        if !isSnapshotMode { resignKeyFocus() }
+    }
+
+    private func collapseToIcon() {
+        resolveConfirmation(false, restoreFocus: false)
+        if !isVisible {
+            showIcon()
+            return
+        }
+        model.autoShown = false
+        model.isHovered = false
+        model.hoverOpen = false
+        model.input = ""
+        hoverCloseTask?.cancel()
+        hoverCloseTask = nil
+        resignKeyFocus()
+    }
+
+    private func hideCompletely() {
         resolveConfirmation(false, restoreFocus: false)
         guard panel.isVisible, !isHiding else { return }
         isHiding = true
@@ -322,6 +352,7 @@ final class CommandPanelController: PanelPresenting {
         }
         model.autoShown = false
         model.isHovered = false
+        model.hoverOpen = false
         pointer.location = nil
         meter.reset()
         // A click on the fading bar would make it key again (and take the keyboard) just before it goes.
@@ -725,9 +756,28 @@ final class CommandPanelController: PanelPresenting {
         isVisible && !panel.ignoresMouseEvents && ProcessInfo.processInfo.systemUptime >= hoverSuppressedUntil
     }
 
+    private var hoverCloseTask: Task<Void, Never>?
+
     private func setHovered(_ hovered: Bool) {
         let value = hovered && hoverAllowed
         if model.isHovered != value { model.isHovered = value }
+        guard Island.enabled else { return }
+        if value {
+            hoverCloseTask?.cancel()
+            hoverCloseTask = nil
+            if !model.hoverOpen { model.hoverOpen = true }
+        } else if model.hoverOpen {
+            hoverCloseTask?.cancel()
+            hoverCloseTask = Task { @MainActor [weak self] in
+                do { try await Task.sleep(for: .seconds(0.7)) } catch { return }
+                // Stays open while the pointer is on it, the field has the keyboard, or something is typed.
+                while let self, self.model.isHovered || self.model.panelIsKey || !self.model.input.isEmpty {
+                    do { try await Task.sleep(for: .seconds(0.5)) } catch { return }
+                }
+                self?.model.hoverOpen = false
+                self?.hoverCloseTask = nil
+            }
+        }
     }
 
     // MARK: - Agent pointer
@@ -786,7 +836,7 @@ final class CommandPanelController: PanelPresenting {
         } else {
             let visible = layoutVisibleFrame()
             let plan = CommandBarLayout.plan(current: panel.frame.size, target: target.size)
-            let immediate = anchor.frame(size: plan.immediate, in: visible)
+            let immediate = islandFrame(size: plan.immediate, in: visible)
             if !immediate.equalTo(panel.frame) { applyFrame(immediate) }
         }
         // Once the content has settled: the exact frame (a shrink waits until now), then the shadow. The
@@ -814,7 +864,16 @@ final class CommandPanelController: PanelPresenting {
         let width = min(model.surface.width, maxWidth) + 2 * Island.glowMargin
         let maxHeight = (visible.height * CommandPanelView.maxHeightFraction).rounded(.down)
         let height = min(max(contentHeight, CommandPanelView.minimumHeight(for: model.surface)), maxHeight)
-        return anchor.frame(size: CGSize(width: width, height: height), in: visible)
+        return islandFrame(size: CGSize(width: width, height: height), in: visible)
+    }
+
+    /// The window frame; on a screen with a camera notch the resting icon sits just right of the notch.
+    private func islandFrame(size: CGSize, in visible: CGRect) -> NSRect {
+        var frame = anchor.frame(size: size, in: visible)
+        if Island.hasNotch, anchor == .center, model.surface == .resting {
+            frame.origin.x = (visible.midX + Island.notchWidth / 2 + 12 - Island.glowMargin).rounded()
+        }
+        return frame
     }
 
     private func layoutVisibleFrame() -> NSRect {
@@ -861,6 +920,13 @@ final class CommandPanelController: PanelPresenting {
     private func moveToScreen(_ screen: NSScreen) {
         moveGeneration += 1
         let generation = moveGeneration
+        model.glowSuppressed = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, generation == self.moveGeneration else { return }
+                self.model.glowSuppressed = false
+            }
+        }
         shrinkTask?.cancel()
         shrinkTask = nil
         guard !reduceMotion else {
