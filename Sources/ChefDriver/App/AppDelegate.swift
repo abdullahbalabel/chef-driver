@@ -97,6 +97,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         BackgroundMode.enabled = AgentOptions.backgroundMode
             && !(arguments.contains("--foreground") || ProcessInfo.processInfo.environment["CHEF_FOREGROUND"] == "1")
         TargetApp.query = DebugOptions.value(after: "--app", in: arguments) ?? ProcessInfo.processInfo.environment["CHEF_APP"]
+        AgentRegion.applyEnvironment()
         executor = ActionExecutor(resolver: perception, overlay: overlay, settings: settings)
 
         // Debug modes that run the agent without the panel (so they never read other providers' keys).

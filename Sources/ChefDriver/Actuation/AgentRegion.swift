@@ -11,6 +11,8 @@ enum AgentRegion {
     private static var lastTiled: (index: Int, count: Int)?
     /// Bumped on every new placement so a delayed step of an older one (other agents were still joining) does nothing.
     private static var placement = 0
+    /// CHEF_SLOT="i/n": this agent is column i of n from the start (a shoot that must not shuffle windows around).
+    private(set) static var fixedSlot: (index: Int, count: Int)?
     /// The display the agents share: the one with the target app's window (not always the main display).
     private static var sharedScreen: NSScreen?
     /// Centre of the target app's window (Quartz), when it is known.
@@ -54,7 +56,31 @@ enum AgentRegion {
     }
 
     /// Called whenever the number of working agents or this agent's place among them changes.
+    /// Applies CHEF_SLOT (once, at launch): the column is known before any agent has started working.
+    static func applyEnvironment() {
+        guard let raw = ProcessInfo.processInfo.environment["CHEF_SLOT"] else { return }
+        let parts = raw.split(separator: "/").compactMap { Int($0) }
+        guard parts.count == 2, parts[1] > 1, parts[0] >= 0, parts[0] < parts[1] else { return }
+        fixedSlot = (parts[0], parts[1])
+        sharedScreen = screenOfTarget()
+        slice = (parts[0], parts[1])
+        lastTiled = (parts[0], parts[1])
+        if isWide { startPlacement() }
+    }
+
+    /// With a fixed slot, actions wait (a few seconds at most) until the window has landed in its column.
+    static func waitUntilPlaced() async {
+        guard fixedSlot != nil, isWide else { return }
+        var waited = 0.0
+        while waited < 4 {
+            if !sliding, placedWindow != nil, let column = current?.insetBy(dx: 12, dy: 12), placedFor == column { return }
+            try? await Task.sleep(for: .milliseconds(60))
+            waited += 0.06
+        }
+    }
+
     static func update(index: Int, count: Int) {
+        if fixedSlot != nil { return }
         // The band is kept for the whole task: it only changes when more agents join (count grows), so a
         // window is never moved again when a sibling finishes (re-tiling mid-task made siblings stall).
         guard count > 1 else { return }
@@ -104,6 +130,7 @@ enum AgentRegion {
     }
 
     static func reset() {
+        if fixedSlot != nil { return }
         slice = (0, 1)
         lastTiled = nil
         sharedScreen = nil

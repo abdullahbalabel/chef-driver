@@ -563,6 +563,7 @@ final class ActionExecutor: ActionExecuting {
 
     /// Glides the real pointer and the overlay's cursor badge together.
     private func glide(to point: CGPoint) async throws {
+        await AgentRegion.waitUntilPlaced()
         try ensureInOwnRegion(point)
         var duration = glideDuration(to: point)
         if BackgroundMode.enabled, duration > 0 {
@@ -914,6 +915,9 @@ final class ActionExecutor: ActionExecuting {
         }
         switch ActuationAX.coverage(at: point, of: axElement, pid: element.pid) {
         case .coveredByApp(let name):
+            // Several agents on one wide screen each keep to their own column, so another app cannot sit on top of a
+            // target there; the hit test then reports a neighbour's pointer or menu bar. CHEF_SLOT runs trust the columns.
+            if AgentRegion.fixedSlot != nil { return }
             throw ExecutorError.failed("#\(id) is covered by \(name); look again")
         case .coveredByWindow(let title):
             throw ExecutorError.failed("#\(id) is covered by \(title.map { "the window “\($0.truncatedForDisplay(30))”" } ?? "another window"); look again")
