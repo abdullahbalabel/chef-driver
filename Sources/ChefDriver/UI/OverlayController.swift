@@ -516,11 +516,16 @@ final class OverlayController: OverlayPresenting {
     }
 
     /// A playful comic speech bubble: a tinted, thick-bordered rounded shape with a tail pointing up at the agent,
-    /// a hard drop shadow, a rounded heavy font, a little sparkle, a tilt, a springy pop-in and a gentle wobble.
+    /// a hard drop shadow, a rounded heavy font, a tilt, a springy pop-in and a gentle wobble.
     private static func buildSpeechCapsule(_ text: String, scale: CGFloat, nearRight: Bool, nearBottom: Bool) -> CALayer {
         let accent = AgentIdentity.accent
-        let tint = accent.blended(withFraction: 0.86, of: .white) ?? .white
-        let ink = accent.blended(withFraction: 0.72, of: NSColor(srgbRed: 0.04, green: 0.06, blue: 0.14, alpha: 1)) ?? .black
+        // The bubble is the agent colour itself; the border has the same colour, so the tail and the body read as one shape.
+        let tint = accent
+        let ink = accent.blended(withFraction: 0.62, of: NSColor(srgbRed: 0.03, green: 0.04, blue: 0.10, alpha: 1)) ?? .black
+        let rgb = accent.usingColorSpace(.sRGB) ?? accent
+        let luminance = 0.2126 * rgb.redComponent + 0.7152 * rgb.greenComponent + 0.0722 * rgb.blueComponent
+        // Dark text on light colours, white text on dark ones.
+        let textColor: NSColor = luminance > 0.55 ? NSColor(srgbRed: 0.05, green: 0.06, blue: 0.12, alpha: 1) : .white
         var font = NSFont.systemFont(ofSize: 15.5, weight: .heavy)
         if let rounded = font.fontDescriptor.withDesign(.rounded), let f = NSFont(descriptor: rounded, size: 15.5) { font = f }
         let maxWidth: CGFloat = 310
@@ -578,14 +583,14 @@ final class OverlayController: OverlayPresenting {
         let bubble = CAShapeLayer()
         bubble.path = bubblePath(offset: .zero)
         bubble.fillColor = tint.cgColor
-        bubble.strokeColor = accent.cgColor
+        bubble.strokeColor = tint.cgColor
         bubble.lineWidth = 3.2
         bubble.lineJoin = .round
         bubble.contentsScale = scale
         root.addSublayer(bubble)
 
         let label = CATextLayer()
-        label.string = NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: ink])
+        label.string = NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: textColor])
         label.isWrapped = true
         label.truncationMode = .end
         label.alignmentMode = .left
@@ -594,13 +599,6 @@ final class OverlayController: OverlayPresenting {
         let top: CGFloat = flippedUp ? 0 : tail
         label.frame = CGRect(x: padX + 2, y: top + padY, width: textWidth, height: textHeight)
         root.addSublayer(label)
-
-        // A little sparkle on the corner.
-        let spark = CATextLayer()
-        spark.string = NSAttributedString(string: "\u{2726}", attributes: [.font: NSFont.systemFont(ofSize: 17, weight: .black), .foregroundColor: accent])
-        spark.contentsScale = scale
-        spark.frame = CGRect(x: body.width - 18, y: top - 9, width: 22, height: 22)
-        root.addSublayer(spark)
 
         // Springy pop-in from the tail tip, then a gentle wobble and tilt.
         root.transform = CATransform3DMakeRotation(-0.035, 0, 0, 1)
@@ -620,13 +618,6 @@ final class OverlayController: OverlayPresenting {
         wobble.repeatCount = .infinity
         wobble.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
         root.add(wobble, forKey: "wobble")
-        let sparkPulse = CABasicAnimation(keyPath: "transform.scale")
-        sparkPulse.fromValue = 0.8
-        sparkPulse.toValue = 1.25
-        sparkPulse.duration = 0.7
-        sparkPulse.autoreverses = true
-        sparkPulse.repeatCount = .infinity
-        spark.add(sparkPulse, forKey: "pulse")
         return root
     }
 
