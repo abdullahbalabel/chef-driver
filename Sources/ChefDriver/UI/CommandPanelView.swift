@@ -56,11 +56,29 @@ struct CommandPanelView: View {
         .padding(.top, Island.enabled && surface != .resting ? Island.notchHeight : 0)
         .frame(width: model.width)
         .background {
-            if Island.enabled { Color.black } else { CommandBarMaterial(radius: radius) }
+            if Island.enabled {
+                ZStack {
+                    Color(white: 0.13)
+                    LinearGradient(colors: [Color.uiAccent.opacity(0.10), Color.uiAccent.opacity(0.34)],
+                                   startPoint: .top, endPoint: .bottom)
+                }
+            } else {
+                CommandBarMaterial(radius: radius)
+            }
         }
         .clipShape(Self.barShape(radius))
         .overlay {
-            if !Island.enabled {
+            if Island.enabled {
+                // The island has to stand out from the black notch and menu bar: a bright outline with a pulsing glow.
+                ZStack {
+                    Self.barShape(radius).stroke(Color.uiAccent, lineWidth: 3)
+                    Self.barShape(radius).stroke(Color.uiAccent, lineWidth: 7).blur(radius: 5)
+                        .phaseAnimator([0.35, 0.9]) { glow, level in glow.opacity(reduceMotion ? 0.6 : level) } animation: { _ in
+                            .easeInOut(duration: 1.4)
+                        }
+                }
+                .allowsHitTesting(false)
+            } else {
                 RoundedRectangle(cornerRadius: radius, style: .continuous)
                     .strokeBorder(AgentOptions.playfulBar ? Color.uiAccent.opacity(0.5) : Color.commandBarHairline,
                                   lineWidth: AgentOptions.playfulBar ? 1.5 : 0.5)

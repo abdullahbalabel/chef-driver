@@ -179,7 +179,7 @@ final class CommandPanelController: PanelPresenting {
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         panel.backgroundColor = .clear
         panel.isOpaque = false
-        panel.hasShadow = true
+        panel.hasShadow = !Island.enabled
         panel.isReleasedWhenClosed = false
         panel.animationBehavior = .none
         panel.worksWhenModal = true
