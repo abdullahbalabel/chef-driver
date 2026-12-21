@@ -327,7 +327,7 @@ private final class TaskRunnerUI: AgentUI {
         return false
     }
     func agentMetrics(_ metrics: TurnMetrics) {
-        let parts = [("first token", metrics.firstTokenMs), ("first action", metrics.firstActionMs), ("turn", metrics.turnMs)]
+        let parts = [("first token", metrics.firstTokenMs), ("first action", metrics.firstActionMs), ("turn", metrics.turnMs), ("look", metrics.perceptionMs), ("waited for the screen", metrics.settleMs)]
             .compactMap { name, ms in ms.map { "\(name) \($0) ms" } }
         if !parts.isEmpty { print("          metrics: " + parts.joined(separator: ", ")) }
     }

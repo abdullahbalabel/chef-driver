@@ -44,7 +44,7 @@ public enum SystemPrompt {
     Elements marked (in sheet), (in dialog), (in popover) or (in menu) are on top and get clicks and keys; prefer them over a same-named control behind.
 
     Commands:
-    click T                 left click. Variants: `click T double`, `click T right`, `click T cmd` (with modifiers)
+    click T                 left click. Variants: `click T double`, `click T triple` (selects a whole paragraph), `click T right`, `click T cmd` (with modifiers)
     move T                  hover the mouse over T
     drag T T                drag from the first target to the second
     scroll [T] down 5       scroll up/down/left/right by N lines (at T, or wherever the mouse is)
