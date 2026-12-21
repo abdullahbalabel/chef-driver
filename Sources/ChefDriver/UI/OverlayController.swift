@@ -515,42 +515,119 @@ final class OverlayController: OverlayPresenting {
         }
     }
 
+    /// A playful comic speech bubble: a tinted, thick-bordered rounded shape with a tail pointing up at the agent,
+    /// a hard drop shadow, a rounded heavy font, a little sparkle, a tilt, a springy pop-in and a gentle wobble.
     private static func buildSpeechCapsule(_ text: String, scale: CGFloat, nearRight: Bool, nearBottom: Bool) -> CALayer {
         let accent = AgentIdentity.accent
-        let font = NSFont.systemFont(ofSize: 14, weight: .medium)
-        let maxWidth: CGFloat = 300
-        let padX: CGFloat = 14, padY: CGFloat = 9
+        let tint = accent.blended(withFraction: 0.86, of: .white) ?? .white
+        let ink = accent.blended(withFraction: 0.72, of: NSColor(srgbRed: 0.04, green: 0.06, blue: 0.14, alpha: 1)) ?? .black
+        var font = NSFont.systemFont(ofSize: 15.5, weight: .heavy)
+        if let rounded = font.fontDescriptor.withDesign(.rounded), let f = NSFont(descriptor: rounded, size: 15.5) { font = f }
+        let maxWidth: CGFloat = 310
+        let padX: CGFloat = 17, padY: CGFloat = 11, tail: CGFloat = 15
         let lineHeight = ceil(font.ascender - font.descender + font.leading)
         let bounds = (text as NSString).boundingRect(with: CGSize(width: maxWidth - padX * 2, height: lineHeight * 5),
                                                       options: [.usesLineFragmentOrigin, .usesFontLeading],
                                                       attributes: [.font: font])
-        let textWidth = min(maxWidth - padX * 2, ceil(bounds.width))
-        let textHeight = min(lineHeight * 5, ceil(bounds.height))
-        let size = CGSize(width: textWidth + padX * 2, height: textHeight + padY * 2)
-        let capsule = CALayer()
-        capsule.name = "speech"
-        // The badge's icon is 68 pt at (6, 6) with the name pill under it (about 27 pt): the capsule goes below that.
-        let x: CGFloat = nearRight ? 80 - size.width : 6
-        let y: CGFloat = nearBottom ? -size.height - 10 : 112
-        capsule.frame = CGRect(x: x, y: y, width: size.width, height: size.height)
-        capsule.backgroundColor = NSColor(srgbRed: 0.98, green: 0.99, blue: 1, alpha: 0.97).cgColor
-        capsule.cornerRadius = min(18, size.height / 2)
-        capsule.borderColor = accent.cgColor
-        capsule.borderWidth = 2.2
-        capsule.shadowColor = NSColor.black.cgColor
-        capsule.shadowOpacity = 0.3
-        capsule.shadowRadius = 6
-        capsule.shadowOffset = CGSize(width: 0, height: 2)
+        let textWidth = min(maxWidth - padX * 2, ceil(bounds.width) + 10)
+        let textHeight = min(lineHeight * 5, ceil(bounds.height) + 6)
+        let body = CGSize(width: max(70, textWidth + padX * 2 + 8), height: textHeight + padY * 2)
+        let total = CGSize(width: body.width + 5, height: body.height + tail + 5) // room for the hard shadow
+
+        // Tail tip x inside the layer: near the left (character on the left) or near the right.
+        let tipX: CGFloat = nearRight ? body.width - 34 : 34
+        // Bubble top edge sits `tail` below the layer top; with `nearBottom` the bubble goes above the character instead.
+        let flippedUp = nearBottom
+        func bubblePath(offset: CGPoint) -> CGPath {
+            let r = min(22, body.height / 2)
+            let top: CGFloat = flippedUp ? 0 : tail
+            let rect = CGRect(x: offset.x, y: top + offset.y, width: body.width, height: body.height)
+            let path = CGMutablePath()
+            path.addRoundedRect(in: rect, cornerWidth: r, cornerHeight: r)
+            let tip: CGPoint
+            let baseY: CGFloat
+            if flippedUp {
+                tip = CGPoint(x: tipX - 8 + offset.x, y: rect.maxY + tail)
+                baseY = rect.maxY - 1
+            } else {
+                tip = CGPoint(x: tipX - 8 + offset.x, y: offset.y)
+                baseY = rect.minY + 1
+            }
+            path.move(to: CGPoint(x: tipX - 8 + 14 + offset.x, y: baseY))
+            path.addQuadCurve(to: tip, control: CGPoint(x: tipX + 2 + offset.x, y: (baseY + tip.y) / 2))
+            path.addQuadCurve(to: CGPoint(x: tipX - 8 - 8 + offset.x, y: baseY), control: CGPoint(x: tipX - 8 - 2 + offset.x, y: (baseY + tip.y) / 2))
+            path.closeSubpath()
+            return path
+        }
+
+        let root = CALayer()
+        root.name = "speech"
+        root.bounds = CGRect(origin: .zero, size: total)
+        // The pivot is the tail tip, so the pop and the wobble swing from the character.
+        let anchorY: CGFloat = flippedUp ? 1 : 0
+        root.anchorPoint = CGPoint(x: (tipX - 8) / total.width, y: anchorY)
+        // The tail tip points at the character: just under the name pill, or just above the icon near the bottom.
+        root.position = CGPoint(x: nearRight ? 62 : 40, y: nearBottom ? -2 : 98)
+
+        let shadow = CAShapeLayer()
+        shadow.path = bubblePath(offset: CGPoint(x: 4, y: 4))
+        shadow.fillColor = ink.withAlphaComponent(0.85).cgColor
+        shadow.contentsScale = scale
+        root.addSublayer(shadow)
+
+        let bubble = CAShapeLayer()
+        bubble.path = bubblePath(offset: .zero)
+        bubble.fillColor = tint.cgColor
+        bubble.strokeColor = accent.cgColor
+        bubble.lineWidth = 3.2
+        bubble.lineJoin = .round
+        bubble.contentsScale = scale
+        root.addSublayer(bubble)
+
         let label = CATextLayer()
-        label.string = NSAttributedString(string: text, attributes: [
-            .font: font, .foregroundColor: NSColor(srgbRed: 0.05, green: 0.12, blue: 0.22, alpha: 1)])
+        label.string = NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: ink])
         label.isWrapped = true
         label.truncationMode = .end
         label.alignmentMode = .left
         label.contentsScale = scale
-        label.frame = CGRect(x: padX, y: padY, width: textWidth, height: textHeight)
-        capsule.addSublayer(label)
-        return capsule
+        label.isGeometryFlipped = false
+        let top: CGFloat = flippedUp ? 0 : tail
+        label.frame = CGRect(x: padX + 2, y: top + padY, width: textWidth, height: textHeight)
+        root.addSublayer(label)
+
+        // A little sparkle on the corner.
+        let spark = CATextLayer()
+        spark.string = NSAttributedString(string: "\u{2726}", attributes: [.font: NSFont.systemFont(ofSize: 17, weight: .black), .foregroundColor: accent])
+        spark.contentsScale = scale
+        spark.frame = CGRect(x: body.width - 18, y: top - 9, width: 22, height: 22)
+        root.addSublayer(spark)
+
+        // Springy pop-in from the tail tip, then a gentle wobble and tilt.
+        root.transform = CATransform3DMakeRotation(-0.035, 0, 0, 1)
+        let pop = CASpringAnimation(keyPath: "transform.scale")
+        pop.fromValue = 0.15
+        pop.toValue = 1
+        pop.mass = 0.8
+        pop.stiffness = 260
+        pop.damping = 9
+        pop.duration = pop.settlingDuration
+        root.add(pop, forKey: "pop")
+        let wobble = CABasicAnimation(keyPath: "transform.rotation.z")
+        wobble.fromValue = -0.045
+        wobble.toValue = 0.03
+        wobble.duration = 1.3
+        wobble.autoreverses = true
+        wobble.repeatCount = .infinity
+        wobble.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        root.add(wobble, forKey: "wobble")
+        let sparkPulse = CABasicAnimation(keyPath: "transform.scale")
+        sparkPulse.fromValue = 0.8
+        sparkPulse.toValue = 1.25
+        sparkPulse.duration = 0.7
+        sparkPulse.autoreverses = true
+        sparkPulse.repeatCount = .infinity
+        spark.add(sparkPulse, forKey: "pulse")
+        return root
     }
 
     func hideAgentCursor() {
