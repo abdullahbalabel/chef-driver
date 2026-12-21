@@ -143,9 +143,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     try? await Task.sleep(for: .seconds(0.85))
                 }
                 try? await Task.sleep(for: .seconds(0.4))
-                bar.show() // the bubble unfolds from the icon…
-                try? await Task.sleep(for: .seconds(2.2))
-                bar.resignKeyFocus() // …and folds back
+                bar.show()
+                try? await Task.sleep(for: .seconds(0.8))
+                bar.debugSetHovered(true) // the bubble unfolds from the icon, asks something, and folds back
+                try? await Task.sleep(for: .seconds(1.6))
+                let question = Task { await bar.agentConfirm("Send the email to Sam?") }
+                try? await Task.sleep(for: .seconds(1.8))
+                bar.debugDeclineConfirmation()
+                _ = await question.value
+                bar.agentPhaseChanged(.idle)
+                bar.debugSetHovered(false)
+                try? await Task.sleep(for: .seconds(1.4))
                 await fly(0.2, 0.3, 0, press: false)
                 await fly(0.7, 0.35, 0.55)
                 await fly(0.35, 0.65, 0.55)

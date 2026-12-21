@@ -1586,8 +1586,8 @@ private struct ChefFigure: View {
 
     var body: some View {
         if let hue = AgentIdentity.figureHue {
-            FigureLayer(side: size * 1.55, hue: hue, still: still)
-                .frame(width: size * 1.55, height: size * 1.55)
+            FigureLayer(side: size * 1.85, hue: hue, still: still)
+                .frame(width: size * 1.85, height: size * 1.85)
                 .shadow(color: .black.opacity(0.4), radius: 4, x: 3, y: 5)
                 .frame(width: size, height: size)
         } else {
