@@ -14,6 +14,7 @@ enum ChefFeelings {
     static let changed = Notification.Name("ChefFeelingsChanged")
     private static var turn = 0
     private static var worked = false
+    private static var asked = false
 
     static func feel(_ next: ChefMood) {
         turn += 1
@@ -34,6 +35,8 @@ enum ChefFeelings {
 
     static func phaseChanged(_ phase: AgentPhase) {
         guard !isHeld else { return }
+        let wasAsking = asked
+        asked = phase == .confirming
         switch phase {
         case .starting, .thinking: worked = true; feel(.thinking)
         case .acting: worked = true; feel(.focused)
@@ -41,7 +44,8 @@ enum ChefFeelings {
         case .paused: feel(.happy)
         case .error: worked = false; feel(.sorry)
         case .idle:
-            if worked { feel(.proud) } else if mood != .proud, mood != .sorry { feel(.happy) }
+            if wasAsking { feel(.happy) } // the user said no: it stopped, nothing to celebrate
+            else if worked { feel(.proud) } else if mood != .proud, mood != .sorry { feel(.happy) }
             worked = false
         }
     }

@@ -42,17 +42,19 @@ final class TeamRun {
 
     func run() async -> Outcome {
         let screen = Self.screen()
+        var mood = ChefMood.happy
         overlay.stays = true
         ChefFeelings.feel(.thinking)
         let middle = TeamScript(plan: TeamPlan(goal: "", opening: "", members: []), startsAt: 0, screen: screen).seat(-1)
         overlay.moveAgentCursor(to: middle, duration: 0)
         defer {
             overlay.stays = false
-            if !isStopped { ChefFeelings.feel(.proud) }
+            ChefFeelings.feel(mood)
         }
         let reply: String
         do { reply = try await ask(TeamPlan.plannerPrompt, task) } catch {
             overlay.hideAgentCursor()
+            if !isStopped { mood = .sorry }
             return isStopped ? .stopped : .failed("I couldn't plan this: \(error.localizedDescription)")
         }
         guard !isStopped else { overlay.hideAgentCursor(); return .stopped }
@@ -73,12 +75,15 @@ final class TeamRun {
         }
 
         var results: [String: String] = [:]
+        /// Their step wasn't approved by the user, so they stopped.
+        var refused: Set<String> = []
         while agents.values.contains(where: \.isRunning) {
             for note in board.news() {
                 switch note.kind {
                 case .tell: onEvent("\(note.from) → \(note.to): \(note.text)")
                 case .done:
                     results[note.from] = note.text
+                    if note.approved == false { refused.insert(note.from) }
                     onEvent("\(note.from) ✓ \(note.text)")
                 case .ask:
                     let approved = await confirm("\(note.from): \(note.text)")
@@ -93,14 +98,19 @@ final class TeamRun {
             }
             try? await Task.sleep(for: .milliseconds(100))
         }
-        for note in board.news() where note.kind == .done { results[note.from] = note.text }
+        for note in board.news() where note.kind == .done {
+            results[note.from] = note.text
+            if note.approved == false { refused.insert(note.from) }
+        }
         scene.cancel()
         guard !isStopped else { return .stopped }
         let lines = plan.members.compactMap { member in results[member.name].flatMap { $0.isEmpty ? nil : "\(member.name): \($0)" } }
         let missing = plan.members.filter { (results[$0.name] ?? "").isEmpty }.map(\.name)
         guard missing.isEmpty else {
+            mood = .sorry
             return .failed((lines + ["\(missing.joined(separator: " and ")) didn't finish."]).joined(separator: "\n"))
         }
+        if refused.isEmpty { mood = .proud }
         return .finished(lines.joined(separator: "\n"))
     }
 

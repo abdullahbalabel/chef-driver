@@ -113,13 +113,18 @@ final class TeamLink {
     func ask(_ question: String) async -> Bool {
         let note = TeamNote(kind: .ask, from: name, to: TeamScript.lead, text: question)
         board.post(note)
+        overlay?.speak(question, for: 6)
         while answers[note.id] == nil {
             do { try await Task.sleep(for: .milliseconds(80)) } catch { return false }
         }
         return answers[note.id] ?? false
     }
 
-    func finish(_ result: String) { board.post(TeamNote(kind: .done, from: name, to: TeamBoard.everyone, text: result)) }
+    /// `refused`: the user didn't approve a step, so it stopped there.
+    func finish(_ result: String, refused: Bool) {
+        board.post(TeamNote(kind: .done, from: name, to: TeamBoard.everyone,
+                            text: refused ? "stopped, because you didn't approve that step" : result, approved: refused ? false : nil))
+    }
 
     // MARK: On screen
 

@@ -114,14 +114,13 @@ final class Chef3D {
         // The wind is on the screen; turn it into his own directions.
         let back = simd_quatd(angle: -p.yaw * .pi / 180, axis: SIMD3(0, 1, 0)) * simd_quatd(angle: -p.pitch * .pi / 180, axis: SIMD3(1, 0, 0))
         let middle = back.act(life.middle.at), tips = back.act(life.tips.at)
-        for (node, material, height) in fur {
+        for (_, material, height) in fur {
             // Roots stay on the skin; further out a hair follows its middle, and then its late tip.
             let near = height * (1 - 0.45 * height), far = height * height * 0.75
             let move = middle * near + tips * far
-            let turn = life.middleTwist.at * near + life.tipTwist.at * far
-            let angle = ChefLife.length(turn), axis = angle > 0.01 ? turn / angle : SIMD3(0, 1, 0)
-            node.position = SCNVector3(move.x, move.y, move.z)
-            node.rotation = SCNVector4(axis.x, axis.y, axis.z, angle * .pi / 180)
+            let turn = (life.middleTwist.at * near + life.tipTwist.at * far) * .pi / 180
+            material.setValue(NSValue(scnVector3: SCNVector3(move.x, move.y, move.z)), forKey: "chefMove")
+            material.setValue(NSValue(scnVector3: SCNVector3(turn.x, turn.y, turn.z)), forKey: "chefTurn")
             material.setValue(NSNumber(value: life.clock.truncatingRemainder(dividingBy: 1000)), forKey: "chefTime")
             material.setValue(NSNumber(value: (0.006 + 0.05 * life.ruffle) * height * height), forKey: "chefRipple")
         }
@@ -151,16 +150,24 @@ final class Chef3D {
     /// The dense layers near the skin are cut out; the ones above are see-through, so the edge is soft.
     private static let solidShells = 12
     private static let furLength = 0.42
-    /// Small waves that run through the fur, each part of it at its own moment.
+    /// The fur swings by its length: short hair around the face hardly moves. Where it would be pushed into the body it
+    /// lies down along the skin instead, so the skin never shows. Small waves run through it on top of that.
     private static let ripples = """
         #pragma arguments
         float chefTime;
         float chefRipple;
+        float3 chefMove;
+        float3 chefTurn;
         #pragma body
         float3 p = _geometry.position.xyz;
+        float around = clamp((length(float2((p.x + 0.08) / 1.2, (p.y - 0.22) / 1.05)) - 0.36) / 0.36, 0.0, 1.0);
+        float longHair = 0.16 + 0.84 * mix(1.0, around * around * (3.0 - 2.0 * around), smoothstep(0.0, 0.2, p.z));
+        float3 swing = (chefMove + cross(chefTurn, p)) * longHair;
+        float inward = min(dot(swing, _geometry.normal), 0.0);
+        swing -= _geometry.normal * inward * 0.85;
         float a = chefTime * 7.0 - p.x * 4.5 + p.y * 3.0;
         float b = chefTime * 5.3 + p.y * 5.0 + p.z * 4.0;
-        _geometry.position.xyz += chefRipple * float3(sin(a) + 0.5 * sin(b * 1.7), 0.7 * sin(b), 0.8 * sin(a * 0.8 + b));
+        _geometry.position.xyz += swing + chefRipple * longHair * float3(sin(a) + 0.5 * sin(b * 1.7), 0.7 * sin(b), 0.8 * sin(a * 0.8 + b));
         """
     /// Skin first, then the fur from the roots to the tips. Shared by every figure of a colour.
     private static var made: [Double: [SCNGeometry]] = [:]

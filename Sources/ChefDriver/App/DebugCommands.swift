@@ -210,7 +210,7 @@ enum TaskRunner {
             if team != nil { agent.userTookOver() } else { stopByUser("mouse or keyboard input") }
         }
         activity.onUserIdle = { if team != nil { agent.userResumed() } }
-        defer { team?.finish(ui.lastSaid) ; activity.stop(); overlay?.setWorking(false); overlay?.hideAgentCursor(); CFRunLoopRunInMode(.defaultMode, 1.0, false) }
+        defer { team?.finish(ui.lastSaid, refused: ui.declined > 0); activity.stop(); overlay?.setWorking(false); overlay?.hideAgentCursor(); CFRunLoopRunInMode(.defaultMode, 1.0, false) }
 
         var wasBusy = false
         agent.onPhaseChange = { phase in
@@ -332,7 +332,12 @@ private final class TaskRunnerUI: AgentUI {
     }
     func agentError(_ text: String) { print("          error: \(text)") }
     func agentConfirm(_ question: String) async -> Bool {
-        if let team { return await team.ask(question) }
+        if let team {
+            let approved = await team.ask(question)
+            if !approved { declined += 1 }
+            print("          confirm: \(question) → \(approved ? "approved" : "declined") by the user")
+            return approved
+        }
         // Opt-in for supervised tests only (owner request, 18 Dec 2026): GLIDE_AUTO_APPROVE=1 approves.
         if ProcessInfo.processInfo.environment["GLIDE_AUTO_APPROVE"] == "1" {
             print("          confirm: \(question) → APPROVED (GLIDE_AUTO_APPROVE=1)")
