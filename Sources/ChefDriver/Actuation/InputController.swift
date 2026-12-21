@@ -49,9 +49,9 @@ final class InputController {
     /// Longer text is pasted instead of typed.
     private static let pasteThreshold = 400
     private static let unicodeChunkLength = 16
-    private static let oneByOneApps: Set<String> = ["com.microsoft.Word", "com.microsoft.Powerpoint", "com.microsoft.Outlook"]
-    private static let slowTyperGap: Duration = .milliseconds(5)
-    private static let slowTyperKeyGap: Duration = .milliseconds(30)
+    private static let officeApps: Set<String> = ["com.microsoft.Word", "com.microsoft.Powerpoint", "com.microsoft.Outlook"]
+    private static let officeKeyGap: Duration = .milliseconds(30)
+    private static let keyboardSwitchGap: Duration = .milliseconds(80)
     private static let scrollChunkLines = 3
     /// Longest wait before the user's clipboard is restored after a paste.
     private static let pasteLandTimeout: TimeInterval = 2
@@ -355,12 +355,14 @@ final class InputController {
             return
         }
         var previousWasKey = false
-        // Word puts the pieces of a chunk in the wrong order ("th.is week"): one character per key press there too.
-        let slowTyper = Self.frontIsSlowTyper
-        let oneByOne = slowTyper || Self.isSum(text)
-        let segments = Self.segments(for: text, chunkLength: oneByOne ? 1 : Self.unicodeChunkLength)
-        let keyGap = slowTyper ? Self.slowTyperKeyGap : Self.keyPressGap
-        let textGap = slowTyper ? Self.slowTyperGap : oneByOne ? Self.keyPressGap : Self.typingChunkGap
+        let isOffice = Self.frontIsOffice
+        // Office marks typed text with the language of the keyboard: English typed while the Arabic keyboard is
+        // on becomes right-to-left text, with its full stop at the wrong end.
+        if isOffice, layout.useKeyboard(for: text) { await pause(Self.keyboardSwitchGap) }
+        let isSum = Self.isSum(text)
+        let segments = Self.segments(for: text, chunkLength: isSum ? 1 : Self.unicodeChunkLength)
+        let keyGap = isOffice ? Self.officeKeyGap : Self.keyPressGap
+        let textGap = isSum ? Self.keyPressGap : Self.typingChunkGap
         for (index, segment) in segments.enumerated() {
             let isKey: Bool
             if case .key = segment { isKey = true } else { isKey = false }
@@ -378,8 +380,8 @@ final class InputController {
     }
 
     /// Word and its siblings handle keys a moment later: a shortcut right before typing needs a pause.
-    static var frontIsSlowTyper: Bool {
-        NSWorkspace.shared.frontmostApplication?.bundleIdentifier.map(oneByOneApps.contains) == true
+    static var frontIsOffice: Bool {
+        NSWorkspace.shared.frontmostApplication?.bundleIdentifier.map(officeApps.contains) == true
     }
 
     /// Whether `type` pastes `text` (over 400 characters) instead of typing it. A paste inserts

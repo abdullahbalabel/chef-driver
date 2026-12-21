@@ -297,6 +297,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        ActuationKeyboardLayout.shared.restoreKeyboard()
         speech?.stop()
         speaker?.stop()
         activity?.stop()

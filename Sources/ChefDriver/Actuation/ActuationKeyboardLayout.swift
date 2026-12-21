@@ -71,6 +71,59 @@ final class ActuationKeyboardLayout {
         return KeyCodes.keyCode(for: key).map { (CGKeyCode($0), false) }
     }
 
+    // MARK: - The keyboard's language
+
+    /// The user's keyboard, while another one is on for typing.
+    private var userKeyboard: TISInputSource?
+    private var restoreTask: Task<Void, Never>?
+
+    /// Turns on one of the user's own keyboards in the language of `text` when the current one is for another
+    /// script, and gives the user's keyboard back shortly after the last typing. True when it switched.
+    func useKeyboard(for text: String) -> Bool {
+        if userKeyboard != nil { scheduleRestore() } // still typing: keep it a little longer
+        let letters = text.unicodeScalars.filter { $0.properties.isAlphabetic }
+        guard !letters.isEmpty, let current = TISCopyCurrentKeyboardInputSource()?.takeRetainedValue() else { return false }
+        let arabic = letters.filter { (0x0600...0x06FF).contains($0.value) }.count * 2 > letters.count
+        guard arabic || letters.contains(where: \.isASCII), Self.isArabic(current) != arabic else { return false }
+        let filter = [kTISPropertyInputSourceType as String: kTISTypeKeyboardLayout as String] as CFDictionary
+        let enabled = TISCreateInputSourceList(filter, false)?.takeRetainedValue() as? [TISInputSource] ?? []
+        guard let match = enabled.first(where: { Self.isArabic($0) == arabic && (arabic || Self.isASCIICapable($0)) }),
+              TISSelectInputSource(match) == noErr else { return false }
+        if userKeyboard == nil { userKeyboard = current }
+        isStale = true
+        scheduleRestore()
+        return true
+    }
+
+    private func scheduleRestore() {
+        restoreTask?.cancel()
+        restoreTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(1500))
+            guard !Task.isCancelled else { return }
+            self?.restoreKeyboard()
+        }
+    }
+
+    /// Gives the user's keyboard back now (also when the app quits).
+    func restoreKeyboard() {
+        restoreTask?.cancel()
+        guard let userKeyboard else { return }
+        self.userKeyboard = nil
+        TISSelectInputSource(userKeyboard)
+        isStale = true
+    }
+
+    private static func isArabic(_ source: TISInputSource) -> Bool {
+        guard let raw = TISGetInputSourceProperty(source, kTISPropertyInputSourceLanguages) else { return false }
+        let languages = Unmanaged<CFArray>.fromOpaque(raw).takeUnretainedValue() as? [String] ?? []
+        return languages.first?.hasPrefix("ar") == true
+    }
+
+    private static func isASCIICapable(_ source: TISInputSource) -> Bool {
+        guard let raw = TISGetInputSourceProperty(source, kTISPropertyInputSourceIsASCIICapable) else { return false }
+        return CFBooleanGetValue(Unmanaged<CFBoolean>.fromOpaque(raw).takeUnretainedValue())
+    }
+
     // MARK: - Building
 
     private func reset() {

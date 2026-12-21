@@ -125,6 +125,7 @@ enum TaskRunner {
                     overlay: OverlayPresenting? = nil) async -> Int32 {
         let code = await runTask(arguments: arguments, settings: settings, perception: perception,
                                  executor: executor, permissions: permissions, overlay: overlay)
+        ActuationKeyboardLayout.shared.restoreKeyboard()
         // The last reply streams in letter by letter and stays a few seconds; this process must not exit before it
         // has been read (the real app waits for it too). An async sleep keeps the main thread free so the text
         // keeps streaming. CHEF_QUICK_EXIT=1 skips the wait.
