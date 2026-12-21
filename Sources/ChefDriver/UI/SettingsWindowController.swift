@@ -18,7 +18,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         permissionMonitor = UIPermissionMonitor(permissions: permissions)
         self.claudeStatus = UIClaudeStatusModel(fetch: claudeStatus)
         window = UIEditableWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 600, height: 720),
+            contentRect: NSRect(x: 0, y: 0, width: 800, height: 680),
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
             backing: .buffered,
             defer: true)
@@ -26,8 +26,8 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
 
         window.title = "Chef Driver Settings"
         window.isReleasedWhenClosed = false
-        window.minSize = NSSize(width: 540, height: 460)
-        if autosavesFrame { window.setFrameAutosaveName("ChefDriverSettingsWindow") }
+        window.minSize = NSSize(width: 720, height: 520)
+        if autosavesFrame { window.setFrameAutosaveName("ChefDriverSettingsWindowV2") }
         let host = NSHostingView(rootView: SettingsView(
             settings: settings, permissions: permissionMonitor, claude: self.claudeStatus,
             onDone: { [weak window] in window?.close() }))
@@ -41,7 +41,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     func show() {
         if !hasBeenShown {
             hasBeenShown = true
-            if !autosavesFrame || !window.setFrameUsingName("ChefDriverSettingsWindow") { window.center() }
+            if !autosavesFrame || !window.setFrameUsingName("ChefDriverSettingsWindowV2") { window.center() }
         }
         keepOnScreen()
         NSApp.activate()
@@ -108,30 +108,20 @@ private struct SettingsView: View {
     ]
 
     var body: some View {
-        VStack(spacing: 0) {
-            SettingsHeader(tab: $tab)
+        HStack(spacing: 0) {
+            SettingsSidebar(tab: $tab, onDone: onDone)
             form
-                .scrollContentBackground(.hidden)
                 .background(Color.uiAccent.opacity(0.10))
-            Divider()
-            HStack {
-                Text("Changes are saved as you make them.")
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(.secondary)
-                Spacer()
-                Button("Done", action: onDone)
-                    .keyboardShortcut(.cancelAction) // Esc also closes
-                    .controlSize(.large)
-                    .tint(Color.uiAccent)
-            }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 12)
         }
-        .frame(minWidth: 540, minHeight: 460)
+        .toggleStyle(ChunkyToggleStyle())
+        .tint(Color.uiAccent)
+        .frame(minWidth: 720, minHeight: 520)
     }
 
     private var form: some View {
-        Form {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+            SettingsPageTitle(tab: tab)
             switch tab {
             case .general:
                 providerSection
@@ -153,8 +143,12 @@ private struct SettingsView: View {
             case .permissions:
                 permissionsSection
             }
+            }
+            .padding(26)
+            .id(tab)
+            .transition(.asymmetric(insertion: .move(edge: .trailing).combined(with: .opacity), removal: .opacity))
         }
-        .formStyle(.grouped)
+        .animation(.spring(response: 0.45, dampingFraction: 0.75), value: tab)
         .onAppear(perform: resetProviderState)
         .onChange(of: settings.providerID) { _, _ in resetProviderState() }
     }

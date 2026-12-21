@@ -32,71 +32,6 @@ enum SettingsTab: String, CaseIterable, Identifiable {
     }
 }
 
-/// The agent's face, the name of the app and the tab buttons.
-struct SettingsHeader: View {
-    @Binding var tab: SettingsTab
-
-    var body: some View {
-        VStack(spacing: 12) {
-            HStack(spacing: 12) {
-                face
-                    .shadow(color: .black.opacity(0.35), radius: 0, x: 2, y: 3)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("Chef Driver")
-                        .font(.system(size: 24, weight: .black, design: .rounded))
-                        .foregroundStyle(.white)
-                    Text("Your agents, how they look and how they work")
-                        .font(.system(size: 12, weight: .semibold, design: .rounded))
-                        .foregroundStyle(.white.opacity(0.85))
-                }
-                Spacer()
-            }
-            HStack(spacing: 6) {
-                ForEach(SettingsTab.allCases) { item in
-                    Button { withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) { tab = item } } label: {
-                        VStack(spacing: 3) {
-                            Image(systemName: item.symbol).font(.system(size: 15, weight: .semibold))
-                            Text(item.title).font(.system(size: 10.5, weight: .bold, design: .rounded)).lineLimit(1)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 7)
-                        .background(
-                            ZStack {
-                                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                    .fill(Color.black.opacity(0.55))
-                                    .offset(x: 0, y: tab == item ? 3 : 2)
-                                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                    .fill(tab == item ? Color.white : Color.white.opacity(0.22))
-                                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                    .strokeBorder(Color.black.opacity(0.55), lineWidth: 2)
-                            }
-                        )
-                        .foregroundStyle(tab == item ? Color.black.opacity(0.85) : Color.white)
-                        .scaleEffect(tab == item ? 1.05 : 1)
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-        }
-        .padding(.horizontal, 20)
-        .padding(.top, 16)
-        .padding(.bottom, 14)
-        .background(Color.uiAccent)
-    }
-
-    @ViewBuilder private var face: some View {
-        if let skin = AgentIdentity.skin {
-            Image(decorative: skin, scale: 1)
-                .resizable()
-                .interpolation(.high)
-                .aspectRatio(contentMode: .fit)
-                .frame(width: 52, height: 52)
-        } else {
-            Circle().fill(Color.uiAccent).frame(width: 30, height: 30)
-        }
-    }
-}
-
 /// A switch with a title and a plain explanation under it.
 struct SettingsToggleRow: View {
     let title: String
@@ -113,8 +48,7 @@ struct SettingsToggleRow: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .toggleStyle(.switch)
-        .tint(Color.uiAccent)
+        .toggleStyle(ChunkyToggleStyle())
         .padding(.vertical, 3)
     }
 }
