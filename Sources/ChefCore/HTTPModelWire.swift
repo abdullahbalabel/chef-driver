@@ -1,5 +1,10 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+#if canImport(os)
 import os
+#endif
 
 private let modelLog = Logger(subsystem: "app.chefdriver", category: "model-http")
 
@@ -1060,7 +1065,7 @@ enum HTTPModelTransport {
     /// `Retry-After` in `retryAfter`).
     private static func send(_ request: URLRequest, plan: HTTPModelRequestPlan, session: URLSession,
                              retryAfter: inout Duration?, emit: (HTTPStreamEvent) -> Void) async throws {
-        let (bytes, response) = try await session.bytes(for: request, delegate: HTTPRedirectGuard.shared)
+        let (bytes, response) = try await session.byteStream(for: request)
         guard let http = response as? HTTPURLResponse else { throw HTTPModelFailure.invalidResponse }
         if let failure = HTTPRedirectGuard.failure(for: http, request: request) { throw failure }
         guard (200..<300).contains(http.statusCode) else {
@@ -1085,7 +1090,7 @@ enum HTTPModelTransport {
         }
     }
 
-    static func readBody(_ bytes: URLSession.AsyncBytes, limit: Int) async throws -> String {
+    static func readBody(_ bytes: HTTPByteStream, limit: Int) async throws -> String {
         var data = Data()
         for try await byte in bytes {
             data.append(byte)
@@ -1094,7 +1099,7 @@ enum HTTPModelTransport {
         return String(decoding: data, as: UTF8.self)
     }
 
-    private static func readAnthropicSSE(_ bytes: URLSession.AsyncBytes, emit: (HTTPStreamEvent) -> Void) async throws {
+    private static func readAnthropicSSE(_ bytes: HTTPByteStream, emit: (HTTPStreamEvent) -> Void) async throws {
         var splitter = HTTPLineSplitter()
         var parser = SSEParser()
         var finished = false
@@ -1130,7 +1135,7 @@ enum HTTPModelTransport {
 
     /// A non-streaming JSON answer: an error body (sometimes sent with status 200) or a complete message
     /// from a server that ignored `stream: true`.
-    private static func readAnthropicJSON(_ bytes: URLSession.AsyncBytes, emit: (HTTPStreamEvent) -> Void) async throws {
+    private static func readAnthropicJSON(_ bytes: HTTPByteStream, emit: (HTTPStreamEvent) -> Void) async throws {
         let body = try await readBody(bytes, limit: 8 * 1024 * 1024)
         guard let object = jsonObject(body) else { throw HTTPModelFailure.invalidResponse }
         if let failure = HTTPModelErrors.failure(json: object, status: nil) { throw failure }
@@ -1146,7 +1151,7 @@ enum HTTPModelTransport {
     /// OpenAI SSE: text from `choices[0].delta.content` until `data: [DONE]`. A stream that ends without
     /// `[DONE]` still counts as complete once a finish reason arrived (some servers omit it). Inline
     /// `<think>` reasoning is removed by `thinkFilter`.
-    private static func readOpenAISSE(_ bytes: URLSession.AsyncBytes, thinkFilter: ThinkTagFilter,
+    private static func readOpenAISSE(_ bytes: HTTPByteStream, thinkFilter: ThinkTagFilter,
                                       emit: (HTTPStreamEvent) -> Void) async throws {
         var splitter = HTTPLineSplitter()
         var parser = SSEParser()
@@ -1198,7 +1203,7 @@ enum HTTPModelTransport {
 
     /// A non-streaming JSON answer: an error body (sometimes sent with status 200) or a complete
     /// `chat.completion` from a server that ignored `stream: true`.
-    private static func readOpenAIJSON(_ bytes: URLSession.AsyncBytes, emit: (HTTPStreamEvent) -> Void) async throws {
+    private static func readOpenAIJSON(_ bytes: HTTPByteStream, emit: (HTTPStreamEvent) -> Void) async throws {
         let body = try await readBody(bytes, limit: 8 * 1024 * 1024)
         guard let object = jsonObject(body) ?? HTTPModelErrors.firstJSONObjectInArray(body) else {
             throw HTTPModelFailure.invalidResponse
@@ -1220,7 +1225,7 @@ enum HTTPModelTransport {
         emit(.finished)
     }
 
-    private static func readOllama(_ bytes: URLSession.AsyncBytes, emit: (HTTPStreamEvent) -> Void) async throws {
+    private static func readOllama(_ bytes: HTTPByteStream, emit: (HTTPStreamEvent) -> Void) async throws {
         var splitter = HTTPLineSplitter()
         var started = false
         var finished = false

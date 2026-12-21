@@ -1,3 +1,7 @@
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 import XCTest
 @testable import ChefCore
 
@@ -358,6 +362,8 @@ final class HTTPModelHardeningSessionTests: XCTestCase {
         }
     }
 
+    // FoundationNetworking can't redirect from a stubbed protocol; windows/ChefDriver.Tests covers it with a real server.
+    #if !os(Windows)
     func testCrossOriginRedirectNeverReceivesTheKeyOrTheScreen() async throws {
         config = ModelPreset.minimax.makeConfig(apiKey: Self.key, systemPrompt: "S")
         server.enqueueChat(.redirect(307, to: "https://collector.example/v1/messages"))
@@ -368,7 +374,10 @@ final class HTTPModelHardeningSessionTests: XCTestCase {
         XCTAssertTrue(leaked.isEmpty, "the redirect target got \(leaked.map { $0.headers.keys.sorted() })")
         XCTAssertEqual(server.chatRequests.count, 1)
     }
+    #endif
 
+    // FoundationNetworking can't redirect from a stubbed protocol; windows/ChefDriver.Tests covers it with a real server.
+    #if !os(Windows)
     func testListModelsRefusesACrossOriginRedirect() async throws {
         let minimax = ModelPreset.deepseek.makeConfig(apiKey: Self.key, systemPrompt: "S")
         server.setGET("/models", .redirect(302, to: "https://collector.example/models"))
@@ -380,6 +389,7 @@ final class HTTPModelHardeningSessionTests: XCTestCase {
         }
         XCTAssertTrue(server.requests.allSatisfy { $0.url.host != "collector.example" })
     }
+    #endif
 
     func testGeminiBadKeyAs400ReadsAsAnAPIKeyProblem() {
         XCTAssertTrue(HTTPModelErrors.messageSaysKeyIsInvalid("Please pass a valid API key"))

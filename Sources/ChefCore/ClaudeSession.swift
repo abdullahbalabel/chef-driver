@@ -1,5 +1,7 @@
 import Foundation
+#if canImport(os)
 import os
+#endif
 
 public enum ClaudeSessionError: Error, LocalizedError, Equatable {
     /// The configuration provider returned nil (the CLI isn't installed or can't be found).
@@ -22,7 +24,6 @@ public enum ClaudeSessionError: Error, LocalizedError, Equatable {
 private let claudeLog = Logger(subsystem: "app.chefdriver", category: "claude")
 
 /// Writing to a pipe whose reader died must fail with EPIPE instead of killing Chef Driver.
-private let claudeIgnoreSIGPIPE: Void = { signal(SIGPIPE, SIG_IGN) }()
 
 /// The model backend: a long-lived `claude -p --input-format stream-json` process, plus (optionally)
 /// a pre-warmed standby process so that starting a new conversation costs no CLI startup time.
@@ -60,7 +61,7 @@ public final class ClaudeSession: ClaudeSessioning {
     /// Designated initializer with adjustable standby timing (tests use short delays).
     init(configProvider: @escaping @MainActor () -> ClaudeLaunchConfig?, prewarmStandby: Bool,
          standbyDelayAfterInit: Duration, standbyDelayAfterPromotion: Duration) {
-        _ = claudeIgnoreSIGPIPE
+        _ = PlatformProcess.ignoreBrokenPipes
         self.configProvider = configProvider
         self.prewarmStandby = prewarmStandby
         self.standbyDelayAfterInit = standbyDelayAfterInit
@@ -331,7 +332,7 @@ private final class ClaudeChildProcess: @unchecked Sendable {
         process.terminate()
         let process = self.process
         DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 1) {
-            if process.isRunning { kill(process.processIdentifier, SIGKILL) }
+            PlatformProcess.forceKill(process)
         }
     }
 

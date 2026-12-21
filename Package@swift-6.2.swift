@@ -59,3 +59,15 @@ let package = Package(
     // Same language mode as Package.swift (tools 5.9).
     swiftLanguageModes: [.v5]
 )
+
+// Windows: only the shared brain, the engine process around it, and their tests. The Windows app itself is the
+// C# project in windows/, which starts `chef-engine`. The macOS app and FluidAudio need Apple frameworks.
+#if os(Windows)
+package.dependencies = []
+package.products = [.executable(name: "chef-engine", targets: ["ChefEngine"])]
+package.targets = package.targets.filter { ["ChefCore", "ChefCoreTests"].contains($0.name) } + [
+    .target(name: "ChefEngineKit", dependencies: ["ChefCore"], path: "Sources/ChefEngineKit"),
+    .executableTarget(name: "ChefEngine", dependencies: ["ChefEngineKit"], path: "Sources/ChefEngine"),
+    .testTarget(name: "ChefEngineTests", dependencies: ["ChefEngineKit", "ChefCore"], path: "Tests/ChefEngineTests"),
+]
+#endif

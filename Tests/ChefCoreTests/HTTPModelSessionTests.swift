@@ -1,4 +1,10 @@
+#if canImport(CoreGraphics)
 import CoreGraphics
+#endif
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 import XCTest
 @testable import ChefCore
 
@@ -154,6 +160,13 @@ final class StubServer: @unchecked Sendable {
     static func server(for request: URLRequest) -> StubServer? {
         registry.lock.lock()
         defer { registry.lock.unlock() }
+        #if canImport(FoundationNetworking)
+        // It doesn't add `httpAdditionalHeaders` before asking the protocol. Tests run one at a time, so the
+        // registered server is the one meant.
+        if request.value(forHTTPHeaderField: "X-Stub-Server") == nil, registry.servers.count == 1 {
+            return registry.servers.values.first
+        }
+        #endif
         guard let id = request.value(forHTTPHeaderField: "X-Stub-Server") else { return nil }
         return registry.servers[id]
     }
@@ -927,7 +940,9 @@ final class HTTPModelSessionTests: XCTestCase {
         XCTAssertEqual(request.header("anthropic-version"), "2023-06-01")
         XCTAssertEqual(request.header("content-type"), "application/json")
         XCTAssertNil(request.header("authorization"))
+        #if !os(Windows)
         XCTAssertEqual(request.header("X-Stub-Server"), server.id, "stub routing is per test")
+        #endif
         let json = request.json
         XCTAssertEqual(json["model"] as? String, "DeepSeek-Flash")
         XCTAssertEqual(json["max_tokens"] as? Int, 1024)

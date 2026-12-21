@@ -1,5 +1,10 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+#if canImport(os)
 import os
+#endif
 
 private let modelLog = Logger(subsystem: "app.chefdriver", category: "model-http")
 
@@ -115,11 +120,15 @@ public final class HTTPModelSession: ClaudeSessioning {
         configuration.httpCookieStorage = nil
         configuration.httpShouldSetCookies = false
         configuration.urlCredentialStorage = nil
+        #if canImport(Darwin)
         configuration.waitsForConnectivity = false
+        #endif
         configuration.timeoutIntervalForRequest = 60
         configuration.timeoutIntervalForResource = 600
         configuration.httpMaximumConnectionsPerHost = 4
+        #if canImport(Darwin)
         configuration.networkServiceType = .responsiveData
+        #endif
         return URLSession(configuration: configuration, delegate: HTTPRedirectGuard.shared, delegateQueue: nil)
     }
 

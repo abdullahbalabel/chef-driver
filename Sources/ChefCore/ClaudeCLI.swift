@@ -1,5 +1,7 @@
 import Foundation
+#if canImport(os)
 import os
+#endif
 
 /// Finds the user's Claude Code CLI, reports whether it is installed and signed in, and builds
 /// the launch configuration for the agent's backend process.
@@ -68,6 +70,9 @@ public enum ClaudeCLI {
 
     /// Well-known install locations, most common first.
     static func candidatePaths(home: String = NSHomeDirectory()) -> [String] {
+        #if os(Windows)
+        return PlatformProcess.windowsCandidates(command: "claude", home: home)
+        #else
         var paths = [
             "\(home)/.local/bin/claude",
             "\(home)/.claude/local/claude",
@@ -78,6 +83,7 @@ public enum ClaudeCLI {
         ]
         paths += nvmCandidates(home: home)
         return paths
+        #endif
     }
 
     /// `~/.nvm/versions/node/*/bin/claude`, newest Node version first.
@@ -99,6 +105,9 @@ public enum ClaudeCLI {
 
     /// Asks `zsh -l` where `claude` is, for installs that only a login shell's PATH knows about.
     private static func loginShellLookup() -> String? {
+        #if os(Windows)
+        return PlatformProcess.findOnPath("claude")
+        #else
         let env = ClaudeLaunchConfig.sanitizedEnvironment(ProcessInfo.processInfo.environment)
         guard let output = ClaudeProcessRunner.run("/bin/zsh", ["-lc", "command -v claude"],
                                                    environment: env, timeout: 3),
@@ -109,6 +118,7 @@ public enum ClaudeCLI {
             .split(whereSeparator: \.isNewline)
             .map { $0.trimmingCharacters(in: .whitespaces) }
             .last { $0.hasPrefix("/") && isExecutableFile($0) }
+        #endif
     }
 
     static func isExecutableFile(_ path: String) -> Bool {
@@ -161,11 +171,13 @@ public enum ClaudeCLI {
         let configDir = ProcessInfo.processInfo.environment["CLAUDE_CONFIG_DIR"].flatMap { $0.isEmpty ? nil : $0 }
             ?? home + "/.claude"
         if fm.fileExists(atPath: configDir + "/.credentials.json") { return true }
+        #if os(macOS)
         let lookup = ClaudeProcessRunner.run("/usr/bin/security",
                                              ["find-generic-password", "-s", "Claude Code-credentials"],
                                              environment: ProcessInfo.processInfo.environment,
                                              workingDirectory: home, timeout: 3)
         if let lookup, !lookup.timedOut, lookup.status == 0 { return true }
+        #endif
         if let data = fm.contents(atPath: home + "/.claude.json"),
            let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
            let account = obj["oauthAccount"] as? [String: Any], !account.isEmpty {
@@ -360,7 +372,7 @@ enum ClaudeProcessRunner {
             timedOut = true
             process.terminate()
             if exited.wait(timeout: .now() + 1) == .timedOut {
-                if process.isRunning { kill(process.processIdentifier, SIGKILL) }
+                PlatformProcess.forceKill(process)
                 _ = exited.wait(timeout: .now() + 1)
             }
         }
@@ -399,6 +411,14 @@ private final class ClaudePipeCollector: @unchecked Sendable {
 enum ClaudePipeReading {
     static func readUntilEOF(_ handle: FileHandle, bufferSize: Int = 64 * 1024,
                              _ onChunk: (UnsafeRawBufferPointer) -> Void) {
+        #if os(Windows)
+        // Returns as soon as any bytes are in the pipe, and empty data at the end.
+        while true {
+            let chunk = handle.availableData
+            if chunk.isEmpty { return }
+            chunk.withUnsafeBytes(onChunk)
+        }
+        #else
         withExtendedLifetime(handle) {
             let fd = handle.fileDescriptor
             let buffer = UnsafeMutableRawBufferPointer.allocate(byteCount: bufferSize, alignment: 16)
@@ -414,5 +434,6 @@ enum ClaudePipeReading {
                 }
             }
         }
+        #endif
     }
 }

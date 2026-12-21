@@ -1,3 +1,4 @@
+#if !os(Windows) // drives a fake CLI written as an executable Python script
 import XCTest
 @testable import ChefCore
 
@@ -187,3 +188,4 @@ final class ClaudeSessionTests: XCTestCase {
         session.interrupt() // No-op when nothing runs.
     }
 }
+#endif

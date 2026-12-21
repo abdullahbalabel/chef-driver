@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 
 /// The model backend for OpenCode (opencode.ai): runs `opencode serve` in the background
 /// (`OpenCodeServerProcess`) and talks to it over its local HTTP API. A drop-in replacement for
@@ -250,7 +253,7 @@ public final class OpenCodeSession: ClaudeSessioning {
         let session = streamSession
         eventTask = Task { [weak self] in
             do {
-                let (bytes, _) = try await session.bytes(for: request)
+                let (bytes, _) = try await session.byteStream(for: request)
                 for try await line in bytes.lines {
                     guard let self, self.generation == gen else { return }
                     self.receive(line: line)

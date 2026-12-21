@@ -1,5 +1,7 @@
 import Foundation
+#if canImport(os)
 import os
+#endif
 
 let openCodeLog = Logger(subsystem: "app.chefdriver", category: "opencode")
 
@@ -20,7 +22,10 @@ public enum OpenCodeCLI {
 
     /// Well-known install locations, most common first (the install script, Homebrew, npm, bun, the app).
     static func candidatePaths(home: String = NSHomeDirectory()) -> [String] {
-        [
+        #if os(Windows)
+        return PlatformProcess.windowsCandidates(command: "opencode", home: home)
+        #else
+        return [
             "\(home)/.opencode/bin/opencode",
             "/opt/homebrew/bin/opencode",
             "/usr/local/bin/opencode",
@@ -29,18 +34,23 @@ public enum OpenCodeCLI {
             "\(home)/.bun/bin/opencode",
             "/Applications/OpenCode.app/Contents/MacOS/opencode-cli",
         ] + ClaudeCLI.nvmCandidates(home: home).map { ($0 as NSString).deletingLastPathComponent + "/opencode" }
+        #endif
     }
 
     /// The `opencode` binary: a well-known install, else (off the main thread) a login shell's PATH.
     public static func locate() -> String? {
         if let found = candidatePaths().first(where: ClaudeCLI.isExecutableFile) { return found }
         guard !Thread.isMainThread else { return nil }
+        #if os(Windows)
+        return PlatformProcess.findOnPath("opencode")
+        #else
         let env = ClaudeLaunchConfig.sanitizedEnvironment(ProcessInfo.processInfo.environment)
         guard let output = ClaudeProcessRunner.run("/bin/zsh", ["-lc", "command -v opencode"], environment: env, timeout: 3),
               !output.timedOut, output.status == 0 else { return nil }
         return output.stdout.split(whereSeparator: \.isNewline)
             .map { $0.trimmingCharacters(in: .whitespaces) }
             .last { $0.hasPrefix("/") && ClaudeCLI.isExecutableFile($0) }
+        #endif
     }
 
     /// `locate()` off the main thread.
@@ -150,10 +160,9 @@ public enum OpenCodeCLI {
     }
 
     static func randomPassword() -> String {
-        var bytes = [UInt8](repeating: 0, count: 24)
-        if SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) != errSecSuccess {
-            return UUID().uuidString + UUID().uuidString
-        }
+        // The system generator is cryptographically secure on every platform.
+        var generator = SystemRandomNumberGenerator()
+        let bytes = (0..<24).map { _ in UInt8.random(in: .min ... .max, using: &generator) }
         return bytes.map { String(format: "%02x", $0) }.joined()
     }
 
@@ -311,7 +320,7 @@ final class OpenCodeServerProcess: @unchecked Sendable {
         process.terminate()
         let pid = process.processIdentifier
         DispatchQueue.global().asyncAfter(deadline: .now() + 2) { [process] in
-            if process.isRunning { kill(pid, SIGKILL) }
+            PlatformProcess.forceKill(process)
         }
         try? FileManager.default.removeItem(at: pidFile)
     }
@@ -321,9 +330,15 @@ final class OpenCodeServerProcess: @unchecked Sendable {
         guard let text = try? String(contentsOf: pidFile, encoding: .utf8),
               let pid = Int32(text.trimmingCharacters(in: .whitespacesAndNewlines)), pid > 1 else { return }
         try? FileManager.default.removeItem(at: pidFile)
+        #if os(Windows)
+        guard let output = ClaudeProcessRunner.run(PlatformProcess.systemTool("tasklist.exe"), ["/FI", "PID eq \(pid)", "/NH"], timeout: 3),
+              output.stdout.lowercased().contains("opencode") else { return }
+        _ = ClaudeProcessRunner.run(PlatformProcess.systemTool("taskkill.exe"), ["/PID", "\(pid)", "/T", "/F"], timeout: 3)
+        #else
         guard let output = ClaudeProcessRunner.run("/bin/ps", ["-p", "\(pid)", "-o", "command="], timeout: 2),
               output.stdout.contains("opencode"), output.stdout.contains("serve") else { return }
         kill(pid, SIGTERM)
+        #endif
     }
 
     private static func lastLine(of text: String) -> String {

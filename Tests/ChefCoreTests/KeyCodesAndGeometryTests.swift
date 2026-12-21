@@ -1,4 +1,6 @@
+#if canImport(CoreGraphics)
 import CoreGraphics
+#endif
 import XCTest
 @testable import ChefCore
 
@@ -28,6 +30,7 @@ final class KeyCodesTests: XCTestCase {
         XCTAssertNil(KeyCodes.keyCode(for: "nope"))
     }
 
+    #if canImport(CoreGraphics)
     func testModifiersAndFlags() {
         XCTAssertEqual(KeyCodes.modifier(named: "Cmd"), .command)
         XCTAssertEqual(KeyCodes.modifier(named: "⌘"), .command)
@@ -43,6 +46,7 @@ final class KeyCodesTests: XCTestCase {
         XCTAssertTrue(flags.contains(.maskSecondaryFn))
         XCTAssertEqual(KeyCodes.flags(for: []), CGEventFlags())
     }
+    #endif
 
     func testParseCombo() {
         XCTAssertEqual(KeyCodes.parseCombo("cmd+shift+t"), KeyCombo(modifiers: [.command, .shift], key: "t"))

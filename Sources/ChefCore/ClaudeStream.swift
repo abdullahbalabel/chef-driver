@@ -283,11 +283,15 @@ public struct ClaudeLaunchConfig: Sendable, Equatable {
             return !(key == "CLAUDECODE" || key == "CLAUDE_PID" || key.hasPrefix("CLAUDE_AGENT_SDK")
                      || key == "CLAUDE_EFFORT")
         }
+        #if os(Windows)
+        return env // `claude` is started by its full path, and Windows spells the variable "Path".
+        #else
         let home = base["HOME"] ?? NSHomeDirectory()
         let extra = ["\(home)/.local/bin", "\(home)/.claude/local", "/opt/homebrew/bin", "/usr/local/bin"]
         let current = (env["PATH"] ?? "/usr/bin:/bin:/usr/sbin:/sbin").split(separator: ":").map(String.init)
         env["PATH"] = (extra.filter { !current.contains($0) } + current).joined(separator: ":")
         return env
+        #endif
     }
 
     /// `CLAUDE_CODE_*` variables that are the user's own configuration rather than a parent session's.

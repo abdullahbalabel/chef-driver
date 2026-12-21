@@ -200,7 +200,7 @@ final class VoiceTranscriptionTests: XCTestCase {
         let started = ContinuousClock.now
         let value: Int? = await firstResult(within: .milliseconds(50)) {
             // Ignores cancellation, like a Core ML prediction.
-            usleep(500_000)
+            Thread.sleep(forTimeInterval: Double(500_000) / 1_000_000)
             return 1
         }
         XCTAssertNil(value)

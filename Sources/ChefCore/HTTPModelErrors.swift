@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 
 /// Why a request failed (internal; turned into a user-facing message by `HTTPModelErrors.message`).
 enum HTTPModelFailure: Error, Sendable, Equatable {
@@ -347,7 +350,12 @@ enum HTTPModelErrors {
         case .cancelled:
             return "The request to \(provider) was cancelled."
         default:
-            return "Couldn't reach \(provider): \(URLError(code).localizedDescription)"
+            #if canImport(FoundationNetworking)
+            let detail = code.map { URLError($0).localizedDescription } ?? "the network request failed"
+            #else
+            let detail = URLError(code).localizedDescription
+            #endif
+            return "Couldn't reach \(provider): \(detail)"
         }
     }
 

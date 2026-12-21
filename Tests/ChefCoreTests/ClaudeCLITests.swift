@@ -24,12 +24,15 @@ final class ClaudeCLITests: XCTestCase {
 
     // MARK: Locating
 
+    #if !os(Windows)
     func testOverrideWinsWhenExecutable() throws {
         let path = try makeFile("bin/claude", executable: true)
         XCTAssertEqual(ClaudeCLI.locate(override: path), path)
         XCTAssertEqual(ClaudeCLI.locate(override: "  \(path)\n"), path)
     }
+    #endif
 
+    #if !os(Windows)
     func testResolveOffTheMainThread() async throws {
         let path = try makeFile("bin/claude", executable: true)
         let resolved = await ClaudeCLI.resolve(override: path)
@@ -37,7 +40,9 @@ final class ClaudeCLITests: XCTestCase {
         let onMain = await MainActor.run { ClaudeCLI.locate(override: path) }
         XCTAssertEqual(onMain, path)
     }
+    #endif
 
+    #if !os(Windows)
     func testUnusableOverrideFallsBackToAutoDetection() throws {
         let notExecutable = try makeFile("bin/claude", executable: false)
         let auto = ClaudeCLI.locate(override: "")
@@ -45,7 +50,9 @@ final class ClaudeCLITests: XCTestCase {
         XCTAssertEqual(ClaudeCLI.locate(override: tempDir.path), auto, "a directory is not an executable")
         XCTAssertEqual(ClaudeCLI.locate(override: "~/definitely/not/here/claude"), auto)
     }
+    #endif
 
+    #if !os(Windows)
     func testCandidateOrderAndNVMNewestFirst() throws {
         let home = tempDir.path
         for version in ["v9.11.2", "v20.11.1", "v18.19.0", "v20.2.0"] {
@@ -63,7 +70,9 @@ final class ClaudeCLITests: XCTestCase {
         XCTAssertEqual(ClaudeCLI.versionComponents("v20.11.1"), [20, 11, 1])
         XCTAssertEqual(ClaudeCLI.versionComponents("21.0.0-nightly"), [21, 0, 0])
     }
+    #endif
 
+    #if !os(Windows)
     func testMakeLaunchConfig() throws {
         let path = try makeFile("bin/claude", executable: true)
         let settings = AgentSettings(model: "sonnet", effort: "medium", customInstructions: "Be brief", claudePath: path)
@@ -79,6 +88,7 @@ final class ClaudeCLITests: XCTestCase {
         XCTAssertEqual(fallback.model, "haiku")
         XCTAssertEqual(fallback.effort, "low")
     }
+    #endif
 
     // MARK: Status interpretation
 
@@ -157,6 +167,7 @@ final class ClaudeCLITests: XCTestCase {
 
     // MARK: Process runner
 
+    #if !os(Windows)
     func testRunnerCapturesOutputAndStatus() throws {
         let result = try XCTUnwrap(ClaudeProcessRunner.run("/bin/sh", ["-c", "echo out; echo err >&2; exit 4"], timeout: 5))
         XCTAssertEqual(result.stdout, "out\n")
@@ -164,13 +175,16 @@ final class ClaudeCLITests: XCTestCase {
         XCTAssertEqual(result.status, 4)
         XCTAssertFalse(result.timedOut)
     }
+    #endif
 
+    #if !os(Windows)
     func testRunnerTimesOut() throws {
         let started = Date()
         let result = try XCTUnwrap(ClaudeProcessRunner.run("/bin/sleep", ["10"], timeout: 0.2))
         XCTAssertTrue(result.timedOut)
         XCTAssertLessThan(Date().timeIntervalSince(started), 2)
     }
+    #endif
 
     func testRunnerReportsUnlaunchableExecutable() {
         XCTAssertNil(ClaudeProcessRunner.run(tempDir.appendingPathComponent("missing").path, [], timeout: 1))
