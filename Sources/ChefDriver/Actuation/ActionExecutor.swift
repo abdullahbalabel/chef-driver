@@ -368,7 +368,8 @@ final class ActionExecutor: ActionExecuting {
             }
             let held = heldConfirm
             heldConfirm = nil
-            if let prompt = await Self.guardedShortcutPrompt(for: combos) {
+            if var prompt = await Self.guardedShortcutPrompt(for: combos) {
+                if let held, !prompt.contains("“") { prompt += " The agent says: “\(held.truncatedForDisplay(90))”" }
                 try await requireExactApproval(prompt, generation: gen)
             } else if let held {
                 try await askUser(held, generation: gen) // another app came to the front: ask what was held back
@@ -1225,7 +1226,8 @@ final class ActionExecutor: ActionExecuting {
               combos.contains(where: { combo in Self.guardedShortcuts.contains { $0.key == combo.key && $0.modifiers == Set(combo.modifiers) } })
         else { return false }
         try await Stage.take() // in a team: whether it is guarded depends on the app in front
-        return gen == generation && await Self.guardedShortcutPrompt(for: combos) != nil
+        let prompt = await Self.guardedShortcutPrompt(for: combos)
+        return gen == generation && prompt != nil
     }
 
     private func selectsInList(_ action: Action) -> Bool {
@@ -1286,7 +1288,11 @@ final class ActionExecutor: ActionExecuting {
                 $0.key == combo.key && $0.modifiers == modifiers && (!$0.finderOnly || inFinder)
             }) else { continue }
             if shortcut.finderOnly, shortcut.modifiers == [.command], let pid = frontmost?.processIdentifier {
-                let names = await ActuationAX.selectedFiles(pid: pid)
+                var names = await ActuationAX.selectedFiles(pid: pid)
+                for _ in 0..<5 where names.isEmpty { // the list is still taking in the click
+                    try? await Task.sleep(for: .milliseconds(60))
+                    names = await ActuationAX.selectedFiles(pid: pid)
+                }
                 if !names.isEmpty {
                     let shown = names.prefix(3).map { "“\($0.truncatedForDisplay(60))”" }.joined(separator: ", ")
                     return "Move \(shown)\(names.count > 3 ? " and \(names.count - 3) more" : "") to the Trash (⌘⌫)?"
