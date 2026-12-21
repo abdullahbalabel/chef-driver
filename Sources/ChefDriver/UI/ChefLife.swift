@@ -3,7 +3,7 @@ import Foundation
 
 /// What Chef feels, from what the agent is doing.
 enum ChefMood: CaseIterable {
-    case happy, thinking, focused, asking, proud, sorry
+    case happy, thinking, focused, asking, proud, sorry, talking
 }
 
 /// The mood every figure of this app shows. Set from the agent's phase; a proud or sorry face passes by itself.
@@ -29,7 +29,11 @@ enum ChefFeelings {
         }
     }
 
+    /// The face follows the conversation, not the work.
+    static var isHeld = false
+
     static func phaseChanged(_ phase: AgentPhase) {
+        guard !isHeld else { return }
         switch phase {
         case .starting, .thinking: worked = true; feel(.thinking)
         case .acting: worked = true; feel(.focused)
@@ -62,6 +66,7 @@ struct ChefFace {
         case .focused: return ChefFace(upperLid: 0.44, lowerLid: 0.6, lidTilt: 7, browLift: -0.05, browTilt: 11, line: 1)
         case .asking: return ChefFace(eyes: 1.2, pupils: 0.85, upperLid: 1, lidTilt: 0, browLift: 0.15, browTilt: -6, lookY: 0.1, round: 1)
         case .proud: return ChefFace(upperLid: 1, lidTilt: 0, browLift: 0.1, browTilt: -8, grin: 1, arcs: 1)
+        case .talking: return ChefFace(eyes: 1.06, upperLid: 0.95, browLift: 0.08, round: 0.85)
         case .sorry: return ChefFace(eyes: 1.04, pupils: 1.12, upperLid: 0.42, lidTilt: -17, browLift: 0.03, browTilt: -24, lookY: -0.65, frown: 1)
         }
     }
@@ -123,7 +128,9 @@ struct ChefLife {
         clock += dt
         moodAge += dt
         if next != mood { (mood, moodAge) = (next, 0) }
-        face.ease(to: .of(mood), 1 - exp(-dt * 13))
+        // The mouth opens and closes while he talks.
+        let mouthShut = mood == .talking && sin(clock * 15) + 0.5 * sin(clock * 9.3) < 0
+        face.ease(to: .of(mouthShut ? .happy : mood), 1 - exp(-dt * (mood == .talking ? 26 : 13)))
         if clock > nextBlink + 0.16 { nextBlink = clock + Double.random(in: 2.2...5.6) }
 
         // Small steps keep the springs steady when a frame comes late.

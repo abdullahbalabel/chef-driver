@@ -151,6 +151,7 @@ final class ActionExecutor: ActionExecuting {
         generation &+= 1
         queue.removeAll()
         worker?.cancel()
+        Stage.giveBack()
         worker = nil
         batchDrop = BatchDrop()
         confirmApprovedAt = nil
@@ -166,7 +167,7 @@ final class ActionExecutor: ActionExecuting {
     }
 
     func takeFeedback() -> [String] {
-        var items = feedback
+        var items = feedback + (TeamLink.shared?.takeInbox() ?? [])
         if let note = batchDrop.takeNote() { items.append(note) }
         feedback.removeAll()
         keyboardHold = nil // the batch is over; the next one starts from a fresh look
@@ -207,6 +208,7 @@ final class ActionExecutor: ActionExecuting {
         // After cancelAll, the new generation owns `worker` and the drainers were already resumed.
         guard gen == generation else { return }
         worker = nil
+        Stage.giveBackSoon()
         resumeDrainWaiters()
     }
 
@@ -299,6 +301,7 @@ final class ActionExecutor: ActionExecuting {
     }
 
     private func execute(_ action: Action, generation gen: Int) async throws {
+        if action.touchesUI { try await Stage.take() }
         switch action {
         case let .click(target, button, count, modifiers):
             let mods = modifiers.isEmpty ? "" : " with " + KeyCombo(modifiers: modifiers, key: "").displayName
@@ -426,6 +429,20 @@ final class ActionExecutor: ActionExecuting {
         case .clearAnnotations:
             announce(action, action.shortDescription)
             overlay.clearAnnotations()
+
+        case let .tell(name, text):
+            announce(action, action.shortDescription)
+            guard let team = TeamLink.shared else {
+                delegate?.executorDidSay(text)
+                break
+            }
+            if let problem = team.tell(name, text) { throw ExecutorError.failed(problem) }
+
+        case .hear(let name):
+            announce(action, action.shortDescription)
+            guard let team = TeamLink.shared else { throw ExecutorError.failed("there are no teammates here") }
+            Stage.giveBackSoon()
+            if let note = try await team.hear(name) { addFeedback(note) }
 
         case .confirm(let message):
             announce(action, action.shortDescription)
@@ -608,7 +625,7 @@ final class ActionExecutor: ActionExecuting {
 
     /// With several agents working, an agent may only act inside its own band of the screen.
     private func ensureInOwnRegion(_ point: CGPoint) throws {
-        guard let region = AgentRegion.current else { return }
+        guard !Stage.isOn, let region = AgentRegion.current else { return } // in turns nobody is in the way
         guard region.insetBy(dx: -30, dy: -30).contains(point) else {
             throw ExecutorError.failed("That point is outside your part of the screen. Several agents are working at the same time and yours is x \(Int(region.minX)) to \(Int(region.maxX)), y \(Int(region.minY)) to \(Int(region.maxY)). Work only inside it.")
         }
@@ -1253,6 +1270,8 @@ private extension Action {
         case .say: return "say"
         case .annotate: return "annotate"
         case .clearAnnotations: return "clear"
+        case .tell: return "tell"
+        case .hear: return "hear"
         case .confirm: return "confirm"
         case .done: return "done"
         }

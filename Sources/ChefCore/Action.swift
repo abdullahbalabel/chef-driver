@@ -114,6 +114,10 @@ public enum Action: Equatable, Sendable {
     case say(String)
     case annotate(Annotation)
     case clearAnnotations
+    /// Tell a teammate something (only when several agents work as a team, see `TeamPlan`).
+    case tell(String, String)
+    /// Wait until a teammate (or anyone, when nil) says something.
+    case hear(String?)
     /// Pause and ask the user to approve before running the following actions.
     case confirm(String)
     /// The task is complete.
@@ -131,7 +135,7 @@ public enum Action: Equatable, Sendable {
     public var touchesUI: Bool {
         switch self {
         case .click, .move, .drag, .scroll, .type, .set, .key, .open: return true
-        case .wait, .look, .say, .annotate, .clearAnnotations, .confirm, .done: return false
+        case .wait, .look, .say, .annotate, .clearAnnotations, .tell, .hear, .confirm, .done: return false
         }
     }
 
@@ -158,6 +162,8 @@ public enum Action: Equatable, Sendable {
         case let .say(s): return s.truncatedForDisplay(60)
         case let .annotate(a): return "Draw \(a.kind.rawValue)" + (a.label.map { " “\($0.truncatedForDisplay(30))”" } ?? "")
         case .clearAnnotations: return "Clear drawings"
+        case let .tell(name, s): return "Tell \(name): \(s.truncatedForDisplay(48))"
+        case let .hear(name): return "Wait for \(name ?? "a teammate")"
         case let .confirm(s): return "Confirm: \(s.truncatedForDisplay(60))"
         case .done: return "Done"
         }

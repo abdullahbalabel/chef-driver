@@ -5,7 +5,7 @@ import ChefCore
 struct DebugOptions {
     /// The flags that start a debug mode instead of the app. They read the screen, act on it, use saved
     /// keys or write files, so only debug builds accept them (see `AppDelegate`).
-    static let modeFlags = ["--bench", "--list-models", "--dry-run", "--run-task", "--dump-screen", "--panel-snapshot",
+    static let modeFlags = ["--bench", "--list-models", "--dry-run", "--run-task", "--team", "--dump-screen", "--panel-snapshot",
                             "--transcribe-bench"]
 
     /// `--model <id>`: "haiku" / "sonnet" / "opus" or "<preset>/<model>" (e.g. "openrouter/moonshotai/kimi-k3").
@@ -130,7 +130,7 @@ enum TaskRunner {
         // has been read (the real app waits for it too). An async sleep keeps the main thread free so the text
         // keeps streaming. CHEF_QUICK_EXIT=1 skips the wait.
         if let overlay, ProcessInfo.processInfo.environment["CHEF_QUICK_EXIT"] != "1" {
-            let wait = min(30, overlay.speechRemaining + 0.4)
+            let wait = min(TeamLink.shared == nil ? 30 : 4, overlay.speechRemaining + 0.4)
             if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
         }
         return code
@@ -145,7 +145,8 @@ enum TaskRunner {
             print(problem)
             return 2
         }
-        guard let instruction = DebugOptions.value(after: "--run-task", in: arguments)?
+        let team = TeamLink.shared
+        guard let instruction = (team?.member.job ?? DebugOptions.value(after: "--run-task", in: arguments))?
             .trimmingCharacters(in: .whitespacesAndNewlines), !instruction.isEmpty else {
             print("usage: ChefDriver --run-task \"<instruction>\" [--model <id>] [--base-url <url>]")
             return 2
@@ -156,6 +157,11 @@ enum TaskRunner {
         agentSettings.model = modelID
         agentSettings.instantCommands = false // this mode tests the model
         agentSettings.headStart = TargetApp.query == nil
+        if let team {
+            let own = agentSettings.customInstructions
+            agentSettings.customInstructions = (own.isEmpty ? "" : own + "\n\n") + team.script.plan.rules(for: team.name)
+            await team.openApp()
+        }
         let frozen = agentSettings
 
         let session: ClaudeSessioning
@@ -184,6 +190,9 @@ enum TaskRunner {
 
         let ui = TaskRunnerUI()
         ui.overlay = overlay
+        ui.team = team
+        // They agree on screen while the model is already thinking about the first step.
+        if let team { Task { await team.agree() } }
         let proxy = PrintingExecutorProxy(inner: executor)
         let agent = AgentController(session: session, perception: perception, executor: proxy, ui: ui,
                                     settings: { frozen })
@@ -199,8 +208,11 @@ enum TaskRunner {
             print("          stopped by \(reason)")
         }
         activity.onDoubleEscape = { stopByUser("double Escape") }
-        activity.onUserTakeover = { stopByUser("mouse or keyboard input") }
-        defer { activity.stop(); overlay?.setWorking(false); overlay?.hideAgentCursor(); CFRunLoopRunInMode(.defaultMode, 1.0, false) }
+        activity.onUserTakeover = {
+            if team != nil { agent.userTookOver() } else { stopByUser("mouse or keyboard input") }
+        }
+        activity.onUserIdle = { if team != nil { agent.userResumed() } }
+        defer { team?.finish(ui.lastSaid) ; activity.stop(); overlay?.setWorking(false); overlay?.hideAgentCursor(); CFRunLoopRunInMode(.defaultMode, 1.0, false) }
 
         var wasBusy = false
         agent.onPhaseChange = { phase in
@@ -217,7 +229,7 @@ enum TaskRunner {
         let start = DispatchTime.now()
         proxy.start = start
         agent.submit(instruction, source: .typed)
-        let deadline = start.uptimeNanoseconds + UInt64(timeoutSeconds) * 1_000_000_000
+        let deadline = start.uptimeNanoseconds + UInt64(team == nil ? timeoutSeconds : 420) * 1_000_000_000
         while DispatchTime.now().uptimeNanoseconds < deadline {
             try? await Task.sleep(nanoseconds: 100_000_000)
             if wasBusy, !agent.phase.isBusy { break }
@@ -310,15 +322,19 @@ private final class PrintingExecutorProxy: ActionExecuting, ActionExecutorDelega
 private final class TaskRunnerUI: AgentUI {
     private(set) var declined = 0
     var overlay: OverlayPresenting?
+    var team: TeamLink?
+    private(set) var lastSaid = ""
 
     func agentPhaseChanged(_ phase: AgentPhase) {}
     func agentActivity(_ text: String?) {}
     func agentSaid(_ text: String) {
         print("          say: \(text)")
+        lastSaid = text
         overlay?.showAgentReply(text)
     }
     func agentError(_ text: String) { print("          error: \(text)") }
     func agentConfirm(_ question: String) async -> Bool {
+        if let team { return await team.ask(question) }
         // Opt-in for supervised tests only (owner request, 18 Dec 2026): GLIDE_AUTO_APPROVE=1 approves.
         if ProcessInfo.processInfo.environment["GLIDE_AUTO_APPROVE"] == "1" {
             print("          confirm: \(question) → APPROVED (GLIDE_AUTO_APPROVE=1)")
@@ -334,4 +350,30 @@ private final class TaskRunnerUI: AgentUI {
         if !parts.isEmpty { print("          metrics: " + parts.joined(separator: ", ")) }
     }
     func agentTaskStarted(_ instruction: String) {}
+}
+
+/// `ChefDriver --team "<task>" [--model <id>]`: splits a task between agents that work at the same time and prints
+/// what they do. Declines every confirmation. Exit codes: 0 done, 1 failed, 6 one agent is enough.
+@MainActor
+enum TeamCommand {
+    static func run(_ task: String, arguments: [String], settings: AppSettings, overlay: OverlayController) async -> Int32 {
+        setvbuf(stdout, nil, _IOLBF, 0)
+        let start = Date()
+        func log(_ text: String) { print(String(format: "%6.1f s  ", Date().timeIntervalSince(start)) + text) }
+        let team = TeamRun(task: task, modelID: DebugOptions(arguments: arguments).modelID ?? settings.model, settings: settings, overlay: overlay)
+        team.onEvent = log
+        if arguments.contains("--verbose") { team.onOutput = { log("[\($0)] \($1)") } }
+        team.confirm = { log("confirm: \($0) → declined"); return false }
+        let outcome = await team.run()
+        log("\(outcome)")
+        if case let .finished(text) = outcome, ProcessInfo.processInfo.environment["CHEF_QUICK_EXIT"] != "1" {
+            overlay.showAgentReply(text)
+            try? await Task.sleep(for: .seconds(min(9, overlay.speechRemaining + 0.4)))
+        }
+        switch outcome {
+        case .finished: return 0
+        case .solo: return 6
+        case .failed, .stopped: return 1
+        }
+    }
 }

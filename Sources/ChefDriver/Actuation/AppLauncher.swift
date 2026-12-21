@@ -250,6 +250,16 @@ final class AppLauncher {
         }
     }
 
+    /// Starts an app without bringing it to the front.
+    func openQuietly(_ name: String) async {
+        let key = Self.normalize(name)
+        let installed = await installedAppIndex()
+        guard let match = Self.exactInstalled(key, in: installed) ?? Self.aliases[key].map(Self.normalize).flatMap({ Self.exactInstalled($0, in: installed) }) else { return }
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.activates = false
+        _ = try? await NSWorkspace.shared.openApplication(at: match.url, configuration: configuration)
+    }
+
     /// Polls until `pid` owns the frontmost app; false after the timeout. Throws on cancellation.
     private func waitUntilFrontmost(pid: pid_t) async throws -> Bool {
         let deadline = ProcessInfo.processInfo.systemUptime + Self.frontmostTimeout

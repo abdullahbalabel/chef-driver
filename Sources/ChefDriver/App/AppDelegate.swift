@@ -57,6 +57,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let arguments = CommandLine.arguments
         Self.loadAppNotes()
 
+        // An agent of a team: only this app starts those.
+        if arguments.contains("--team-member"), !TeamRun.isChildOfItself() { exit(2) }
+
         #if !DEBUG
         // The debug modes act with the app's own Accessibility and Screen Recording permissions and use the
         // saved keys, so a release build never runs them: any process could otherwise launch the app with
@@ -98,6 +101,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             && !(arguments.contains("--foreground") || ProcessInfo.processInfo.environment["CHEF_FOREGROUND"] == "1")
         TargetApp.query = DebugOptions.value(after: "--app", in: arguments) ?? ProcessInfo.processInfo.environment["CHEF_APP"]
         AgentRegion.applyEnvironment()
+        if let folder = DebugOptions.value(after: "--team-member", in: arguments) {
+            guard let link = TeamLink(folder: folder, name: AgentIdentity.name) else { exit(2) }
+            link.overlay = overlay
+            TeamLink.shared = link
+        }
         executor = ActionExecutor(resolver: perception, overlay: overlay, settings: settings)
 
         // Debug modes that run the agent without the panel (so they never read other providers' keys).
@@ -193,10 +201,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             return
         }
-        if arguments.contains("--run-task") {
+        if let task = DebugOptions.value(after: "--team", in: arguments) {
+            Task { [settings, overlay] in
+                guard let overlay else { exit(1) }
+                exit(await TeamCommand.run(task, arguments: arguments, settings: settings, overlay: overlay))
+            }
+            return
+        }
+        if arguments.contains("--run-task") || TeamLink.shared != nil {
             perception.start()
             Task { [settings, perception, executor, permissions] in
-                try? await Task.sleep(nanoseconds: 300_000_000)
+                try? await Task.sleep(nanoseconds: TeamLink.shared == nil ? 300_000_000 : 50_000_000)
                 guard let perception, let executor, let permissions else { exit(1) }
                 exit(await TaskRunner.run(arguments: arguments, settings: settings, perception: perception,
                                           executor: executor, permissions: permissions,

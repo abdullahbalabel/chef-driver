@@ -133,6 +133,13 @@ public enum ActionParser {
         case "screenshot", "snap", "capture":
             return .action(.look(screenshot: true))
 
+        // tell Pepper "the total is 45"; without a quoted text after one name it is a message to the user.
+        case "tell" where args.count >= 2 && !args[0].quoted && args[1].quoted:
+            if args[1].unterminated { return .invalid(line: line, reason: unterminatedQuoteReason) }
+            return .action(.tell(args[0].text.trimmingCharacters(in: CharacterSet(charactersIn: ":@,")), args[1].text))
+        case "hear" where args.count <= 1:
+            return .action(.hear(args.first?.text))
+
         case "say", "tell", "reply", "answer", "respond", "speak":
             guard let text = cursor.restAsString(), !text.isEmpty else { return nil }
             return .action(.say(text))

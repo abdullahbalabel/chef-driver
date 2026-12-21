@@ -258,6 +258,7 @@ final class OverlayController: OverlayPresenting {
             spawnTrail(from: startPoint, to: point, duration: glide)
         }
         scheduleCursorAutoHide(after: glide + Self.cursorAutoHideDelay)
+        if TeamLink.shared != nil { registerSelf(working: true) } // teammates look at him and send notes here
     }
 
     // MARK: - Chef in 3D
@@ -265,7 +266,15 @@ final class OverlayController: OverlayPresenting {
     private enum Motion {
         case flight(ChefFlight, start: CFTimeInterval, duration: CFTimeInterval)
         case press(start: CFTimeInterval)
+        case nod(start: CFTimeInterval)
     }
+    /// How far he has turned towards what he looks at.
+    private var gaze = (yaw: 0.0, pitch: 0.0, x: 0.0, y: 0.0)
+    private var gazeAt: CGPoint?
+    private var gazeUntil: CFTimeInterval = 0
+    private var talksUntil: CFTimeInterval = 0
+    /// He stays on screen, also when nothing moves (a team is together).
+    var stays = false { didSet { if !stays, oldValue, cursorShown { scheduleCursorAutoHide(after: Self.cursorAutoHideDelay) } } }
     private var motion: Motion?
     private lazy var clock = FrameClock { [weak self] in self?.chefFrame() }
 
@@ -305,8 +314,14 @@ final class OverlayController: OverlayPresenting {
         case let .press(start):
             pose = ChefFlight.press(now - start)
             if now - start >= ChefFlight.pressDuration { motion = nil }
+        case let .nod(start):
+            let t = now - start
+            pose.pitch += 26 * sin(t * 13) * exp(-t * 3.2)
+            pose.squash = 0.07 * sin(t * 13) * exp(-t * 3.2)
+            if t > 1 { motion = nil }
         case nil: break
         }
+        turn(&pose, now: now, dt: dt)
         withoutImplicitAnimations {
             for overlay in overlays {
                 var speed = CGVector.zero
@@ -322,6 +337,154 @@ final class OverlayController: OverlayPresenting {
             }
         }
         if motion == nil, !cursorShown, transientCount == 0 { clock.stop() }
+    }
+
+    // MARK: - Agents talking to each other
+
+    /// Turns towards `point` for a while (nil: back to normal).
+    func look(at point: CGPoint?, for seconds: TimeInterval) {
+        gazeAt = point
+        gazeUntil = CACurrentMediaTime() + seconds
+        if cursorShown, let here = lastCursorPoint, !reduceMotion { runClock(near: here) }
+    }
+
+    func nod() {
+        guard !reduceMotion, cursorShown, let here = lastCursorPoint else { return }
+        startMotion(.nod(start: CACurrentMediaTime()), near: here)
+    }
+
+    /// Says `text` with a moving mouth, for exactly `seconds`.
+    func speak(_ text: String, for seconds: TimeInterval) {
+        presentSpeech(text, isReply: false, seconds: seconds)
+        talksUntil = CACurrentMediaTime() + min(seconds, 0.5 + Double(text.count) / 26)
+        let before = ChefFeelings.mood == .talking ? .happy : ChefFeelings.mood
+        ChefFeelings.feel(.talking)
+        let mine = talksUntil
+        afterDelay(mine - CACurrentMediaTime()) { [weak self] in
+            if self?.talksUntil == mine, ChefFeelings.mood == .talking { ChefFeelings.feel(before) }
+        }
+    }
+
+    private func turn(_ pose: inout ChefPose, now: CFTimeInterval, dt: Double) {
+        var goal = (yaw: 0.0, pitch: 0.0, x: 0.0, y: 0.0)
+        if let target = gazeAt, now < gazeUntil, let here = lastCursorPoint {
+            let dx = Double(target.x - here.x), dy = Double(target.y - here.y)
+            let distance = max(1, hypot(dx, dy))
+            goal = (dx / distance * 44 - ChefPose.rest.yaw, dy / distance * 20 - ChefPose.rest.pitch, dx / distance, -dy / distance)
+        }
+        let k = 1 - exp(-dt * 9)
+        gaze.yaw += (goal.yaw - gaze.yaw) * k
+        gaze.pitch += (goal.pitch - gaze.pitch) * k
+        gaze.x += (goal.x - gaze.x) * k
+        gaze.y += (goal.y - gaze.y) * k
+        // In the air he looks where he flies.
+        if case .flight = motion { return }
+        pose.yaw += gaze.yaw
+        pose.pitch += gaze.pitch
+        pose.lookX += gaze.x
+        pose.lookY += gaze.y
+        if now < talksUntil {
+            pose.squash += 0.035 * sin(now * 17)
+            pose.roll += 3 * sin(now * 5.3)
+        }
+    }
+
+    static let noteFlight: TimeInterval = 0.8
+
+    /// A little card in the agent's colour flies from him to a teammate, turning in the air, and lands with a ring.
+    func sendNote(to end: CGPoint) {
+        guard !reduceMotion, cursorShown, let start = lastCursorPoint else { return }
+        let from = CGPoint(x: start.x + 46, y: start.y + 30), to = CGPoint(x: end.x + 46, y: end.y + 40)
+        let targets = overlays.filter { $0.quartzFrame.contains(from) || $0.quartzFrame.contains(to) }
+        guard !targets.isEmpty else { return }
+        let accent = AgentIdentity.accent
+        let rise = max(90, hypot(to.x - from.x, to.y - from.y) * 0.28)
+        let path = CGMutablePath()
+        path.move(to: from)
+        path.addQuadCurve(to: to, control: CGPoint(x: (from.x + to.x) / 2, y: min(from.y, to.y) - rise))
+        transientCount += 1
+        updateWindowVisibility()
+        let layers = withoutImplicitAnimations {
+            targets.flatMap { overlay -> [CALayer] in
+                let thread = CAShapeLayer()
+                thread.path = path
+                thread.fillColor = nil
+                thread.strokeColor = accent.cgColor
+                thread.lineWidth = 3.5
+                thread.lineCap = .round
+                thread.shadowColor = accent.cgColor
+                thread.shadowOpacity = 1
+                thread.shadowRadius = 7
+                thread.shadowOffset = .zero
+                thread.strokeEnd = 0
+                thread.opacity = 0
+                overlay.addDrawing(thread)
+                let head = CABasicAnimation(keyPath: "strokeEnd")
+                head.fromValue = 0
+                head.toValue = 1
+                let tail = CAKeyframeAnimation(keyPath: "strokeStart")
+                tail.values = [0, 0, 0.82]
+                tail.keyTimes = [0, 0.3, 1]
+                let shine = CAKeyframeAnimation(keyPath: "opacity")
+                shine.values = [0, 0.9, 0.9, 0]
+                shine.keyTimes = [0, 0.1, 0.85, 1]
+                let line = CAAnimationGroup()
+                line.animations = [head, tail, shine]
+                line.duration = Self.noteFlight
+                line.timingFunction = Self.cursorEasing
+                thread.add(line, forKey: "fly")
+
+                let card = CALayer()
+                card.bounds = CGRect(x: 0, y: 0, width: 46, height: 34)
+                card.cornerRadius = 8
+                card.backgroundColor = NSColor.white.cgColor
+                card.borderColor = accent.cgColor
+                card.borderWidth = 3
+                card.shadowColor = NSColor.black.cgColor
+                card.shadowOpacity = 0.4
+                card.shadowRadius = 8
+                card.shadowOffset = CGSize(width: 5, height: 10)
+                card.contentsScale = overlay.scale
+                for (i, width) in [24.0, 28, 16].enumerated() {
+                    let bar = CALayer()
+                    bar.frame = CGRect(x: 9, y: 9 + CGFloat(i) * 6.5, width: width, height: 3)
+                    bar.cornerRadius = 1.5
+                    bar.backgroundColor = accent.withAlphaComponent(0.85).cgColor
+                    card.addSublayer(bar)
+                }
+                card.position = to
+                card.opacity = 0
+                overlay.addDrawing(card)
+                let move = CAKeyframeAnimation(keyPath: "position")
+                move.path = path
+                move.calculationMode = .paced
+                let spin = CAKeyframeAnimation(keyPath: "transform")
+                spin.values = [(-40.0, 0.4), (120, 1.3), (300, 1.25), (360, 0.75)].map { turn, size in
+                    var t = CATransform3DIdentity
+                    t.m34 = -1 / 420
+                    t = CATransform3DRotate(t, turn * .pi / 180, 0.25, 1, 0.1)
+                    return NSValue(caTransform3D: CATransform3DScale(t, size, size, 1))
+                }
+                let show = CAKeyframeAnimation(keyPath: "opacity")
+                show.values = [0, 1, 1, 0]
+                show.keyTimes = [0, 0.08, 0.93, 1]
+                let trip = CAAnimationGroup()
+                trip.animations = [move, spin, show]
+                trip.duration = Self.noteFlight
+                trip.timingFunction = Self.cursorEasing
+                card.add(trip, forKey: "trip")
+
+                let ring = Self.makeRipple(at: to, scale: overlay.scale, fromScale: 0.2, duration: 0.45, radius: 58, delay: Self.noteFlight * 0.95)
+                overlay.addDrawing(ring)
+                return [thread, card, ring]
+            }
+        }
+        afterDelay(Self.noteFlight + 0.6) { [weak self] in
+            withoutImplicitAnimations { layers.forEach { $0.removeFromSuperlayer() } }
+            guard let self else { return }
+            self.transientCount -= 1
+            self.updateWindowVisibility()
+        }
     }
 
     // MARK: - Cursor path
@@ -568,10 +731,10 @@ final class OverlayController: OverlayPresenting {
     /// Where the agent pointer last was (Quartz global points), so a reply bubble appears where it worked.
     private var lastCursorPoint: CGPoint?
 
-    private func presentSpeech(_ text: String, isReply: Bool) {
+    private func presentSpeech(_ text: String, isReply: Bool, seconds: TimeInterval? = nil) {
         let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard AgentOptions.speechBubbles, !clean.isEmpty, let first = overlays.first else { return }
-        let duration = isReply ? min(26, max(8, 4 + Double(clean.count) / 11)) : min(14, max(5, 3 + Double(clean.count) / 14))
+        let duration = seconds ?? (isReply ? min(26, max(8, 4 + Double(clean.count) / 11)) : min(14, max(5, 3 + Double(clean.count) / 14)))
         speechUntil = Date().addingTimeInterval(duration)
         // The cursor must be on screen for the capsule to be seen.
         if !cursorShown {
@@ -868,6 +1031,7 @@ final class OverlayController: OverlayPresenting {
 
     private func scheduleCursorAutoHide(after delay: TimeInterval) {
         cursorHideTask?.cancel()
+        guard !stays else { return }
         cursorHideTask = Task { @MainActor [weak self] in
             do { try await Task.sleep(for: .seconds(delay)) } catch { return }
             self?.fadeOutCursor()
@@ -921,7 +1085,8 @@ final class OverlayController: OverlayPresenting {
     /// Tells the other Chef Driver processes who this agent is and whether it is working.
     private func registerSelf(working: Bool) {
         AgentRegistry.write(AgentRecord(pid: getpid(), name: AgentIdentity.name, paletteIndex: AgentIdentity.paletteIndex,
-                                        start: AgentRegistry.startTime, working: working))
+                                        start: AgentRegistry.startTime, working: working,
+                                        x: lastCursorPoint.map { Double($0.x) }, y: lastCursorPoint.map { Double($0.y) }))
     }
 
     /// Works out which part of the screen glow belongs to this agent among the agents that are working now.

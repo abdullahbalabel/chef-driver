@@ -13,6 +13,18 @@ enum AgentRegion {
     private static var placement = 0
     /// CHEF_SLOT="i/n": this agent is column i of n from the start (a shoot that must not shuffle windows around).
     private(set) static var fixedSlot: (index: Int, count: Int)?
+    /// A point on the display a team shares (Quartz), chosen by its lead.
+    static var sharedPoint: CGPoint?
+
+    /// Agent `index` of a team of `count`: its place is known from the start.
+    static func fix(index: Int, count: Int) {
+        fixedSlot = (index, count)
+        sharedScreen = screenOfTarget()
+        slice = (index, count)
+        lastTiled = (index, count)
+        startPlacement()
+    }
+
     /// The display the agents share: the one with the target app's window (not always the main display).
     private static var sharedScreen: NSScreen?
     /// Centre of the target app's window (Quartz), when it is known.
@@ -70,7 +82,7 @@ enum AgentRegion {
 
     /// With a fixed slot, actions wait (a few seconds at most) until the window has landed in its column.
     static func waitUntilPlaced() async {
-        guard fixedSlot != nil, isWide else { return }
+        guard fixedSlot != nil, isWide, !Stage.isOn else { return }
         var waited = 0.0
         while waited < 4 {
             if !sliding, placedWindow != nil, let column = current?.insetBy(dx: 12, dy: 12), placedFor == column { return }
@@ -157,6 +169,7 @@ enum AgentRegion {
 
     /// The display that holds the target app's main window; the display under the pointer if that is unknown.
     private static func screenOfTarget() -> NSScreen? {
+        if let sharedPoint, let screen = ScreenGeometry.screen(containingQuartz: sharedPoint) { return screen }
         // CHEF_SCREEN=widest pins the shared display to the widest one (an ultrawide), wherever the apps open.
         if ProcessInfo.processInfo.environment["CHEF_SCREEN"] == "widest" {
             return NSScreen.screens.max { $0.frame.width < $1.frame.width }
@@ -287,6 +300,8 @@ enum AgentRegion {
     }
 
     private static func placementTick() {
+        // In a team: the user's window stays where it is until the agent has used its app (and opened its own).
+        guard !Stage.isOn || Stage.hasActed else { return }
         guard !sliding, slice.count > 1, let column = current?.insetBy(dx: 12, dy: 12) else { return }
         guard let app = TargetApp.resolve(), let window = mainWindow(of: app), let now = frame(of: window),
               now.width > 80, now.height > 60 else { return }

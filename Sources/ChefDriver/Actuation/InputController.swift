@@ -26,7 +26,8 @@ enum BackgroundMode {
     /// the normal way, exactly where the user's would: apps handle them more reliably than events posted to a
     /// process, and the keys can never land in an app that was used earlier. The user's pointer is put back
     /// right after each click.
-    static var worksInFrontApp: Bool { enabled && (TargetApp.query ?? "").trimmingCharacters(in: .whitespaces).isEmpty }
+    /// Agents of a team work the same way, one at a time (see `Stage`).
+    @MainActor static var worksInFrontApp: Bool { enabled && (Stage.isOn || (TargetApp.query ?? "").trimmingCharacters(in: .whitespaces).isEmpty) }
 }
 
 /// Posts synthetic mouse and keyboard events (`CGEvent`) for the agent.
@@ -680,7 +681,7 @@ enum ForegroundGate {
     }
 
     static func wait() async {
-        guard BackgroundMode.enabled else { return }
+        guard BackgroundMode.enabled, !Stage.isOn else { return }
         let descriptor = open()
         guard descriptor >= 0 else { return }
         let dialog = TargetApp.resolve().map { InputController.appShowsDialog(pid: $0.processIdentifier) } ?? false

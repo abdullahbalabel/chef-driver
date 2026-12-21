@@ -8,6 +8,9 @@ struct AgentRecord: Codable {
     var paletteIndex: Int
     var start: Double
     var working: Bool
+    /// Where it stands (Quartz points), so teammates can look at it.
+    var x: Double?
+    var y: Double?
 }
 
 /// Who is running, shared between Chef Driver processes through one small file per process, so that every

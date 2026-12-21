@@ -1,0 +1,181 @@
+import AppKit
+import ChefCore
+
+/// The lead of a team: splits a task, starts one agent per part, brings them together to agree, passes their
+/// questions to the user and collects the results.
+@MainActor
+final class TeamRun {
+    enum Outcome: Equatable {
+        /// One agent is enough for this.
+        case solo
+        case finished(String)
+        case failed(String)
+        case stopped
+    }
+
+    private let task: String
+    private let modelID: String
+    private let settings: AppSettings
+    private let overlay: OverlayController
+    /// What happens, in words ("Basil → Pepper: 45").
+    var onEvent: (String) -> Void = { _ in }
+    var confirm: (String) async -> Bool = { _ in false }
+    /// The agents' own output, line by line (tests).
+    var onOutput: ((String, String) -> Void)?
+
+    private var agents: [String: Process] = [:]
+    private var isStopped = false
+    private var planning: ClaudeSessioning?
+
+    init(task: String, modelID: String, settings: AppSettings, overlay: OverlayController) {
+        self.task = task
+        self.modelID = modelID
+        self.settings = settings
+        self.overlay = overlay
+    }
+
+    func stop() {
+        isStopped = true
+        planning?.shutdown()
+        for agent in agents.values where agent.isRunning { agent.terminate() }
+    }
+
+    func run() async -> Outcome {
+        let screen = Self.screen()
+        overlay.stays = true
+        ChefFeelings.feel(.thinking)
+        let middle = TeamScript(plan: TeamPlan(goal: "", opening: "", members: []), startsAt: 0, screen: screen).seat(-1)
+        overlay.moveAgentCursor(to: middle, duration: 0)
+        defer {
+            overlay.stays = false
+            if !isStopped { ChefFeelings.feel(.proud) }
+        }
+        let reply: String
+        do { reply = try await ask(TeamPlan.plannerPrompt, task) } catch {
+            overlay.hideAgentCursor()
+            return isStopped ? .stopped : .failed("I couldn't plan this: \(error.localizedDescription)")
+        }
+        guard !isStopped else { overlay.hideAgentCursor(); return .stopped }
+        guard let plan = TeamPlan.parse(reply, goal: task) else { overlay.hideAgentCursor(); return .solo }
+
+        let script = TeamScript(plan: plan, startsAt: Date().timeIntervalSince1970 + 0.9, screen: screen)
+        let board: TeamBoard
+        do { board = try TeamBoard.create(script) } catch { return .failed("I couldn't start the team: \(error.localizedDescription)") }
+        defer { board.remove() }
+        for (i, member) in plan.members.enumerated() {
+            onEvent("\(member.name) · \(member.app): \(member.job)")
+            do { try start(member, index: i, board: board) } catch { onEvent("\(member.name) couldn't start") }
+        }
+        let scene = Task { [overlay] in
+            await TeamScene.play(script, as: -1, on: overlay)
+            overlay.stays = false
+            overlay.hideAgentCursor()
+        }
+
+        var results: [String: String] = [:]
+        while agents.values.contains(where: \.isRunning) {
+            for note in board.news() {
+                switch note.kind {
+                case .tell: onEvent("\(note.from) → \(note.to): \(note.text)")
+                case .done:
+                    results[note.from] = note.text
+                    onEvent("\(note.from) ✓ \(note.text)")
+                case .ask:
+                    let approved = await confirm("\(note.from): \(note.text)")
+                    board.post(TeamNote(id: note.id, kind: .answer, from: TeamScript.lead, to: note.from, text: "", approved: approved))
+                case .answer: break
+                }
+            }
+            for (name, agent) in agents where !agent.isRunning && results[name] == nil {
+                results[name] = "" // stopped without a result: the others mustn't wait for it
+                board.post(TeamNote(kind: .done, from: name, to: TeamBoard.everyone, text: "it stopped before finishing"))
+                onEvent("\(name) stopped before finishing")
+            }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        for note in board.news() where note.kind == .done { results[note.from] = note.text }
+        scene.cancel()
+        guard !isStopped else { return .stopped }
+        let lines = plan.members.compactMap { member in results[member.name].flatMap { $0.isEmpty ? nil : "\(member.name): \($0)" } }
+        let missing = plan.members.filter { (results[$0.name] ?? "").isEmpty }.map(\.name)
+        guard missing.isEmpty else {
+            return .failed((lines + ["\(missing.joined(separator: " and ")) didn't finish."]).joined(separator: "\n"))
+        }
+        return .finished(lines.joined(separator: "\n"))
+    }
+
+    private static func screen() -> CGRect {
+        let mouse = NSEvent.mouseLocation
+        let screen = NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.screens.first
+        return screen.map { ScreenGeometry.quartzRect(fromCocoa: $0.visibleFrame) } ?? CGRect(x: 0, y: 0, width: 1440, height: 900)
+    }
+
+    private func start(_ member: TeamMember, index: Int, board: TeamBoard) throws {
+        let agent = Process()
+        agent.executableURL = Bundle.main.executableURL ?? URL(fileURLWithPath: CommandLine.arguments[0])
+        agent.arguments = ["--team-member", board.folder.path, "--agent-name", member.name, "--app", member.app, "--model", modelID]
+        agent.standardInput = FileHandle.nullDevice
+        agent.standardError = FileHandle.nullDevice
+        if let onOutput {
+            let pipe = Pipe()
+            pipe.fileHandleForReading.readabilityHandler = { handle in
+                let data = handle.availableData
+                guard !data.isEmpty else { handle.readabilityHandler = nil; return }
+                let text = String(decoding: data, as: UTF8.self)
+                Task { @MainActor in text.split(separator: "\n").forEach { onOutput(member.name, String($0)) } }
+            }
+            agent.standardOutput = pipe
+        } else {
+            agent.standardOutput = FileHandle.nullDevice
+        }
+        try agent.run()
+        agents[member.name] = agent
+    }
+
+    /// One question to the selected model, without the screen.
+    private func ask(_ system: String, _ question: String) async throws -> String {
+        struct Problem: LocalizedError { var errorDescription: String? }
+        let session: ClaudeSessioning
+        if ModelChoice.apiPreset(for: modelID) != nil {
+            let api = DebugOptions.apiConfig(for: modelID, baseURL: nil, settings: settings)
+            guard var config = api.config else { throw Problem(errorDescription: api.problem ?? "no model") }
+            config.systemPrompt = system
+            session = makeAPISession(config)
+        } else {
+            _ = await ClaudeCLI.status(override: settings.claudePath)
+            var agentSettings = settings.agentSettings
+            agentSettings.model = modelID
+            guard var config = ClaudeCLI.makeLaunchConfig(settings: agentSettings) else { throw ClaudeSessionError.cliNotFound }
+            config.systemPrompt = system
+            session = ClaudeSession(configProvider: { config }, prewarmStandby: false)
+        }
+        planning = session
+        defer { session.shutdown(); planning = nil }
+        var streamed = "", whole = "", isOver = false, problem: String?
+        session.eventHandler = { event in
+            switch event {
+            case let .textDelta(text): streamed += text
+            case let .assistant(text, _): whole += text
+            case .result: isOver = true
+            default: break
+            }
+        }
+        session.terminationHandler = { problem = $0 ?? "the model stopped"; isOver = true }
+        try session.start()
+        try session.send(text: question, imageJPEG: nil, priority: nil)
+        for _ in 0..<1200 where !isOver && !isStopped { try await Task.sleep(for: .milliseconds(25)) }
+        if let problem { throw Problem(errorDescription: problem) }
+        guard isOver else { throw Problem(errorDescription: "the model didn't answer") }
+        return streamed.isEmpty ? whole : streamed
+    }
+
+    /// Only this app may start a member: it acts with the app's permissions, whoever launched it.
+    static func isChildOfItself() -> Bool {
+        func path(_ pid: pid_t) -> String? {
+            var buffer = [CChar](repeating: 0, count: 4096)
+            return proc_pidpath(pid, &buffer, UInt32(buffer.count)) > 0 ? String(cString: buffer) : nil
+        }
+        guard let own = path(getpid()), let parent = path(getppid()) else { return false }
+        return own == parent
+    }
+}
