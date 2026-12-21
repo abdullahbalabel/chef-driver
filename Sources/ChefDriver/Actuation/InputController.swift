@@ -91,6 +91,8 @@ final class InputController {
                   let bounds = CGRect(dictionaryRepresentation: raw as! CFDictionary), bounds.contains(point) else { continue }
             // Browsers and Electron apps drop events posted to a background process: use the real pointer there.
             if Self.needsRealPointer(pid: pid_t(pid)) { return }
+            // A Save or Open dialog (a sheet) drops events posted to a background process: use the real pointer.
+            if Self.hasModalDialog(pid: pid_t(pid)) { Self.bringForward(pid: pid_t(pid)); return }
             routePid = pid_t(pid)
             routeWindowNumber = (info[kCGWindowNumber as String] as? Int).map(Int64.init)
             return
@@ -101,8 +103,14 @@ final class InputController {
     private func routeForKeyboard() {
         guard BackgroundMode.enabled else { return }
         if let pinned = TargetApp.resolve() {
-            routePid = pinned.processIdentifier
             routeWindowNumber = nil
+            if Self.hasModalDialog(pid: pinned.processIdentifier) {
+                // Keys for a Save or Open dialog only arrive through the real keyboard, so the app comes to the front.
+                routePid = nil
+                Self.bringForward(pid: pinned.processIdentifier)
+                return
+            }
+            routePid = pinned.processIdentifier
             return
         }
         guard routePid == nil else { return }
@@ -115,6 +123,28 @@ final class InputController {
         "com.google.Chrome.canary", "org.chromium.Chromium", "com.brave.Browser", "com.vivaldi.Vivaldi",
         "com.operasoftware.Opera", "company.thebrowser.Browser",
     ]
+
+    /// True while the app shows a sheet or dialog (Save, Open, alerts) in its focused or main window.
+    private static func hasModalDialog(pid: pid_t) -> Bool {
+        let app = AXUIElementCreateApplication(pid)
+        func attr(_ e: AXUIElement, _ name: String) -> CFTypeRef? {
+            var ref: CFTypeRef?
+            return AXUIElementCopyAttributeValue(e, name as CFString, &ref) == .success ? ref : nil
+        }
+        for name in [kAXFocusedWindowAttribute, kAXMainWindowAttribute] {
+            guard let ref = attr(app, name), CFGetTypeID(ref) == AXUIElementGetTypeID() else { continue }
+            let window = ref as! AXUIElement
+            if let sub = attr(window, kAXSubroleAttribute) as? String, sub == "AXDialog" || sub == "AXSystemDialog" { return true }
+            if let kids = attr(window, kAXChildrenAttribute) as? [AXUIElement],
+               kids.contains(where: { (attr($0, kAXRoleAttribute) as? String) == "AXSheet" }) { return true }
+        }
+        return false
+    }
+
+    private static func bringForward(pid: pid_t) {
+        NSRunningApplication(processIdentifier: pid)?.activate()
+        usleep(250_000)
+    }
 
     private static func needsRealPointer(pid: pid_t) -> Bool {
         guard let app = NSRunningApplication(processIdentifier: pid) else { return false }
