@@ -64,7 +64,7 @@ final class CommandPanelController: PanelPresenting {
         model = CommandPanelModel(modelID: settings.model)
         let saved = CommandLine.arguments.contains("--panel-snapshot") ? nil
             : UserDefaults.standard.string(forKey: CommandBarAnchor.defaultsKey).flatMap(CommandBarAnchor.init(rawValue:))
-        anchor = saved ?? .center
+        anchor = Island.enabled ? .center : (saved ?? .center)
         model.anchor = anchor
         model.hotKeyName = settings.hotKey.displayName
         let size = CommandPanelView.restingSize
@@ -765,6 +765,10 @@ final class CommandPanelController: PanelPresenting {
 
     private var hoverCloseTask: Task<Void, Never>?
 
+    private static func screenKey(_ screen: NSScreen) -> String {
+        (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.stringValue ?? screen.localizedName
+    }
+
     /// The field (an AppKit control) follows the bubble: dark text on a light bubble, light text on a dark one.
     private func updateBubbleAppearance() {
         panel.appearance = NSAppearance(named: CommandPanelView.bubbleIsLight(model.glowColors) ? .aqua : .darkAqua)
@@ -882,9 +886,13 @@ final class CommandPanelController: PanelPresenting {
     /// The window frame; on a screen with a camera notch the resting icon sits just right of the notch.
     private func islandFrame(size: CGSize, in visible: CGRect) -> NSRect {
         var frame = anchor.frame(size: size, in: visible)
-        if Island.hasNotch, anchor == .center {
-            // The icon sits just right of the camera notch; the bubble opens centred under it.
-            let iconCenter = visible.midX + Island.notchWidth / 2 + 12 + 28
+        if Island.enabled, anchor == .center {
+            // Where the icon was dropped on this screen; by default the middle, or just right of the camera notch.
+            var iconCenter = visible.midX + (Island.hasNotch ? Island.notchWidth / 2 + 12 + 28 : 0)
+            if let screen = layoutScreen ?? Self.screenWithMouse(),
+               let fraction = (UserDefaults.standard.dictionary(forKey: "iconPlaces") as? [String: Double])?[Self.screenKey(screen)] {
+                iconCenter = visible.minX + CGFloat(fraction) * visible.width
+            }
             let x = (iconCenter - size.width / 2).rounded()
             frame.origin.x = min(max(x, visible.minX + 4), visible.maxX - size.width - 4)
         }
@@ -992,8 +1000,14 @@ final class CommandPanelController: PanelPresenting {
         let screen = NSScreen.screens.first { $0.frame.contains(center) } ?? panel.screen ?? Self.screenWithMouse()
         guard let screen else { return }
         layoutScreen = screen
-        anchor = CommandBarAnchor.nearest(midX: center.x, in: screen.visibleFrame)
+        // The icon can be dropped anywhere along the top edge of this screen; it stays there.
+        anchor = Island.enabled ? .center : CommandBarAnchor.nearest(midX: center.x, in: screen.visibleFrame)
         model.anchor = anchor
+        if Island.enabled, screen.frame.width > 0 {
+            var all = UserDefaults.standard.dictionary(forKey: "iconPlaces") as? [String: Double] ?? [:]
+            all[Self.screenKey(screen)] = Double((center.x - screen.frame.minX) / screen.frame.width)
+            UserDefaults.standard.set(all, forKey: "iconPlaces")
+        }
         shrinkTask?.cancel()
         shrinkTask = nil
         let target = targetFrame()
