@@ -394,7 +394,7 @@ struct GlowFieldStyle: TextFieldStyle {
                 .focused($isFocused)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 7)
-                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.black.opacity(0.16)))
+                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.primary.opacity(0.07)))
                 .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
                     .strokeBorder(isFocused ? AnyShapeStyle(Look.lime.opacity(0.8)) : AnyShapeStyle(Color.primary.opacity(0.12)), lineWidth: isFocused ? 1.5 : 1))
                 .animation(.easeOut(duration: 0.15), value: isFocused)
