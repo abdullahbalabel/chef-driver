@@ -92,9 +92,13 @@ final class InputController {
             // Browsers and Electron apps drop events posted to a background process: use the real pointer there.
             if Self.needsRealPointer(pid: pid_t(pid)) { return }
             // A Save or Open dialog (a sheet) drops events posted to a background process: use the real pointer.
+            let number = (info[kCGWindowNumber as String] as? Int)
+            // Make that window the app's key window without activating the app (like cua-driver); only when that
+            // is not possible does a Save or Open dialog get the real pointer.
             if Self.hasModalDialog(pid: pid_t(pid)) { Self.bringForward(pid: pid_t(pid)); return }
+            KeyWindow.makeKey(pid: pid_t(pid), window: number.map { UInt32($0) })
             routePid = pid_t(pid)
-            routeWindowNumber = (info[kCGWindowNumber as String] as? Int).map(Int64.init)
+            routeWindowNumber = number.map(Int64.init)
             return
         }
     }
@@ -110,6 +114,7 @@ final class InputController {
                 Self.bringForward(pid: pinned.processIdentifier)
                 return
             }
+            KeyWindow.makeKey(pid: pinned.processIdentifier)
             routePid = pinned.processIdentifier
             return
         }
@@ -125,6 +130,8 @@ final class InputController {
     ]
 
     /// True while the app shows a sheet or dialog (Save, Open, alerts) in its focused or main window.
+    static func appShowsDialog(pid: pid_t) -> Bool { hasModalDialog(pid: pid) }
+
     private static func hasModalDialog(pid: pid_t) -> Bool {
         let app = AXUIElementCreateApplication(pid)
         func attr(_ e: AXUIElement, _ name: String) -> CFTypeRef? {
@@ -191,6 +198,7 @@ final class InputController {
     /// Glides the pointer to `point` with an ease-out curve at ~120 Hz (drag events while a
     /// button is held). A zero duration posts a single move.
     func moveMouse(to point: CGPoint, duration: TimeInterval) async {
+        await ForegroundGate.wait()
         guard !Task.isCancelled else { return }
         let (type, button) = pointerMoveEvent()
         if BackgroundMode.enabled {
@@ -211,6 +219,7 @@ final class InputController {
 
     /// Posts `count` down/up pairs (click state 1…count) at `point`, ~25 ms apart.
     func click(at point: CGPoint, button: MouseButton, count: Int, modifiers: [KeyModifier]) async {
+        await ForegroundGate.wait()
         route(toPoint: point)
         let flags = KeyCodes.flags(for: modifiers)
         let (down, up, cgButton) = Self.clickEvents(for: button)
@@ -252,6 +261,7 @@ final class InputController {
     /// Scrolls by lines. `dy > 0` scrolls down (content moves up), `dx > 0` scrolls right.
     /// Moves the pointer to `point` first when given; large amounts go in chunks of ≤ 3 lines.
     func scroll(at point: CGPoint?, dx: Int, dy: Int) async {
+        await ForegroundGate.wait()
         guard !Task.isCancelled else { return }
         var remainingX = min(max(dx, -1_000), 1_000)
         var remainingY = min(max(dy, -1_000), 1_000)
@@ -288,6 +298,7 @@ final class InputController {
     /// Types text into the focused element. `\n` presses Return and `\t` presses Tab; other
     /// text goes in Unicode chunks of ≤ 16 UTF-16 units. Text over 400 characters is pasted.
     func type(_ text: String) async {
+        await ForegroundGate.wait()
         routeForKeyboard()
         guard !text.isEmpty, !Task.isCancelled else { return }
         if willPaste(text) {
@@ -320,6 +331,7 @@ final class InputController {
     /// Presses each combo (honoring `repeatCount`) with its modifiers, ~12 ms apart.
     /// Character keys are translated through the active keyboard layout.
     func press(_ combos: [KeyCombo]) async {
+        await ForegroundGate.wait()
         routeForKeyboard()
         guard !combos.isEmpty, !Task.isCancelled else { return }
         layout.refreshIfNeeded()
@@ -583,3 +595,41 @@ final class InputController {
         }
     }
 }
+
+/// A Save or Open dialog only takes the real keyboard and pointer, which belong to one app at a time. The agent
+/// that has such a dialog holds a lock file while it works in it; the other agents wait for it (their own
+/// windows are fed in the background, so they only need to pause, not to get the screen).
+@MainActor
+enum ForegroundGate {
+    private static var fd: Int32 = -1
+    private static var held = false
+
+    private static func open() -> Int32 {
+        if fd >= 0 { return fd }
+        let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("ChefDriver")
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        fd = Darwin.open(dir.appendingPathComponent("foreground.lock").path, O_CREAT | O_RDWR, 0o600)
+        return fd
+    }
+
+    static func wait() async {
+        guard BackgroundMode.enabled else { return }
+        let descriptor = open()
+        guard descriptor >= 0 else { return }
+        let dialog = TargetApp.resolve().map { InputController.appShowsDialog(pid: $0.processIdentifier) } ?? false
+        if dialog {
+            if held { return }
+            for _ in 0..<300 { // up to 60 s
+                if flock(descriptor, LOCK_EX | LOCK_NB) == 0 { held = true; return }
+                try? await Task.sleep(for: .milliseconds(200))
+            }
+            return
+        }
+        if held { flock(descriptor, LOCK_UN); held = false }
+        for _ in 0..<300 {
+            if flock(descriptor, LOCK_SH | LOCK_NB) == 0 { flock(descriptor, LOCK_UN); return }
+            try? await Task.sleep(for: .milliseconds(200))
+        }
+    }
+}
+
