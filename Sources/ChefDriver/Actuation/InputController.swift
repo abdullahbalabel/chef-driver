@@ -49,6 +49,9 @@ final class InputController {
     /// Longer text is pasted instead of typed.
     private static let pasteThreshold = 400
     private static let unicodeChunkLength = 16
+    private static let oneByOneApps: Set<String> = ["com.microsoft.Word", "com.microsoft.Powerpoint", "com.microsoft.Outlook"]
+    private static let slowTyperGap: Duration = .milliseconds(5)
+    private static let slowTyperKeyGap: Duration = .milliseconds(30)
     private static let scrollChunkLines = 3
     /// Longest wait before the user's clipboard is restored after a paste.
     private static let pasteLandTimeout: TimeInterval = 2
@@ -352,13 +355,17 @@ final class InputController {
             return
         }
         var previousWasKey = false
-        let isSum = Self.isSum(text)
-        let segments = isSum ? text.map { TypingSegment.unicode(Array(String($0).utf16)) } : Self.segments(for: text)
+        // Word puts the pieces of a chunk in the wrong order ("th.is week"): one character per key press there too.
+        let slowTyper = Self.frontIsSlowTyper
+        let oneByOne = slowTyper || Self.isSum(text)
+        let segments = Self.segments(for: text, chunkLength: oneByOne ? 1 : Self.unicodeChunkLength)
+        let keyGap = slowTyper ? Self.slowTyperKeyGap : Self.keyPressGap
+        let textGap = slowTyper ? Self.slowTyperGap : oneByOne ? Self.keyPressGap : Self.typingChunkGap
         for (index, segment) in segments.enumerated() {
             let isKey: Bool
             if case .key = segment { isKey = true } else { isKey = false }
             if index > 0 {
-                guard await pause(isKey || previousWasKey || isSum ? Self.keyPressGap : Self.typingChunkGap) else { return }
+                guard await pause(isKey || previousWasKey ? keyGap : textGap) else { return }
             }
             switch segment {
             case .unicode(let units):
@@ -368,6 +375,11 @@ final class InputController {
             }
             previousWasKey = isKey
         }
+    }
+
+    /// Word and its siblings handle keys a moment later: a shortcut right before typing needs a pause.
+    static var frontIsSlowTyper: Bool {
+        NSWorkspace.shared.frontmostApplication?.bundleIdentifier.map(oneByOneApps.contains) == true
     }
 
     /// Whether `type` pastes `text` (over 400 characters) instead of typing it. A paste inserts
@@ -514,7 +526,7 @@ final class InputController {
     }
 
     /// Splits text into Unicode chunks (never splitting a grapheme cluster) and Return/Tab presses.
-    private static func segments(for text: String) -> [TypingSegment] {
+    private static func segments(for text: String, chunkLength: Int) -> [TypingSegment] {
         var result: [TypingSegment] = []
         var chunk: [UniChar] = []
         func flush() {
@@ -535,13 +547,13 @@ final class InputController {
                 continue
             }
             let units = Array(String(character).utf16)
-            if units.count > unicodeChunkLength {
+            if units.count > Self.unicodeChunkLength {
                 // An unusually long cluster (e.g. tag-sequence emoji): send it scalar by scalar.
                 flush()
                 for scalar in character.unicodeScalars { result.append(.unicode(Array(String(scalar).utf16))) }
                 continue
             }
-            if chunk.count + units.count > unicodeChunkLength { flush() }
+            if chunk.count + units.count > chunkLength { flush() }
             chunk.append(contentsOf: units)
         }
         flush()

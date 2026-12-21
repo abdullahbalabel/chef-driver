@@ -351,9 +351,10 @@ public enum ElementCheck {
 }
 
 extension ElementCheck {
-    /// Roles where a disabled control does nothing when clicked or typed into.
+    /// Roles where a disabled control does nothing when clicked or typed into. Not text areas: Word reports its page
+    /// as a disabled one.
     public static let enabledStateRoles: Set<String> = [
-        "AXButton", "AXCheckBox", "AXRadioButton", "AXPopUpButton", "AXMenuButton", "AXTextField", "AXTextArea",
+        "AXButton", "AXCheckBox", "AXRadioButton", "AXPopUpButton", "AXMenuButton", "AXTextField",
         "AXComboBox", "AXMenuItem",
     ]
 

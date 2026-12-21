@@ -379,7 +379,7 @@ final class ActionExecutor: ActionExecuting {
             }
             let clipboardBefore = NSPasteboard.general.changeCount
             try await pressCheckingLiveTargets(combos, generation: gen)
-            await settle(Self.keySettle)
+            await settle(InputController.frontIsSlowTyper ? .milliseconds(120) : Self.keySettle)
             if let focusBefore {
                 await waitForFocusToMove(from: focusBefore)
             } else if last.map(Self.copies) == true {
