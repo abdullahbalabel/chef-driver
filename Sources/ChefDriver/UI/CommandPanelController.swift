@@ -158,9 +158,15 @@ final class CommandPanelController: PanelPresenting {
             MainActor.assumeIsolated {
                 guard let self else { return }
                 if self.panel.isVisible, !self.isHiding, !self.isSnapshotMode {
-                    var rect = ScreenGeometry.quartzRect(fromCocoa: self.panel.frame)
-                    rect.size.height = min(rect.height, CommandPanelView.restingSize.height)
-                    BarBeacon.publish(quartzFrame: rect)
+                    // Agents fly to (and from) the icon: publish the icon's place, not the whole window.
+                    let window = ScreenGeometry.quartzRect(fromCocoa: self.panel.frame)
+                    let centerX: CGFloat
+                    switch self.anchor {
+                    case .leading: centerX = window.minX + Island.glowMargin + 8 + 28
+                    case .center: centerX = window.midX
+                    case .trailing: centerX = window.maxX - Island.glowMargin - 8 - 28
+                    }
+                    BarBeacon.publish(quartzFrame: CGRect(x: centerX - 28, y: window.minY + 3, width: 56, height: 56))
                 } else {
                     BarBeacon.clear()
                 }
@@ -870,8 +876,11 @@ final class CommandPanelController: PanelPresenting {
     /// The window frame; on a screen with a camera notch the resting icon sits just right of the notch.
     private func islandFrame(size: CGSize, in visible: CGRect) -> NSRect {
         var frame = anchor.frame(size: size, in: visible)
-        if Island.hasNotch, anchor == .center, model.surface == .resting {
-            frame.origin.x = (visible.midX + Island.notchWidth / 2 + 12 - Island.glowMargin).rounded()
+        if Island.hasNotch, anchor == .center {
+            // The icon sits just right of the camera notch; the bubble opens centred under it.
+            let iconCenter = visible.midX + Island.notchWidth / 2 + 12 + 28
+            let x = (iconCenter - size.width / 2).rounded()
+            frame.origin.x = min(max(x, visible.minX + 4), visible.maxX - size.width - 4)
         }
         return frame
     }

@@ -89,7 +89,6 @@ struct SettingsAgentsTab: View {
     @AppStorage(AgentOptions.Key.speechBubbles, store: AgentOptions.store) private var speechBubbles = true
     @AppStorage(AgentOptions.Key.flyToBar, store: AgentOptions.store) private var flyToBar = true
     @AppStorage(AgentOptions.Key.playfulBar, store: AgentOptions.store) private var playfulBar = true
-    @AppStorage(AgentOptions.Key.islandBar, store: AgentOptions.store) private var islandBar = true
     @AppStorage(AgentOptions.Key.windowGlow, store: AgentOptions.store) private var windowGlow = true
     @AppStorage(AgentOptions.Key.followScreen, store: AgentOptions.store) private var followScreen = true
 
@@ -121,10 +120,6 @@ struct SettingsAgentsTab: View {
                 title: "Playful command bar",
                 detail: "The bar shows the agent's face, a coloured border and a rounded font, bobs while it waits and gulps (squash and stretch, a flash of the agent's colour) when an agent flies in. Turn off for the plain bar.",
                 isOn: $playfulBar)
-            SettingsToggleRow(
-                title: "Island bar",
-                detail: "The bar sits in the very top edge of the screen like the Dynamic Island: it wraps around the camera notch, stays small while idle and drops down when you talk to it. Turn off to float the bar below the menu bar. Takes effect after you reopen the app.",
-                isOn: $islandBar)
             SettingsToggleRow(
                 title: "Follow my screen",
                 detail: "With two or more displays the bar jumps to the one your pointer is on, with a little bounce, so it is always where you are looking.",

@@ -3,7 +3,7 @@ import AppKit
 /// The bar as a Dynamic Island: flush with the top edge of the screen (over the menu bar), wrapped around the
 /// camera notch when the screen has one, compact while idle and growing downward when it has something to show.
 enum Island {
-    static var enabled: Bool { AgentOptions.islandBar }
+    static var enabled: Bool { true }
 
     /// Height and width of the camera notch of the screen the bar is on (0 when there is none).
     nonisolated(unsafe) static var notchHeight: CGFloat = 0
@@ -23,9 +23,9 @@ enum Island {
     }
 
     static var hasNotch: Bool { enabled && notchHeight > 0 }
-    static var restingHeight: CGFloat { 36 }
-    static var restingWidth: CGFloat { enabled ? 62 : 220 }
+    static var restingHeight: CGFloat { 62 }
+    static var restingWidth: CGFloat { 72 }
     static var topInset: CGFloat { enabled ? 0 : 8 }
     /// Transparent room around the pill (sides and bottom) where the glow is drawn, so it shines outward.
-    static var glowMargin: CGFloat { enabled ? 32 : 0 }
+    static var glowMargin: CGFloat { 10 }
 }

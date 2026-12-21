@@ -34,7 +34,7 @@ struct CommandPanelView: View {
     }
 
     static func minimumHeight(for surface: CommandBarSurface) -> CGFloat {
-        surface == .resting ? restingSize.height : rowHeight + (Island.enabled ? Island.notchHeight : 0)
+        surface == .resting ? restingSize.height : restingSize.height + rowHeight
     }
 
     @ObservedObject var model: CommandPanelModel
@@ -43,74 +43,63 @@ struct CommandPanelView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
 
+    static let tailHeight: CGFloat = 13
+    static let bubbleRadius: CGFloat = 22
+    private static let iconSide: CGFloat = 56
+    private static let iconEdge: CGFloat = 8
+
+    private var iconAlignment: Alignment {
+        switch model.anchor {
+        case .leading: return .leading
+        case .center: return .center
+        case .trailing: return .trailing
+        }
+    }
+
+    /// Where the bubble's tail points: at the middle of the icon.
+    private var tailX: CGFloat {
+        switch model.anchor {
+        case .leading: return Self.iconEdge + Self.iconSide / 2
+        case .center: return model.width / 2
+        case .trailing: return model.width - Self.iconEdge - Self.iconSide / 2
+        }
+    }
+
     var body: some View {
         let surface = model.surface
-        let radius = Self.radius(for: surface)
+        let fill = Self.islandFill(model.glowColors)
+        let shape = BubbleShape(tailX: tailX, radius: Self.bubbleRadius, tail: Self.tailHeight)
         VStack(spacing: 0) {
-            CommandBarRows(model: model, meter: meter)
-            if model.sheetIsVisible {
-                CommandBarSheet(model: model, meter: meter)
-                    .transition(.opacity.animation(reduceMotion ? .linear(duration: 0.1) : .easeOut(duration: 0.16)))
-            }
-        }
-        .padding(.top, Island.enabled && surface != .resting ? Island.notchHeight : 0)
-        .frame(width: model.width)
-        .background {
-            if Island.enabled {
-                // The island wears the colour of the agent that last came through it (a deep tone, so the text reads).
-                ZStack {
-                    Self.islandFill(model.glowColors)
-                    LinearGradient(colors: [Color.white.opacity(0.12), Color.clear], startPoint: .top, endPoint: .bottom)
+            ChefIcon(model: model, side: Self.iconSide, reduceMotion: reduceMotion)
+                .padding(.horizontal, Self.iconEdge)
+                .frame(width: model.width, height: Island.restingHeight, alignment: iconAlignment)
+                .zIndex(1)
+            if surface != .resting {
+                VStack(spacing: 0) {
+                    CommandBarRows(model: model, meter: meter)
+                    if model.sheetIsVisible {
+                        CommandBarSheet(model: model, meter: meter)
+                            .transition(.opacity.animation(reduceMotion ? .linear(duration: 0.1) : .easeOut(duration: 0.16)))
+                    }
                 }
-            } else {
-                CommandBarMaterial(radius: radius)
+                .padding(.top, Self.tailHeight)
+                .frame(width: model.width)
+                .background { ZStack { fill; LinearGradient(colors: [Color.white.opacity(0.10), Color.clear], startPoint: .top, endPoint: .bottom) } }
+                .clipShape(shape)
+                .background { shape.fill(Color.black.opacity(0.35)).offset(x: 3, y: 4) }
+                .padding(.top, -10)
+                .transition(reduceMotion ? .opacity : .scale(scale: 0.35, anchor: UnitPoint(x: tailX / max(1, model.width), y: 0)).combined(with: .opacity))
             }
         }
-        .clipShape(Self.barShape(radius))
-        .overlay {
-            if Island.enabled {
-                // No outline: the glow lives outside the pill only (drawn below, behind it).
-                EmptyView()
-            } else {
-                RoundedRectangle(cornerRadius: radius, style: .continuous)
-                    .strokeBorder(AgentOptions.playfulBar ? Color.uiAccent.opacity(0.5) : Color.commandBarHairline,
-                                  lineWidth: AgentOptions.playfulBar ? 1.5 : 0.5)
-            }
-        }
-        .modifier(IslandGlow(on: Island.enabled, reduceMotion: reduceMotion, colors: model.glowColors, shape: Self.barShape(radius), suppressed: model.glowSuppressed))
         .padding(.horizontal, Island.glowMargin)
         .padding(.bottom, Island.glowMargin)
-        .keyframeAnimator(initialValue: BarGulp(), trigger: model.gulpTick) { content, value in
-            content
-                .overlay(
-                    Self.barShape(radius)
-                        .stroke(model.gulpColor, lineWidth: 4)
-                        .opacity(value.ring)
-                )
-                .scaleEffect(x: value.x, y: value.y, anchor: model.anchor.unitPoint)
-        } keyframes: { _ in
-            KeyframeTrack(\.x) {
-                CubicKeyframe(1.04, duration: 0.09)
-                SpringKeyframe(0.95, duration: 0.16, spring: .bouncy)
-                SpringKeyframe(1.0, duration: 0.4, spring: .bouncy)
-            }
-            KeyframeTrack(\.y) {
-                CubicKeyframe(0.9, duration: 0.09)
-                SpringKeyframe(1.05, duration: 0.16, spring: .bouncy)
-                SpringKeyframe(1.0, duration: 0.4, spring: .bouncy)
-            }
-            KeyframeTrack(\.ring) {
-                LinearKeyframe(1, duration: 0.05)
-                LinearKeyframe(0, duration: 0.75)
-            }
-        }
         .fixedSize(horizontal: false, vertical: true)
         // The window follows this height (a preference key never reached the window here).
         .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { height in
             model.onContentHeightChange(height)
         }
         .scaleEffect(model.presentScale, anchor: model.anchor.unitPoint)
-        .animation(reduceMotion ? nil : (Island.enabled ? .spring(response: 0.42, dampingFraction: 0.66) : .spring(response: 0.34, dampingFraction: 0.9)), value: surface)
+        .animation(reduceMotion ? nil : .spring(response: 0.42, dampingFraction: 0.66), value: surface)
         // minHeight 0: until the window has grown, overflow goes below instead of the content
         // being centered and cut off at the top.
         .frame(maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: model.anchor.alignment)
@@ -118,7 +107,7 @@ struct CommandPanelView: View {
         .environmentObject(pointer)
         .environment(\.commandBarDebugBackdrop, model.debugBackdrop)
         .environment(\.commandBarAnimates, model.isOnScreen)
-        .environment(\.colorScheme, Island.enabled ? .dark : colorScheme)
+        .environment(\.colorScheme, .dark)
     }
 
     /// The island's outline and glow: the colours of the agents that came through the bar (the bar's own accent when none did).
@@ -1417,27 +1406,111 @@ private struct CommandBarAgentFace: View {
     }
 }
 
-/// A glow that pulses around the island pill, outside its edge (the window leaves a transparent margin for it).
-private struct IslandGlow: ViewModifier {
-    let on: Bool
-    let reduceMotion: Bool
-    let colors: [Color]
-    let shape: AnyShape
-    let suppressed: Bool
+/// The bubble that pops out from under the icon: a rounded body with a small tail pointing up at the icon.
+struct BubbleShape: Shape {
+    var tailX: CGFloat
+    var radius: CGFloat
+    var tail: CGFloat
 
-    func body(content: Content) -> some View {
-        if on {
-            content.background {
-                shape.stroke(CommandPanelView.glowGradient(colors), lineWidth: 9)
-                    .blur(radius: 8)
-                    .opacity(suppressed ? 0 : 1)
-                    .animation(.easeOut(duration: 0.18), value: suppressed)
-                    .phaseAnimator([0.5, 1.0]) { glow, level in glow.opacity(reduceMotion ? 0.8 : level) } animation: { _ in
-                        .easeInOut(duration: 1.3)
-                    }
+    var animatableData: CGFloat {
+        get { tailX }
+        set { tailX = newValue }
+    }
+
+    func path(in rect: CGRect) -> Path {
+        let body = CGRect(x: rect.minX, y: rect.minY + tail, width: rect.width, height: max(0, rect.height - tail))
+        var path = Path(roundedRect: body, cornerRadius: radius, style: .continuous)
+        let x = min(max(tailX, rect.minX + radius + 12), rect.maxX - radius - 12)
+        var tip = Path()
+        tip.move(to: CGPoint(x: x - 12, y: body.minY + 1))
+        tip.addQuadCurve(to: CGPoint(x: x, y: rect.minY + 0.5), control: CGPoint(x: x - 3, y: rect.minY + 3))
+        tip.addQuadCurve(to: CGPoint(x: x + 12, y: body.minY + 1), control: CGPoint(x: x + 3, y: rect.minY + 3))
+        tip.closeSubpath()
+        path.addPath(tip)
+        return path
+    }
+}
+
+private struct IconPose {
+    var y: Double = 0
+    var rotation: Double = 0
+    var sx: Double = 1
+    var sy: Double = 1
+}
+
+/// The agent, alone and transparent: it sways a little all the time and does a small trick every few seconds.
+private struct ChefIcon: View {
+    @ObservedObject var model: CommandPanelModel
+    let side: CGFloat
+    let reduceMotion: Bool
+    @State private var tick = 0
+    @State private var hop: Double = 12
+    @State private var tilt: Double = 0
+    @State private var squash: Double = 0.16
+
+    var body: some View {
+        SettingsFace(size: side - 10)
+            .shadow(color: .black.opacity(0.42), radius: 0, x: 2, y: 3)
+            .frame(width: side, height: side)
+            .phaseAnimator([0.0, 1.0]) { face, phase in
+                face.offset(y: reduceMotion ? 0 : -phase * 2.5)
+            } animation: { _ in .easeInOut(duration: 1.5) }
+            .keyframeAnimator(initialValue: IconPose(), trigger: tick) { face, pose in
+                face.scaleEffect(x: pose.sx, y: pose.sy, anchor: .bottom)
+                    .rotationEffect(.degrees(pose.rotation), anchor: .bottom)
+                    .offset(y: pose.y)
+            } keyframes: { _ in
+                KeyframeTrack(\.y) {
+                    CubicKeyframe(2, duration: 0.1)
+                    CubicKeyframe(-hop, duration: 0.2)
+                    SpringKeyframe(0, duration: 0.45, spring: .bouncy)
+                }
+                KeyframeTrack(\.rotation) {
+                    CubicKeyframe(0, duration: 0.1)
+                    CubicKeyframe(tilt, duration: 0.14)
+                    CubicKeyframe(-tilt * 0.8, duration: 0.14)
+                    CubicKeyframe(tilt * 0.4, duration: 0.14)
+                    SpringKeyframe(0, duration: 0.35, spring: .bouncy)
+                }
+                KeyframeTrack(\.sx) {
+                    CubicKeyframe(1 + squash, duration: 0.1)
+                    CubicKeyframe(1 - squash * 0.5, duration: 0.2)
+                    SpringKeyframe(1, duration: 0.45, spring: .bouncy)
+                }
+                KeyframeTrack(\.sy) {
+                    CubicKeyframe(1 - squash, duration: 0.1)
+                    CubicKeyframe(1 + squash * 0.7, duration: 0.2)
+                    SpringKeyframe(1, duration: 0.45, spring: .bouncy)
+                }
             }
-        } else {
-            content
-        }
+            .background(CommandPanelDragArea(onClick: { model.onRowClicked() }, onDragStarted: { model.onDragStarted() },
+                                             onDragEnded: { model.onDragEnded() }))
+            .help("Ask Chef Driver")
+            .onChange(of: model.hoverOpen) { _, open in
+                if open { perform(hop: 18, tilt: 8, squash: 0.2) }
+            }
+            .onChange(of: model.gulpTick) { _, _ in perform(hop: 10, tilt: 0, squash: 0.24) }
+            .task {
+                // A small trick every few seconds while it is resting.
+                while !Task.isCancelled {
+                    let wait = Double.random(in: 3.2...6.5)
+                    do { try await Task.sleep(for: .seconds(wait)) } catch { return }
+                    guard !reduceMotion, model.surface == .resting else { continue }
+                    switch Int.random(in: 0..<4) {
+                    case 0: perform(hop: 16, tilt: 0, squash: 0.18)
+                    case 1: perform(hop: 4, tilt: 16, squash: 0.06)
+                    case 2: perform(hop: 9, tilt: -9, squash: 0.12)
+                    default: perform(hop: 22, tilt: 12, squash: 0.2)
+                    }
+                }
+            }
+    }
+
+    private func perform(hop: Double, tilt: Double, squash: Double) {
+        guard !reduceMotion else { return }
+        self.hop = hop
+        self.tilt = tilt
+        self.squash = squash
+        tick += 1
     }
 }
