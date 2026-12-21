@@ -136,7 +136,7 @@ final class CommandPanelController: PanelPresenting {
                 let delay = info["delay"] as? Double ?? 0
                 DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
                     MainActor.assumeIsolated {
-                        guard let self, self.panel.isVisible, !self.reduceMotion else { return }
+                        guard let self, AgentOptions.playfulBar, self.panel.isVisible, !self.reduceMotion else { return }
                         self.model.gulpColor = color
                         self.model.gulpTick += 1
                     }

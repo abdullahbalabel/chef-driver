@@ -477,7 +477,7 @@ final class OverlayController: OverlayPresenting {
     /// screen while it can be read.
     func showAgentSpeech(_ text: String) {
         let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !clean.isEmpty, let first = overlays.first else { return }
+        guard AgentOptions.speechBubbles, !clean.isEmpty, let first = overlays.first else { return }
         let duration = min(14, max(5, 3 + Double(clean.count) / 14))
         // The cursor must be on screen for the capsule to be seen.
         if !cursorShown {
@@ -643,7 +643,7 @@ final class OverlayController: OverlayPresenting {
     /// screen, shrinks as it nears the command bar at the top, and is swallowed by it (the bar gulps in the
     /// agent's colour). Returns false when there is nothing to fly.
     private func flyIntoBar() -> Bool {
-        guard cursorShown, let first = overlays.first else { return false }
+        guard AgentOptions.flyToBar, cursorShown, let first = overlays.first else { return false }
         let bar = BarBeacon.publishedQuartzFrame()
             ?? CGRect(x: first.quartzFrame.midX - 110, y: first.quartzFrame.minY + 8, width: 220, height: 36)
         let endScale: CGFloat = 0.3

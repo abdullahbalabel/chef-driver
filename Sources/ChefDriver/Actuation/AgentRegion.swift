@@ -33,7 +33,7 @@ enum AgentRegion {
 
     /// This agent's part of the screen in Quartz coordinates, or nil when it works alone.
     static var current: CGRect? {
-        guard slice.count > 1, ProcessInfo.processInfo.environment["CHEF_NO_REGION"] == nil else { return nil }
+        guard slice.count > 1, AgentOptions.splitScreen else { return nil }
         let frame = usableFrame()
         let u = layout(index: slice.index, count: slice.count).unit
         return CGRect(x: frame.minX + frame.width * u.minX, y: frame.minY + frame.height * u.minY, width: frame.width * u.width, height: frame.height * u.height)

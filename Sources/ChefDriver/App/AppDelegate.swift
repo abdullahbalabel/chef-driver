@@ -78,6 +78,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Task { exit(await TranscribeBench.run(arguments: arguments)) }
             return
         }
+        if arguments.contains("--mcp-stdio") {
+            Task { exit(await ConnectorMCP.run()) }
+            return
+        }
         if arguments.contains("--list-models") {
             Task { [settings] in exit(await ModelListing.run(arguments: arguments, settings: settings)) }
             return
@@ -90,7 +94,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         overlay = OverlayController()
         overlay.setAgentName(DebugOptions.value(after: "--agent-name", in: arguments) ?? ProcessInfo.processInfo.environment["CHEF_AGENT_NAME"],
                               skinPath: DebugOptions.value(after: "--skin", in: arguments) ?? ProcessInfo.processInfo.environment["CHEF_SKIN"])
-        BackgroundMode.enabled = !(arguments.contains("--foreground") || ProcessInfo.processInfo.environment["CHEF_FOREGROUND"] == "1")
+        BackgroundMode.enabled = AgentOptions.backgroundMode
+            && !(arguments.contains("--foreground") || ProcessInfo.processInfo.environment["CHEF_FOREGROUND"] == "1")
         TargetApp.query = DebugOptions.value(after: "--app", in: arguments) ?? ProcessInfo.processInfo.environment["CHEF_APP"]
         executor = ActionExecutor(resolver: perception, overlay: overlay, settings: settings)
 
@@ -199,6 +204,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         wireActivityMonitor()
         registerHotKey()
         observeSettings()
+        startConnector()
 
         statusItem = StatusItemController(
             hotKeyName: settings.hotKey.displayName,
@@ -215,6 +221,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             claudeStatus: { await ClaudeCLI.status(override: settings.claudePath) },
             permissions: permissions
         )
+
+        if arguments.contains("--open-settings") { settingsWindow.show() }
 
         let needsSetup = !settings.hasCompletedOnboarding
             || PermissionKind.allCases.contains { $0.isRequired && permissions.state($0) != .granted }
@@ -461,6 +469,61 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             await lookup.value
             self?.agent.submit(text, source: source)
         }
+    }
+
+    // MARK: Connector (other apps send tasks)
+
+    private var connector: ConnectorServer?
+    private var connectorTaskID = 0
+    private var connectorTask: String?
+    private var connectorReply: String?
+    private var connectorError: String?
+    private var connectorSettingsKey = ""
+
+    private func startConnector() {
+        uiFanout.onReply = { [weak self] text in self?.connectorReply = text }
+        uiFanout.onError = { [weak self] text in self?.connectorError = text }
+        connector = ConnectorServer(handlers: ConnectorHandlers(
+            submit: { [weak self] task in
+                guard let self, !self.agent.phase.isBusy else { return nil }
+                self.connectorTaskID += 1
+                self.connectorTask = task
+                self.connectorReply = nil
+                self.connectorError = nil
+                self.submitToAgent(task, source: .typed)
+                return self.connectorTaskID
+            },
+            stop: { [weak self] in self?.stopTask() },
+            status: { [weak self] in
+                guard let self else { return [:] }
+                var state = "idle", error = self.connectorError
+                switch self.agent.phase {
+                case .idle: state = "idle"
+                case .starting: state = "starting"
+                case .thinking: state = "thinking"
+                case .acting: state = "acting"
+                case .confirming: state = "confirming"
+                case .paused: state = "paused"
+                case let .error(message): state = "error"; error = error ?? message
+                }
+                var result: [String: Any] = ["state": state, "busy": self.agent.phase.isBusy, "task_id": self.connectorTaskID]
+                if let task = self.connectorTask { result["task"] = task }
+                if let reply = self.connectorReply { result["reply"] = reply }
+                if let error { result["error"] = error }
+                return result
+            }))
+        NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.applyConnectorSettings() }
+        }
+        applyConnectorSettings()
+    }
+
+    /// Starts, restarts (new port) or stops the connector so it matches Settings > Connections.
+    private func applyConnectorSettings() {
+        let key = AgentOptions.connectorEnabled ? "on:\(AgentOptions.connectorPort)" : "off"
+        guard key != connectorSettingsKey else { return }
+        connectorSettingsKey = key
+        if AgentOptions.connectorEnabled { connector?.start(port: AgentOptions.connectorPort) } else { connector?.stop() }
     }
 
     // MARK: Agent state
@@ -909,6 +972,9 @@ final class AgentUIFanout: AgentUI {
     private let speaker: ReplySpeaker
     private let speech: SpeechListener
     var onTaskStarted: (() -> Void)?
+    /// The connector reads the agent's newest reply and error through these.
+    var onReply: ((String) -> Void)?
+    var onError: ((String) -> Void)?
 
     init(panel: CommandPanelController, speaker: ReplySpeaker, speech: SpeechListener) {
         self.panel = panel
@@ -922,13 +988,17 @@ final class AgentUIFanout: AgentUI {
     var overlay: OverlayPresenting?
 
     func agentSaid(_ text: String) {
+        onReply?(text)
         panel.agentSaid(text)
         overlay?.showAgentSpeech(text)
         // Don't talk over the microphone: the recognizer would transcribe our own voice.
         if !speech.isListening { speaker.speak(text) }
     }
 
-    func agentError(_ text: String) { panel.agentError(text) }
+    func agentError(_ text: String) {
+        onError?(text)
+        panel.agentError(text)
+    }
     func agentConfirm(_ question: String) async -> Bool { await panel.agentConfirm(question) }
     func agentMetrics(_ metrics: TurnMetrics) { panel.agentMetrics(metrics) }
 

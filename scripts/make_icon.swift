@@ -4,9 +4,9 @@
 //   swift scripts/make_icon.swift <output.iconset>
 //   iconutil -c icns <output.iconset> -o AppIcon.icns
 //
-// A dark rounded square with a warm-orange pointer falling through three motion streaks.
-// Everything is drawn with CoreGraphics in a 1024-unit design space (y pointing down) and
-// rendered separately at each size, so small sizes stay crisp.
+// The agent itself: the friendly rounded character (the same one that works on your screen) on a soft green tile,
+// with a comic drop shadow and a small speech sparkle. Everything is drawn with CoreGraphics in a 1024-unit design
+// space (y pointing down) and rendered separately at each size, so small sizes stay crisp.
 
 import CoreGraphics
 import Foundation
@@ -41,29 +41,25 @@ func gradient(_ colors: [CGColor], locations: [CGFloat]) -> CGGradient? {
 let tile = CGRect(x: 100, y: 100, width: 824, height: 824)
 let tileRadius: CGFloat = 185
 
-/// The classic pointer outline in pointer units (tip at the origin).
-let pointerOutline: [CGPoint] = [
-    CGPoint(x: 0, y: 0), CGPoint(x: 0, y: 16), CGPoint(x: 3.8, y: 12.4), CGPoint(x: 6.6, y: 18.6),
-    CGPoint(x: 8.9, y: 17.6), CGPoint(x: 6.1, y: 11.5), CGPoint(x: 11.4, y: 11.5),
-]
-let pointerScale: CGFloat = 23
-let pointerTip = CGPoint(x: 385, y: 395)
+/// The character: a plump, rounded guitar-pick (a triangle with very round corners), tip towards the upper left.
+let bodyPoints = [CGPoint(x: 395, y: 330), CGPoint(x: 735, y: 515), CGPoint(x: 465, y: 745)]
+let bodyRounding: CGFloat = 105
 
-func pointerPoint(_ p: CGPoint) -> CGPoint {
-    CGPoint(x: pointerTip.x + p.x * pointerScale, y: pointerTip.y + p.y * pointerScale)
-}
-
-func pointerPath() -> CGPath {
+func bodyPath(offset: CGPoint = .zero) -> CGPath {
     let path = CGMutablePath()
-    path.addLines(between: pointerOutline.map(pointerPoint))
+    path.addLines(between: bodyPoints.map { CGPoint(x: $0.x + offset.x, y: $0.y + offset.y) })
     path.closeSubpath()
     return path
 }
 
-/// Motion streaks above the pointer's leading edge: (fraction along the edge, length).
-let streaks: [(position: CGFloat, length: CGFloat)] = [(0.12, 190), (0.52, 250), (0.9, 150)]
-let streakGap: CGFloat = 44
-let streakWidth: CGFloat = 30
+/// Fills and strokes the same triangle with a round join, which rounds its corners.
+func paintBody(_ context: CGContext, offset: CGPoint = .zero) {
+    let path = bodyPath(offset: offset)
+    context.addPath(path)
+    context.setLineJoin(.round)
+    context.setLineWidth(bodyRounding * 2)
+    context.drawPath(using: .fillStroke)
+}
 
 // MARK: - Drawing
 
@@ -81,79 +77,113 @@ func drawIcon(in context: CGContext, pixels: Int) {
     context.saveGState()
     context.setShadow(offset: CGSize(width: 0, height: -12 * scale), blur: 28 * scale, color: color(0x000000, alpha: 0.35))
     context.addPath(tilePath)
-    context.setFillColor(color(0x17191E))
+    context.setFillColor(color(0x3E8F2F))
     context.fillPath()
     context.restoreGState()
 
-    // Tile background: charcoal, slightly lighter at the top.
+    // Tile background: fresh green, lighter at the top.
     context.saveGState()
     context.addPath(tilePath)
     context.clip()
-    if let background = gradient([color(0x2C3039), color(0x121418)], locations: [0, 1]) {
-        context.drawLinearGradient(background, start: CGPoint(x: 512, y: tile.minY),
-                                   end: CGPoint(x: 512, y: tile.maxY), options: [])
+    if let background = gradient([color(0xB8F27A), color(0x62C84A), color(0x2F9A47)], locations: [0, 0.55, 1]) {
+        context.drawLinearGradient(background, start: CGPoint(x: 400, y: tile.minY), end: CGPoint(x: 624, y: tile.maxY),
+                                   options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
     }
-    // Faint warm glow behind the pointer.
-    if let glow = gradient([color(0xFF6B29, alpha: 0.22), color(0xFF6B29, alpha: 0)], locations: [0, 1]) {
-        let center = CGPoint(x: 505, y: 560)
-        context.drawRadialGradient(glow, startCenter: center, startRadius: 0,
-                                   endCenter: center, endRadius: 420, options: [])
+    // Soft light behind the character.
+    if let glow = gradient([color(0xFFFFFF, alpha: 0.38), color(0xFFFFFF, alpha: 0)], locations: [0, 1]) {
+        let center = CGPoint(x: 540, y: 520)
+        context.drawRadialGradient(glow, startCenter: center, startRadius: 0, endCenter: center, endRadius: 400, options: [])
     }
     context.restoreGState()
 
     // Hairline highlight along the tile's edge.
     context.saveGState()
-    context.addPath(CGPath(roundedRect: tile.insetBy(dx: 2, dy: 2), cornerWidth: tileRadius - 2,
-                           cornerHeight: tileRadius - 2, transform: nil))
-    context.setStrokeColor(color(0xFFFFFF, alpha: 0.08))
-    context.setLineWidth(4)
+    context.addPath(CGPath(roundedRect: tile.insetBy(dx: 3, dy: 3), cornerWidth: tileRadius - 3, cornerHeight: tileRadius - 3, transform: nil))
+    context.setStrokeColor(color(0xFFFFFF, alpha: 0.35))
+    context.setLineWidth(5)
     context.strokePath()
     context.restoreGState()
 
-    // Motion streaks, fading out upward.
-    let edgeStart = pointerPoint(pointerOutline[0])
-    let edgeEnd = pointerPoint(pointerOutline[6])
-    for streak in streaks {
-        let x = edgeStart.x + (edgeEnd.x - edgeStart.x) * streak.position
-        let bottom = edgeStart.y + (edgeEnd.y - edgeStart.y) * streak.position - streakGap
-        let top = bottom - streak.length
-        let capsule = CGPath(roundedRect: CGRect(x: x - streakWidth / 2, y: top, width: streakWidth, height: streak.length),
-                             cornerWidth: streakWidth / 2, cornerHeight: streakWidth / 2, transform: nil)
-        context.saveGState()
-        context.addPath(capsule)
-        context.clip()
-        if let fade = gradient([color(0xFF8A3D, alpha: 0.9), color(0xFF8A3D, alpha: 0)], locations: [0, 1]) {
-            context.drawLinearGradient(fade, start: CGPoint(x: x, y: bottom), end: CGPoint(x: x, y: top), options: [])
+    // The character: hard comic shadow first, then the body in a lime gradient with a pale outline.
+    context.saveGState()
+    context.setFillColor(color(0x1F5E2A, alpha: 0.85))
+    context.setStrokeColor(color(0x1F5E2A, alpha: 0.85))
+    paintBody(context, offset: CGPoint(x: 26, y: 30))
+    context.restoreGState()
+
+    context.saveGState()
+    context.setFillColor(color(0xFFFFFF))
+    context.setStrokeColor(color(0xFFFFFF))
+    paintBody(context)
+    context.restoreGState()
+
+    // Body fill, slightly smaller than the white outline. A stroked path clips only a ring, so the ring and the
+    // inside of the triangle are each filled with the same gradient.
+    let inner = CGMutablePath()
+    inner.addLines(between: bodyPoints)
+    inner.closeSubpath()
+    let bounds = CGRect(x: 250, y: 200, width: 600, height: 650)
+    func shadeBody() {
+        if let fill = gradient([color(0xE3FF8F), color(0xA8E34A), color(0x6FBF2E)], locations: [0, 0.5, 1]) {
+            context.drawLinearGradient(fill, start: CGPoint(x: bounds.minX + 80, y: bounds.minY), end: CGPoint(x: bounds.maxX - 120, y: bounds.maxY),
+                                       options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
         }
-        context.restoreGState()
     }
-
-    // Pointer: warm glow, orange gradient fill, light outline.
-    let pointer = pointerPath()
     context.saveGState()
-    context.setShadow(offset: .zero, blur: 46 * scale, color: color(0xFF5A1F, alpha: 0.55))
-    context.addPath(pointer)
-    context.setFillColor(color(0xFF6B29))
-    context.fillPath()
-    context.restoreGState()
-
-    context.saveGState()
-    context.addPath(pointer)
-    context.clip()
-    let bounds = pointer.boundingBoxOfPath
-    if let fill = gradient([color(0xFFA25A), color(0xFF6B29), color(0xF2481A)], locations: [0, 0.55, 1]) {
-        context.drawLinearGradient(fill, start: CGPoint(x: bounds.minX, y: bounds.minY),
-                                   end: CGPoint(x: bounds.maxX, y: bounds.maxY), options: [])
-    }
-    context.restoreGState()
-
-    context.saveGState()
-    context.addPath(pointer)
+    context.addPath(inner)
     context.setLineJoin(.round)
-    context.setStrokeColor(color(0xFFF4EC, alpha: 0.95))
-    context.setLineWidth(16)
+    context.setLineWidth((bodyRounding - 20) * 2)
+    context.replacePathWithStrokedPath()
+    context.clip()
+    shadeBody()
+    context.restoreGState()
+    context.saveGState()
+    context.addPath(inner)
+    context.clip()
+    shadeBody()
+    context.restoreGState()
+    // Gloss highlight.
+    context.saveGState()
+    context.setFillColor(color(0xFFFFFF, alpha: 0.35))
+    context.fillEllipse(in: CGRect(x: 405, y: 330, width: 150, height: 72))
+    context.restoreGState()
+
+    // Face: two tall eyes with glints and a small smile, centred on the body.
+    context.beginPath()
+    let eyes = [CGPoint(x: 520, y: 540), CGPoint(x: 625, y: 585)]
+    for eye in eyes {
+        let rect = CGRect(x: eye.x - 27, y: eye.y - 46, width: 54, height: 92)
+        context.setFillColor(color(0x1B2A14))
+        context.fillEllipse(in: rect)
+        context.setFillColor(color(0xFFFFFF))
+        context.fillEllipse(in: CGRect(x: eye.x - 4, y: eye.y - 36, width: 22, height: 26))
+    }
+    context.saveGState()
+    let smile = CGMutablePath()
+    smile.move(to: CGPoint(x: 540, y: 660))
+    smile.addQuadCurve(to: CGPoint(x: 625, y: 690), control: CGPoint(x: 585, y: 725))
+    context.addPath(smile)
+    context.setStrokeColor(color(0x1B2A14))
+    context.setLineWidth(15)
+    context.setLineCap(.round)
     context.strokePath()
     context.restoreGState()
+
+    // A small sparkle, like the agents leave behind.
+    func sparkle(center: CGPoint, radius: CGFloat) {
+        let path = CGMutablePath()
+        let inset = radius * 0.28
+        path.move(to: CGPoint(x: center.x, y: center.y - radius))
+        path.addQuadCurve(to: CGPoint(x: center.x + radius, y: center.y), control: CGPoint(x: center.x + inset, y: center.y - inset))
+        path.addQuadCurve(to: CGPoint(x: center.x, y: center.y + radius), control: CGPoint(x: center.x + inset, y: center.y + inset))
+        path.addQuadCurve(to: CGPoint(x: center.x - radius, y: center.y), control: CGPoint(x: center.x - inset, y: center.y + inset))
+        path.addQuadCurve(to: CGPoint(x: center.x, y: center.y - radius), control: CGPoint(x: center.x - inset, y: center.y - inset))
+        context.addPath(path)
+        context.setFillColor(color(0xFFFFFF))
+        context.fillPath()
+    }
+    sparkle(center: CGPoint(x: 748, y: 300), radius: 64)
+    sparkle(center: CGPoint(x: 300, y: 690), radius: 34)
 }
 
 func writePNG(pixels: Int, to url: URL) throws {

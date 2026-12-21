@@ -57,7 +57,8 @@ struct CommandPanelView: View {
         .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: radius, style: .continuous)
-                .strokeBorder(Color.uiAccent.opacity(0.5), lineWidth: 1.5)
+                .strokeBorder(AgentOptions.playfulBar ? Color.uiAccent.opacity(0.5) : Color.commandBarHairline,
+                              lineWidth: AgentOptions.playfulBar ? 1.5 : 0.5)
         )
         .keyframeAnimator(initialValue: BarGulp(), trigger: model.gulpTick) { content, value in
             content
@@ -213,7 +214,7 @@ private struct CommandBarRestingRow: View {
         CommandBarRow(model: model, height: CommandPanelView.restingSize.height,
                       glyph: model.setupHint != nil ? .ring : .ember, allowsMinimize: true, trailingPadding: 6) {
             Text("Ask Chef Driver")
-                .font(.system(size: 13, weight: .semibold, design: .rounded))
+                .font(AgentOptions.playfulBar ? .system(size: 13, weight: .semibold, design: .rounded) : .system(size: 13))
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
                 .allowsHitTesting(false)
@@ -1330,7 +1331,7 @@ private struct CommandBarAgentFace: View {
     @Environment(\.commandBarAnimates) private var animates
 
     var body: some View {
-        if let skin = AgentIdentity.skin {
+        if AgentOptions.playfulBar, let skin = AgentIdentity.skin {
             let image = Image(decorative: skin, scale: 1)
                 .resizable()
                 .interpolation(.high)

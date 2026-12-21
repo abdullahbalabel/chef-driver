@@ -18,7 +18,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         permissionMonitor = UIPermissionMonitor(permissions: permissions)
         self.claudeStatus = UIClaudeStatusModel(fetch: claudeStatus)
         window = UIEditableWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 520, height: 660),
+            contentRect: NSRect(x: 0, y: 0, width: 600, height: 720),
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
             backing: .buffered,
             defer: true)
@@ -26,7 +26,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
 
         window.title = "Chef Driver Settings"
         window.isReleasedWhenClosed = false
-        window.minSize = NSSize(width: 460, height: 420)
+        window.minSize = NSSize(width: 540, height: 460)
         if autosavesFrame { window.setFrameAutosaveName("ChefDriverSettingsWindow") }
         let host = NSHostingView(rootView: SettingsView(
             settings: settings, permissions: permissionMonitor, claude: self.claudeStatus,
@@ -97,6 +97,7 @@ private struct SettingsView: View {
     @StateObject private var providerState = UIProviderSetupState()
     /// Closes the window (Done button, Esc).
     var onDone: () -> Void = {}
+    @State private var tab: SettingsTab = SettingsTab(rawValue: DebugOptions.value(after: "--settings-tab", in: CommandLine.arguments) ?? "") ?? .general
 
     private static let efforts = ["low", "medium", "high"]
     private static let screenshotWidths = [1024, 1280, 1568]
@@ -108,6 +109,8 @@ private struct SettingsView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            SettingsHeader(tab: $tab)
+            Divider()
             form
             Divider()
             HStack {
@@ -122,22 +125,32 @@ private struct SettingsView: View {
             .padding(.horizontal, 20)
             .padding(.vertical, 12)
         }
-        .frame(minWidth: 460, minHeight: 420)
+        .frame(minWidth: 540, minHeight: 460)
     }
 
     private var form: some View {
         Form {
-            providerSection
-            if settings.apiPreset == nil { claudeSection }
-            behaviorSection
-            voiceSection
-            Section("Shortcut") {
-                Picker("Open Chef Driver", selection: $settings.hotKey) {
-                    ForEach(HotKeyPreset.allCases) { Text($0.displayName).tag($0) }
+            switch tab {
+            case .general:
+                providerSection
+                if settings.apiPreset == nil { claudeSection }
+                Section("Shortcut") {
+                    Picker("Open Chef Driver", selection: $settings.hotKey) {
+                        ForEach(HotKeyPreset.allCases) { Text($0.displayName).tag($0) }
+                    }
                 }
+                customInstructionsSection
+            case .behavior:
+                behaviorSection
+            case .agents:
+                SettingsAgentsTab()
+            case .voice:
+                voiceSection
+            case .connections:
+                SettingsConnectionsTab()
+            case .permissions:
+                permissionsSection
             }
-            customInstructionsSection
-            permissionsSection
         }
         .formStyle(.grouped)
         .onAppear(perform: resetProviderState)
@@ -201,9 +214,15 @@ private struct SettingsView: View {
             Stepper(value: $settings.maxStepsPerTask, in: 5...200, step: 5) {
                 LabeledContent("Max steps per task", value: "\(settings.maxStepsPerTask)")
             }
-            Toggle("Pause when I use the mouse or keyboard", isOn: $settings.pauseOnUserInput)
-            Toggle("Run simple requests instantly (“open Safari”, “new tab”, “scroll down”)", isOn: $settings.instantCommands)
-            Toggle("Keep drawings after a task", isOn: $settings.keepAnnotations)
+            SettingsToggleRow(title: "Pause when I use the mouse or keyboard",
+                              detail: "If you touch the mouse or keyboard while an agent works with the real pointer, it stops so you never fight over it.",
+                              isOn: $settings.pauseOnUserInput)
+            SettingsToggleRow(title: "Run simple requests instantly",
+                              detail: "Requests like “open Safari”, “new tab” or “scroll down” run straight away, without asking the AI model first.",
+                              isOn: $settings.instantCommands)
+            SettingsToggleRow(title: "Keep drawings after a task",
+                              detail: "The circles and arrows an agent draws on screen stay after the task instead of fading away.",
+                              isOn: $settings.keepAnnotations)
         }
     }
 
