@@ -172,7 +172,7 @@ final class Chef3D {
         if let ready = made[hue] { return ready }
         let skin = SCNMaterial()
         skin.lightingModel = .lambert
-        skin.diffuse.contents = NSColor(hue: furHue(hue), saturation: 0.92, brightness: 0.55, alpha: 1)
+        skin.diffuse.contents = NSColor(hue: furHue(hue), saturation: 0.9, brightness: 0.68, alpha: 1)
         let body = mesh(height: 0)
         body.materials = [skin]
         // Fur: thin layers. A hair is a soft round dot that gets thinner and paler on every layer up to its end.
@@ -455,19 +455,42 @@ final class ChefCanvas {
     let chef: Chef3D
     private let renderer: SCNRenderer
     private let queue: MTLCommandQueue
-    private var smooth: MTLTexture?, depth: MTLTexture?
+    private let finish: MTLRenderPipelineState
+    private var smooth: MTLTexture?, depth: MTLTexture?, scene: MTLTexture?
     private static let samples = 4
+
+    /// SceneKit blends in linear light, the window server in display values. Without this step every soft edge
+    /// would get a bright rim.
+    private static let finishing = """
+        #include <metal_stdlib>
+        using namespace metal;
+        vertex float4 corner(uint i [[vertex_id]]) { return float4(i == 1 ? 3 : -1, i == 2 ? 3 : -1, 0, 1); }
+        fragment float4 finish(float4 at [[position]], texture2d<float> scene [[texture(0)]]) {
+            float4 c = scene.read(uint2(at.xy));
+            float3 light = clamp(c.rgb / max(c.a, 0.001), 0.0, 1.0);
+            float3 shown = select(1.055 * pow(light, 1.0 / 2.4) - 0.055, light * 12.92, light <= 0.0031308);
+            return float4(shown * c.a, c.a);
+        }
+        """
 
     /// Nil on a Mac without Metal. `resolution` is in pixels per point; draw larger than needed when he comes closer.
     init?(side: CGFloat, resolution: CGFloat, hue: Double) {
-        guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue() else { return nil }
+        guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue(),
+              let library = try? device.makeLibrary(source: Self.finishing, options: nil) else { return nil }
+        let pipeline = MTLRenderPipelineDescriptor()
+        pipeline.vertexFunction = library.makeFunction(name: "corner")
+        pipeline.fragmentFunction = library.makeFunction(name: "finish")
+        pipeline.colorAttachments[0].pixelFormat = .bgra8Unorm
+        guard let finish = try? device.makeRenderPipelineState(descriptor: pipeline) else { return nil }
         self.queue = queue
+        self.finish = finish
         chef = Chef3D(hue: hue)
         renderer = SCNRenderer(device: device, options: nil)
         renderer.scene = chef.scene
         renderer.pointOfView = chef.camera
         layer.device = device
-        layer.pixelFormat = .bgra8Unorm_srgb
+        layer.pixelFormat = .bgra8Unorm
+        layer.colorspace = CGColorSpace(name: CGColorSpace.sRGB)
         layer.isOpaque = false
         layer.backgroundColor = nil
         layer.framebufferOnly = true
@@ -478,23 +501,27 @@ final class ChefCanvas {
         layer.actions = ["position": NSNull(), "transform": NSNull(), "bounds": NSNull(), "contents": NSNull()]
     }
 
-    private func texture(_ format: MTLPixelFormat, side: Int) -> MTLTexture? {
+    private func texture(_ format: MTLPixelFormat, side: Int, samples: Int = 1, usage: MTLTextureUsage = .renderTarget) -> MTLTexture? {
         let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: format, width: side, height: side, mipmapped: false)
-        d.textureType = .type2DMultisample
-        d.sampleCount = Self.samples
-        d.usage = .renderTarget
+        if samples > 1 {
+            d.textureType = .type2DMultisample
+            d.sampleCount = samples
+        }
+        d.usage = usage
         d.storageMode = .private
         return layer.device?.makeTexture(descriptor: d)
     }
 
-    func draw(_ pose: ChefPose) {
-        chef.show(pose)
-        let side = Int(layer.drawableSize.width)
-        if smooth == nil { (smooth, depth) = (texture(layer.pixelFormat, side: side), texture(.depth32Float, side: side)) }
-        guard let smooth, let depth, let drawable = layer.nextDrawable(), let commands = queue.makeCommandBuffer() else { return }
+    private func encode(_ commands: MTLCommandBuffer, into target: MTLTexture) {
+        let side = target.width
+        if scene?.width != side {
+            smooth = texture(.rgba16Float, side: side, samples: Self.samples)
+            depth = texture(.depth32Float, side: side, samples: Self.samples)
+            scene = texture(.rgba16Float, side: side, usage: [.renderTarget, .shaderRead])
+        }
         let pass = MTLRenderPassDescriptor()
         pass.colorAttachments[0].texture = smooth
-        pass.colorAttachments[0].resolveTexture = drawable.texture
+        pass.colorAttachments[0].resolveTexture = scene
         pass.colorAttachments[0].loadAction = .clear
         pass.colorAttachments[0].storeAction = .multisampleResolve
         pass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
@@ -502,8 +529,43 @@ final class ChefCanvas {
         pass.depthAttachment.loadAction = .clear
         pass.depthAttachment.storeAction = .dontCare
         renderer.render(atTime: CACurrentMediaTime(), viewport: CGRect(x: 0, y: 0, width: side, height: side), commandBuffer: commands, passDescriptor: pass)
+        let last = MTLRenderPassDescriptor()
+        last.colorAttachments[0].texture = target
+        last.colorAttachments[0].loadAction = .dontCare
+        last.colorAttachments[0].storeAction = .store
+        guard let encoder = commands.makeRenderCommandEncoder(descriptor: last) else { return }
+        encoder.setRenderPipelineState(finish)
+        encoder.setFragmentTexture(scene, index: 0)
+        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+        encoder.endEncoding()
+    }
+
+    func draw(_ pose: ChefPose) {
+        chef.show(pose)
+        guard let drawable = layer.nextDrawable(), let commands = queue.makeCommandBuffer() else { return }
+        encode(commands, into: drawable.texture)
         commands.present(drawable)
         commands.commit()
+    }
+
+    /// The same picture as on screen, for checks.
+    func picture(_ pose: ChefPose) -> CGImage? {
+        chef.show(pose)
+        let side = Int(layer.drawableSize.width)
+        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: side, height: side, mipmapped: false)
+        d.usage = .renderTarget
+        d.storageMode = .shared
+        guard let target = layer.device?.makeTexture(descriptor: d), let commands = queue.makeCommandBuffer() else { return nil }
+        encode(commands, into: target)
+        commands.commit()
+        commands.waitUntilCompleted()
+        var pixels = [UInt8](repeating: 0, count: side * side * 4)
+        target.getBytes(&pixels, bytesPerRow: side * 4, from: MTLRegionMake2D(0, 0, side, side), mipmapLevel: 0)
+        let info = CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
+        return CGDataProvider(data: Data(pixels) as CFData).flatMap {
+            CGImage(width: side, height: side, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: side * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                    bitmapInfo: CGBitmapInfo(rawValue: info), provider: $0, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
+        }
     }
 }
 
@@ -577,13 +639,6 @@ final class ChefOnScreen {
 @MainActor
 enum ChefSheet {
     static func write(to folder: URL) -> Bool {
-        guard let device = MTLCreateSystemDefaultDevice() else { return false }
-        func picture(_ chef: Chef3D, _ side: Int) -> NSImage {
-            let renderer = SCNRenderer(device: device, options: nil)
-            renderer.scene = chef.scene
-            renderer.pointOfView = chef.camera
-            return renderer.snapshot(atTime: 0, with: CGSize(width: side, height: side), antialiasingMode: .multisampling4X)
-        }
         func sheet(_ name: String, _ images: [NSImage], columns: Int, side: Int) -> Bool {
             let rows = (images.count + columns - 1) / columns
             guard let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: columns * side, pixelsHigh: rows * side, bitsPerSample: 8, samplesPerPixel: 4,
@@ -600,23 +655,28 @@ enum ChefSheet {
             return (try? data.write(to: folder.appendingPathComponent(name))) != nil
         }
         var faces: [NSImage] = []
+        func add(_ canvas: ChefCanvas, _ pose: ChefPose, _ side: Int, to list: inout [NSImage]) {
+            if let image = canvas.picture(pose) { list.append(NSImage(cgImage: image, size: NSSize(width: side, height: side))) }
+        }
         for mood in ChefMood.allCases {
-            let chef = Chef3D(hue: AgentSkin.chefHue)
-            for _ in 0..<60 { chef.advance(0.02, pose: .rest, mood: mood) }
+            guard let canvas = ChefCanvas(side: 420, resolution: 1, hue: AgentSkin.chefHue) else { return false }
+            for _ in 0..<60 { canvas.chef.advance(0.02, pose: .rest, mood: mood) }
             var pose = ChefPose.rest
             pose.yaw = -8
-            chef.show(pose)
-            faces.append(picture(chef, 420))
+            add(canvas, pose, 420, to: &faces)
         }
-        let chef = Chef3D(hue: AgentSkin.chefHue), flight = ChefFlight(from: CGPoint(x: 0, y: 0), to: CGPoint(x: 900, y: 120))
-        var frames: [NSImage] = [], before = CGPoint.zero
-        for i in 0..<90 {
+        guard let canvas = ChefCanvas(side: 260, resolution: 1, hue: AgentSkin.chefHue) else { return false }
+        let flight = ChefFlight(from: CGPoint(x: 0, y: 0), to: CGPoint(x: 900, y: 120))
+        var frames: [NSImage] = [], before = CGPoint.zero, drawing = 0.0
+        for i in 0..<120 {
             let t = Double(i) / 60, (point, pose) = flight.at(t / 0.32)
-            chef.advance(1.0 / 60, pose: pose, mood: .focused, speed: CGVector(dx: (point.x - before.x) * 60, dy: (point.y - before.y) * 60))
+            canvas.chef.advance(1.0 / 60, pose: pose, mood: .focused, speed: CGVector(dx: (point.x - before.x) * 60, dy: (point.y - before.y) * 60))
             before = point
-            chef.show(pose)
-            if i % 5 == 0 { frames.append(picture(chef, 260)) }
+            let started = CACurrentMediaTime()
+            if i % 5 == 0 { add(canvas, pose, 260, to: &frames) }
+            drawing += CACurrentMediaTime() - started
         }
+        print("a frame takes \(String(format: "%.1f", drawing / 24 * 1000)) ms with reading it back")
         return sheet("faces.png", faces, columns: 3, side: 420) && sheet("flight.png", frames, columns: 6, side: 260)
     }
 }
