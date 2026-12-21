@@ -243,7 +243,7 @@ public final class HostExecutor: ActionExecuting {
             host.notify("clearAnnotations", [:])
 
         case .tell, .hear: // teams run on the Mac only
-            throw ExecutorError.failed("there are no teammates here")
+            throw Failure.failed("there are no teammates here")
 
         case .confirm(let message):
             announce(action, action.shortDescription)

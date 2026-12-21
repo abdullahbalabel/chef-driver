@@ -195,6 +195,14 @@ After a batch, Chef Driver looks at the screen a short moment later (120 ms by d
 
 You can measure your own setup with `--bench` (see [Development](#development)). [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains where the time goes.
 
+## A team of agents
+
+Turn on the three-people button in the bar, or start with "as a team", and a task that can be split goes to two to four agents at once, each in its own app:
+
+> As a team: find the heights of two towers on Wikipedia in Safari, put them in an Excel table and write one sentence comparing them in TextEdit.
+
+Chef splits the task and calls the others together. They agree on the plan on screen, fly to their part of it, and pass each other what they find as little cards you can see. They take turns with the keyboard, a fraction of a second each, so nobody types into somebody else's window. Risky steps still ask you. When one agent is enough, one does it.
+
 ## The action language
 
 This is what the model writes. Every line is one command, and each line runs as soon as it has been written. `T` is a target: `#12` is element 12 from the latest element list, and `640,400` is a point in canvas pixels (the same space as the screenshot).
@@ -219,6 +227,8 @@ This is what the model writes. Every line is one command, and each line runs as 
 | `note` | `note "Click here" #12` | Show a note, next to a target if one is given. |
 | `draw` | `draw 100,100 200,150 300,100` | Freehand line through the given points. |
 | `clear` | `clear` | Remove all drawings. |
+| `tell` | `tell Pepper "The total is 45"` | Send a teammate a result or a question (teams only). |
+| `hear` | `hear Basil` | Wait until a teammate says something (teams only). |
 | `confirm` | `confirm "Send the email to Sam?"` | Wait for you to approve before the next command runs. |
 | `done` | `done` | The task is finished. |
 
@@ -418,6 +428,13 @@ swift run ChefDriver --dry-run "open a new Safari tab" --model deepseek/deepseek
 # Every confirmation is declined automatically, and the run stops after 120 s.
 # Exit codes: 0 finished, 1 the agent reported an error, 2 bad arguments, 3 timed out.
 swift run ChefDriver --run-task "open Calculator" --model ollama/qwen3.6:27b-q4_K_M
+
+# Split a task between several agents and print what they do (exit code 6: one agent is enough).
+swift run ChefDriver --team "compare two phones in a table and write a summary" --verbose
+
+# Look at one page of Setup or Settings, as a new user sees it.
+swift run ChefDriver --show-setup 2 --demo-permissions
+swift run ChefDriver --show-settings agents
 
 # Compare speech engines on recorded clips (never the microphone): every .wav/.aiff in the folder with
 # a sibling .txt reference is transcribed by Apple SpeechAnalyzer (file mode), Cohere Transcribe 2.0
