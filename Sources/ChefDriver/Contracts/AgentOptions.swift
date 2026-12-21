@@ -18,7 +18,6 @@ enum AgentOptions {
         static let speechBubbles = "agentsSpeechBubbles"
         static let flyToBar = "agentsFlyToBar"
         static let playfulBar = "barPlayful"
-        static let islandBar = "barIsland"
         static let windowGlow = "agentsWindowGlow"
         static let followScreen = "barFollowScreen"
         static let connectorEnabled = "connectorEnabled"
@@ -45,9 +44,6 @@ enum AgentOptions {
 
     /// The command bar shows the agent's face, a coloured border and a rounded font, and gulps when an agent arrives.
     static var playfulBar: Bool { flag(Key.playfulBar) }
-
-    /// The bar sits in the top edge of the screen like a Dynamic Island (around the notch when there is one).
-    static var islandBar: Bool { flag(Key.islandBar) }
 
     /// A narrow, dense glow in the agent's colour around the window it controls.
     static var windowGlow: Bool { flag(Key.windowGlow) }

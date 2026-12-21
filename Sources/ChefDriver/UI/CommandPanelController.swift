@@ -140,6 +140,7 @@ final class CommandPanelController: PanelPresenting {
                 DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
                     MainActor.assumeIsolated {
                         self?.model.noteAgentColor(color)
+                        self?.updateBubbleAppearance()
                         guard let self, AgentOptions.playfulBar, self.panel.isVisible, !self.reduceMotion else { return }
                         self.model.gulpColor = color
                         self.model.gulpTick += 1
@@ -188,7 +189,7 @@ final class CommandPanelController: PanelPresenting {
         panel.becomesKeyOnlyIfNeeded = false
         panel.hidesOnDeactivate = false
         panel.level = .statusBar
-        if Island.enabled { panel.appearance = NSAppearance(named: .darkAqua) }
+        updateBubbleAppearance()
         // Drags are handled by the bar's empty areas (so a click without a drag can focus the field).
         panel.isMovableByWindowBackground = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
@@ -763,6 +764,11 @@ final class CommandPanelController: PanelPresenting {
     }
 
     private var hoverCloseTask: Task<Void, Never>?
+
+    /// The field (an AppKit control) follows the bubble: dark text on a light bubble, light text on a dark one.
+    private func updateBubbleAppearance() {
+        panel.appearance = NSAppearance(named: CommandPanelView.bubbleIsLight(model.glowColors) ? .aqua : .darkAqua)
+    }
 
     private func setHovered(_ hovered: Bool) {
         let value = hovered && hoverAllowed

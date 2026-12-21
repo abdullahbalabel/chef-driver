@@ -107,7 +107,7 @@ struct CommandPanelView: View {
         .environmentObject(pointer)
         .environment(\.commandBarDebugBackdrop, model.debugBackdrop)
         .environment(\.commandBarAnimates, model.isOnScreen)
-        .environment(\.colorScheme, .dark)
+        .environment(\.colorScheme, Self.bubbleIsLight(model.glowColors) ? .light : .dark)
     }
 
     /// The island's outline and glow: the colours of the agents that came through the bar (the bar's own accent when none did).
@@ -116,10 +116,19 @@ struct CommandPanelView: View {
         return LinearGradient(colors: palette.count == 1 ? [palette[0], palette[0]] : palette, startPoint: .leading, endPoint: .trailing)
     }
 
-    /// A deep tone of the agent's colour for the island body.
-    static func islandFill(_ colors: [Color]) -> Color {
-        let base = NSColor(colors.first ?? Color.uiAccent).usingColorSpace(.sRGB) ?? .black
-        return Color(nsColor: base.blended(withFraction: 0.3, of: .black) ?? base)
+    /// The bubble wears the agent's own colour (the colour of the speech bubbles): the agent that last came through
+    /// the bar, or this agent's colour.
+    static func bubbleNSColor(_ colors: [Color]) -> NSColor {
+        let base = colors.first.map { NSColor($0) } ?? AgentIdentity.accent
+        return base.usingColorSpace(.sRGB) ?? base
+    }
+
+    static func islandFill(_ colors: [Color]) -> Color { Color(nsColor: bubbleNSColor(colors)) }
+
+    /// Light colours get dark text, dark ones white text.
+    static func bubbleIsLight(_ colors: [Color]) -> Bool {
+        let c = bubbleNSColor(colors)
+        return 0.2126 * c.redComponent + 0.7152 * c.greenComponent + 0.0722 * c.blueComponent > 0.5
     }
 
     static func barShape(_ r: CGFloat) -> AnyShape {
@@ -1341,7 +1350,7 @@ struct CommandPanelTextField: NSViewRepresentable {
         coordinator.placeholder = placeholder
         field.placeholderAttributedString = NSAttributedString(string: placeholder, attributes: [
             .font: NSFont.systemFont(ofSize: fontSize, weight: .regular),
-            .foregroundColor: NSColor.placeholderTextColor,
+            .foregroundColor: NSColor.labelColor.withAlphaComponent(0.55),
         ])
     }
 
