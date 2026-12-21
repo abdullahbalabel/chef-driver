@@ -196,7 +196,7 @@ final class Chef3D {
                 let across = surface(u, min(0.999, v + e)) - surface(u, max(0.001, v - e))
                 var n = SIMD3(along.y * across.z - along.z * across.y, along.z * across.x - along.x * across.z, along.x * across.y - along.y * across.x)
                 let length = (n * n).sum().squareRoot()
-                n = length < 1e-9 ? SIMD3(0, 0, v > 0.5 ? 1 : -1) : n / length
+                n = abs(v - 0.5) > 0.45 ? SIMD3(0, 0, v > 0.5 ? 1 : -1) : n / length
                 // Hair droops a little: gravity pulls the tips.
                 let p = surface(u, v) + n * grow + SIMD3(0.1, -0.35, 0) * (grow * grow * 3)
                 points.append(SCNVector3(p.x, p.y, p.z))

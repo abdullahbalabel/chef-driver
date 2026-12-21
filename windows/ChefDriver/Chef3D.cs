@@ -80,7 +80,7 @@ internal sealed class Chef3D : Viewport3D
                 var along = Surface(u + e, v) - Surface(u - e + 1, v);
                 var across = Surface(u, Math.Min(0.999, v + e)) - Surface(u, Math.Max(0.001, v - e));
                 var normal = Vector3D.CrossProduct(along, across);
-                if (normal.Length < 1e-9) normal = new(0, 0, v > 0.5 ? 1 : -1);
+                if (Math.Abs(v - 0.5) > 0.45) normal = new(0, 0, v > 0.5 ? 1 : -1);
                 normal.Normalize();
                 // Hair droops a little: gravity pulls the tips.
                 p += normal * grow + new Vector3D(0.1, -0.35, 0) * grow * grow * 3;
