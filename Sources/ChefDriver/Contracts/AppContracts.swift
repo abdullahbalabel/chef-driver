@@ -102,6 +102,8 @@ protocol OverlayPresenting: AnyObject {
     func clearAnnotations()
     /// Animate the agent's cursor badge to a point (it follows the real pointer the executor moves).
     func moveAgentCursor(to point: CGPoint, duration: TimeInterval)
+    /// Where the agent's cursor is, or nil while it is hidden.
+    var agentCursorPoint: CGPoint? { get }
     func showClickRipple(at point: CGPoint)
     func hideAgentCursor()
     /// A subtle screen-edge glow while the agent is working.

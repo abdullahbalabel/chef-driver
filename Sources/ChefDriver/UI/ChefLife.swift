@@ -137,7 +137,7 @@ struct ChefLife {
         lastSpeed = wind
         let breeze = SIMD3(sin(clock * 1.3) + 0.4 * sin(clock * 2.9), 0.35 * sin(clock * 1.9), 0) * 0.012
         let pull = Self.limit(wind * 0.00022 + SIMD3(0, bounce * 0.03, 0), 0.27) + breeze
-        let drag = Self.limit(turned * -0.1, 24)
+        let drag = Self.limit(turned * -0.08, 15)
         let wobble = Self.limit(SIMD3(wind.x * 0.00005, bounce * 0.01, 0), 0.09)
         jelly.speed += push * 6
         for _ in 0..<steps {

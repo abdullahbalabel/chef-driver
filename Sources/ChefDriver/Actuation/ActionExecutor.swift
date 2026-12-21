@@ -567,10 +567,10 @@ final class ActionExecutor: ActionExecuting {
         try ensureInOwnRegion(point)
         var duration = glideDuration(to: point)
         if BackgroundMode.enabled, duration > 0 {
-            // Only the agent cursor moves, so give it a longer, smoother path.
-            let from = input.mouseLocation
+            // Only the agent cursor moves: long enough to follow with the eye, short enough not to hold up the click.
+            let from = overlay.agentCursorPoint ?? input.mouseLocation
             let distance = Double(hypot(point.x - from.x, point.y - from.y))
-            duration = min(1.2, max(duration, 0.3 + distance / 1400))
+            duration = distance < 4 ? 0 : min(0.32, 0.13 + distance / 5000)
         }
         overlay.moveAgentCursor(to: point, duration: duration)
         await input.moveMouse(to: point, duration: duration)

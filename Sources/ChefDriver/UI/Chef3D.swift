@@ -412,7 +412,7 @@ final class Chef3D {
             arc.isHidden = smiling < 0.05
             arc.scale = SCNVector3(max(smiling, 0.05), max(smiling, 0.05), max(smiling, 0.05))
             pupil.scale = SCNVector3(f.pupils, f.pupils, 1)
-            pupil.position = SCNVector3(look.x * 0.075, look.y * 0.075, 0.095)
+            pupil.position = SCNVector3(look.x * 0.075, look.y * 0.075, 0.095 - 0.05 * blink)
             // Turned back, a lid hides inside the head; at 0 it covers its half of the eye.
             upper.eulerAngles.x = -88 * f.upperLid * (1 - blink) * .pi / 180
             lower.eulerAngles.x = 88 * f.lowerLid * (1 - blink) * .pi / 180

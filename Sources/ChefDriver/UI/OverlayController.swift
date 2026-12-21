@@ -208,6 +208,8 @@ final class OverlayController: OverlayPresenting {
 
     // MARK: - Agent cursor
 
+    var agentCursorPoint: CGPoint? { cursorShown ? lastCursorPoint : nil }
+
     func moveAgentCursor(to point: CGPoint, duration: TimeInterval) {
         // Before the real pointer moves (and clicks): lets the command panel step out of the way.
         UIAgentPointer.postWillMove(to: point, duration: duration)
