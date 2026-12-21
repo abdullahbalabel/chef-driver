@@ -1,12 +1,59 @@
-# Chef Driver
+<p align="center">
+  <img src="assets/banner.svg" alt="Chef Driver: the free, open-source AI that drives your Mac" width="100%">
+</p>
 
-Chef Driver is an open-source macOS menu-bar app that lets an AI model operate your Mac in real time. You tell it what you want, by typing or by talking, and it clicks, types and scrolls for you while you watch. You can change your mind halfway through, grab the mouse to pause it, or ask it to point something out on screen instead of doing it.
+<p align="center">
+  <b>Tell your Mac what you want. Watch a little green chef do it for you.</b><br>
+  Click, type, scroll, draw, many tasks at once, and your own mouse stays yours.
+</p>
 
-You choose the model. Chef Driver works with your Claude subscription through the local Claude Code CLI, with OpenCode's free models (no key at all), with an API key from DeepSeek, Kimi (Moonshot), MiniMax, OpenRouter, Anthropic, OpenAI, Google Gemini or Groq, with any Anthropic- or OpenAI-compatible endpoint, or fully offline with Ollama or LM Studio.
+<p align="center">
+  <a href="LICENSE"><img alt="MIT licence" src="https://img.shields.io/badge/licence-MIT-9be7a5?style=for-the-badge"></a>
+  <img alt="macOS 14+" src="https://img.shields.io/badge/macOS-14%2B-cfe8ff?style=for-the-badge">
+  <img alt="Free and open source" src="https://img.shields.io/badge/price-free%20forever-ffd6e0?style=for-the-badge">
+  <img alt="Pull requests welcome" src="https://img.shields.io/badge/PRs-welcome-fff0b8?style=for-the-badge">
+</p>
+
+## Why this exists
+
+AI that drives your computer is one of the most useful things a model can do. It is also, right now, one of the most expensive: the big companies charge a lot for it, and expensive is not the same as better. Sometimes the price is just a marketing trap.
+
+So the community built the free version. **Chef Driver is a free, open-source alternative to OpenAI's Skydive** that operates your Mac in real time, with no Chef Driver account, no Chef Driver server and no subscription of ours. You pick the model. You can even pick no cloud at all.
+
+## What it does
+
+- **Any task, any app.** Type it or say it: "Open Safari and find the cheapest flight", "Write a project brief in Word", "Draw me a house, a sun and some clouds". Chef Driver clicks, types and scrolls while you watch.
+- **As many agents as your screen can hold.** Every task is its own agent with its own colour and name. They split the screen into columns and work side by side. Add a task, add an agent.
+- **Your mouse stays yours.** Agents work with their own little pointer in the background. Keep working while they do.
+- **You see everything.** A glow around the window they are working in, a speech bubble with their progress and their final answer, and a red Stop button always in reach.
+- **Pick your brain.** Fastest, Balanced or Smartest in one menu, or bring your own: Claude, DeepSeek, Kimi, MiniMax, OpenRouter, Gemini, Groq, OpenAI, OpenCode's free models, or fully offline with Ollama and LM Studio.
+- **Safe by default.** Before anything hard to undo (sending, posting, paying, deleting) it stops and asks you to approve the exact step.
+- **Other apps can send it tasks.** A small local API and an MCP server let tools like OpenBot or any MCP harness hand it work.
+
+```mermaid
+flowchart LR
+    You(["You: 'do this for me'"]) --> Chef["Chef icon"]
+    Chef --> A1["Agent 1 (green)"]
+    Chef --> A2["Agent 2 (blue)"]
+    Chef --> A3["Agent 3 (coral)"]
+    A1 --> W1["Word"]
+    A2 --> W2["Calculator"]
+    A3 --> W3["Freeform"]
+    W1 & W2 & W3 --> Done(["Done, with a friendly bubble"])
+```
+
+Chef Driver was inspired by OpenAI's Skydive and covers the same ground: voice or text in, actions out, drawings on screen, and the ability to interrupt and steer at any moment. It is not affiliated with OpenAI, Anthropic or any model provider.
 
 There is no Chef Driver server and no Chef Driver account. Your instructions and what Chef Driver reads from the screen go straight from your Mac to the provider you picked, or nowhere at all if you run a local model.
 
-Chef Driver was inspired by OpenAI's Skydive and covers the same ground: voice or text in, actions out, drawings on screen, and the ability to interrupt and steer at any moment. It is not affiliated with OpenAI, Anthropic or any model provider.
+## Come build it with us
+
+This is a community project and it gets better with every hand. **Stars, issues and pull requests are all welcome**: code, ideas, bug reports, docs, translations and new model providers.
+
+- Star the repo, it helps more people find a free option.
+- Found a bug or have an idea? [Open an issue](../../issues/new/choose).
+- Want to change something? Read [CONTRIBUTING.md](CONTRIBUTING.md), then send a pull request. Small ones are great.
+- Looking for a first task? Try a new provider preset ([docs/PROVIDERS.md](docs/PROVIDERS.md)), an app tip in `AppNotes.json`, or a docs fix.
 
 - [Using it](#using-it)
 - [Quick start](#quick-start)
@@ -24,38 +71,24 @@ Chef Driver was inspired by OpenAI's Skydive and covers the same ground: voice o
 
 ## Using it
 
-1. Press **⌃⌥Space** (Control-Option-Space) to bring up the command bar. The shortcut can be changed in Settings.
+1. Press **⌃⌥Space** (Control-Option-Space), or hover the Chef icon, to bring up the command bubble. The shortcut can be changed in Settings.
 2. Type an instruction and press Return, or click the microphone (or press ⌘D) and say it.
    - "Open a new Safari tab and go to apple.com"
    - "Reply to Sam's last message in Messages saying I'll be ten minutes late"
    - "Turn on Do Not Disturb"
-3. Chef Driver starts acting as soon as the first command arrives. The command bar shows what it is doing ("Click “Send”") and how long the task has run, and an orange cursor badge follows the pointer it moves.
+3. Chef Driver starts acting as soon as the first command arrives. The agent shows what it is doing in a speech bubble, and its own coloured pointer moves around the screen.
 
-While it works:
+### The Chef icon
 
-- **Steer.** Type or say a new instruction at any time. It goes to the model right away, the model follows the newest instruction, and it shows in the bar's conversation.
-- **Stop.** Click the red Stop button in the command bar, press Escape twice, or choose Stop Task from the menu-bar icon.
-- **Take over.** Move the mouse, click or type in another app and Chef Driver pauses. Leave the mouse alone for a moment and it carries on. (You can turn this off in Settings.)
-- **Confirm.** Before anything that is hard to undo or that other people will see, such as sending a message, posting, submitting a form, buying something or deleting files, Chef Driver stops and asks you to approve the exact step.
-- **Ask "show me".** Questions like "where do I turn on dark mode?" get a short answer and a drawing on screen (a circle, an arrow, a box or a note) instead of clicks. Rest the pointer on a drawing and an X appears to remove it.
+At rest there is just a small, fluffy green Chef icon on your screen, with no bar and no clutter. Hover it and a bubble opens with a field, a model menu and a microphone. It grows while you type, talk or while a task runs, and shrinks back afterwards. It follows the system's light or dark appearance, and with Reduce Motion on it fades instead of bouncing.
 
-When you talk, every short pause sends what you have said so far. Chef Driver can start on "open Mail" while you are still saying "and write to Sam".
-
-Your words appear live from Apple's speech recognition. When a pause sends them, Chef Driver transcribes that stretch of audio again with Cohere Transcribe 2.0 Nano, an open speech model that runs on your Mac's Neural Engine and is more accurate, especially with accents, background noise and names. It also leaves out "um"s and repeated words. That takes about 0.2 seconds on an M5. If the model isn't ready yet, takes longer than 0.8 seconds or returns something that looks wrong, Chef Driver sends Apple's text instead. The model is a one-time download of about 600 MB; until it is ready, Apple's text is used. Settings > Voice accuracy > Apple only turns it off.
-
-The model menu in the command bar switches models between tasks, so you can keep a fast model as the default and move to a stronger one for a hard task.
-
-### The command bar
-
-At rest the bar is a small capsule at the top of the screen that reads "Ask Chef Driver", with a microphone button. Click it or press the shortcut to type. It grows downward while you type, talk, or while a task runs, and shrinks back afterwards. It uses the system's light or dark appearance, and with Reduce Motion on it fades instead of springing.
-
-- **Position.** Drag the bar to the left, center or right of the top of the screen; it snaps to the nearest of the three and remembers it. It opens on the display with the pointer and moves back into place when displays are added, removed or rearranged.
-- **Voice.** While you talk, a waveform shows the microphone level and your words appear as they are recognized. When a pause sends them, they stay dimmed in the bar until the task picks them up (for at most 3 seconds). Words sent while a task runs join the conversation as a steer.
-- **Working.** The bar shows the current step, the elapsed time and a Stop button. Click the bar or press the shortcut to get a field ("Add to the task…") for steering; your steers appear in the conversation with the model's replies.
-- **Confirmations.** The question appears as a card with Cancel and Continue. Chef Driver never takes the keyboard to ask, so a Return you meant for another app can't approve it. Click Continue, or focus the bar and press Return on the empty field (a Return that arrives in the first 0.4 seconds is ignored). Typing something else in the field declines and sends your words as a new instruction instead. Escape declines.
+- **Move it anywhere.** Drag the icon to any place on any display; it remembers the spot for each screen.
+- **Agents pop in like bubbles.** Each task's agent appears on the window it works in, does its job, and pops away when it is done.
+- **Voice.** While you talk, a waveform shows the microphone level and your words appear as they are recognized. Words sent while a task runs join the conversation as a steer.
+- **Working.** The bubble shows the current step, the elapsed time and a Stop button. Click it or press the shortcut to add to the task.
+- **Confirmations.** The question appears as a card with Cancel and Continue. Chef Driver never takes the keyboard to ask, so a Return you meant for another app can't approve it. Click Continue, or focus the bubble and press Return on the empty field (a Return that arrives in the first 0.4 seconds is ignored). Typing something else declines and sends your words as a new instruction. Escape declines.
 - **Errors.** An error that ended a task shows in full, with Try Again (which repeats your original instruction, without later steers) and Settings….
-- **Finished.** "Done" or "Stopped" stays with the final reply for a reading time based on its length (8 to 30 seconds, paused while the pointer is on the bar or the bar has the keyboard), then the bar returns to rest.
-- **Minimize.** Rest the pointer on the bar and an X replaces its icon. Clicking it hides the bar; a running task keeps going, and the menu-bar icon changes to a pointer with motion lines until it ends. A minimized bar comes back by itself only to ask for a confirmation, to show an error that ended the task, or to show the final reply. When it came back for an error or the final reply, it hides again once that collapses, unless you use it; after a confirmation it stays.
+- **Finished.** The final reply stays for a reading time based on its length (8 to 30 seconds, paused while the pointer is on it), then it goes away.
 
 ### Keyboard shortcuts
 
@@ -410,17 +443,14 @@ Bug reports, provider fixes and pull requests are welcome. Read [CONTRIBUTING.md
 
 MIT. See [LICENSE](LICENSE).
 
-## About this fork (Chef Driver)
+## Credits and lineage
 
-Chef Driver is a private fork of [Glide](https://github.com/kendrekaran/glide) (MIT), kept for our own changes. The original licence and copyright notice stay in `LICENSE`.
+Chef Driver grew from [Glide](https://github.com/kendrekaran/glide) (MIT). The original licence and copyright notice stay in `LICENSE`, and we are grateful to its author. The icon is "Play" from [Icons8](https://icons8.com); the free licence asks for a link back.
 
 - **Agent name on the cursor.** The pill under the agent cursor shows the name of the agent that is driving the Mac. Pass `--agent-name <name>` (or set `CHEF_AGENT_NAME`); without it the name is `Chef`.
   Example: `ChefDriver --run-task "Open Notes" --model haiku --agent-name Forge`
-- **Colours.** Cursor, name pill and the edge glow are light blue and the glow is wider.
-- **Data from Glide.** On first launch the settings, API keys and files of `app.glide.mac` / `~/Library/Application Support/Glide` are copied to `app.chefdriver.mac` / `ChefDriver` (nothing old is deleted).
-- **Two cursors (default).** The agent works in the background: its events go to the app under its target (`CGEvent.postToPid`), only the blue agent cursor moves on screen, and your own pointer and keyboard stay yours. Moving the mouse or typing no longer stops a run (double Escape still does). Browsers and Electron apps ignore background events, so for them the real pointer is used. `--foreground` (or `CHEF_FOREGROUND=1`) goes back to the real pointer everywhere.
-- **Agent cursor.** A large light-blue arrow with a white rim and glow, a bold name pill, a gentle float, a curved ease-in-out path with a comet trail, a lean into the move, and a press plus two rings on every click.
-- **Next.** Accessibility actions first (AXPress, set value), then an optional SkyLight path for browsers.
+- **Two cursors (default).** The agent works in the background: its events go to the app under its target (`CGEvent.postToPid`), only the agent's pointer moves on screen, and your own pointer and keyboard stay yours. Moving the mouse or typing no longer stops a run (double Escape still does). Browsers and Electron apps ignore background events, so for them the real pointer is used. `--foreground` (or `CHEF_FOREGROUND=1`) goes back to the real pointer everywhere.
+- **Accessibility actions first** (AXPress, set value), then an optional SkyLight path for browsers.
 
 ## Agent look and several agents at once
 
@@ -433,7 +463,7 @@ Chef Driver is a private fork of [Glide](https://github.com/kendrekaran/glide) (
 
 ## Working together: the screen is divided
 
-When several agents work at the same time, each takes its own vertical band of the main display (the same band as its part of the screen glow). Pin each agent to its app with `--app "<App>"`: the app's window is moved into the band, and clicks, moves, drags and scrolls outside the band are refused with a message telling the agent where its part is. A single agent has the whole screen. The band is kept until the task ends. `CHEF_NO_REGION=1` turns the division off, `CHEF_NO_TILE=1` keeps the refusal but does not move windows.
+When several agents work at the same time they share one display, the one that holds the target window. On a wide screen it is cut into vertical columns (up to 4), and each agent's window slides smoothly into its own column. Pin each agent to its app with `--app "<App>"` and, if you launch agents yourself, to a fixed column with `CHEF_SLOT=i/n` (for example `CHEF_SLOT=2/3`). Clicks, moves, drags and scrolls outside the column are refused with a message telling the agent where its part is. A single agent has the whole screen. `CHEF_SCREEN=widest` picks the widest display, `CHEF_NO_REGION=1` turns the division off, `CHEF_NO_TILE=1` keeps the refusal but does not move windows.
 
 Screen capture calls (`SCShareableContent`, `SCStream.startCapture`, `SCScreenshotManager`) are given a time limit (3 agents sharing the capture daemon could make a call never return), and a timeout is logged as `[capture] ... timed out`.
 
@@ -444,8 +474,7 @@ What an agent says (progress notes while it works, or its reply to the user) sho
 ## Settings tabs and options
 
 Settings has six tabs (General, Behavior, Agents, Voice, Connections, Permissions); every switch has a plain explanation.
-The Agents tab holds: share the screen between agents (halves/quarters), work in the background, speech bubbles, fly into the
-command bar when done, and the playful command bar (agent face, coloured border, gulp when an agent arrives). They are stored in
+The Agents tab holds: share the screen between agents (halves/quarters), work in the background, speech bubbles, and agents that pop in and out like a bubble where they work. They are stored in
 the app's preferences (`AgentOptions`), so `--run-task` runs follow them too.
 
 ## Connector for other apps (OpenBot, any MCP harness)
@@ -457,6 +486,5 @@ the secret token (file `~/Library/Application Support/ChefDriver/connector-token
 - MCP: run `ChefDriver --mcp-stdio` as a stdio MCP server; tools `run_task`, `get_status`, `stop_task` forward to the connector.
 - Risky steps still ask for approval on the Mac.
 
-`--demo-fly` shows the agent cursor and lets it fly into the bar; `CHEF_FLIGHT_SLOW=4` slows the flight for inspection.
 Icon: `scripts/make_icon.swift` draws the agent-face icon (delete `build/cache` to regenerate).
 If the Mac's DNS fails, `HTTPS_PROXY` can point the model call at a local CONNECT proxy.
