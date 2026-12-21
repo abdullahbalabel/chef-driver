@@ -133,6 +133,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // Flights, presses and a speech bubble on the main screen (no model, no real pointer or keys).
             overlay.setWorking(true)
             let frame = NSScreen.screens.first.map(ScreenGeometry.quartzFrame(of:)) ?? CGRect(x: 0, y: 0, width: 1400, height: 900)
+            let bar = CommandPanelController(settings: settings)
             Task { @MainActor in
                 @MainActor func fly(_ x: Double, _ y: Double, _ duration: Double, press: Bool = true) async {
                     let point = CGPoint(x: frame.minX + frame.width * x, y: frame.minY + frame.height * y)
@@ -142,6 +143,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     try? await Task.sleep(for: .seconds(0.85))
                 }
                 try? await Task.sleep(for: .seconds(0.4))
+                bar.show() // the bubble unfolds from the icon…
+                try? await Task.sleep(for: .seconds(2.2))
+                bar.resignKeyFocus() // …and folds back
                 await fly(0.2, 0.3, 0, press: false)
                 await fly(0.7, 0.35, 0.55)
                 await fly(0.35, 0.65, 0.55)
