@@ -734,7 +734,9 @@ final class OverlayController: OverlayPresenting {
     private func presentSpeech(_ text: String, isReply: Bool, seconds: TimeInterval? = nil) {
         let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard AgentOptions.speechBubbles, !clean.isEmpty, let first = overlays.first else { return }
-        let duration = seconds ?? (isReply ? min(26, max(8, 4 + Double(clean.count) / 11)) : min(14, max(5, 3 + Double(clean.count) / 14)))
+        let length = Double(clean.count)
+        let readable: TimeInterval = isReply ? min(26, max(8, 4 + length / 11)) : min(14, max(5, 3 + length / 14))
+        let duration = seconds ?? readable
         speechUntil = Date().addingTimeInterval(duration)
         // The cursor must be on screen for the capsule to be seen.
         if !cursorShown {
