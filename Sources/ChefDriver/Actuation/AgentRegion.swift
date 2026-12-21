@@ -86,6 +86,9 @@ enum AgentRegion {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) {
                         MainActor.assumeIsolated {
                             guard mine == placement else { return }
+                            // On a wide screen a window that already sits in its column stays exactly as it is (the columns
+                            // change when agents join, and resizing it would cover its neighbours).
+                            if isWide, let center = targetCenter, region.contains(center) { return }
                             if !usedMenu || !windowMatches(app: app, region: region) {
                                 tile(app: app, into: region.insetBy(dx: 10, dy: 10))
                             }
