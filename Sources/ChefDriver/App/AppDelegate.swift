@@ -580,6 +580,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel.agentPhaseChanged(.thinking)
         panel.agentActivity("Putting a team together")
         statusItem?.setBusy(true)
+        if CommandLine.arguments.contains("--verbose") { run.onOutput = { print("[\($0)] \($1)") } }
         run.onEvent = { [weak self] event in
             guard let self, self.team === run else { return }
             self.panel.agentPhaseChanged(.acting)
