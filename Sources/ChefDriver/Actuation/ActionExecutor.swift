@@ -161,6 +161,7 @@ final class ActionExecutor: ActionExecuting {
         precedingConfirm = nil
         approvedPasswordFields.removeAll()
         lastExactApproval = nil
+        heldConfirm = nil
         openedAppPID = nil
         resumePauseWaiters() // a paused (now stale) worker wakes up and exits
         resumeDrainWaiters()
@@ -364,8 +365,12 @@ final class ActionExecutor: ActionExecuting {
             guard unknown.isEmpty else {
                 throw ExecutorError.failed("unknown key " + unknown.map { "\"\($0)\"" }.joined(separator: ", "))
             }
-            if let prompt = Self.guardedShortcutPrompt(for: combos) {
+            let held = heldConfirm
+            heldConfirm = nil
+            if let prompt = await Self.guardedShortcutPrompt(for: combos) {
                 try await requireExactApproval(prompt, generation: gen)
+            } else if let held {
+                try await askUser(held, generation: gen) // another app came to the front: ask what was held back
             }
             await prepareKeyboard()
             try await ensureKeyboardTarget()
@@ -448,6 +453,10 @@ final class ActionExecutor: ActionExecuting {
 
         case .confirm(let message):
             announce(action, action.shortDescription)
+            if await guardedShortcutIsNext(generation: gen) {
+                heldConfirm = message
+                break
+            }
             try await askUser(message, generation: gen)
             confirmApprovedAt = ProcessInfo.processInfo.systemUptime
             confirmCoversPassword = PasswordCheck.confirmCovers(message)
@@ -1197,6 +1206,17 @@ final class ActionExecutor: ActionExecuting {
         return approvedPasswordFields.contains { CFEqual($0.element, element) }
     }
 
+    /// The model's question about a shortcut that gets its own, exact question anyway: asked only if that one isn't.
+    private var heldConfirm: String?
+
+    /// Whether the step after a `confirm` is a guarded shortcut. Two questions in a row about one step would be one too
+    /// many, and the executor's own names what is really selected.
+    private func guardedShortcutIsNext(generation gen: Int) async -> Bool {
+        for _ in 0..<20 where queue.isEmpty && gen == generation { await settle(.milliseconds(20)) } // still streaming in
+        guard gen == generation, case let .key(combos)? = queue.first else { return false }
+        return await Self.guardedShortcutPrompt(for: combos) != nil
+    }
+
     /// Asks with an executor-written prompt naming the exact step (a guarded shortcut, or an
     /// `open` that could run something). Only the same prompt approved just before, with no other
     /// approval in between, skips the question; a model-written `confirm` never does.
@@ -1241,7 +1261,7 @@ final class ActionExecutor: ActionExecuting {
     ]
 
     /// The confirmation prompt for the first guarded shortcut in `combos`, if any.
-    private static func guardedShortcutPrompt(for combos: [KeyCombo]) -> String? {
+    private static func guardedShortcutPrompt(for combos: [KeyCombo]) async -> String? {
         let frontmost = NSWorkspace.shared.frontmostApplication
         let inFinder = frontmost?.bundleIdentifier == "com.apple.finder"
         for combo in combos {
@@ -1249,6 +1269,13 @@ final class ActionExecutor: ActionExecuting {
             guard let shortcut = guardedShortcuts.first(where: {
                 $0.key == combo.key && $0.modifiers == modifiers && (!$0.finderOnly || inFinder)
             }) else { continue }
+            if shortcut.finderOnly, shortcut.modifiers == [.command], let pid = frontmost?.processIdentifier {
+                let names = await ActuationAX.selectedFiles(pid: pid)
+                if !names.isEmpty {
+                    let shown = names.prefix(3).map { "“\($0.truncatedForDisplay(60))”" }.joined(separator: ", ")
+                    return "Move \(shown)\(names.count > 3 ? " and \(names.count - 3) more" : "") to the Trash (⌘⌫)?"
+                }
+            }
             return shortcut.prompt.replacingOccurrences(of: "{app}", with: frontmost?.localizedName ?? "the app")
         }
         return nil

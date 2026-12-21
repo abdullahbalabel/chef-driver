@@ -195,6 +195,38 @@ enum ActuationAX {
         }.value
     }
 
+    /// The names of the files selected in the Finder window that has the keyboard; empty when it doesn't say.
+    static func selectedFiles(pid: pid_t) async -> [String] {
+        await Task.detached(priority: .userInitiated) { () -> [String] in
+            func read(_ e: AXUIElement, _ name: String) -> CFTypeRef? {
+                var value: CFTypeRef?
+                return AXUIElementCopyAttributeValue(e, name as CFString, &value) == .success ? value : nil
+            }
+            func fileName(_ e: AXUIElement, _ depth: Int) -> String? {
+                if let name = read(e, "AXFilename") as? String, !name.isEmpty { return name }
+                if read(e, kAXRoleAttribute) as? String == kAXTextFieldRole, let name = read(e, kAXValueAttribute) as? String, !name.isEmpty { return name }
+                guard depth < 4 else { return nil }
+                for child in read(e, kAXChildrenAttribute) as? [AXUIElement] ?? [] { if let name = fileName(child, depth + 1) { return name } }
+                return nil
+            }
+            let app = AXUIElementCreateApplication(pid)
+            AXUIElementSetMessagingTimeout(app, pressTimeout)
+            guard let focused = read(app, kAXFocusedUIElementAttribute), CFGetTypeID(focused) == AXUIElementGetTypeID() else { return [] }
+            var list = focused as! AXUIElement
+            for _ in 0..<4 {
+                for attribute in [kAXSelectedRowsAttribute, kAXSelectedChildrenAttribute] {
+                    guard let items = read(list, attribute) as? [AXUIElement], !items.isEmpty else { continue }
+                    let names = items.map { fileName($0, 0) }
+                    // One that can't be named: say nothing rather than name only some of them.
+                    return names.contains(nil) ? [] : names.compactMap { $0 }
+                }
+                guard let up = read(list, kAXParentAttribute), CFGetTypeID(up) == AXUIElementGetTypeID() else { return [] }
+                list = up as! AXUIElement
+            }
+            return []
+        }.value
+    }
+
     // MARK: - Private
 
     /// AXUIElement is an immutable CF handle that is safe to use from any thread.
