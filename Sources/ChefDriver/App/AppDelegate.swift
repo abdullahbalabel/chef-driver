@@ -106,6 +106,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             return
         }
+        if arguments.contains("--demo-fly") {
+            // Shows the agent cursor, then lets it fly into the command bar (no model needed).
+            overlay.setWorking(true)
+            let demoBar = CommandPanelController(settings: settings)
+            demoBar.show()
+            demoBar.resignKeyFocus()
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 400_000_000)
+                _ = demoBar
+                overlay.moveAgentCursor(to: CGPoint(x: 600, y: 520), duration: 0)
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                overlay.hideAgentCursor()
+                try? await Task.sleep(nanoseconds: 6_500_000_000)
+                exit(0)
+            }
+            return
+        }
         if let demo = DebugOptions.value(after: "--demo-speech", in: arguments) {
             // Shows the agent cursor with a speech capsule for a few seconds (no model needed).
             overlay.setWorking(true)

@@ -277,6 +277,9 @@ final class CommandPanelModel: ObservableObject {
     @Published var hotKeyName = ""
     /// Scale for the show / hide animation.
     @Published var presentScale: CGFloat = 1
+    /// An agent has just flown into the bar: the bar gulps (squash and stretch) and flashes in the agent's colour.
+    @Published var gulpTick = 0
+    @Published var gulpColor: Color = .clear
     /// The bar is on screen: looping animations (the acting arc, breathing ember, dots) only run then.
     @Published var isOnScreen = false
     /// The bar is never wider than the screen allows (visible width minus margins).

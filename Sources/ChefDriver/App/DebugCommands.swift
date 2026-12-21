@@ -183,7 +183,7 @@ enum TaskRunner {
         }
         activity.onDoubleEscape = { stopByUser("double Escape") }
         activity.onUserTakeover = { stopByUser("mouse or keyboard input") }
-        defer { activity.stop(); overlay?.setWorking(false); overlay?.hideAgentCursor() }
+        defer { activity.stop(); overlay?.setWorking(false); overlay?.hideAgentCursor(); CFRunLoopRunInMode(.defaultMode, 1.0, false) }
 
         var wasBusy = false
         agent.onPhaseChange = { phase in

@@ -57,8 +57,32 @@ struct CommandPanelView: View {
         .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: radius, style: .continuous)
-                .strokeBorder(Color.commandBarHairline, lineWidth: 0.5)
+                .strokeBorder(Color.uiAccent.opacity(0.5), lineWidth: 1.5)
         )
+        .keyframeAnimator(initialValue: BarGulp(), trigger: model.gulpTick) { content, value in
+            content
+                .overlay(
+                    RoundedRectangle(cornerRadius: radius, style: .continuous)
+                        .strokeBorder(model.gulpColor, lineWidth: 4)
+                        .opacity(value.ring)
+                )
+                .scaleEffect(x: value.x, y: value.y, anchor: model.anchor.unitPoint)
+        } keyframes: { _ in
+            KeyframeTrack(\.x) {
+                CubicKeyframe(1.1, duration: 0.09)
+                SpringKeyframe(0.95, duration: 0.16, spring: .bouncy)
+                SpringKeyframe(1.0, duration: 0.4, spring: .bouncy)
+            }
+            KeyframeTrack(\.y) {
+                CubicKeyframe(0.8, duration: 0.09)
+                SpringKeyframe(1.12, duration: 0.16, spring: .bouncy)
+                SpringKeyframe(1.0, duration: 0.4, spring: .bouncy)
+            }
+            KeyframeTrack(\.ring) {
+                LinearKeyframe(1, duration: 0.05)
+                LinearKeyframe(0, duration: 0.75)
+            }
+        }
         .fixedSize(horizontal: false, vertical: true)
         // The window follows this height (a preference key never reached the window here).
         .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { height in
@@ -74,6 +98,12 @@ struct CommandPanelView: View {
         .environment(\.commandBarDebugBackdrop, model.debugBackdrop)
         .environment(\.commandBarAnimates, model.isOnScreen)
     }
+}
+
+struct BarGulp {
+    var x: Double = 1
+    var y: Double = 1
+    var ring: Double = 0
 }
 
 // MARK: - Rows
@@ -183,7 +213,7 @@ private struct CommandBarRestingRow: View {
         CommandBarRow(model: model, height: CommandPanelView.restingSize.height,
                       glyph: model.setupHint != nil ? .ring : .ember, allowsMinimize: true, trailingPadding: 6) {
             Text("Ask Chef Driver")
-                .font(.system(size: 13))
+                .font(.system(size: 13, weight: .semibold, design: .rounded))
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
                 .allowsHitTesting(false)
@@ -373,16 +403,9 @@ private struct CommandBarGlyph: View {
             case .none:
                 Color.clear.frame(width: 1, height: 1)
             case .ember:
-                Circle().fill(Color.uiAccent).frame(width: 7, height: 7)
+                CommandBarAgentFace(excited: false)
             case .emberBreathing:
-                if reduceMotion || !animates {
-                    Circle().fill(Color.uiAccent).frame(width: 7, height: 7)
-                } else {
-                    Circle().fill(Color.uiAccent).frame(width: 7, height: 7)
-                        .phaseAnimator([1.0, 0.35]) { dot, opacity in
-                            dot.opacity(opacity)
-                        } animation: { _ in .easeInOut(duration: 1.4) }
-                }
+                CommandBarAgentFace(excited: true)
             case .ring:
                 Circle().strokeBorder(Color.uiAccent, lineWidth: 1.5).frame(width: 7, height: 7)
             case .arc:
@@ -1294,6 +1317,37 @@ struct CommandPanelTextField: NSViewRepresentable {
             default:
                 return false
             }
+        }
+    }
+}
+
+
+/// The agent's own picture in the glyph column: it bobs gently while the bar waits and bounces quicker while the
+/// agent thinks, so the bar looks like the agents do.
+private struct CommandBarAgentFace: View {
+    let excited: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.commandBarAnimates) private var animates
+
+    var body: some View {
+        if let skin = AgentIdentity.skin {
+            let image = Image(decorative: skin, scale: 1)
+                .resizable()
+                .interpolation(.high)
+                .aspectRatio(contentMode: .fit)
+                .frame(width: 24, height: 24)
+                .fixedSize()
+                .frame(width: 16, height: 16)
+            if reduceMotion || !animates {
+                image
+            } else {
+                image.phaseAnimator([0.0, 1.0]) { face, phase in
+                    face.offset(y: -phase * (excited ? 2.6 : 1.4))
+                        .scaleEffect(x: 1 + phase * 0.04, y: 1 - phase * 0.05, anchor: .bottom)
+                } animation: { _ in .easeInOut(duration: excited ? 0.45 : 1.1) }
+            }
+        } else {
+            Circle().fill(Color.uiAccent).frame(width: 7, height: 7)
         }
     }
 }

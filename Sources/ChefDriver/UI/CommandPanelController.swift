@@ -28,6 +28,7 @@ final class CommandPanelController: PanelPresenting {
     private var anchor: CommandBarAnchor
     /// The panel is fading out; it is ordered out when the fade ends unless shown again.
     private var isHiding = false
+    private var beaconTimer: Timer?
     private var presentationGeneration = 0
     /// The user is dragging the bar (a synchronous drag loop): layout waits so the bar isn't yanked back.
     private var isDragging = false
@@ -124,6 +125,38 @@ final class CommandPanelController: PanelPresenting {
                 MainActor.assumeIsolated { self?.agentPointerWillMove(to: move.point, duration: move.duration) }
             }
             .store(in: &subscriptions)
+
+        // An agent flew into the bar: gulp in its colour once it arrives.
+        DistributedNotificationCenter.default().publisher(for: BarBeacon.arrivedNotification)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] note in
+                let info = note.userInfo ?? [:]
+                let color = Color(.sRGB, red: info["r"] as? Double ?? 0.4, green: info["g"] as? Double ?? 0.8,
+                                  blue: info["b"] as? Double ?? 0.4)
+                let delay = info["delay"] as? Double ?? 0
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                    MainActor.assumeIsolated {
+                        guard let self, self.panel.isVisible, !self.reduceMotion else { return }
+                        self.model.gulpColor = color
+                        self.model.gulpTick += 1
+                    }
+                }
+            }
+            .store(in: &subscriptions)
+
+        // Agents in other processes find the bar through its published frame (top row only).
+        beaconTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                if self.panel.isVisible, !self.isHiding, !self.isSnapshotMode {
+                    var rect = ScreenGeometry.quartzRect(fromCocoa: self.panel.frame)
+                    rect.size.height = min(rect.height, CommandPanelView.restingSize.height)
+                    BarBeacon.publish(quartzFrame: rect)
+                } else {
+                    BarBeacon.clear()
+                }
+            }
+        }
 
         // A display was added, removed or rearranged, or the menu bar / Dock moved: put the bar back at its
         // anchor on a screen that still exists (it could otherwise stay off screen or under the menu bar).

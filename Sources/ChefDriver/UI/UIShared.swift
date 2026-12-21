@@ -87,6 +87,49 @@ enum UIAgentPointer {
     }
 }
 
+// MARK: - Command bar beacon
+
+/// Lets an agent process (a `--run-task` run has no bar of its own) find the command bar of the app and tell it
+/// that an agent has just flown into it. The app publishes the bar's frame to a small file; an agent that is done
+/// posts a distributed notification, which the bar answers with a gulp in the agent's colour.
+enum BarBeacon {
+    static let arrivedNotification = Notification.Name("app.chefdriver.ui.agentArrivedAtBar")
+
+    private static var fileURL: URL {
+        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        return support.appendingPathComponent("ChefDriver/barframe.json")
+    }
+
+    /// Called by the bar's owner whenever its frame changes (Quartz global points).
+    static func publish(quartzFrame: CGRect) {
+        let dict: [String: Double] = ["x": quartzFrame.origin.x, "y": quartzFrame.origin.y, "w": quartzFrame.width,
+                                      "h": quartzFrame.height, "pid": Double(ProcessInfo.processInfo.processIdentifier)]
+        guard let data = try? JSONSerialization.data(withJSONObject: dict) else { return }
+        try? FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? data.write(to: fileURL, options: .atomic)
+    }
+
+    static func clear() { try? FileManager.default.removeItem(at: fileURL) }
+
+    /// The bar's last published frame, only while its app is still running.
+    static func publishedQuartzFrame() -> CGRect? {
+        guard let data = try? Data(contentsOf: fileURL),
+              let dict = try? JSONSerialization.jsonObject(with: data) as? [String: Double],
+              let x = dict["x"], let y = dict["y"], let w = dict["w"], let h = dict["h"], let pid = dict["pid"],
+              kill(pid_t(pid), 0) == 0 else { return nil }
+        return CGRect(x: x, y: y, width: w, height: h)
+    }
+
+    /// An agent is about to land in the bar (in `delay` seconds), in this colour.
+    static func postArrival(accent: NSColor, delay: TimeInterval) {
+        let rgb = accent.usingColorSpace(.sRGB) ?? accent
+        DistributedNotificationCenter.default().postNotificationName(
+            arrivedNotification, object: nil,
+            userInfo: ["r": Double(rgb.redComponent), "g": Double(rgb.greenComponent), "b": Double(rgb.blueComponent), "delay": delay],
+            deliverImmediately: true)
+    }
+}
+
 // MARK: - Activation
 
 /// Hands activation back to the app the user was working in. Settings, onboarding and a normal
