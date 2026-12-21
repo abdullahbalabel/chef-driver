@@ -3,6 +3,12 @@ import Carbon
 import CoreGraphics
 import ChefCore
 
+/// Background mode ("two cursors"): the agent's events go to the process under its target instead of the HID tap,
+/// so the user's own pointer and keyboard are never moved or captured. Set by `--background` or CHEF_BACKGROUND=1.
+enum BackgroundMode {
+    nonisolated(unsafe) static var enabled = false
+}
+
 /// Posts synthetic mouse and keyboard events (`CGEvent`) for the agent.
 ///
 /// Every event is stamped with `SyntheticInput.eventTag` and posted at the HID tap, and
@@ -50,6 +56,66 @@ final class InputController {
     private var lastPostedLocation: CGPoint?
     private var pendingPasteboardRestore: PendingPasteboardRestore?
 
+    // MARK: - Background mode (two cursors)
+
+    /// The process (and window) that gets the events while `BackgroundMode.enabled`.
+    private var routePid: pid_t?
+    private var routeWindowNumber: Int64?
+
+    /// Picks the topmost normal window under `point` that is not ours. Does nothing in normal mode.
+    private func route(toPoint point: CGPoint) {
+        guard BackgroundMode.enabled else { return }
+        routePid = nil
+        routeWindowNumber = nil
+        let options: CGWindowListOption = [.optionOnScreenOnly, .excludeDesktopElements]
+        let windows = (CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]]) ?? []
+        for info in windows { // front to back
+            guard (info[kCGWindowLayer as String] as? Int) == 0,
+                  let pid = info[kCGWindowOwnerPID as String] as? Int, pid_t(pid) != getpid(),
+                  (info[kCGWindowAlpha as String] as? Double ?? 1) > 0.01,
+                  let raw = info[kCGWindowBounds as String], CFGetTypeID(raw as CFTypeRef) == CFDictionaryGetTypeID(),
+                  let bounds = CGRect(dictionaryRepresentation: raw as! CFDictionary), bounds.contains(point) else { continue }
+            // Browsers and Electron apps drop events posted to a background process: use the real pointer there.
+            if Self.needsRealPointer(pid: pid_t(pid)) { return }
+            routePid = pid_t(pid)
+            routeWindowNumber = (info[kCGWindowNumber as String] as? Int).map(Int64.init)
+            return
+        }
+    }
+
+    /// Keys follow the last pointer target; with none yet, the active app that is not ours.
+    private func routeForKeyboard() {
+        guard BackgroundMode.enabled, routePid == nil else { return }
+        routePid = NSWorkspace.shared.runningApplications
+            .first { $0.isActive && $0.processIdentifier != getpid() }?.processIdentifier
+    }
+
+    private static let chromiumBundles: Set<String> = [
+        "com.microsoft.edgemac", "com.microsoft.edgemac.Beta", "com.microsoft.edgemac.Dev", "com.google.Chrome",
+        "com.google.Chrome.canary", "org.chromium.Chromium", "com.brave.Browser", "com.vivaldi.Vivaldi",
+        "com.operasoftware.Opera", "company.thebrowser.Browser",
+    ]
+
+    private static func needsRealPointer(pid: pid_t) -> Bool {
+        guard let app = NSRunningApplication(processIdentifier: pid) else { return false }
+        if let id = app.bundleIdentifier, chromiumBundles.contains(id) { return true }
+        if let url = app.bundleURL,
+           FileManager.default.fileExists(atPath: url.appendingPathComponent("Contents/Frameworks/Electron Framework.framework").path) {
+            return true
+        }
+        return false
+    }
+
+    private static func isMouseEvent(_ type: CGEventType) -> Bool {
+        switch type {
+        case .leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseUp, .otherMouseDown, .otherMouseUp,
+             .mouseMoved, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged, .scrollWheel:
+            return true
+        default:
+            return false
+        }
+    }
+
     private struct PendingPasteboardRestore {
         /// The user's clipboard from before the first of possibly several consecutive pastes.
         var items: [NSPasteboardItem]
@@ -66,7 +132,8 @@ final class InputController {
 
     /// The pointer's current position in Quartz global points.
     var mouseLocation: CGPoint {
-        CGEvent(source: nil)?.location ?? lastPostedLocation ?? .zero
+        if BackgroundMode.enabled, routePid != nil { return lastPostedLocation ?? CGEvent(source: nil)?.location ?? .zero }
+        return CGEvent(source: nil)?.location ?? lastPostedLocation ?? .zero
     }
 
     // MARK: - Mouse
@@ -76,6 +143,14 @@ final class InputController {
     func moveMouse(to point: CGPoint, duration: TimeInterval) async {
         guard !Task.isCancelled else { return }
         let (type, button) = pointerMoveEvent()
+        if BackgroundMode.enabled {
+            route(toPoint: point)
+            if routePid != nil { // background: only the agent cursor on screen moves
+                if duration > 0 { guard await pause(.seconds(duration)) else { return } }
+                postMouse(type, at: point, button: button)
+                return
+            }
+        }
         let start = mouseLocation
         guard duration > 0, hypot(point.x - start.x, point.y - start.y) >= 1 else {
             postMouse(type, at: point, button: button)
@@ -86,6 +161,7 @@ final class InputController {
 
     /// Posts `count` down/up pairs (click state 1…count) at `point`, ~25 ms apart.
     func click(at point: CGPoint, button: MouseButton, count: Int, modifiers: [KeyModifier]) async {
+        route(toPoint: point)
         let flags = KeyCodes.flags(for: modifiers)
         let (down, up, cgButton) = Self.clickEvents(for: button)
         let clicks = min(max(count, 1), 5)
@@ -104,6 +180,7 @@ final class InputController {
     /// The button is released even if the task is cancelled mid-drag.
     func drag(from start: CGPoint, to end: CGPoint, duration: TimeInterval) async {
         guard !Task.isCancelled else { return }
+        route(toPoint: start)
         postMouse(.mouseMoved, at: start, button: .left)
         postMouse(.leftMouseDown, at: start, button: .left, clickState: 1)
         heldButton = .left
@@ -129,6 +206,7 @@ final class InputController {
         var remainingX = min(max(dx, -1_000), 1_000)
         var remainingY = min(max(dy, -1_000), 1_000)
         guard remainingX != 0 || remainingY != 0 else { return }
+        if let point { route(toPoint: point) }
 
         if let point {
             let current = mouseLocation
@@ -160,6 +238,7 @@ final class InputController {
     /// Types text into the focused element. `\n` presses Return and `\t` presses Tab; other
     /// text goes in Unicode chunks of ≤ 16 UTF-16 units. Text over 400 characters is pasted.
     func type(_ text: String) async {
+        routeForKeyboard()
         guard !text.isEmpty, !Task.isCancelled else { return }
         if willPaste(text) {
             await paste(text)
@@ -191,6 +270,7 @@ final class InputController {
     /// Presses each combo (honoring `repeatCount`) with its modifiers, ~12 ms apart.
     /// Character keys are translated through the active keyboard layout.
     func press(_ combos: [KeyCombo]) async {
+        routeForKeyboard()
         guard !combos.isEmpty, !Task.isCancelled else { return }
         layout.refreshIfNeeded()
         var isFirst = true
@@ -429,7 +509,16 @@ final class InputController {
 
     private func post(_ event: CGEvent) {
         event.setIntegerValueField(.eventSourceUserData, value: SyntheticInput.eventTag)
-        event.post(tap: .cghidEventTap)
+        if BackgroundMode.enabled, let pid = routePid {
+            if let window = routeWindowNumber, Self.isMouseEvent(event.type),
+               let underPointer = CGEventField(rawValue: 91), let canHandle = CGEventField(rawValue: 92) {
+                event.setIntegerValueField(underPointer, value: window)
+                event.setIntegerValueField(canHandle, value: window)
+            }
+            event.postToPid(pid)
+        } else {
+            event.post(tap: .cghidEventTap)
+        }
         SyntheticInput.lastPostUptime = ProcessInfo.processInfo.systemUptime
     }
 

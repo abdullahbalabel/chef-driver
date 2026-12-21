@@ -213,6 +213,7 @@ final class OverlayController: OverlayPresenting {
         UIAgentPointer.postWillMove(to: point, duration: duration)
         let glide = reduceMotion ? 0 : max(0, duration)
         let wasShown = cursorShown
+        let startPoint = overlays.first.map { $0.cursor.presentation()?.position ?? $0.cursor.position }
         cursorShown = true
         updateWindowVisibility()
 
@@ -234,18 +235,170 @@ final class OverlayController: OverlayPresenting {
                     badge.removeAnimation(forKey: "move")
                     continue
                 }
-                let move = CABasicAnimation(keyPath: "position")
-                move.fromValue = NSValue(point: from)
-                move.toValue = NSValue(point: point)
+                let move = CAKeyframeAnimation(keyPath: "position")
+                move.path = Self.arcPath(from: from, to: point)
                 move.duration = glide
-                move.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                move.calculationMode = .paced
+                move.timingFunction = Self.cursorEasing
                 badge.add(move, forKey: "move")
             }
+        }
+        setCursorFloat(true)
+        if wasShown, glide > 0, let startPoint {
+            leanCursor(dx: point.x - startPoint.x, distance: hypot(point.x - startPoint.x, point.y - startPoint.y), duration: glide)
+            spawnTrail(from: startPoint, to: point, duration: glide)
         }
         scheduleCursorAutoHide(after: glide + Self.cursorAutoHideDelay)
     }
 
+    // MARK: - Cursor path
+
+    /// Slow start, fast middle, soft landing.
+    private static let cursorEasing = CAMediaTimingFunction(controlPoints: 0.45, 0, 0.2, 1)
+
+    /// The control point of the gentle arc between two points (nil for short hops, which go straight).
+    private static func arcControl(from a: CGPoint, to b: CGPoint) -> CGPoint? {
+        let dx = b.x - a.x, dy = b.y - a.y
+        let distance = hypot(dx, dy)
+        guard distance > 60 else { return nil }
+        let bend = min(distance * 0.16, 80) * (dx >= 0 ? -1 : 1)
+        return CGPoint(x: (a.x + b.x) / 2 - dy / distance * bend, y: (a.y + b.y) / 2 + dx / distance * bend)
+    }
+
+    private static func arcPath(from a: CGPoint, to b: CGPoint) -> CGPath {
+        let path = CGMutablePath()
+        path.move(to: a)
+        if let control = arcControl(from: a, to: b) { path.addQuadCurve(to: b, control: control) } else { path.addLine(to: b) }
+        return path
+    }
+
+    /// The point at `fraction` (0...1) along the arc.
+    private static func arcPoint(from a: CGPoint, to b: CGPoint, fraction f: CGFloat) -> CGPoint {
+        guard let c = arcControl(from: a, to: b) else {
+            return CGPoint(x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f)
+        }
+        let u = 1 - f
+        return CGPoint(x: u * u * a.x + 2 * u * f * c.x + f * f * b.x, y: u * u * a.y + 2 * u * f * c.y + f * f * b.y)
+    }
+
+    /// When, as a fraction of the duration, the cursor has covered `progress` of the path (inverse of the easing).
+    private static func timeForProgress(_ progress: Double) -> Double {
+        func bezier(_ s: Double, _ p1: Double, _ p2: Double) -> Double {
+            3 * (1 - s) * (1 - s) * s * p1 + 3 * (1 - s) * s * s * p2 + s * s * s
+        }
+        var low = 0.0, high = 1.0
+        for _ in 0..<30 {
+            let mid = (low + high) / 2
+            if bezier(mid, 0, 1) < progress { low = mid } else { high = mid }
+        }
+        return bezier((low + high) / 2, 0.45, 0.2)
+    }
+
+    // MARK: - Cursor animation
+
+    private func cursorSublayers(named name: String) -> [CALayer] {
+        overlays.compactMap { overlay in overlay.cursor.sublayers?.first { $0.name == name } }
+    }
+
+    /// A slow float while the cursor is on screen (removed when it hides, so an idle overlay costs nothing).
+    private func setCursorFloat(_ on: Bool) {
+        for layer in cursorSublayers(named: "pointer") + cursorSublayers(named: "pill") {
+            if on {
+                guard !reduceMotion, layer.animation(forKey: "float") == nil else { continue }
+                let bob = CABasicAnimation(keyPath: "transform.translation.y")
+                bob.fromValue = -1.6
+                bob.toValue = 1.6
+                bob.duration = 1.1
+                bob.autoreverses = true
+                bob.repeatCount = .infinity
+                bob.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                layer.add(bob, forKey: "float")
+            } else {
+                layer.removeAnimation(forKey: "float")
+            }
+        }
+    }
+
+    /// The pointer leans into a horizontal move and settles back, like a hand moving it.
+    private func leanCursor(dx: CGFloat, distance: CGFloat, duration: CFTimeInterval) {
+        guard !reduceMotion, distance > 12, duration > 0.05 else { return }
+        let lean = max(-0.4, min(0.4, dx / max(distance, 1) * 0.4))
+        let tilt = CAKeyframeAnimation(keyPath: "transform.rotation.z")
+        tilt.values = [0, lean, 0]
+        tilt.keyTimes = [0, 0.4, 1]
+        tilt.duration = duration
+        tilt.timingFunctions = [CAMediaTimingFunction(name: .easeOut), CAMediaTimingFunction(name: .easeInEaseOut)]
+        for layer in cursorSublayers(named: "pointer") { layer.add(tilt, forKey: "lean") }
+    }
+
+    /// A short comet tail: small dots along the path that light up as the cursor passes and fade.
+    private func spawnTrail(from start: CGPoint, to end: CGPoint, duration: CFTimeInterval) {
+        let distance = hypot(end.x - start.x, end.y - start.y)
+        guard !reduceMotion, duration > 0.12, distance > 40 else { return }
+        let targets = overlays.filter {
+            let area = $0.quartzFrame.insetBy(dx: -30, dy: -30)
+            return area.contains(start) || area.contains(end)
+        }
+        guard !targets.isEmpty else { return }
+        let count = min(10, Int(distance / 28) + 3)
+        let life: CFTimeInterval = 0.5
+        transientCount += 1
+        updateWindowVisibility()
+
+        var dots: [CALayer] = []
+        withoutImplicitAnimations {
+            for overlay in targets {
+                for i in 1...count {
+                    let fraction = CGFloat(i) / CGFloat(count + 1)
+                    let dot = CALayer()
+                    dot.bounds = CGRect(x: 0, y: 0, width: 11, height: 11)
+                    dot.cornerRadius = 5.5
+                    dot.backgroundColor = OverlayPalette.blue.cgColor
+                    dot.position = Self.arcPoint(from: start, to: end, fraction: fraction)
+                    dot.opacity = 0
+                    // The cursor eases out (cubic): it reaches this fraction of the path at this fraction of the time.
+                    let passes = duration * Self.timeForProgress(Double(fraction))
+                    let fade = CAKeyframeAnimation(keyPath: "opacity")
+                    fade.values = [0, 0.8, 0]
+                    fade.keyTimes = [0, 0.15, 1]
+                    let shrink = CABasicAnimation(keyPath: "transform.scale")
+                    shrink.fromValue = 1
+                    shrink.toValue = 0.2
+                    let group = CAAnimationGroup()
+                    group.animations = [fade, shrink]
+                    group.duration = life
+                    group.beginTime = CACurrentMediaTime() + passes
+                    overlay.addDrawing(dot)
+                    dot.add(group, forKey: "trail")
+                    dots.append(dot)
+                }
+            }
+        }
+        afterDelay(duration + life + 0.1) { [weak self] in
+            withoutImplicitAnimations { dots.forEach { $0.removeFromSuperlayer() } }
+            guard let self else { return }
+            self.transientCount -= 1
+            self.updateWindowVisibility()
+        }
+    }
+
+    /// The click: the pointer presses in, overshoots and settles; the name pill bumps with it.
+    private func pressCursor() {
+        guard !reduceMotion else { return }
+        let press = CAKeyframeAnimation(keyPath: "transform.scale")
+        press.values = [1, 0.74, 1.12, 1]
+        press.keyTimes = [0, 0.3, 0.65, 1]
+        press.duration = 0.32
+        for layer in cursorSublayers(named: "pointer") { layer.add(press, forKey: "press") }
+        let bump = CAKeyframeAnimation(keyPath: "transform.scale")
+        bump.values = [1, 0.93, 1.05, 1]
+        bump.keyTimes = [0, 0.3, 0.65, 1]
+        bump.duration = 0.32
+        for layer in cursorSublayers(named: "pill") { layer.add(bump, forKey: "bump") }
+    }
+
     func showClickRipple(at point: CGPoint) {
+        pressCursor()
         let targets = overlays.filter { $0.quartzFrame.insetBy(dx: -30, dy: -30).contains(point) }
         guard !targets.isEmpty else { return }
         transientCount += 1
@@ -254,14 +407,17 @@ final class OverlayController: OverlayPresenting {
         let duration: CFTimeInterval = 0.35
         let fromScale: CGFloat = reduceMotion ? 1 : 0.3
         let rings = withoutImplicitAnimations {
-            targets.map { overlay -> CALayer in
-                let ring = Self.makeRipple(at: point, scale: overlay.scale, fromScale: fromScale, duration: duration)
-                overlay.addDrawing(ring)
-                return ring
+            targets.flatMap { overlay -> [CALayer] in
+                let first = Self.makeRipple(at: point, scale: overlay.scale, fromScale: fromScale, duration: duration)
+                let second = Self.makeRipple(at: point, scale: overlay.scale, fromScale: fromScale, duration: duration,
+                                             radius: 50, delay: reduceMotion ? 0 : 0.09)
+                overlay.addDrawing(first)
+                overlay.addDrawing(second)
+                return [first, second]
             }
         }
 
-        afterDelay(duration) { [weak self] in
+        afterDelay(duration + 0.12) { [weak self] in
             withoutImplicitAnimations { rings.forEach { $0.removeFromSuperlayer() } }
             guard let self else { return }
             self.transientCount -= 1
@@ -270,14 +426,14 @@ final class OverlayController: OverlayPresenting {
     }
 
     /// An accent ring that expands from `fromScale` to full size while fading out.
-    private static func makeRipple(at point: CGPoint, scale: CGFloat, fromScale: CGFloat, duration: CFTimeInterval) -> CALayer {
-        let radius: CGFloat = 22
+    private static func makeRipple(at point: CGPoint, scale: CGFloat, fromScale: CGFloat, duration: CFTimeInterval,
+                                   radius: CGFloat = 30, delay: CFTimeInterval = 0) -> CALayer {
         let ring = CAShapeLayer()
         ring.bounds = CGRect(x: 0, y: 0, width: radius * 2, height: radius * 2)
         ring.position = point
         ring.path = CGPath(ellipseIn: ring.bounds.insetBy(dx: 1.5, dy: 1.5), transform: nil)
-        ring.fillColor = Brand.accentSoft.cgColor
-        ring.strokeColor = Brand.accent.cgColor
+        ring.fillColor = OverlayPalette.blueSoft.cgColor
+        ring.strokeColor = OverlayPalette.blue.cgColor
         ring.lineWidth = 2
         ring.contentsScale = scale
         ring.opacity = 0
@@ -292,6 +448,7 @@ final class OverlayController: OverlayPresenting {
         group.animations = [grow, fade]
         group.duration = duration
         group.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        if delay > 0 { group.beginTime = CACurrentMediaTime() + delay }
         ring.add(group, forKey: "ripple")
         return ring
     }
@@ -299,6 +456,7 @@ final class OverlayController: OverlayPresenting {
     func hideAgentCursor() {
         cursorHideTask?.cancel()
         cursorHideTask = nil
+        setCursorFloat(false)
         cursorShown = false
         withoutImplicitAnimations {
             for overlay in overlays {
@@ -337,6 +495,7 @@ final class OverlayController: OverlayPresenting {
             self.transientCount -= 1
             // The cursor may have been shown again while fading.
             if !self.cursorShown {
+                self.setCursorFloat(false)
                 withoutImplicitAnimations { self.overlays.forEach { $0.cursor.isHidden = true } }
             }
             self.updateWindowVisibility()
@@ -577,12 +736,9 @@ private final class OverlayScreenLayers {
 
     /// Four thin edge gradients. Each straddles its edge with a symmetric clear → accent → clear
     /// ramp, so the visible half fades inward regardless of the gradient's unit-space orientation.
-    /// Light blue used by the glow, the pointer and the name pill (owner request, 21 Dec 2026).
-    private static let cursorBlue = NSColor(srgbRed: 0.40, green: 0.80, blue: 1.0, alpha: 1.0)
-
     private static func edgeGradients(size: CGSize) -> [CALayer] {
         let thickness: CGFloat = 44 // wider glow (owner request, 21 Dec 2026)
-        let glowBlue = cursorBlue
+        let glowBlue = OverlayPalette.blue
         let colors = [NSColor.clear.cgColor, glowBlue.withAlphaComponent(0.95).cgColor, NSColor.clear.cgColor]
         func gradient(_ frame: CGRect, vertical: Bool) -> CAGradientLayer {
             let layer = CAGradientLayer()
@@ -601,39 +757,75 @@ private final class OverlayScreenLayers {
         ]
     }
 
-    /// An accent pointer whose tip is the layer's origin, with a "Chef Driver" pill below-right.
+    /// The agent cursor: a large rounded arrow (light blue body, white rim, thin dark edge, blue glow) whose tip is
+    /// the layer's origin, with a bold name pill below-right. Bigger than the system pointer so it is easy to follow.
     private static func buildCursorBadge(in badge: CALayer, scale: CGFloat) {
-        let pointer = CAShapeLayer()
-        let path = CGMutablePath()
-        path.addLines(between: [
+        let grow: CGFloat = 1.9
+        let base = CGMutablePath()
+        base.addLines(between: [
             CGPoint(x: 0, y: 0), CGPoint(x: 0, y: 17), CGPoint(x: 4.6, y: 13),
             CGPoint(x: 7.6, y: 19.6), CGPoint(x: 10.2, y: 18.5), CGPoint(x: 7.2, y: 12), CGPoint(x: 13, y: 12),
         ])
-        path.closeSubpath()
-        pointer.path = path
-        pointer.fillColor = cursorBlue.cgColor
-        pointer.strokeColor = NSColor.white.cgColor
-        pointer.lineWidth = 1.25
-        pointer.lineJoin = .round
-        pointer.contentsScale = scale
-        pointer.shadowPath = path
-        pointer.shadowColor = NSColor.black.cgColor
-        pointer.shadowOpacity = 0.3
-        pointer.shadowRadius = 1.5
-        pointer.shadowOffset = CGSize(width: 0, height: 1)
+        base.closeSubpath()
+        var enlarge = CGAffineTransform(scaleX: grow, y: grow)
+        let path = base.copy(using: &enlarge) ?? base
+
+        let pointer = CALayer()
+        pointer.name = "pointer"
+
+        let edge = CAShapeLayer() // thin dark outline (visible on light pages) that also carries the glow
+        edge.path = path
+        edge.fillColor = NSColor(srgbRed: 0.03, green: 0.16, blue: 0.34, alpha: 0.95).cgColor
+        edge.strokeColor = edge.fillColor
+        edge.lineWidth = 7.5
+        edge.lineJoin = .round
+        edge.contentsScale = scale
+        edge.shadowColor = OverlayPalette.blue.cgColor
+        edge.shadowOpacity = 0.95
+        edge.shadowRadius = 9
+        edge.shadowOffset = .zero
+        pointer.addSublayer(edge)
+
+        let rim = CAShapeLayer() // white border
+        rim.path = path
+        rim.fillColor = NSColor.white.cgColor
+        rim.strokeColor = NSColor.white.cgColor
+        rim.lineWidth = 4.6
+        rim.lineJoin = .round
+        rim.contentsScale = scale
+        pointer.addSublayer(rim)
+
+        let body = CAGradientLayer() // light blue at the top, a deeper blue at the bottom
+        body.frame = path.boundingBox
+        body.colors = [NSColor(srgbRed: 0.62, green: 0.89, blue: 1.0, alpha: 1).cgColor,
+                       NSColor(srgbRed: 0.14, green: 0.62, blue: 0.98, alpha: 1).cgColor]
+        body.startPoint = CGPoint(x: 0.5, y: 0)
+        body.endPoint = CGPoint(x: 0.5, y: 1)
+        body.contentsScale = scale
+        let mask = CAShapeLayer()
+        mask.path = path
+        body.mask = mask
+        pointer.addSublayer(body)
         badge.addSublayer(pointer)
 
         let text = AgentIdentity.name // the agent name under the cursor: --agent-name, default "Chef"
-        let size = OverlayDrawing.pillSize(for: text)
-        let pill = CALayer()
-        pill.frame = CGRect(x: 13, y: 18, width: size.width, height: size.height)
-        pill.backgroundColor = cursorBlue.cgColor
-        pill.cornerRadius = size.height / 2
-        pill.borderColor = NSColor.white.withAlphaComponent(0.85).cgColor
-        pill.borderWidth = 1
-        let font = OverlayDrawing.labelFont
+        let font = NSFont.systemFont(ofSize: 14.5, weight: .bold)
+        let textSize = (text as NSString).size(withAttributes: [.font: font])
         let lineHeight = ceil(font.ascender - font.descender + font.leading)
-        let label = OverlayDrawing.textLayer(text, font: font, color: OverlayDrawing.legibleTextColor(on: cursorBlue),
+        let size = CGSize(width: ceil(textSize.width) + 26, height: lineHeight + 10)
+        let pill = CALayer()
+        pill.name = "pill"
+        pill.frame = CGRect(x: 20, y: 40, width: size.width, height: size.height)
+        pill.backgroundColor = OverlayPalette.blue.cgColor
+        pill.cornerRadius = size.height / 2
+        pill.borderColor = NSColor.white.cgColor
+        pill.borderWidth = 1.8
+        pill.shadowColor = NSColor.black.cgColor
+        pill.shadowOpacity = 0.35
+        pill.shadowRadius = 4
+        pill.shadowOffset = CGSize(width: 0, height: 1)
+        let label = OverlayDrawing.textLayer(text, font: font,
+                                             color: NSColor(srgbRed: 0.02, green: 0.14, blue: 0.30, alpha: 1),
                                              wrapped: false, scale: scale)
         label.alignmentMode = .center
         label.frame = CGRect(x: 0, y: (size.height - lineHeight) / 2, width: size.width, height: lineHeight)
@@ -781,4 +973,10 @@ enum AgentIdentity {
         let trimmed = line.trimmingCharacters(in: .whitespaces)
         return trimmed.isEmpty ? defaultName : String(trimmed.prefix(24))
     }
+}
+
+/// Light blue used by the glow, the pointer, the name pill and the click rings.
+enum OverlayPalette {
+    static let blue = NSColor(srgbRed: 0.40, green: 0.80, blue: 1.0, alpha: 1.0)
+    static let blueSoft = NSColor(srgbRed: 0.40, green: 0.80, blue: 1.0, alpha: 0.20)
 }

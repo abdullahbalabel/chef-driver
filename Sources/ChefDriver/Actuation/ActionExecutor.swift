@@ -554,7 +554,13 @@ final class ActionExecutor: ActionExecuting {
 
     /// Glides the real pointer and the overlay's cursor badge together.
     private func glide(to point: CGPoint) async {
-        let duration = glideDuration(to: point)
+        var duration = glideDuration(to: point)
+        if BackgroundMode.enabled, duration > 0 {
+            // Only the agent cursor moves, so give it a longer, smoother path.
+            let from = input.mouseLocation
+            let distance = Double(hypot(point.x - from.x, point.y - from.y))
+            duration = min(1.2, max(duration, 0.3 + distance / 1400))
+        }
         overlay.moveAgentCursor(to: point, duration: duration)
         await input.moveMouse(to: point, duration: duration)
     }

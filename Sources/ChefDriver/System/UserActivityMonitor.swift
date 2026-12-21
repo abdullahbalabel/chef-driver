@@ -96,7 +96,7 @@ final class UserActivityMonitor: UserActivityMonitoring {
             registerEscape(at: event.timestamp)
         }
         // Typing into Chef Driver's own panel (e.g. a steering instruction) is never a takeover.
-        guard !insideGlide, agentActive else { return }
+        guard !insideGlide, agentActive, !BackgroundMode.enabled else { return }
         registerRealInput(event)
     }
 

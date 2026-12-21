@@ -418,4 +418,6 @@ Chef Driver is a private fork of [Glide](https://github.com/kendrekaran/glide) (
   Example: `ChefDriver --run-task "Open Notes" --model haiku --agent-name Forge`
 - **Colours.** Cursor, name pill and the edge glow are light blue and the glow is wider.
 - **Data from Glide.** On first launch the settings, API keys and files of `app.glide.mac` / `~/Library/Application Support/Glide` are copied to `app.chefdriver.mac` / `ChefDriver` (nothing old is deleted).
-- **Planned: two cursors.** Let the agent work in the background without taking the user's real pointer (accessibility actions first, `CGEvent.postToPid` second, an optional SkyLight path for Chromium/Electron).
+- **Two cursors (default).** The agent works in the background: its events go to the app under its target (`CGEvent.postToPid`), only the blue agent cursor moves on screen, and your own pointer and keyboard stay yours. Moving the mouse or typing no longer stops a run (double Escape still does). Browsers and Electron apps ignore background events, so for them the real pointer is used. `--foreground` (or `CHEF_FOREGROUND=1`) goes back to the real pointer everywhere.
+- **Agent cursor.** A large light-blue arrow with a white rim and glow, a bold name pill, a gentle float, a curved ease-in-out path with a comet trail, a lean into the move, and a press plus two rings on every click.
+- **Next.** Accessibility actions first (AXPress, set value), then an optional SkyLight path for browsers.
