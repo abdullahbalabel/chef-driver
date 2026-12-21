@@ -99,6 +99,11 @@ final class ActionExecutor: ActionExecuting {
     /// Polling for focus to land after `set` clicks its target or after ⌘L, and the longest wait.
     private static let focusLandPoll: Duration = .milliseconds(25)
     private static let focusLandTimeout: Duration = .milliseconds(250)
+    /// After a shortcut that opens a field or a window, and when the focus was in that field already.
+    private static let focusShortcutTimeout: Duration = .milliseconds(450)
+    private static let focusAlreadyThere: Duration = .milliseconds(90)
+    /// How long an app gets to put a copy on the clipboard.
+    private static let copyTimeout: Duration = .milliseconds(450)
     /// Polling for a held app to come to the front before keys are sent, and the longest wait.
     private static let keyboardTargetPoll: Duration = .milliseconds(25)
     private static let keyboardTargetTimeout: Duration = .milliseconds(500)
@@ -362,8 +367,16 @@ final class ActionExecutor: ActionExecuting {
             await prepareKeyboard()
             try await ensureKeyboardTarget()
             try Task.checkCancellation()
+            let last = combos.last
+            let focusBefore = last.map(Self.movesFocus) == true ? await ActuationAX.focusedField() : nil
+            let clipboardBefore = NSPasteboard.general.changeCount
             try await pressCheckingLiveTargets(combos, generation: gen)
             await settle(Self.keySettle)
+            if let focusBefore {
+                await waitForFocusToMove(from: focusBefore)
+            } else if last.map(Self.copies) == true {
+                try await waitForCopy(since: clipboardBefore)
+            }
 
         case .open(let target):
             announce(action, "Open \(target.truncatedForDisplay(48))")
@@ -624,6 +637,43 @@ final class ActionExecutor: ActionExecuting {
     }
 
     // MARK: - Keyboard actions
+
+    /// ⌘L, ⌘F, ⌘N…: what is typed next belongs in the field or window they bring up.
+    private static func movesFocus(_ combo: KeyCombo) -> Bool {
+        Set(combo.modifiers).subtracting([.shift]) == [.command] && ["l", "f", "n", "t", "k", "o", "g"].contains(combo.key)
+    }
+
+    private static func copies(_ combo: KeyCombo) -> Bool { combo.modifiers == [.command] && ["c", "x"].contains(combo.key) }
+
+    /// Waits until the app has moved the focus after such a shortcut, so the next text doesn't go to the old
+    /// place. Apps that react at once cost a few milliseconds; the longest wait is `focusShortcutTimeout`.
+    private func waitForFocusToMove(from before: ActuationAX.FocusedField) async {
+        let started = ContinuousClock.now
+        while !Task.isCancelled {
+            let now = await ActuationAX.focusedField()
+            let waited = ContinuousClock.now - started
+            if now.element != nil, !now.isSameElement(as: before) { return }
+            // It was there already (⌘L in the address bar), or the app doesn't say.
+            if now.isSameElement(as: before), Self.isTextInput(now.role), waited >= Self.focusAlreadyThere { return }
+            if waited >= Self.focusShortcutTimeout { return }
+            await settle(Self.focusPoll)
+        }
+    }
+
+    private static func isTextInput(_ role: String?) -> Bool { ["AXTextField", "AXTextArea", "AXComboBox", "AXSearchField"].contains(role ?? "") }
+
+    /// Waits for the copied text to arrive. When nothing was selected the clipboard doesn't change: saying so stops
+    /// the batch before it pastes whatever was copied earlier.
+    private func waitForCopy(since before: Int) async throws {
+        let deadline = ContinuousClock.now + Self.copyTimeout
+        while NSPasteboard.general.changeCount == before {
+            try Task.checkCancellation()
+            guard ContinuousClock.now < deadline else {
+                throw ExecutorError.failed("nothing was copied: nothing is selected. Select the text first (triple-click a paragraph, or cmd+a in a field)")
+            }
+            try await Task.sleep(for: Self.focusPoll)
+        }
+    }
 
     /// The command panel keeps keyboard focus after the user types an instruction or answers a
     /// question; hand it back to the app being controlled before posting keys.

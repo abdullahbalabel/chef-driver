@@ -254,9 +254,26 @@ final class AppLauncher {
     private func waitUntilFrontmost(pid: pid_t) async throws -> Bool {
         let deadline = ProcessInfo.processInfo.systemUptime + Self.frontmostTimeout
         while true {
-            if NSWorkspace.shared.frontmostApplication?.processIdentifier == pid { return true }
+            if NSWorkspace.shared.frontmostApplication?.processIdentifier == pid {
+                await waitForKeyboard(pid: pid)
+                return true
+            }
             if ProcessInfo.processInfo.systemUptime >= deadline { return false }
             try await Task.sleep(for: Self.frontmostPoll)
+        }
+    }
+
+    /// The menu bar changes before the app takes the keyboard. Keys sent in between would be lost.
+    private func waitForKeyboard(pid: pid_t) async {
+        let system = AXUIElementCreateSystemWide()
+        AXUIElementSetMessagingTimeout(system, 0.1)
+        for _ in 0..<12 {
+            var value: CFTypeRef?
+            var focused: pid_t = 0
+            guard AXUIElementCopyAttributeValue(system, kAXFocusedApplicationAttribute as CFString, &value) == .success,
+                  let app = value, CFGetTypeID(app) == AXUIElementGetTypeID(), AXUIElementGetPid((app as! AXUIElement), &focused) == .success else { return }
+            if focused == pid { return }
+            try? await Task.sleep(for: Self.frontmostPoll)
         }
     }
 
