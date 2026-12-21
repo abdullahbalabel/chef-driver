@@ -109,15 +109,18 @@ final class Chef3D {
     private static let furLength = 0.15
     private static var bodies: [Double: SCNNode] = [:]
 
+    /// Deep fur reads as a colder colour than the flat accent, so it is made a little warmer.
+    private static func furHue(_ hue: Double) -> Double { ((hue - 13) / 360).truncatingRemainder(dividingBy: 1) + (hue < 13 ? 1 : 0) }
+
     private static func body(hue: Double) -> SCNNode {
         if let made = bodies[hue] { return made.clone() }
         let node = SCNNode()
         let skin = SCNMaterial()
         skin.lightingModel = .lambert
-        skin.diffuse.contents = NSColor(hue: hue / 360, saturation: 0.87, brightness: 0.6, alpha: 1)
+        skin.diffuse.contents = NSColor(hue: furHue(hue), saturation: 0.9, brightness: 0.66, alpha: 1)
         node.addChildNode(layer(mesh(grow: 0), skin, order: 0))
         // Fur: thin layers, each keeping fewer and thinner hairs than the one below it.
-        let fur = NSColor(hue: hue / 360, saturation: 0.8, brightness: 0.86, alpha: 1).usingColorSpace(.sRGB) ?? .green
+        let fur = NSColor(hue: furHue(hue), saturation: 0.82, brightness: 1, alpha: 1).usingColorSpace(.sRGB) ?? .green
         let side = 256
         var random = SplitMix(state: 7)
         let hairs = (0..<side * side).map { _ in (keep: random.next01(), shade: random.next01()) }
@@ -239,14 +242,42 @@ final class Chef3D {
         figure.addChildNode(eye)
     }
 
+    /// An open smile: the lower half of a dark ball with a flat top, and a tongue in it.
     private func addMouth() {
         let mouth = SCNNode()
-        mouth.position = SCNVector3(-0.03, -0.12, 0.61)
-        mouth.addChildNode(Self.ball(SCNVector3(0.17, 0.12, 0.07), NSColor(srgbRed: 0.11, green: 0.07, blue: 0.07, alpha: 1)))
-        let tongue = Self.ball(SCNVector3(0.1, 0.06, 0.05), NSColor(srgbRed: 0.91, green: 0.35, blue: 0.38, alpha: 1), glossy: false)
-        tongue.position = SCNVector3(0, -0.05, 0.035)
+        mouth.position = SCNVector3(-0.03, -0.03, 0.6)
+        mouth.addChildNode(Self.halfBall(SCNVector3(0.22, 0.21, 0.09), NSColor(srgbRed: 0.13, green: 0.06, blue: 0.06, alpha: 1)))
+        let tongue = Self.halfBall(SCNVector3(0.12, 0.08, 0.05), NSColor(srgbRed: 0.93, green: 0.36, blue: 0.4, alpha: 1))
+        tongue.position = SCNVector3(0, -0.1, 0.05)
         mouth.addChildNode(tongue)
         figure.addChildNode(mouth)
+    }
+
+    private static func halfBall(_ size: SCNVector3, _ color: NSColor) -> SCNNode {
+        let columns = 28, rows = 16
+        var points: [SCNVector3] = [], normals: [SCNVector3] = [], corners: [Int32] = []
+        for j in 0...rows {
+            for i in 0...columns {
+                let a = Double(i) * 2 * .pi / Double(columns), b = (Double(j) / Double(rows) - 0.5) * .pi
+                let n = SCNVector3(cos(a) * cos(b), sin(b), -sin(a) * cos(b))
+                points.append(SCNVector3(n.x, min(0, n.y), n.z))
+                normals.append(n.y > 0 ? SCNVector3(0, 1, 0) : n)
+                if i < columns, j < rows {
+                    let p = Int32(j * (columns + 1) + i), q = p + Int32(columns) + 1
+                    corners += [p, p + 1, q + 1, p, q + 1, q]
+                }
+            }
+        }
+        let shape = SCNGeometry(sources: [SCNGeometrySource(vertices: points), SCNGeometrySource(normals: normals)],
+                                elements: [SCNGeometryElement(indices: corners, primitiveType: .triangles)])
+        let material = SCNMaterial()
+        material.lightingModel = .lambert
+        material.diffuse.contents = color
+        shape.materials = [material]
+        let node = SCNNode(geometry: shape)
+        node.scale = size
+        node.renderingOrder = 100
+        return node
     }
 }
 

@@ -101,7 +101,7 @@ internal sealed class Chef3D : Viewport3D
     private static Model3DGroup BuildBody()
     {
         var group = new Model3DGroup();
-        group.Children.Add(new GeometryModel3D(Mesh(0, 72, 28), new DiffuseMaterial(Look.Brush(Color.FromRgb(0x4C, 0x9A, 0x14)))));
+        group.Children.Add(new GeometryModel3D(Mesh(0, 72, 28), new DiffuseMaterial(Look.Brush(Color.FromRgb(0x64, 0xA8, 0x11)))));
         // Fur: thin layers, each keeping fewer and thinner hairs than the one below it.
         const int side = 256;
         var random = new Random(7);
@@ -117,9 +117,9 @@ internal sealed class Chef3D : Viewport3D
                 if (hair[i] < 0.18 + height * 0.78) continue;
                 var light = (0.62 + 0.42 * height) * (0.86 + 0.28 * shade[i]);
                 var alpha = 1 - height * 0.45;
-                pixels[i * 4] = (byte)Math.Clamp(0x2C * light * alpha, 0, 255);
-                pixels[i * 4 + 1] = (byte)Math.Clamp(0xDC * light * alpha, 0, 255 * alpha);
-                pixels[i * 4 + 2] = (byte)Math.Clamp(0x86 * light * alpha, 0, 255);
+                pixels[i * 4] = (byte)Math.Clamp(0x2E * light * alpha, 0, 255);
+                pixels[i * 4 + 1] = (byte)Math.Clamp(0xFF * light * alpha, 0, 255 * alpha);
+                pixels[i * 4 + 2] = (byte)Math.Clamp(0xAB * light * alpha, 0, 255);
                 pixels[i * 4 + 3] = (byte)(255 * alpha);
             }
             var picture = BitmapSource.Create(side, side, 96, 96, PixelFormats.Pbgra32, null, pixels, side * 4);
@@ -131,7 +131,8 @@ internal sealed class Chef3D : Viewport3D
         return group;
     }
 
-    private static MeshGeometry3D Ball(double rx, double ry, double rz)
+    /// `half` keeps the lower half and closes it with a flat top.
+    private static MeshGeometry3D Ball(double rx, double ry, double rz, bool half = false)
     {
         var mesh = new MeshGeometry3D();
         const int columns = 24, rows = 14;
@@ -140,8 +141,8 @@ internal sealed class Chef3D : Viewport3D
             {
                 double a = i * 2 * Math.PI / columns, b = (j / (double)rows - 0.5) * Math.PI;
                 var n = new Vector3D(Math.Cos(a) * Math.Cos(b), Math.Sin(b), -Math.Sin(a) * Math.Cos(b));
-                mesh.Positions.Add(new(n.X * rx, n.Y * ry, n.Z * rz));
-                n = new(n.X / rx, n.Y / ry, n.Z / rz);
+                mesh.Positions.Add(new(n.X * rx, (half ? Math.Min(0, n.Y) : n.Y) * ry, n.Z * rz));
+                n = half && n.Y > 0 ? new(0, 1, 0) : new(n.X / rx, n.Y / ry, n.Z / rz);
                 n.Normalize();
                 mesh.Normals.Add(n);
             }
@@ -166,10 +167,10 @@ internal sealed class Chef3D : Viewport3D
 
     private static Model3DGroup Mouth()
     {
-        // The lower half of a dark ball, with a tongue in it.
-        var lips = new GeometryModel3D(Ball(0.17, 0.15, 0.07), Glossy(Color.FromRgb(0x1C, 0x12, 0x12)));
-        var tongue = new GeometryModel3D(Ball(0.1, 0.07, 0.05), new DiffuseMaterial(Look.Brush(Color.FromRgb(0xE8, 0x5A, 0x62)))) { Transform = new TranslateTransform3D(0, -0.06, 0.035) };
-        return new Model3DGroup { Children = { lips, tongue }, Transform = new TranslateTransform3D(-0.03, -0.12, 0.61) };
+        // An open smile: the lower half of a dark ball, with a tongue in it.
+        var lips = new GeometryModel3D(Ball(0.22, 0.21, 0.09, half: true), new DiffuseMaterial(Look.Brush(Color.FromRgb(0x22, 0x10, 0x10))));
+        var tongue = new GeometryModel3D(Ball(0.12, 0.08, 0.05, half: true), new DiffuseMaterial(Look.Brush(Color.FromRgb(0xEE, 0x5C, 0x66)))) { Transform = new TranslateTransform3D(0, -0.1, 0.05) };
+        return new Model3DGroup { Children = { lips, tongue }, Transform = new TranslateTransform3D(-0.03, -0.03, 0.6) };
     }
 }
 

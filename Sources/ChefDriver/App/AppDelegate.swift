@@ -134,7 +134,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             overlay.setWorking(true)
             let frame = NSScreen.screens.first.map(ScreenGeometry.quartzFrame(of:)) ?? CGRect(x: 0, y: 0, width: 1400, height: 900)
             Task { @MainActor in
-                func fly(_ x: Double, _ y: Double, _ duration: Double, press: Bool = true) async {
+                @MainActor func fly(_ x: Double, _ y: Double, _ duration: Double, press: Bool = true) async {
                     let point = CGPoint(x: frame.minX + frame.width * x, y: frame.minY + frame.height * y)
                     overlay.moveAgentCursor(to: point, duration: duration)
                     try? await Task.sleep(for: .seconds(duration + 0.02))
