@@ -440,3 +440,23 @@ Screen capture calls (`SCShareableContent`, `SCStream.startCapture`, `SCScreensh
 ## Speech capsule
 
 What an agent says (progress notes while it works, or its reply to the user) shows in a capsule under its cursor, in the agent's colour. It moves with the cursor, fades after a few seconds (longer for longer text) and keeps the cursor on screen while it can be read. `ChefDriver --demo-speech "text" [--agent-name N]` shows one for 9 seconds without a model.
+
+## Settings tabs and options
+
+Settings has six tabs (General, Behavior, Agents, Voice, Connections, Permissions); every switch has a plain explanation.
+The Agents tab holds: share the screen between agents (halves/quarters), work in the background, speech bubbles, fly into the
+command bar when done, and the playful command bar (agent face, coloured border, gulp when an agent arrives). They are stored in
+the app's preferences (`AgentOptions`), so `--run-task` runs follow them too.
+
+## Connector for other apps (OpenBot, any MCP harness)
+
+Off by default. Settings > Connections > "Let other apps send tasks" opens `127.0.0.1:47615` (port can be changed). Every request needs
+the secret token (file `~/Library/Application Support/ChefDriver/connector-token`, mode 600; Settings copies it, never shows it).
+
+- `POST /v1/tasks` `{"task": "..."}` starts a task (202, or 409 when busy); `GET /v1/status`; `POST /v1/stop`; `GET /v1/manifest`.
+- MCP: run `ChefDriver --mcp-stdio` as a stdio MCP server; tools `run_task`, `get_status`, `stop_task` forward to the connector.
+- Risky steps still ask for approval on the Mac.
+
+`--demo-fly` shows the agent cursor and lets it fly into the bar; `CHEF_FLIGHT_SLOW=4` slows the flight for inspection.
+Icon: `scripts/make_icon.swift` draws the agent-face icon (delete `build/cache` to regenerate).
+If the Mac's DNS fails, `HTTPS_PROXY` can point the model call at a local CONNECT proxy.
