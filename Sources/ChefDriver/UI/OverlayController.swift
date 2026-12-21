@@ -238,6 +238,7 @@ final class OverlayController: OverlayPresenting {
                     badge.removeAnimation(forKey: "move")
                     continue
                 }
+                if overlay.chef != nil { continue } // flown frame by frame below
                 let move = CAKeyframeAnimation(keyPath: "position")
                 move.path = Self.arcPath(from: from, to: point)
                 move.duration = glide
@@ -247,11 +248,57 @@ final class OverlayController: OverlayPresenting {
             }
         }
         setCursorFloat(true)
-        if wasShown, glide > 0, let startPoint {
+        if wasShown, glide > 0, let startPoint, overlays.contains(where: { $0.chef != nil }) {
+            fly(from: startPoint, to: point, duration: glide)
+        } else if wasShown, glide > 0, let startPoint {
             leanCursor(dx: point.x - startPoint.x, distance: hypot(point.x - startPoint.x, point.y - startPoint.y), duration: glide)
             spawnTrail(from: startPoint, to: point, duration: glide)
         }
         scheduleCursorAutoHide(after: glide + Self.cursorAutoHideDelay)
+    }
+
+    // MARK: - Chef in 3D
+
+    private enum Motion {
+        case flight(ChefFlight, start: CFTimeInterval, duration: CFTimeInterval)
+        case press(start: CFTimeInterval)
+    }
+    private var motion: Motion?
+    private lazy var clock = FrameClock { [weak self] in self?.chefFrame() }
+
+    private func fly(from start: CGPoint, to end: CGPoint, duration: CFTimeInterval) {
+        startMotion(.flight(ChefFlight(from: start, to: end), start: CACurrentMediaTime(), duration: duration), near: end)
+        chefFrame() // off the end point before the first refresh
+    }
+
+    private func startMotion(_ next: Motion, near point: CGPoint) {
+        motion = next
+        clock.stop()
+        clock.run(on: NSScreen.screens.first { ScreenGeometry.quartzFrame(of: $0).contains(point) })
+    }
+
+    private func chefFrame() {
+        let now = CACurrentMediaTime()
+        var pose = ChefPose.rest
+        var place: CGPoint?
+        switch motion {
+        case let .flight(flight, start, duration):
+            let t = (now - start) / max(duration, 0.01)
+            (place, pose) = flight.at(t)
+            if t >= 1 { motion = nil }
+        case let .press(start):
+            pose = ChefFlight.press(now - start)
+            if now - start >= ChefFlight.pressDuration { motion = nil }
+        case nil: break
+        }
+        withoutImplicitAnimations {
+            for overlay in overlays {
+                if let place { overlay.cursor.position = place }
+                // Only the screen he is on needs a picture.
+                if overlay.quartzFrame.insetBy(dx: -120, dy: -120).contains(overlay.cursor.position) || motion == nil { overlay.chef?.show(pose) }
+            }
+        }
+        if motion == nil { clock.stop() }
     }
 
     // MARK: - Cursor path
@@ -404,6 +451,14 @@ final class OverlayController: OverlayPresenting {
     /// The click: the pointer presses in, overshoots and settles; the name pill bumps with it.
     private func pressCursor() {
         guard !reduceMotion else { return }
+        if overlays.contains(where: { $0.chef != nil }) {
+            if case .flight = motion { chefFrame() }
+            if let point = lastCursorPoint {
+                withoutImplicitAnimations { overlays.forEach { $0.cursor.position = point } }
+                startMotion(.press(start: CACurrentMediaTime()), near: point)
+            }
+            return
+        }
         let press = CAKeyframeAnimation(keyPath: "transform.scale")
         press.values = [1, 0.74, 1.12, 1]
         press.keyTimes = [0, 0.3, 0.65, 1]
@@ -448,7 +503,8 @@ final class OverlayController: OverlayPresenting {
     private static func makeRipple(at point: CGPoint, scale: CGFloat, fromScale: CGFloat, duration: CFTimeInterval,
                                    radius: CGFloat = 30, delay: CFTimeInterval = 0) -> CALayer {
         let ring = CAShapeLayer()
-        ring.bounds = CGRect(x: 0, y: 0, width: radius * 2, height: radius * 2)
+        // Lying on the screen's surface, seen from above and in front, like Chef's shadow.
+        ring.bounds = CGRect(x: 0, y: 0, width: radius * 2, height: radius * 2 * (AgentIdentity.figureHue == nil ? 1 : 0.6))
         ring.position = point
         ring.path = CGPath(ellipseIn: ring.bounds.insetBy(dx: 1.5, dy: 1.5), transform: nil)
         ring.fillColor = AgentIdentity.accentSoft.cgColor
@@ -628,11 +684,23 @@ final class OverlayController: OverlayPresenting {
         // The tail tip points at the character: just under the name pill, or just above the icon near the bottom.
         root.position = CGPoint(x: nearRight ? 62 : 40, y: nearBottom ? -2 : 98)
 
-        let shadow = CAShapeLayer()
-        shadow.path = bubblePath(offset: CGPoint(x: 4, y: 4))
-        shadow.fillColor = ink.withAlphaComponent(0.85).cgColor
-        shadow.contentsScale = scale
-        root.addSublayer(shadow)
+        // A slab: its side is drawn as thin slices, over a soft shadow on the screen behind it.
+        for depth in stride(from: 6, through: 1, by: -1) {
+            let slice = CAShapeLayer()
+            slice.path = bubblePath(offset: CGPoint(x: Double(depth) * 0.8, y: Double(depth)))
+            slice.fillColor = (accent.blended(withFraction: 0.38 + CGFloat(depth) * 0.035, of: ink) ?? ink).cgColor
+            slice.strokeColor = slice.fillColor
+            slice.lineWidth = 3.2
+            slice.lineJoin = .round
+            slice.contentsScale = scale
+            if depth == 6 {
+                slice.shadowColor = NSColor.black.cgColor
+                slice.shadowOpacity = 0.45
+                slice.shadowRadius = 12
+                slice.shadowOffset = CGSize(width: 8, height: 14)
+            }
+            root.addSublayer(slice)
+        }
 
         let bubble = CAShapeLayer()
         bubble.path = bubblePath(offset: .zero)
@@ -655,24 +723,31 @@ final class OverlayController: OverlayPresenting {
         label.frame = CGRect(x: padX + 2, y: top + padY, width: textWidth, height: textHeight)
         root.addSublayer(label)
 
-        // Springy pop-in from the tail tip, then a gentle wobble and tilt.
-        root.transform = CATransform3DMakeRotation(-0.035, 0, 0, 1)
-        let pop = CASpringAnimation(keyPath: "transform.scale")
-        pop.fromValue = 0.15
-        pop.toValue = 1
-        pop.mass = 0.8
-        pop.stiffness = 260
-        pop.damping = 9
-        pop.duration = pop.settlingDuration
-        root.add(pop, forKey: "pop")
-        let wobble = CABasicAnimation(keyPath: "transform.rotation.z")
-        wobble.fromValue = -0.045
-        wobble.toValue = 0.03
-        wobble.duration = 1.3
-        wobble.autoreverses = true
-        wobble.repeatCount = .infinity
-        wobble.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-        root.add(wobble, forKey: "wobble")
+        // It swings open towards the viewer from the tail tip, then sways a little in depth.
+        func placed(turn: Double, tip: Double, scale: CGFloat) -> CATransform3D {
+            var t = CATransform3DIdentity
+            t.m34 = -1 / 700
+            t = CATransform3DRotate(t, turn * .pi / 180, 0, 1, 0)
+            t = CATransform3DRotate(t, tip * .pi / 180, 1, 0, 0)
+            return CATransform3DScale(t, scale, scale, 1)
+        }
+        let side: Double = nearRight ? -1 : 1
+        root.transform = placed(turn: side * 3, tip: 0, scale: 1)
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return root }
+        let open = CAKeyframeAnimation(keyPath: "transform")
+        open.values = [placed(turn: side * 82, tip: 20, scale: 0.3), placed(turn: side * -14, tip: -5, scale: 1.05),
+                       placed(turn: side * 8, tip: 2, scale: 0.99), placed(turn: side * 3, tip: 0, scale: 1)]
+        open.keyTimes = [0, 0.5, 0.76, 1]
+        open.timingFunctions = Array(repeating: CAMediaTimingFunction(name: .easeInEaseOut), count: 3)
+        open.duration = 0.55
+        root.add(open, forKey: "open")
+        let sway = CAKeyframeAnimation(keyPath: "transform")
+        sway.values = [placed(turn: side * 3, tip: 0, scale: 1), placed(turn: side * -5, tip: 2, scale: 1), placed(turn: side * 3, tip: 0, scale: 1)]
+        sway.timingFunctions = Array(repeating: CAMediaTimingFunction(name: .easeInEaseOut), count: 2)
+        sway.duration = 4.4
+        sway.beginTime = CACurrentMediaTime() + open.duration
+        sway.repeatCount = .infinity
+        root.add(sway, forKey: "sway")
         return root
     }
 
@@ -1027,6 +1102,8 @@ private final class OverlayScreenLayers {
     private let annotationContainer = CALayer()
     /// The agent cursor badge; its position is the pointer tip in Quartz global points.
     let cursor = CALayer()
+    /// The solid figure on the badge (nil with an own picture, the arrow, or without Metal).
+    private(set) var chef: ChefOnScreen?
     /// Fades the glow in and out.
     private let glow = CALayer()
     /// Carries the slow breathing animation inside `glow`.
@@ -1083,7 +1160,8 @@ private final class OverlayScreenLayers {
 
             cursor.bounds = .zero
             cursor.isHidden = true
-            Self.buildCursorBadge(in: cursor, scale: scale)
+            if let hue = AgentIdentity.figureHue { chef = ChefOnScreen(hue: hue, scale: scale) }
+            Self.buildCursorBadge(in: cursor, scale: scale, chef: chef)
             annotationContainer.addSublayer(cursor)
         }
     }
@@ -1238,7 +1316,7 @@ private final class OverlayScreenLayers {
 
     /// The icon cursor: the agent's picture hangs down-right of the target, a small aim dot marks the exact
     /// click point (so the picture never hides what is being clicked), and a coloured halo breathes behind it.
-    private static func buildIconCursor(in badge: CALayer, image: CGImage, scale: CGFloat) {
+    private static func buildIconCursor(in badge: CALayer, image: CGImage, scale: CGFloat, chef: ChefOnScreen?) {
         let iconSize: CGFloat = 68
         let origin = CGPoint(x: 6, y: 6)
         let accent = AgentIdentity.accent
@@ -1266,7 +1344,7 @@ private final class OverlayScreenLayers {
         icon.shadowOpacity = 0.35
         icon.shadowRadius = 5
         icon.shadowOffset = CGSize(width: 0, height: 2)
-        pointer.addSublayer(icon)
+        if let chef { pointer.addSublayer(chef.root) } else { pointer.addSublayer(icon) }
 
         let aim = CAShapeLayer()
         aim.path = CGPath(ellipseIn: CGRect(x: -6, y: -6, width: 12, height: 12), transform: nil)
@@ -1308,9 +1386,9 @@ private final class OverlayScreenLayers {
 
     /// The agent cursor: a large rounded arrow (light blue body, white rim, thin dark edge, blue glow) whose tip is
     /// the layer's origin, with a bold name pill below-right. Bigger than the system pointer so it is easy to follow.
-    private static func buildCursorBadge(in badge: CALayer, scale: CGFloat) {
+    private static func buildCursorBadge(in badge: CALayer, scale: CGFloat, chef: ChefOnScreen? = nil) {
         if let skin = AgentIdentity.skin, ProcessInfo.processInfo.environment["CHEF_CURSOR"] != "arrow" {
-            buildIconCursor(in: badge, image: skin, scale: scale)
+            buildIconCursor(in: badge, image: skin, scale: scale, chef: chef)
             return
         }
         let grow: CGFloat = 2.0
@@ -1543,6 +1621,8 @@ enum AgentIdentity {
     nonisolated(unsafe) static var name = defaultName
     /// The picture on the cursor (nil falls back to the arrow) and the colour of everything around it.
     nonisolated(unsafe) static var skin: CGImage?
+    /// The fur colour of the solid figure; nil shows `skin` as a flat picture instead.
+    nonisolated(unsafe) static var figureHue: Double?
     nonisolated(unsafe) static var accent: NSColor = OverlayPalette.blue
     nonisolated(unsafe) static var paletteIndex = -1
     static var accentSoft: NSColor { accent.withAlphaComponent(0.2) }

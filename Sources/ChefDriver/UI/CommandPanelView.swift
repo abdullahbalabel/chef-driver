@@ -86,9 +86,9 @@ struct CommandPanelView: View {
                 .frame(width: model.width)
                 .background { ZStack { fill; LinearGradient(colors: [Color.white.opacity(0.10), Color.clear], startPoint: .top, endPoint: .bottom) } }
                 .clipShape(shape)
-                .background { shape.fill(Color.black.opacity(0.35)).offset(x: 3, y: 4) }
+                .background { BubbleSlab(shape: shape, color: Self.bubbleNSColor(model.glowColors), still: reduceMotion) }
                 .padding(.top, -10)
-                .transition(reduceMotion ? .opacity : .scale(scale: 0.35, anchor: UnitPoint(x: tailX / max(1, model.width), y: 0)).combined(with: .opacity))
+                .transition(reduceMotion ? .opacity : .unfold(anchor: UnitPoint(x: tailX / max(1, model.width), y: 0)))
             }
         }
         .padding(.horizontal, Island.glowMargin)
@@ -1461,14 +1461,14 @@ private struct ChefIcon: View {
     @ObservedObject var model: CommandPanelModel
     let side: CGFloat
     let reduceMotion: Bool
+    @Environment(\.commandBarAnimates) private var animates
     @State private var tick = 0
     @State private var hop: Double = 12
     @State private var tilt: Double = 0
     @State private var squash: Double = 0.16
 
     var body: some View {
-        SettingsFace(size: side - 10)
-            .shadow(color: .black.opacity(0.42), radius: 0, x: 2, y: 3)
+        ChefFigure(size: side - 10, still: reduceMotion || !animates)
             .frame(width: side, height: side)
             .phaseAnimator([0.0, 1.0]) { face, phase in
                 face.offset(y: reduceMotion ? 0 : -phase * 2.5)
@@ -1530,5 +1530,143 @@ private struct ChefIcon: View {
         self.tilt = tilt
         self.squash = squash
         tick += 1
+    }
+}
+
+// MARK: - Depth
+
+/// The bubble's thickness: slices of its side, which shift against the front as the pointer moves over it, and a
+/// soft shadow behind. The front stays still, so its text stays sharp.
+private struct BubbleSlab: View {
+    let shape: BubbleShape
+    let color: NSColor
+    let still: Bool
+    @EnvironmentObject private var pointer: CommandBarPointer
+
+    var body: some View {
+        GeometryReader { area in
+            let at = still ? nil : pointer.location
+            let dx = at.map { 0.75 - ($0.x / max(1, area.size.width) - 0.5) * 1.3 } ?? 0.75
+            let dy = at.map { 1 - ($0.y / max(1, area.size.height) - 0.5) * 0.5 } ?? 1
+            ZStack {
+                shape.fill(.black.opacity(0.4)).blur(radius: 8).offset(x: dx * 7, y: dy * 7)
+                ForEach([6, 5, 4, 3, 2, 1], id: \.self) { depth in
+                    shape.fill(Color(nsColor: color.blended(withFraction: 0.35 + Double(depth) * 0.04, of: .black) ?? color))
+                        .offset(x: dx * Double(depth), y: dy * Double(depth))
+                }
+            }
+            .animation(.easeOut(duration: 0.18), value: at)
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+private struct Unfold: ViewModifier {
+    let closed: Double
+    let anchor: UnitPoint
+    func body(content: Content) -> some View {
+        content
+            .scaleEffect(1 - 0.5 * closed, anchor: anchor)
+            .rotation3DEffect(.degrees(-78 * closed), axis: (x: 1, y: 0.25, z: 0), anchor: anchor, perspective: 0.6)
+            .opacity(1 - closed)
+    }
+}
+
+private extension AnyTransition {
+    /// Swings open from the icon, like a card on a hinge.
+    static func unfold(anchor: UnitPoint) -> AnyTransition {
+        .modifier(active: Unfold(closed: 1, anchor: anchor), identity: Unfold(closed: 0, anchor: anchor))
+    }
+}
+
+/// Chef on the icon, solid: he turns to watch the pointer. Falls back to the picture when there is no figure.
+private struct ChefFigure: View {
+    let size: CGFloat
+    let still: Bool
+
+    var body: some View {
+        if let hue = AgentIdentity.figureHue {
+            FigureLayer(side: size * 1.55, hue: hue, still: still)
+                .frame(width: size * 1.55, height: size * 1.55)
+                .shadow(color: .black.opacity(0.4), radius: 4, x: 3, y: 5)
+                .frame(width: size, height: size)
+        } else {
+            SettingsFace(size: size).shadow(color: .black.opacity(0.42), radius: 0, x: 2, y: 3)
+        }
+    }
+
+    private struct FigureLayer: NSViewRepresentable {
+        let side: CGFloat
+        let hue: Double
+        let still: Bool
+        func makeNSView(context: Context) -> FigureView { FigureView(side: side, hue: hue) }
+        func updateNSView(_ view: FigureView, context: Context) { view.still = still }
+        static func dismantleNSView(_ view: FigureView, coordinator: ()) { view.still = true }
+    }
+}
+
+private final class FigureView: NSView {
+    private let canvas: ChefCanvas?
+    private var pose = ChefPose.rest
+    private var goal = ChefPose.rest
+    private var look: Timer?
+    private lazy var clock = FrameClock { [weak self] in self?.step() }
+
+    var still = true {
+        didSet {
+            guard still != oldValue else { return }
+            look?.invalidate()
+            look = nil
+            if still {
+                clock.stop()
+            } else {
+                // A slow check; the frame clock runs only while he is turning.
+                let timer = Timer(timeInterval: 0.15, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.watchPointer() } }
+                timer.tolerance = 0.05
+                RunLoop.main.add(timer, forMode: .common)
+                look = timer
+            }
+        }
+    }
+
+    init(side: CGFloat, hue: Double) {
+        canvas = ChefCanvas(side: side, resolution: (NSScreen.screens.map(\.backingScaleFactor).max() ?? 2) * 1.25, hue: hue)
+        super.init(frame: CGRect(x: 0, y: 0, width: side, height: side))
+        if let canvas { layer = canvas.layer }
+        wantsLayer = true
+        canvas?.draw(pose)
+    }
+
+    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        canvas?.draw(pose)
+    }
+
+    private func watchPointer() {
+        guard let window, window.isVisible else { return }
+        let mouse = NSEvent.mouseLocation, me = window.convertPoint(toScreen: convert(CGPoint(x: bounds.midX, y: bounds.midY), to: nil))
+        let dx = Double(mouse.x - me.x), dy = Double(mouse.y - me.y), distance = hypot(dx, dy)
+        var next = ChefPose.rest
+        if distance > 1 {
+            let pull = min(1, distance / 420)
+            next.yaw = dx / distance * 42 * pull
+            next.pitch = -dy / distance * 30 * pull
+            (next.lookX, next.lookY) = (dx / distance * pull, dy / distance * pull)
+        }
+        goal = next
+        if abs(goal.yaw - pose.yaw) + abs(goal.pitch - pose.pitch) > 1.5 { clock.run(on: window.screen) }
+    }
+
+    private func step() {
+        let k = 0.14
+        pose.yaw += (goal.yaw - pose.yaw) * k
+        pose.pitch += (goal.pitch - pose.pitch) * k
+        pose.lookX += (goal.lookX - pose.lookX) * k * 2
+        pose.lookY += (goal.lookY - pose.lookY) * k * 2
+        canvas?.draw(pose)
+        if abs(goal.yaw - pose.yaw) + abs(goal.pitch - pose.pitch) < 0.3 { clock.stop() }
     }
 }

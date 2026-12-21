@@ -25,11 +25,13 @@ enum AgentSkin {
             hue = palette[index]
         }
         var image = customImage(name: name, path: skinPath)
+        let isOwnPicture = image != nil
         if image == nil {
             image = baseImage()
             if hue != chefHue, let base = image, let moved = hueShifted(base, degrees: hue - chefHue) { image = moved }
         }
         AgentIdentity.skin = image
+        AgentIdentity.figureHue = isOwnPicture || ProcessInfo.processInfo.environment["CHEF_CURSOR"] != nil ? nil : hue
         AgentIdentity.paletteIndex = paletteIndex
         AgentIdentity.accent = NSColor(hue: CGFloat(hue / 360), saturation: 0.62, brightness: 0.97, alpha: 1)
     }
