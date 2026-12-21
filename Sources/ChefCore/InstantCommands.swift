@@ -267,7 +267,7 @@ public enum AppNotes {
         "com.googlecode.iterm2": "Return runs the typed command: check commands before sending Return",
         "com.microsoft.VSCode": "⇧⌘P opens the command palette; ⌘P opens a file by name",
         "com.microsoft.Word": "once a document is open its page has the keyboard: type right away, no click on the page. Bold heading: key cmd+b, type it, key cmd+b, then the rest",
-        "com.microsoft.Excel": "typing goes to the selected cell: \\t moves right, \\n goes to the start of the next row, so type a whole table at once; move with the arrow keys (key up*3 right) or click a cell",
+        "com.microsoft.Excel": "typing goes to the selected cell, A1 in a new workbook (key cmd+n), no click needed: \\t moves right, \\n goes to the start of the next row, so type a whole table at once; move with the arrow keys (key up*3 right) or click a cell",
         "com.apple.TextEdit": "⌘N makes a document; ⌘S saves",
         "com.apple.calculator": "faster than the buttons: type the whole sum, such as \"12*3=\"; escape clears; the result is the last number in the display",
         "com.apple.Maps": "for a route, open \"maps://?saddr=FROM&daddr=TO&dirflg=d\" (d drive, w walk, r transit); for a place, open \"maps://?q=NAME\"",
