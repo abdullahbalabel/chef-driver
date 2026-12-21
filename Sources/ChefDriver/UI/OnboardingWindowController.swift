@@ -161,8 +161,9 @@ private struct OnboardingView: View {
             Spacer(minLength: 20)
             footer
         }
-        .padding(.horizontal, 32)
+        .padding(.horizontal, 28)
         .padding(.bottom, 24)
+        .background(Color.uiAccent.opacity(0.10))
         .frame(width: 560)
         .frame(minHeight: 620)
         .fixedSize(horizontal: false, vertical: true)
@@ -182,18 +183,33 @@ private struct OnboardingView: View {
     }
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Image(systemName: "cursorarrow.rays")
-                .font(.system(size: 30, weight: .regular))
-                .foregroundStyle(Color.uiAccent)
+        HStack(spacing: 16) {
+            SettingsFace(size: 84)
+                .shadow(color: .black.opacity(0.35), radius: 0, x: 3, y: 5)
+                .phaseAnimator([0.0, 1.0]) { face, phase in
+                    face.offset(y: -phase * 5).rotationEffect(.degrees(phase * 4 - 2))
+                } animation: { _ in .easeInOut(duration: 1.0) }
                 .accessibilityHidden(true)
-            Text("Welcome to Chef Driver")
-                .font(.system(size: 24, weight: .semibold))
-            Text("Let an AI model use your Mac with you. Type or talk; it clicks, types and points things out while you watch.")
-                .font(.system(size: 13.5))
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Hi, I'm Chef Driver!")
+                    .font(.system(size: 27, weight: .black, design: .rounded))
+                    .foregroundStyle(.white)
+                Text("Let me use your Mac with you. Type or talk; I click, type and point things out while you watch.")
+                    .font(.system(size: 13.5, weight: .semibold, design: .rounded))
+                    .foregroundStyle(.white.opacity(0.9))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
+        .padding(20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            ZStack {
+                RoundedRectangle(cornerRadius: 26, style: .continuous).fill(Color.black.opacity(0.45)).offset(y: 6)
+                RoundedRectangle(cornerRadius: 26, style: .continuous).fill(Color.uiAccent)
+                RoundedRectangle(cornerRadius: 26, style: .continuous).strokeBorder(Color.black.opacity(0.45), lineWidth: 3)
+            }
+        )
+        .padding(.bottom, 6)
     }
 
     @ViewBuilder
@@ -234,6 +250,7 @@ private struct OnboardingView: View {
                 if state != .granted {
                     HStack(spacing: 10) {
                         Button("Grant") { permissions.requestInOrder(kinds) }
+                            .buttonStyle(ChunkyButtonStyle())
                             .disabled(requesting)
                         Button("Open System Settings") {
                             let missing = kinds.first { permissions.state($0) != .granted } ?? kinds[0]
@@ -248,8 +265,8 @@ private struct OnboardingView: View {
 
     private var footer: some View {
         HStack(alignment: .center, spacing: 12) {
-            Text("Press \(hotKeyName) anywhere to open Chef Driver")
-                .font(.system(size: 12))
+            Text("Press \(hotKeyName) anywhere to wake me up")
+                .font(.system(size: 12, weight: .semibold, design: .rounded))
                 .foregroundStyle(.secondary)
             Spacer()
             Button("Continue anyway", action: onFinish)
@@ -257,9 +274,7 @@ private struct OnboardingView: View {
             Button(action: onFinish) {
                 Text("Start").frame(minWidth: 64)
             }
-            .buttonStyle(.borderedProminent)
-            .tint(Color.uiAccent)
-            .controlSize(.large)
+            .buttonStyle(ChunkyButtonStyle())
             .keyboardShortcut(.defaultAction)
             .disabled(!requiredReady)
         }
@@ -314,16 +329,17 @@ private struct OnboardingStep<Detail: View>: View {
                     UIStateIcon(state: .granted)
                 } else {
                     Text("\(number)")
-                        .font(.system(size: 12, weight: .semibold).monospacedDigit())
-                        .foregroundStyle(.secondary)
-                        .frame(width: 20, height: 20)
-                        .overlay(Circle().strokeBorder(Color.secondary.opacity(0.5), lineWidth: 1))
+                        .font(.system(size: 13, weight: .black, design: .rounded).monospacedDigit())
+                        .foregroundStyle(.white)
+                        .frame(width: 24, height: 24)
+                        .background(Circle().fill(Color.uiAccent))
+                        .overlay(Circle().strokeBorder(Color.black.opacity(0.45), lineWidth: 2))
                 }
             }
             .frame(width: 22, height: 20)
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 6) {
-                    Text(title).font(.system(size: 13.5, weight: .semibold))
+                    Text(title).font(.system(size: 14.5, weight: .heavy, design: .rounded))
                     if optional {
                         Text("Optional").font(.system(size: 11)).foregroundStyle(.secondary)
                     }
@@ -334,8 +350,18 @@ private struct OnboardingStep<Detail: View>: View {
             }
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, 14)
         .padding(.vertical, 14)
+        .background(
+            ZStack {
+                RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Color.uiAccent.opacity(state == .granted ? 0.35 : 0.9)).offset(y: 4)
+                RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Color(nsColor: .controlBackgroundColor))
+                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                    .strokeBorder(Color.uiAccent.opacity(state == .granted ? 0.45 : 1), lineWidth: 2.5)
+            }
+        )
+        .padding(.bottom, 8)
+        .animation(.spring(response: 0.4, dampingFraction: 0.6), value: state == .granted)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Step \(number): \(title), \(state == .granted ? "done" : "not done")")
     }

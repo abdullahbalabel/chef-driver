@@ -45,10 +45,8 @@ final class StatusItemController {
 
     private func applySymbol() {
         guard let button = statusItem.button else { return }
-        let name = isBusy ? "cursorarrow.motionlines" : "cursorarrow.rays"
-        let image = NSImage(systemSymbolName: name, accessibilityDescription: isBusy ? "Chef Driver is working" : "Chef Driver")
-            ?? NSImage(systemSymbolName: "cursorarrow.rays", accessibilityDescription: "Chef Driver")
-        image?.isTemplate = true
+        let image = MascotIcon.image(busy: isBusy)
+        image.accessibilityDescription = isBusy ? "Chef Driver is working" : "Chef Driver"
         button.image = image
         button.toolTip = isBusy ? "Chef Driver is working" : "Chef Driver"
     }

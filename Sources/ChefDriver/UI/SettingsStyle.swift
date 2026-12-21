@@ -250,3 +250,71 @@ extension SettingsTab {
         }
     }
 }
+
+/// A chunky button with a hard shadow that sinks when pressed.
+struct ChunkyButtonStyle: ButtonStyle {
+    var filled = true
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 14, weight: .black, design: .rounded))
+            .foregroundStyle(filled ? Color.white : Color.black.opacity(0.85))
+            .padding(.horizontal, 18)
+            .padding(.vertical, 8)
+            .background(
+                ZStack {
+                    Capsule().fill(Color.black.opacity(0.55)).offset(y: configuration.isPressed ? 1 : 4)
+                    Capsule().fill(filled ? Color.uiAccent : Color.white)
+                    Capsule().strokeBorder(Color.black.opacity(0.55), lineWidth: 2.5)
+                }
+            )
+            .offset(y: configuration.isPressed ? 3 : 0)
+            .animation(.spring(response: 0.25, dampingFraction: 0.5), value: configuration.isPressed)
+            .padding(.bottom, 4)
+    }
+}
+
+/// The menu bar icon: the agent's guitar-pick body with eyes and a smile cut out, so it follows light and dark.
+/// While a task runs the eyes squint and speed lines trail behind it.
+enum MascotIcon {
+    static func image(busy: Bool) -> NSImage {
+        let image = NSImage(size: NSSize(width: 22, height: 18), flipped: false) { _ in
+            let body = NSBezierPath()
+            let a = NSPoint(x: 5.5, y: 14.5), b = NSPoint(x: 18.5, y: 14.5), c = NSPoint(x: 12, y: 2.5)
+            body.move(to: a); body.line(to: b); body.line(to: c); body.close()
+            body.lineJoinStyle = .round
+            body.lineWidth = 3.6
+            NSColor.black.setFill(); NSColor.black.setStroke()
+            body.fill(); body.stroke()
+            if busy {
+                for (i, y) in [13.0, 9.5, 6.0].enumerated() {
+                    let line = NSBezierPath()
+                    line.move(to: NSPoint(x: 0.8 + Double(i), y: y))
+                    line.line(to: NSPoint(x: 4.2 + Double(i) * 0.6, y: y))
+                    line.lineWidth = 1.4
+                    line.lineCapStyle = .round
+                    line.stroke()
+                }
+            }
+            NSGraphicsContext.current?.compositingOperation = .clear
+            if busy {
+                for x in [9.2, 14.8] {
+                    let eye = NSBezierPath()
+                    eye.move(to: NSPoint(x: x - 1.3, y: 10.4)); eye.line(to: NSPoint(x: x + 1.3, y: 10.4))
+                    eye.lineWidth = 1.5; eye.lineCapStyle = .round; eye.stroke()
+                }
+            } else {
+                for x in [9.2, 14.8] {
+                    NSBezierPath(ovalIn: NSRect(x: x - 1.1, y: 9.2, width: 2.2, height: 2.8)).fill()
+                }
+            }
+            let smile = NSBezierPath()
+            smile.appendArc(withCenter: NSPoint(x: 12, y: 9.2), radius: 2.1, startAngle: 215, endAngle: 325)
+            smile.lineWidth = 1.3; smile.lineCapStyle = .round
+            smile.stroke()
+            return true
+        }
+        image.isTemplate = true
+        return image
+    }
+}
