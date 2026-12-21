@@ -27,5 +27,5 @@ enum Island {
     static var restingWidth: CGFloat { 72 }
     static var topInset: CGFloat { enabled ? 0 : 8 }
     /// Transparent room around the pill (sides and bottom) where the glow is drawn, so it shines outward.
-    static var glowMargin: CGFloat { 10 }
+    static var glowMargin: CGFloat { 16 }
 }

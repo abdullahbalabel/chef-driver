@@ -14,6 +14,9 @@ internal sealed class SettingsStore
     public Dictionary<string, string> BaseUrls { get; set; } = [];
     public string Screenshots { get; set; } = "auto";
     public string CustomInstructions { get; set; } = "";
+    /// Simple, flat movements. Also on when Windows' own animations are off.
+    public bool ReduceMotion { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore] public bool CalmMotion => ReduceMotion || !System.Windows.SystemParameters.ClientAreaAnimation;
     public bool Welcomed { get; set; }
     /// Where the icon sits, in physical pixels.
     public int? IconX { get; set; }

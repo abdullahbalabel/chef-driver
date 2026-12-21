@@ -51,7 +51,7 @@ internal sealed class ChefApp : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         desktop = new Desktop();
-        overlay = new Overlay();
+        overlay = new Overlay(settings.CalmMotion);
         panel = new Panel(settings)
         {
             Submit = Submit, Stop = StopWork, NewConversation = () => engine.Send("newConversation"), OpenSettings = OpenSettings, ModelChoices = ModelChoices,

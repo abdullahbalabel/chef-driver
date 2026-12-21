@@ -12,11 +12,12 @@ namespace ChefDriver;
 /// Chef's own cursor and the drawings he makes on the screen. Clicks pass through all of it.
 internal sealed class Overlay
 {
-    private const double Tip = 40; // where the exact click point sits inside the cursor window
+    private const double Tip = ChefStage.Tip; // where the exact click point sits inside the cursor window
 
     private readonly Window cursor = Look.Floating(false);
-    private readonly Canvas stage = new() { Width = 190, Height = 170 };
-    private readonly Grid figure = new();
+    private readonly Canvas stage = new() { Width = ChefStage.Side, Height = ChefStage.Side };
+    private readonly ChefStage figure = new();
+    private readonly bool calm;
     private readonly Ellipse ring;
     private readonly nint handle;
     private double x, y;
@@ -26,33 +27,17 @@ internal sealed class Overlay
     private Window? board;
     private Canvas? sheet;
 
-    public Overlay()
+    public Overlay(bool calm = false)
     {
-        var accent = Look.Brush(Look.Accent);
-        var halo = new Ellipse { Width = 110, Height = 110, Fill = new RadialGradientBrush(Color.FromArgb(130, Look.Accent.R, Look.Accent.G, Look.Accent.B), Color.FromArgb(0, Look.Accent.R, Look.Accent.G, Look.Accent.B)) };
-        halo.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0.55, 1, TimeSpan.FromSeconds(1.1)) { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever });
-        var picture = new System.Windows.Controls.Image { Source = Look.Chef, Width = 60, Height = 60, Effect = new DropShadowEffect { BlurRadius = 9, ShadowDepth = 2, Opacity = 0.4 } };
-        var pill = new Border
-        {
-            Background = accent, BorderBrush = Brushes.White, BorderThickness = new(1.8), CornerRadius = new(13), Padding = new(11, 2, 11, 3),
-            Child = new TextBlock { Text = "Chef", FontWeight = FontWeights.Bold, FontSize = 14, Foreground = Look.Brush(Look.Ink) },
-        };
-        var aim = new Ellipse { Width = 13, Height = 13, Fill = accent, Stroke = Brushes.White, StrokeThickness = 2.4 };
-        ring = new Ellipse { Width = 60, Height = 60, Stroke = accent, StrokeThickness = 4, Opacity = 0, RenderTransformOrigin = new(0.5, 0.5), RenderTransform = new ScaleTransform(0.2, 0.2) };
-
-        var inner = new Canvas { Width = stage.Width, Height = stage.Height };
-        void Put(UIElement e, double left, double top) { Canvas.SetLeft(e, left); Canvas.SetTop(e, top); inner.Children.Add(e); }
-        Put(halo, Tip + 36 - 55, Tip + 36 - 55);
-        Put(picture, Tip + 6, Tip + 6);
-        Put(pill, Tip + 54, Tip + 60);
-        Put(aim, Tip - 6.5, Tip - 6.5);
-        figure.Children.Add(inner);
+        this.calm = calm;
+        // The wave of a click lies on the screen's surface, like Chef's shadow.
+        ring = new Ellipse { Width = 76, Height = 44, Stroke = Look.Brush(Look.Accent), StrokeThickness = 4, Opacity = 0, RenderTransformOrigin = new(0.5, 0.5), RenderTransform = new ScaleTransform(0.2, 0.2) };
         figure.RenderTransformOrigin = new(Tip / stage.Width, Tip / stage.Height);
         figure.Opacity = 0;
-        stage.Children.Add(figure);
-        Canvas.SetLeft(ring, Tip - 30);
-        Canvas.SetTop(ring, Tip - 30);
+        Canvas.SetLeft(ring, Tip - 38);
+        Canvas.SetTop(ring, Tip - 22);
         stage.Children.Add(ring);
+        stage.Children.Add(figure);
         cursor.Content = stage;
         cursor.Show();
         handle = new WindowInteropHelper(cursor).Handle;
@@ -76,21 +61,17 @@ internal sealed class Overlay
             return;
         }
         var mine = ++trip;
-        double fromX = x, fromY = y, dx = toX - fromX, dy = toY - fromY, distance = Math.Sqrt(dx * dx + dy * dy);
-        if (distance < 2) return;
-        var duration = Math.Clamp(140 + distance * 0.22, 160, 420);
-        var bend = Math.Min(distance * 0.08, 50) * (dx >= 0 ? -1 : 1);
+        var flight = new Flight(x, y, toX, toY, calm);
+        if (flight.Distance < 2) return;
         var clock = Stopwatch.StartNew();
         var arrived = new TaskCompletionSource();
         void Frame(object? s, EventArgs e)
         {
-            var t = Math.Min(1, clock.Elapsed.TotalMilliseconds / duration);
+            var t = Math.Min(1, clock.Elapsed.TotalMilliseconds / flight.Milliseconds);
             if (mine == trip)
             {
-                var k = t < 0.5 ? 4 * t * t * t : 1 - Math.Pow(-2 * t + 2, 3) / 2;
-                var arc = Math.Sin(Math.PI * k) * bend;
-                x = fromX + dx * k - dy / distance * arc;
-                y = fromY + dy * k + dx / distance * arc;
+                (x, y, var pose) = flight.At(t);
+                figure.Show(pose);
                 Place();
             }
             if (t >= 1 || mine != trip) { CompositionTarget.Rendering -= Frame; arrived.TrySetResult(); }
@@ -105,6 +86,17 @@ internal sealed class Overlay
         ((ScaleTransform)ring.RenderTransform).BeginAnimation(ScaleTransform.ScaleXProperty, grow);
         ((ScaleTransform)ring.RenderTransform).BeginAnimation(ScaleTransform.ScaleYProperty, grow);
         ring.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0.95, 0, TimeSpan.FromMilliseconds(420)));
+        if (calm) return;
+        var mine = ++trip;
+        var clock = Stopwatch.StartNew();
+        void Frame(object? s, EventArgs e)
+        {
+            var t = clock.Elapsed.TotalMilliseconds;
+            if (mine != trip) { CompositionTarget.Rendering -= Frame; return; }
+            figure.Show(Flight.Press(t));
+            if (t > 510) CompositionTarget.Rendering -= Frame;
+        }
+        CompositionTarget.Rendering += Frame;
     }
 
     public async void Hide()

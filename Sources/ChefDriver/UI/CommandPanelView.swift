@@ -1567,7 +1567,7 @@ private struct Unfold: ViewModifier {
     func body(content: Content) -> some View {
         content
             .scaleEffect(1 - 0.5 * closed, anchor: anchor)
-            .rotation3DEffect(.degrees(-78 * closed), axis: (x: 1, y: 0.25, z: 0), anchor: anchor, perspective: 0.6)
+            .rotation3DEffect(.degrees(-78 * closed), axis: (x: 1, y: 0.25, z: 0), anchor: anchor, perspective: 0.3)
             .opacity(1 - closed)
     }
 }

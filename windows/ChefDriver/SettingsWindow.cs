@@ -17,6 +17,7 @@ internal sealed class SettingsWindow : Window
     private readonly TextBox url = new(), instructions = new() { AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, Height = 74, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
     private readonly PasswordBox key = new();
     private readonly CheckBox startup = new() { Content = "Start Chef Driver when I sign in to Windows" };
+    private readonly CheckBox calm = new() { Content = "Calmer movements (applies after a restart)" };
     private readonly TextBlock note = Small(""), result = Small(""), keyState = Small("");
     private readonly StackPanel keyRow = new(), urlRow = new();
     private readonly Button getKey;
@@ -78,6 +79,8 @@ internal sealed class SettingsWindow : Window
         page.Children.Add(Named(instructions, "Things Chef should always know"));
         startup.Margin = new(0, 14, 0, 0);
         page.Children.Add(startup);
+        calm.Margin = new(0, 8, 0, 0);
+        page.Children.Add(calm);
 
         var done = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new(0, 18, 0, 0) };
         var cancel = Look.Button("Cancel", Close);
@@ -91,6 +94,7 @@ internal sealed class SettingsWindow : Window
         instructions.Text = settings.CustomInstructions;
         Select(screenshots, settings.Screenshots);
         startup.IsChecked = Startup.Enabled;
+        calm.IsChecked = settings.ReduceMotion;
         provider.SelectionChanged += (_, _) => ShowProvider();
         Select(provider, settings.Provider);
     }
@@ -157,6 +161,7 @@ internal sealed class SettingsWindow : Window
         if (urlRow.Visibility == Visibility.Visible) settings.BaseUrls[id] = Address;
         settings.Screenshots = Chosen(screenshots);
         settings.CustomInstructions = instructions.Text.Trim();
+        settings.ReduceMotion = calm.IsChecked == true;
         settings.Save();
         Startup.Enabled = startup.IsChecked == true;
         saved();

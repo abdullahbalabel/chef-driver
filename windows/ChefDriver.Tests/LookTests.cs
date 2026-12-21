@@ -46,6 +46,7 @@ public class LookTests
         {
             try
             {
+                SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext()); // as in the running app
                 var app = Application.Current ?? new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
                 
                 var panel = new Panel(new SettingsStore { IconX = 900, IconY = 500 }) { ModelTitle = "Claude Code · haiku" };
@@ -54,6 +55,8 @@ public class LookTests
                 panel.Status("Working…");
                 panel.Busy(true);
                 var answer = panel.Ask("Send the email to Sam?");
+                Pump(110);
+                if (Environment.GetEnvironmentVariable("CHEF_RENDER") is { Length: > 0 }) Save(app.Windows.Cast<Window>().ToList()[1], "unfold");
                 Pump(700);
                 foreach (Window window in app.Windows) Save(window, "panel" + app.Windows.Cast<Window>().ToList().IndexOf(window));
                 Assert.False(answer.IsCompleted);

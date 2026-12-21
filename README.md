@@ -69,6 +69,10 @@ This is a community project and it gets better with every hand. **Stars, issues 
 - [Contributing](#contributing)
 - [License](#license)
 
+## On Windows (preview)
+
+The same brain now runs on Windows, with its own native app: the icon, typed tasks, and a question before anything risky. Voice and several agents are still Mac only. How to build and test it: [docs/WINDOWS.md](docs/WINDOWS.md).
+
 ## Using it
 
 1. Press **⌃⌥Space** (Control-Option-Space), or hover the Chef icon, to bring up the command bubble. The shortcut can be changed in Settings.

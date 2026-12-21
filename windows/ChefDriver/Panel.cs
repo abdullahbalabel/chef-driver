@@ -27,6 +27,10 @@ internal sealed class Panel
     private readonly nint iconHandle, bubbleHandle;
     private readonly Grid face = new() { Width = 84, Height = 84, Background = Brushes.Transparent, Cursor = Cursors.Hand };
     private readonly Ellipse spinner;
+    private readonly Chef3D chef;
+    private readonly BubbleSlab slab;
+    private Pose pose = Pose.Rest, goal = Pose.Rest;
+    private bool turning;
     private readonly Border card;
     private readonly TextBlock status = new() { FontSize = 12.5, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock reply = new() { FontSize = 14.5, TextWrapping = TextWrapping.Wrap, LineHeight = 21 };
@@ -39,7 +43,7 @@ internal sealed class Panel
     private TaskCompletionSource<bool>? pendingAnswer;
     private readonly DispatcherTimer hover = new() { Interval = TimeSpan.FromMilliseconds(200) };
     private int quiet;
-    private bool open, busy;
+    private bool open, busy, fromRight;
     private Native.POINT dragStart, iconStart;
     private bool pressed, dragged;
 
@@ -52,7 +56,8 @@ internal sealed class Panel
         spinner = new Ellipse { Width = 74, Height = 74, StrokeThickness = 4, Opacity = 0, RenderTransformOrigin = new(0.5, 0.5), RenderTransform = new RotateTransform(),
             Stroke = new LinearGradientBrush(Look.Accent, Color.FromArgb(0, Look.Accent.R, Look.Accent.G, Look.Accent.B), 90) };
         face.Children.Add(spinner);
-        face.Children.Add(new System.Windows.Controls.Image { Source = Look.Chef, Width = 58, Height = 58, Effect = new DropShadowEffect { BlurRadius = 10, ShadowDepth = 2, Opacity = 0.4 } });
+        chef = new Chef3D(96) { Margin = new(-8), Effect = new DropShadowEffect { BlurRadius = 10, ShadowDepth = 5, Direction = 300, Opacity = 0.45 } };
+        face.Children.Add(chef);
         icon.Content = face;
         face.RenderTransformOrigin = new(0.5, 0.5);
 
@@ -101,10 +106,10 @@ internal sealed class Panel
         TextElement(content, ink);
         card = new Border
         {
-            Background = new LinearGradientBrush(Color.FromRgb(0xC4, 0xFB, 0x8C), Look.Accent, 90), CornerRadius = new(20), Padding = new(16, 13, 16, 13), Margin = new(16), Child = content, Opacity = 0,
-            Effect = new DropShadowEffect { BlurRadius = 20, ShadowDepth = 3, Opacity = 0.35 }, RenderTransformOrigin = new(0.5, 0.5),
+            Background = new LinearGradientBrush(Color.FromRgb(0xC4, 0xFB, 0x8C), Look.Accent, 90), CornerRadius = new(BubbleSlab.Corner), Padding = new(16, 13, 16, 13), Child = content,
         };
-        bubble.Content = card;
+        slab = new BubbleSlab(card, settings.CalmMotion);
+        bubble.Content = slab;
         bubble.SizeChanged += (_, _) => { if (open) PlaceBubble(); };
 
         icon.Show();
@@ -141,7 +146,7 @@ internal sealed class Panel
         };
         face.MouseEnter += (_, _) => { if (!pressed) Open(focus: false); };
         face.MouseRightButtonUp += (_, _) => OpenSettings();
-        hover.Tick += (_, _) => CloseWhenLeft();
+        hover.Tick += (_, _) => { CloseWhenLeft(); WatchPointer(); };
         hover.Start();
     }
 
@@ -202,8 +207,34 @@ internal sealed class Panel
         var left = (i.Left + i.Right) / 2 > (area.Left + area.Right) / 2;
         var x = left ? i.Left - b.Width + 12 : i.Right - 12;
         var y = (i.Top + i.Bottom) / 2 > (area.Top + area.Bottom) / 2 ? i.Bottom - b.Height : i.Top;
-        card.RenderTransformOrigin = new(left ? 1 : 0, 0.8);
+        fromRight = left;
         Move(bubbleHandle, Math.Clamp(x, area.Left, Math.Max(area.Left, area.Right - b.Width)), Math.Clamp(y, area.Top, Math.Max(area.Top, area.Bottom - b.Height)));
+    }
+
+    // Chef turns to watch the pointer; frames are drawn only while he turns.
+
+    private void WatchPointer()
+    {
+        Native.GetCursorPos(out var p);
+        Native.GetWindowRect(iconHandle, out var i);
+        double dx = p.X - (i.Left + i.Right) / 2.0, dy = p.Y - (i.Top + i.Bottom) / 2.0, distance = Math.Sqrt(dx * dx + dy * dy);
+        if (open && Native.GetWindowRect(bubbleHandle, out var b)) slab.Lean((p.X - b.Left) / (double)Math.Max(1, b.Width) - 0.5, (p.Y - b.Top) / (double)Math.Max(1, b.Height) - 0.5);
+        if (settings.CalmMotion || distance < 1) return;
+        var pull = Math.Min(1, distance / 420);
+        goal = new Pose(dx / distance * 42 * pull, dy / distance * 30 * pull, 0, 0, 0, dx / distance * pull, -dy / distance * pull);
+        if (turning || Math.Abs(goal.Yaw - pose.Yaw) + Math.Abs(goal.Pitch - pose.Pitch) < 1.5) return;
+        turning = true;
+        CompositionTarget.Rendering += Turn;
+    }
+
+    private void Turn(object? sender, EventArgs e)
+    {
+        const double k = 0.14;
+        pose = pose with { Yaw = pose.Yaw + (goal.Yaw - pose.Yaw) * k, Pitch = pose.Pitch + (goal.Pitch - pose.Pitch) * k, LookX = pose.LookX + (goal.LookX - pose.LookX) * k * 2, LookY = pose.LookY + (goal.LookY - pose.LookY) * k * 2 };
+        chef.Show(pose);
+        if (Math.Abs(goal.Yaw - pose.Yaw) + Math.Abs(goal.Pitch - pose.Pitch) > 0.3) return;
+        turning = false;
+        CompositionTarget.Rendering -= Turn;
     }
 
     // Opening and closing
@@ -217,7 +248,7 @@ internal sealed class Panel
             bubble.UpdateLayout();
             PlaceBubble();
             PlaceBubble();
-            _ = Look.Pop(card, true);
+            _ = slab.Unfold(true, fromRight);
         }
         if (!focus) return;
         bubble.Activate();
@@ -235,7 +266,7 @@ internal sealed class Panel
         if (!open || (pendingAnswer is not null && !force)) return;
         open = false;
         if (bubble.IsActive) ReturnFocus();
-        await Look.Pop(card, false);
+        await slab.Unfold(false, fromRight);
         if (!open) Move(bubbleHandle, -32000, -32000);
     }
 
