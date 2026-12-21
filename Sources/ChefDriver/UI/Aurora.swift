@@ -115,9 +115,9 @@ struct GlowButtonStyle: ButtonStyle {
     var large = false
     @Environment(\.isEnabled) private var isEnabled
 
-    func makeBody(configuration: Configuration) -> some View { Body(configuration: configuration, style: self, isEnabled: isEnabled) }
+    func makeBody(configuration: Configuration) -> some View { Face(configuration: configuration, style: self, isEnabled: isEnabled) }
 
-    private struct Body: View {
+    private struct Face: View {
         let configuration: Configuration
         let style: GlowButtonStyle
         let isEnabled: Bool
@@ -152,9 +152,9 @@ struct GlowButtonStyle: ButtonStyle {
 
 /// A switch: the knob stretches while it is pressed and the track lights up.
 struct GlowToggleStyle: ToggleStyle {
-    func makeBody(configuration: Configuration) -> some View { Body(configuration: configuration) }
+    func makeBody(configuration: Configuration) -> some View { Face(configuration: configuration) }
 
-    private struct Body: View {
+    private struct Face: View {
         let configuration: Configuration
         @GestureState private var pressed = false
 
