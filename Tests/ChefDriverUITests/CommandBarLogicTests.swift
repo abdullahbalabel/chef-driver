@@ -12,20 +12,20 @@ final class CommandBarAnchorTests: XCTestCase {
         let center = CommandBarAnchor.center.frame(size: size, in: visible)
         let trailing = CommandBarAnchor.trailing.frame(size: size, in: visible)
         for frame in [leading, center, trailing] {
-            XCTAssertEqual(frame.maxY, visible.maxY - 8)
+            XCTAssertEqual(frame.maxY, visible.maxY - CommandBarAnchor.topInset)
             XCTAssertEqual(frame.size, size)
         }
-        XCTAssertEqual(leading.minX, 12)
+        XCTAssertEqual(leading.minX, visible.minX + CommandBarAnchor.sideInset)
         XCTAssertEqual(center.midX, visible.midX)
-        XCTAssertEqual(trailing.maxX, visible.maxX - 12)
+        XCTAssertEqual(trailing.maxX, visible.maxX - CommandBarAnchor.sideInset)
     }
 
     func testFramesOnASecondaryScreen() {
         let screen = CGRect(x: -1440, y: 0, width: 1440, height: 875)
         let frame = CommandBarAnchor.trailing.frame(size: CGSize(width: 520, height: 44), in: screen)
-        XCTAssertEqual(frame.maxX, -12)
-        XCTAssertEqual(frame.maxY, 867)
-        XCTAssertEqual(frame.minY, 823)
+        XCTAssertEqual(frame.maxX, -CommandBarAnchor.sideInset)
+        XCTAssertEqual(frame.maxY, 875 - CommandBarAnchor.topInset)
+        XCTAssertEqual(frame.minY, 875 - CommandBarAnchor.topInset - 44)
     }
 
     func testSnapPicksTheThirdHoldingTheCenter() {
@@ -54,7 +54,7 @@ final class CommandBarSurfaceTests: XCTestCase {
 
     func testRestingByDefault() {
         XCTAssertEqual(CommandBarSurface.resolve(Inputs()), .resting)
-        XCTAssertEqual(CommandBarSurface.resting.width, 220)
+        XCTAssertEqual(CommandBarSurface.resting.width, CommandBarSurface.restingWidth)
         XCTAssertEqual(CommandBarSurface.typing.width, 520)
     }
 
@@ -261,7 +261,7 @@ final class CommandPanelModelTests: XCTestCase {
     func testSurfaceFollowsState() {
         let model = CommandPanelModel(modelID: "haiku")
         XCTAssertEqual(model.surface, .resting)
-        XCTAssertEqual(model.width, 220)
+        XCTAssertEqual(model.width, CommandBarSurface.restingWidth)
         XCTAssertFalse(model.sheetIsVisible)
 
         model.panelIsKey = true
