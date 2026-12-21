@@ -31,6 +31,8 @@ internal sealed class Panel
     private readonly BubbleSlab slab;
     private Pose pose = Pose.Rest, goal = Pose.Rest;
     private bool turning;
+    private long lastTurn;
+    private Native.POINT? wasAt;
     private readonly Border card;
     private readonly TextBlock status = new() { FontSize = 12.5, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock reply = new() { FontSize = 14.5, TextWrapping = TextWrapping.Wrap, LineHeight = 21 };
@@ -56,7 +58,7 @@ internal sealed class Panel
         spinner = new Ellipse { Width = 74, Height = 74, StrokeThickness = 4, Opacity = 0, RenderTransformOrigin = new(0.5, 0.5), RenderTransform = new RotateTransform(),
             Stroke = new LinearGradientBrush(Look.Accent, Color.FromArgb(0, Look.Accent.R, Look.Accent.G, Look.Accent.B), 90) };
         face.Children.Add(spinner);
-        chef = new Chef3D(96) { Margin = new(-8), Effect = new DropShadowEffect { BlurRadius = 10, ShadowDepth = 5, Direction = 300, Opacity = 0.45 } };
+        chef = new Chef3D(118) { Margin = new(-19), Effect = new DropShadowEffect { BlurRadius = 10, ShadowDepth = 5, Direction = 300, Opacity = 0.45 } };
         face.Children.Add(chef);
         icon.Content = face;
         face.RenderTransformOrigin = new(0.5, 0.5);
@@ -195,6 +197,7 @@ internal sealed class Panel
     {
         Native.GetCursorPos(out var now);
         if (!dragged && Math.Abs(now.X - dragStart.X) + Math.Abs(now.Y - dragStart.Y) < 6) return;
+        Wake();
         if (!dragged) { dragged = true; Close(force: true); }
         Move(iconHandle, iconStart.X + now.X - dragStart.X, iconStart.Y + now.Y - dragStart.Y);
     }
@@ -219,20 +222,42 @@ internal sealed class Panel
         Native.GetWindowRect(iconHandle, out var i);
         double dx = p.X - (i.Left + i.Right) / 2.0, dy = p.Y - (i.Top + i.Bottom) / 2.0, distance = Math.Sqrt(dx * dx + dy * dy);
         if (open && Native.GetWindowRect(bubbleHandle, out var b)) slab.Lean((p.X - b.Left) / (double)Math.Max(1, b.Width) - 0.5, (p.Y - b.Top) / (double)Math.Max(1, b.Height) - 0.5);
+        if (chef.Life.WantsBlink || !chef.Life.AtRest) Wake();
         if (settings.CalmMotion || distance < 1) return;
         var pull = Math.Min(1, distance / 420);
         goal = new Pose(dx / distance * 42 * pull, dy / distance * 30 * pull, 0, 0, 0, dx / distance * pull, -dy / distance * pull);
         if (turning || Math.Abs(goal.Yaw - pose.Yaw) + Math.Abs(goal.Pitch - pose.Pitch) < 1.5) return;
+        Wake();
+    }
+
+    public void Feel(Mood mood)
+    {
+        chef.Life.Feel(mood);
+        Wake();
+    }
+
+    private void Wake()
+    {
+        if (turning) return;
         turning = true;
+        lastTurn = Environment.TickCount64;
         CompositionTarget.Rendering += Turn;
     }
 
     private void Turn(object? sender, EventArgs e)
     {
-        const double k = 0.14;
+        var now = Environment.TickCount64;
+        if (now - lastTurn < 15) return;
+        var dt = Math.Min(0.1, (now - lastTurn) / 1000.0);
+        lastTurn = now;
+        var k = 1 - Math.Exp(-dt * 9);
         pose = pose with { Yaw = pose.Yaw + (goal.Yaw - pose.Yaw) * k, Pitch = pose.Pitch + (goal.Pitch - pose.Pitch) * k, LookX = pose.LookX + (goal.LookX - pose.LookX) * k * 2, LookY = pose.LookY + (goal.LookY - pose.LookY) * k * 2 };
+        // Being dragged around ruffles him too.
+        Native.GetWindowRect(iconHandle, out var at);
+        chef.Life.Advance(dt, pose, wasAt is { } w && !settings.CalmMotion ? (at.Left - w.X) / dt : 0, wasAt is { } v && !settings.CalmMotion ? (at.Top - v.Y) / dt : 0);
+        wasAt = new() { X = at.Left, Y = at.Top };
         chef.Show(pose);
-        if (Math.Abs(goal.Yaw - pose.Yaw) + Math.Abs(goal.Pitch - pose.Pitch) > 0.3) return;
+        if (Math.Abs(goal.Yaw - pose.Yaw) + Math.Abs(goal.Pitch - pose.Pitch) > 0.3 || pressed || busy || !chef.Life.AtRest) return;
         turning = false;
         CompositionTarget.Rendering -= Turn;
     }

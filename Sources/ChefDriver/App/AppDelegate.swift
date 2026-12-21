@@ -147,19 +147,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 try? await Task.sleep(for: .seconds(0.8))
                 bar.debugSetHovered(true) // the bubble unfolds from the icon, asks something, and folds back
                 try? await Task.sleep(for: .seconds(1.6))
+                ChefFeelings.feel(.asking)
                 let question = Task { await bar.agentConfirm("Send the email to Sam?") }
                 try? await Task.sleep(for: .seconds(1.8))
                 bar.debugDeclineConfirmation()
                 _ = await question.value
                 bar.agentPhaseChanged(.idle)
+                ChefFeelings.feel(.happy)
                 bar.debugSetHovered(false)
                 try? await Task.sleep(for: .seconds(1.4))
                 await fly(0.2, 0.3, 0, press: false)
+                ChefFeelings.feel(.thinking)
+                try? await Task.sleep(for: .seconds(1.3))
+                ChefFeelings.feel(.focused)
                 await fly(0.7, 0.35, 0.55)
                 await fly(0.35, 0.65, 0.55)
                 await fly(0.42, 0.25, 0.45)
-                overlay.showAgentSpeech("I'm right here, in your space. What next?")
-                try? await Task.sleep(for: .seconds(4))
+                ChefFeelings.feel(.sorry)
+                overlay.showAgentSpeech("Oops, that didn't work.")
+                try? await Task.sleep(for: .seconds(2))
+                ChefFeelings.feel(.focused)
+                await fly(0.6, 0.4, 0.45)
+                ChefFeelings.feel(.proud)
+                overlay.showAgentSpeech("Done! What next?")
+                try? await Task.sleep(for: .seconds(3))
                 overlay.setWorking(false)
                 overlay.hideAgentCursor()
                 try? await Task.sleep(for: .seconds(3))
@@ -235,7 +246,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel.delegate = self
         panel.setModel(settings.model)
 
-        agent.onPhaseChange = { [weak self] phase in self?.agentPhaseChanged(phase) }
+        agent.onPhaseChange = { [weak self] phase in
+            ChefFeelings.phaseChanged(phase)
+            self?.agentPhaseChanged(phase)
+        }
         uiFanout.onTaskStarted = { [weak self] in self?.taskStarted() }
 
         wireSpeech()
@@ -315,6 +329,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Every stop (the bar's Stop, Esc twice anywhere, the menu's Stop Task) goes through here. The bar stays open.
     private func stopTask() {
+        ChefFeelings.stopped()
         panel.noteStopRequested()
         agent.stop()
     }

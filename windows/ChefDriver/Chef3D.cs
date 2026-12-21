@@ -16,25 +16,38 @@ internal readonly record struct Pose(double Yaw, double Pitch, double Roll, doub
 /// Chef as a solid, furry figure with his own light, in a view with perspective.
 internal sealed class Chef3D : Viewport3D
 {
-    private const int Shells = 16;
-    private const double FurLength = 0.15;
+    private const int Shells = 26, Columns = 60, Rows = 26;
+    private const double FurLength = 0.4;
 
     // Shared by every figure: building them takes a moment.
-    private static readonly Lazy<Model3DGroup> body = new(BuildBody);
+    private static readonly Lazy<(MeshGeometry3D mesh, Material material)[]> layers = new(BuildLayers);
 
     private readonly AxisAngleRotation3D yaw = new(new(0, 1, 0), 0), pitch = new(new(1, 0, 0), 0), roll = new(new(0, 0, 1), 0);
     private readonly ScaleTransform3D size = new(1, 1, 1);
-    private readonly TranslateTransform3D leftPupil = new(), rightPupil = new();
+    private readonly List<(double bend, TranslateTransform3D move, AxisAngleRotation3D turn)> fur = [];
+    private readonly Eye left, right;
+    private readonly (ScaleTransform3D size, Func<Face, double> weight)[] mouths;
+
+    public ChefLife Life { get; } = new();
 
     public Chef3D(double side)
     {
         (Width, Height, ClipToBounds, IsHitTestVisible) = (side, side, false, false);
-        Camera = new PerspectiveCamera(new(0, 0, 6.4), new(0, 0, -1), new(0, 1, 0), 30);
+        Camera = new PerspectiveCamera(new(0, 0, 6.4), new(0, 0, -1), new(0, 1, 0), 32);
         var figure = new Model3DGroup();
-        figure.Children.Add(body.Value);
-        figure.Children.Add(Eye(-0.33, 0.27, leftPupil));
-        figure.Children.Add(Eye(0.27, 0.27, rightPupil));
-        figure.Children.Add(Mouth());
+        for (var i = 0; i < layers.Value.Length; i++)
+        {
+            var (mesh, material) = layers.Value[i];
+            var height = (double)i / Shells;
+            var move = new TranslateTransform3D();
+            var turn = new AxisAngleRotation3D(new(0, 1, 0), 0);
+            // Roots stay on the skin, tips move the most: every hair bends.
+            fur.Add((Math.Pow(height, 1.7), move, turn));
+            figure.Children.Add(new GeometryModel3D(mesh, material) { Transform = new Transform3DGroup { Children = { new RotateTransform3D(turn), move } } });
+        }
+        left = new Eye(figure, -0.33, -1);
+        right = new Eye(figure, 0.27, 1);
+        mouths = Mouths(figure);
         figure.Transform = new Transform3DGroup { Children = { size, new RotateTransform3D(roll), new RotateTransform3D(yaw), new RotateTransform3D(pitch) } };
         var scene = new Model3DGroup();
         scene.Children.Add(new AmbientLight(Color.FromRgb(0x6A, 0x70, 0x78)));
@@ -52,7 +65,30 @@ internal sealed class Chef3D : Viewport3D
         roll.Angle = p.Roll;
         size.ScaleY = 1 - p.Squash;
         size.ScaleX = size.ScaleZ = 1 + p.Squash * 0.55;
-        foreach (var pupil in new[] { leftPupil, rightPupil }) (pupil.OffsetX, pupil.OffsetY) = (Math.Clamp(p.LookX, -1, 1) * 0.06, Math.Clamp(p.LookY, -1, 1) * 0.06);
+        // The wind is on the screen; turn it into his own directions.
+        var sway = Life.Sway;
+        var back = new Matrix3D();
+        back.Rotate(new Quaternion(new(1, 0, 0), -p.Pitch));
+        back.Rotate(new Quaternion(new(0, 1, 0), -p.Yaw));
+        sway = back.Transform(sway);
+        var twist = Life.Twist;
+        var angle = twist.Length;
+        foreach (var (bend, move, turn) in fur)
+        {
+            (move.OffsetX, move.OffsetY, move.OffsetZ) = (sway.X * bend, sway.Y * bend, sway.Z * bend);
+            if (angle > 0.01) turn.Axis = twist / angle;
+            turn.Angle = angle * bend;
+        }
+        var face = Life.Face;
+        double lookX = Math.Clamp(p.LookX + face.LookX, -1, 1), lookY = Math.Clamp(p.LookY + face.LookY, -1, 1);
+        left.Show(face, Life.Blink, lookX, lookY);
+        right.Show(face, Life.Blink, lookX, lookY);
+        foreach (var (scale, weight) in mouths)
+        {
+            // Hidden parts shrink to nothing behind the fur.
+            var w = Math.Clamp(weight(face) * 1.25 - 0.25, 0, 1);
+            (scale.ScaleX, scale.ScaleY, scale.ScaleZ) = w < 0.02 ? (0.001, 0.001, 0.001) : (0.5 + 0.5 * w, w, w);
+        }
     }
 
     /// A plump rounded triangle, wide on the left and coming to a soft point on the right.
@@ -61,78 +97,115 @@ internal sealed class Chef3D : Viewport3D
         double around = u * 2 * Math.PI, up = (v - 0.5) * Math.PI;
         double x = Math.Cos(around), y = Math.Sin(around);
         // Radius of a triangle with corners at 0°, 120° and 240°, softened towards a circle.
-        var sector = Math.Abs(((around + Math.PI / 3) % (2 * Math.PI / 3)) - Math.PI / 3);
+        var sector = Math.Abs(((around + Math.PI / 3 + 2 * Math.PI) % (2 * Math.PI / 3)) - Math.PI / 3);
         var triangle = 0.62 / Math.Cos(Math.PI / 3 - sector);
-        var radius = 1 / Math.Pow(Math.Pow(1 / triangle, 7) + Math.Pow(1 / 1.0, 7), 1.0 / 7) * 1.13;
+        var radius = 1.02 / Math.Pow(Math.Pow(1 / triangle, 7) + 1, 1.0 / 7);
         var ring = Math.Pow(Math.Max(0, Math.Cos(up)), 0.62) * radius;
         return new(x * ring + 0.02, y * ring, Math.Sign(Math.Sin(up)) * Math.Pow(Math.Abs(Math.Sin(up)), 0.85) * 0.5);
     }
 
-    private static MeshGeometry3D Mesh(double grow, int columns, int rows)
+    /// How long the fur is at a point: short around the face, with a tuft at the top corner.
+    private static double Length(Point3D p)
+    {
+        var face = p.Z > 0 ? Smooth((Math.Sqrt(Math.Pow((p.X + 0.08) / 1.2, 2) + Math.Pow((p.Y - 0.22) / 1.05, 2)) - 0.36) / 0.36) : 1;
+        var tuft = Math.Exp(-(Math.Pow(p.X + 0.45, 2) + Math.Pow(p.Y - 0.85, 2)) / 0.09);
+        return 0.16 + 0.84 * face + 0.55 * tuft;
+    }
+
+    private static double Smooth(double t) { t = Math.Clamp(t, 0, 1); return t * t * (3 - 2 * t); }
+
+    private static MeshGeometry3D Mesh(double height)
     {
         var mesh = new MeshGeometry3D();
-        for (var j = 0; j <= rows; j++)
-            for (var i = 0; i <= columns; i++)
+        for (var j = 0; j <= Rows; j++)
+            for (var i = 0; i <= Columns; i++)
             {
-                double u = (double)i / columns, v = Math.Clamp((double)j / rows, 0.004, 0.996);
+                double u = (double)i / Columns, v = Math.Clamp((double)j / Rows, 0.00001, 0.99999);
                 const double e = 0.004;
-                var p = Surface(u, v);
+                var root = Surface(u, v);
                 var along = Surface(u + e, v) - Surface(u - e + 1, v);
                 var across = Surface(u, Math.Min(0.999, v + e)) - Surface(u, Math.Max(0.001, v - e));
                 var normal = Vector3D.CrossProduct(along, across);
                 if (Math.Abs(v - 0.5) > 0.45) normal = new(0, 0, v > 0.5 ? 1 : -1);
                 normal.Normalize();
-                // Hair droops a little: gravity pulls the tips.
-                p += normal * grow + new Vector3D(0.1, -0.35, 0) * grow * grow * 3;
-                mesh.Positions.Add(p);
+                var length = Length(root);
+                var grow = FurLength * length * height;
+                // Hair hangs towards its tip and lies in locks that wave a little.
+                var hang = new Vector3D(0.05, -0.42, 0.05) * (FurLength * length * height * height);
+                var wave = new Vector3D(Math.Sin(root.Y * 11 + root.Z * 6), 0.6 * Math.Sin(root.X * 10 - root.Z * 7), Math.Sin(root.X * 8 + root.Y * 9)) * (0.05 * length * height * height);
+                mesh.Positions.Add(root + normal * grow + hang + wave);
                 mesh.Normals.Add(normal);
-                mesh.TextureCoordinates.Add(new(p.X * 0.75 + (normal.Z > 0 ? 0 : 0.37), p.Y * 0.75));
+                mesh.TextureCoordinates.Add(new(root.X * 0.75 + (normal.Z > 0 ? 0 : 0.37), root.Y * 0.75));
             }
-        for (var j = 0; j < rows; j++)
-            for (var i = 0; i < columns; i++)
+        for (var j = 0; j < Rows; j++)
+            for (var i = 0; i < Columns; i++)
             {
-                int a = j * (columns + 1) + i, b = a + 1, c = a + columns + 1, d = c + 1;
+                int a = j * (Columns + 1) + i, b = a + 1, c = a + Columns + 1, d = c + 1;
                 foreach (var n in new[] { a, b, d, a, d, c }) mesh.TriangleIndices.Add(n);
             }
         mesh.Freeze();
         return mesh;
     }
 
-    private static Model3DGroup BuildBody()
+    private static (MeshGeometry3D, Material)[] BuildLayers()
     {
-        var group = new Model3DGroup();
-        group.Children.Add(new GeometryModel3D(Mesh(0, 72, 28), new DiffuseMaterial(Look.Brush(Color.FromRgb(0x64, 0xA8, 0x11)))));
-        // Fur: thin layers, each keeping fewer and thinner hairs than the one below it.
-        const int side = 256;
+        var made = new List<(MeshGeometry3D, Material)>();
+        var skin = new DiffuseMaterial(Look.Brush(Color.FromRgb(0x4E, 0x8C, 0x0C)));
+        skin.Freeze();
+        made.Add((Mesh(0), skin));
+        // Fur: thin layers. Hairs are two dots wide and end at their own height; neighbours form locks.
+        const int hairs = 144, side = hairs * 2, locks = 18;
         var random = new Random(7);
-        var hair = new float[side * side];
-        var shade = new float[side * side];
-        for (var i = 0; i < hair.Length; i++) (hair[i], shade[i]) = ((float)random.NextDouble(), (float)random.NextDouble());
+        var lockLength = new double[locks * locks];
+        var lockLight = new double[locks * locks];
+        for (var i = 0; i < lockLength.Length; i++) (lockLength[i], lockLight[i]) = (0.62 + 0.38 * random.NextDouble(), 0.84 + 0.3 * random.NextDouble());
+        var ends = new double[hairs * hairs];
+        var light = new double[hairs * hairs];
+        for (var y = 0; y < hairs; y++)
+            for (var x = 0; x < hairs; x++)
+            {
+                double wander = random.NextDouble() - 0.5, stray = random.NextDouble() - 0.5;
+                int cx = ((int)Math.Floor((x + wander * 5) * locks / hairs) + locks) % locks, cy = ((int)Math.Floor((y + stray * 5) * locks / hairs) + locks) % locks;
+                // Longest in the middle of a lock, so that it comes to a point.
+                double fx = (double)x * locks / hairs % 1 - 0.5, fy = (double)y * locks / hairs % 1 - 0.5;
+                var middle = 1 - 0.75 * Math.Sqrt(fx * fx + fy * fy);
+                var thin = random.NextDouble();
+                ends[y * hairs + x] = thin < 0.2 ? 0 : lockLength[cy * locks + cx] * middle * (0.55 + 0.45 * random.NextDouble()) * 1.12;
+                light[y * hairs + x] = lockLight[cy * locks + cx] * (0.9 + 0.2 * random.NextDouble());
+            }
         for (var layer = 1; layer <= Shells; layer++)
         {
             var height = (double)layer / Shells;
             var pixels = new byte[side * side * 4];
-            for (var i = 0; i < hair.Length; i++)
-            {
-                if (hair[i] < 0.18 + height * 0.78) continue;
-                var light = (0.62 + 0.42 * height) * (0.86 + 0.28 * shade[i]);
-                var alpha = 1 - height * 0.45;
-                pixels[i * 4] = (byte)Math.Clamp(0x2E * light * alpha, 0, 255);
-                pixels[i * 4 + 1] = (byte)Math.Clamp(0xFF * light * alpha, 0, 255 * alpha);
-                pixels[i * 4 + 2] = (byte)Math.Clamp(0xAB * light * alpha, 0, 255);
-                pixels[i * 4 + 3] = (byte)(255 * alpha);
-            }
+            for (var y = 0; y < side; y++)
+                for (var x = 0; x < side; x++)
+                {
+                    var hair = y / 2 * hairs + x / 2;
+                    if (ends[hair] < height || (ends[hair] - height < 0.12 && (x + y) % 2 == 0)) continue; // tips are thinner
+                    var bright = (0.5 + 0.62 * height) * light[hair];
+                    var alpha = 1 - height * 0.3;
+                    var at = (y * side + x) * 4;
+                    pixels[at] = (byte)Math.Clamp((0x24 + 0x30 * height) * bright * alpha, 0, 255 * alpha);
+                    pixels[at + 1] = (byte)Math.Clamp(0xFF * bright * alpha, 0, 255 * alpha);
+                    pixels[at + 2] = (byte)Math.Clamp((0xA4 + 0x1C * height) * bright * alpha, 0, 255 * alpha);
+                    pixels[at + 3] = (byte)(255 * alpha);
+                }
             var picture = BitmapSource.Create(side, side, 96, 96, PixelFormats.Pbgra32, null, pixels, side * 4);
             var brush = new ImageBrush(picture) { TileMode = TileMode.Tile, ViewportUnits = BrushMappingMode.Absolute, Viewport = new(0, 0, 1, 1) };
             brush.Freeze();
-            group.Children.Add(new GeometryModel3D(Mesh(FurLength * height, 72, 28), new DiffuseMaterial(brush)));
+            var material = new DiffuseMaterial(brush);
+            material.Freeze();
+            made.Add((Mesh(height), material));
         }
-        group.Freeze();
-        return group;
+        return [.. made];
     }
 
-    /// `half` keeps the lower half and closes it with a flat top.
-    private static MeshGeometry3D Ball(double rx, double ry, double rz, bool half = false)
+    // Face
+
+    private static readonly Color Brow = Color.FromRgb(0x2C, 0x5A, 0x08), Lid = Color.FromRgb(0x7C, 0xC4, 0x1E), Dark = Color.FromRgb(0x22, 0x10, 0x10), Tongue = Color.FromRgb(0xEE, 0x5C, 0x66);
+
+    /// `half`: -1 keeps the lower half and closes it with a flat top, 1 keeps the upper half.
+    private static MeshGeometry3D Ball(double rx, double ry, double rz, int half = 0)
     {
         var mesh = new MeshGeometry3D();
         const int columns = 24, rows = 14;
@@ -141,8 +214,9 @@ internal sealed class Chef3D : Viewport3D
             {
                 double a = i * 2 * Math.PI / columns, b = (j / (double)rows - 0.5) * Math.PI;
                 var n = new Vector3D(Math.Cos(a) * Math.Cos(b), Math.Sin(b), -Math.Sin(a) * Math.Cos(b));
-                mesh.Positions.Add(new(n.X * rx, (half ? Math.Min(0, n.Y) : n.Y) * ry, n.Z * rz));
-                n = half && n.Y > 0 ? new(0, 1, 0) : new(n.X / rx, n.Y / ry, n.Z / rz);
+                var cut = half < 0 && n.Y > 0 || half > 0 && n.Y < 0;
+                mesh.Positions.Add(new(n.X * rx, cut ? 0 : n.Y * ry, n.Z * rz));
+                n = cut ? new(0, -half, 0) : new(n.X / rx, n.Y / ry, n.Z / rz);
                 n.Normalize();
                 mesh.Normals.Add(n);
             }
@@ -156,21 +230,101 @@ internal sealed class Chef3D : Viewport3D
         return mesh;
     }
 
-    private static Material Glossy(Color color) => new MaterialGroup { Children = { new DiffuseMaterial(Look.Brush(color)), new SpecularMaterial(Look.Brush(Colors.White, 0.9), 60) } };
-
-    private static Model3DGroup Eye(double x, double y, TranslateTransform3D gaze)
+    /// A round stroke along a flat curve: `bow` above 0 arches up, below 0 hangs down.
+    private static MeshGeometry3D Stroke(double width, double bow, double thick)
     {
-        var white = new GeometryModel3D(Ball(0.19, 0.19, 0.12), Glossy(Color.FromRgb(0xF4, 0xF4, 0xF0)));
-        var pupil = new GeometryModel3D(Ball(0.095, 0.095, 0.05), Glossy(Color.FromRgb(0x10, 0x10, 0x12))) { Transform = new Transform3DGroup { Children = { new TranslateTransform3D(0, 0, 0.1), gaze } } };
-        return new Model3DGroup { Children = { white, pupil }, Transform = new TranslateTransform3D(x, y, 0.62) };
+        var mesh = new MeshGeometry3D();
+        const int steps = 18, around = 10;
+        for (var i = 0; i <= steps; i++)
+        {
+            var t = (double)i / steps * 2 - 1;
+            var middle = new Point3D(t * width / 2, bow * (1 - t * t), 0);
+            var along = new Vector3D(width / 2, -2 * bow * t, 0);
+            along.Normalize();
+            var side = new Vector3D(-along.Y, along.X, 0);
+            var radius = thick * Math.Sqrt(Math.Max(0, 1 - Math.Pow(t, 6)));
+            for (var j = 0; j <= around; j++)
+            {
+                var a = j * 2 * Math.PI / around;
+                var n = side * Math.Cos(a) + new Vector3D(0, 0, 1) * Math.Sin(a);
+                mesh.Positions.Add(middle + n * radius);
+                mesh.Normals.Add(n);
+            }
+        }
+        for (var i = 0; i < steps; i++)
+            for (var j = 0; j < around; j++)
+            {
+                int a = i * (around + 1) + j, b = a + 1, c = a + around + 1, d = c + 1;
+                foreach (var n in new[] { a, c, d, a, d, b }) mesh.TriangleIndices.Add(n);
+            }
+        mesh.Freeze();
+        return mesh;
     }
 
-    private static Model3DGroup Mouth()
+    private static GeometryModel3D Part(MeshGeometry3D mesh, Color color, bool glossy = false, Transform3D? place = null)
     {
-        // An open smile: the lower half of a dark ball, with a tongue in it.
-        var lips = new GeometryModel3D(Ball(0.22, 0.21, 0.09, half: true), new DiffuseMaterial(Look.Brush(Color.FromRgb(0x22, 0x10, 0x10))));
-        var tongue = new GeometryModel3D(Ball(0.12, 0.08, 0.05, half: true), new DiffuseMaterial(Look.Brush(Color.FromRgb(0xEE, 0x5C, 0x66)))) { Transform = new TranslateTransform3D(0, -0.1, 0.05) };
-        return new Model3DGroup { Children = { lips, tongue }, Transform = new TranslateTransform3D(-0.03, -0.03, 0.6) };
+        Material material = new DiffuseMaterial(Look.Brush(color));
+        if (glossy) material = new MaterialGroup { Children = { material, new SpecularMaterial(Look.Brush(Colors.White, 0.9), 60) } };
+        return new GeometryModel3D(mesh, material) { BackMaterial = material, Transform = place ?? Transform3D.Identity };
+    }
+
+    private sealed class Eye
+    {
+        private readonly int side; // -1 left, 1 right
+        private readonly ScaleTransform3D size = new(1, 1, 1), pupilSize = new(1, 1, 1), arcSize = new(0.001, 0.001, 0.001);
+        private readonly TranslateTransform3D gaze = new(), browMove = new();
+        private readonly AxisAngleRotation3D upper = new(new(1, 0, 0), 0), lower = new(new(1, 0, 0), 0), tilt = new(new(0, 0, 1), 0), browTurn = new(new(0, 0, 1), 0);
+
+        public Eye(Model3DGroup figure, double x, int side)
+        {
+            this.side = side;
+            var place = new TranslateTransform3D(x, 0.27, 0.63);
+            var pupil = new Model3DGroup { Children = { Part(Ball(0.1, 0.1, 0.05), Color.FromRgb(0x10, 0x10, 0x12), glossy: true), Part(Ball(0.026, 0.026, 0.02), Colors.White, place: new TranslateTransform3D(0.035, 0.04, 0.042)) },
+                Transform = new Transform3DGroup { Children = { pupilSize, new TranslateTransform3D(0, 0, 0.095), gaze } } };
+            var flat = new ScaleTransform3D(1, 1, 0.8);
+            GeometryModel3D Cover(int half, AxisAngleRotation3D turn) => Part(Ball(0.212, 0.212, 0.212, half), Lid, place: new Transform3DGroup { Children = { new RotateTransform3D(turn), flat, new RotateTransform3D(tilt) } });
+            var ball = new Model3DGroup { Children = { Part(Ball(0.195, 0.195, 0.125), Color.FromRgb(0xF6, 0xF6, 0xF2), glossy: true), pupil, Cover(1, upper), Cover(-1, lower) } };
+            ball.Transform = new Transform3DGroup { Children = { size, place } };
+            figure.Children.Add(ball);
+            figure.Children.Add(Part(Stroke(0.34, 0.15, 0.042), Dark, place: new Transform3DGroup { Children = { arcSize, new TranslateTransform3D(x, 0.2, 0.72) } }));
+            figure.Children.Add(Part(Stroke(0.33, 0.045, 0.045), Brow, place: new Transform3DGroup { Children = { new RotateTransform3D(browTurn), browMove, new TranslateTransform3D(x * 0.94, 0.56, 0.72) } }));
+        }
+
+        public void Show(Face f, double blink, double lookX, double lookY)
+        {
+            var shown = Math.Clamp(1 - f.Arcs * 1.6, 0, 1);
+            size.ScaleX = size.ScaleY = size.ScaleZ = Math.Max(0.001, f.Eyes * (shown < 0.05 ? 0 : 0.6 + 0.4 * shown));
+            var arc = Math.Clamp(f.Arcs * 1.6 - 0.6, 0, 1);
+            arcSize.ScaleX = arcSize.ScaleY = arcSize.ScaleZ = Math.Max(0.001, arc);
+            pupilSize.ScaleX = pupilSize.ScaleY = f.Pupils;
+            (gaze.OffsetX, gaze.OffsetY) = (lookX * 0.075, lookY * 0.075);
+            // Turned back, a lid hides inside the head; at 0 it covers its half of the eye.
+            upper.Angle = -88 * f.UpperLid * (1 - blink);
+            lower.Angle = 88 * f.LowerLid * (1 - blink);
+            tilt.Angle = -side * -f.LidTilt * (1 - blink);
+            browTurn.Angle = side * f.BrowTilt;
+            browMove.OffsetY = f.BrowLift + side * f.BrowSkew * 0.6 - blink * 0.02;
+        }
+    }
+
+    private static (ScaleTransform3D, Func<Face, double>)[] Mouths(Model3DGroup figure)
+    {
+        var made = new List<(ScaleTransform3D, Func<Face, double>)>();
+        void Add(double x, double y, Func<Face, double> weight, params GeometryModel3D[] parts)
+        {
+            var scale = new ScaleTransform3D(0.001, 0.001, 0.001);
+            var group = new Model3DGroup { Transform = new Transform3DGroup { Children = { scale, new TranslateTransform3D(x, y, 0.62) } } };
+            foreach (var part in parts) group.Children.Add(part);
+            figure.Children.Add(group);
+            made.Add((scale, weight));
+        }
+        Add(-0.03, -0.04, f => f.Smile, Part(Ball(0.21, 0.19, 0.09, -1), Dark), Part(Ball(0.12, 0.07, 0.05, -1), Tongue, place: new TranslateTransform3D(0, -0.1, 0.05)));
+        Add(-0.03, -0.02, f => f.Grin, Part(Ball(0.29, 0.31, 0.1, -1), Dark), Part(Ball(0.25, 0.06, 0.06, -1), Color.FromRgb(0xF6, 0xF6, 0xF2), place: new TranslateTransform3D(0, -0.005, 0.055)), Part(Ball(0.16, 0.1, 0.05, -1), Tongue, place: new TranslateTransform3D(0, -0.17, 0.055)));
+        Add(0.07, -0.13, f => f.Smirk, Part(Stroke(0.2, -0.035, 0.036), Dark, place: new RotateTransform3D(new AxisAngleRotation3D(new(0, 0, 1), 14))));
+        Add(-0.03, -0.13, f => f.Line, Part(Stroke(0.25, -0.03, 0.036), Dark));
+        Add(-0.03, -0.14, f => f.Round, Part(Ball(0.1, 0.125, 0.08), Dark), Part(Ball(0.06, 0.045, 0.04), Tongue, place: new TranslateTransform3D(0, -0.06, 0.05)));
+        Add(-0.03, -0.2, f => f.Frown, Part(Stroke(0.29, 0.09, 0.038), Dark));
+        return [.. made];
     }
 }
 
@@ -219,7 +373,7 @@ internal sealed class Flight(double fromX, double fromY, double toX, double toY,
 internal sealed class ChefStage : Canvas
 {
     public const double Side = 300, Tip = 110;
-    private readonly Chef3D figure = new(120);
+    private readonly Chef3D figure = new(156);
     private readonly ScaleTransform grow = new(1, 1), shadowSize = new(1, 1);
     private readonly TranslateTransform rise = new(), shadowMove = new(), tagRise = new();
     private readonly System.Windows.Shapes.Ellipse shadow;
@@ -240,12 +394,14 @@ internal sealed class ChefStage : Canvas
         figure.RenderTransformOrigin = new(0.5, 0.5);
         figure.RenderTransform = new TransformGroup { Children = { grow, rise } };
         void Put(UIElement e, double left, double top) { SetLeft(e, left); SetTop(e, top); Children.Add(e); }
-        Put(shadow, Tip + 4, Tip + 52);
+        Put(shadow, Tip + 6, Tip + 60);
         Put(aim, Tip - 6.5, Tip - 6.5);
-        Put(figure, Tip - 18, Tip - 20);
-        Put(tag, Tip + 60, Tip + 66);
+        Put(figure, Tip - 32, Tip - 34);
+        Put(tag, Tip + 66, Tip + 74);
         Show(Pose.Rest);
     }
+
+    public ChefLife Life => figure.Life;
 
     public void Show(Pose p)
     {

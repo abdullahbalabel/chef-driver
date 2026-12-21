@@ -125,7 +125,9 @@ internal sealed class ChefApp : Application
     private void EngineEnded(string tail)
     {
         Log("engine", "ended: " + tail);
+        chefWorked = false;
         SetBusy(false);
+        Feel(Mood.Sorry);
         panel.Answer(false);
         if (task is not null) { Quit(3); return; }
         if (++engineFailures > 3) { panel.Reply("Chef's engine keeps stopping. Please quit and open Chef Driver again."); return; }
@@ -156,12 +158,13 @@ internal sealed class ChefApp : Application
                 var phase = (string?)p["phase"];
                 SetBusy((bool?)p["busy"] == true);
                 panel.Status(phase switch { "idle" => "Ready", "starting" or "thinking" => "Thinking…", "acting" => "Working…", "confirming" => "Is this OK?", "paused" => "Paused while you use the PC", "error" => "Stopped", _ => "" });
+                if (ChefLife.For(phase) is { } mood) Feel(mood);
                 if (phase == "error" && text.Length > 0) panel.Reply(text);
                 if (task is not null && taskRan && phase is "idle" or "error") _ = FinishTask(phase == "idle" ? 0 : 1);
                 break;
             }
             case "activity": if (text.Length > 0) panel.Status(text); break;
-            case "taskStarted": said = ""; panel.Reply(""); break;
+            case "taskStarted": chefWorked = true; said = ""; panel.Reply(""); break;
             case "said": said = said.Length == 0 ? text : said + "\n" + text; panel.Reply(said); break;
             case "error": panel.Reply(text); break;
             case "testResult": settingsWindow?.ShowResult((bool?)p["ok"] == true, text); break;
@@ -184,6 +187,20 @@ internal sealed class ChefApp : Application
         if (mine == finishing && !busy) Quit(code);
     }
 
+    private int feeling;
+    private bool stopped, chefWorked;
+
+    /// Shows a mood; a proud or sorry face goes back to a happy one by itself.
+    private async void Feel(Mood mood)
+    {
+        var mine = ++feeling;
+        overlay.Feel(mood);
+        panel.Feel(mood);
+        if (mood is not (Mood.Proud or Mood.Sorry)) return;
+        await Task.Delay(mood == Mood.Proud ? 2600 : 4500);
+        if (mine == feeling) Feel(Mood.Happy);
+    }
+
     private void SetBusy(bool now)
     {
         if (now) finishing++;
@@ -191,12 +208,18 @@ internal sealed class ChefApp : Application
         busy = now;
         watcher.Active = now;
         panel.Busy(now);
-        if (!now) _ = HideSoon();
+        if (now) stopped = false;
+        else
+        {
+            if (chefWorked && !stopped) Feel(Mood.Proud); else Feel(Mood.Happy);
+            chefWorked = false;
+            _ = HideSoon();
+        }
     }
 
     private async Task HideSoon()
     {
-        await Task.Delay(900);
+        await Task.Delay(1900); // long enough to see how he feels about it
         if (!busy) overlay.Hide();
     }
 
@@ -209,6 +232,7 @@ internal sealed class ChefApp : Application
 
     private void StopWork()
     {
+        stopped = true;
         engine.Send("stop");
         desktop.CancelInput();
         panel.Answer(false);

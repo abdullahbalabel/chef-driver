@@ -55,18 +55,21 @@ struct ChefFlight {
     }
 }
 
-/// Chef as a solid, furry figure with his own light, in a view with perspective.
+/// Chef as a solid, furry figure with a face, in a view with perspective.
 @MainActor
 final class Chef3D {
     let scene = SCNScene()
     let camera = SCNNode()
+    private(set) var life = ChefLife()
     private let turn = SCNNode(), lean = SCNNode(), bank = SCNNode(), figure = SCNNode()
-    private var pupils: [SCNNode] = []
+    private var fur: [(node: SCNNode, bend: Double)] = []
+    private var eyes: [Eye] = []
+    private var mouths: [(node: SCNNode, weight: KeyPath<ChefFace, Double>)] = []
 
     /// `hue` in degrees; the fur takes the agent's colour.
     init(hue: Double) {
         camera.camera = SCNCamera()
-        camera.camera?.fieldOfView = 30
+        camera.camera?.fieldOfView = 32
         camera.position = SCNVector3(0, 0, 6.4)
         scene.rootNode.addChildNode(camera)
         light(.ambient, NSColor(srgbRed: 0.45, green: 0.47, blue: 0.5, alpha: 1), towards: nil)
@@ -77,11 +80,21 @@ final class Chef3D {
         lean.addChildNode(turn)
         turn.addChildNode(bank)
         bank.addChildNode(figure)
-        figure.addChildNode(Self.body(hue: hue))
-        for x in [-0.33, 0.27] { addEye(x: x) }
-        addMouth()
+        for (i, geometry) in Self.layers(hue: hue).enumerated() {
+            let node = SCNNode(geometry: geometry)
+            figure.addChildNode(node)
+            // Roots stay on the skin, tips move the most: every hair bends.
+            if i > 0 { fur.append((node, pow(Double(i) / Double(Self.shells), 1.7))) }
+        }
+        let brow = NSColor(hue: Self.furHue(hue), saturation: 0.92, brightness: 0.33, alpha: 1)
+        let lid = NSColor(hue: Self.furHue(hue), saturation: 0.84, brightness: 0.76, alpha: 1)
+        eyes = [Eye(in: figure, x: -0.33, side: -1, brow: brow, lid: lid), Eye(in: figure, x: 0.27, side: 1, brow: brow, lid: lid)]
+        addMouths()
         show(.rest)
     }
+
+    func advance(_ dt: Double, pose: ChefPose, mood: ChefMood, speed: CGVector = .zero) { life.advance(dt, pose: pose, mood: mood, speed: speed) }
+    func skip(_ dt: Double) { life.skip(dt) }
 
     func show(_ p: ChefPose) {
         SCNTransaction.begin()
@@ -90,7 +103,22 @@ final class Chef3D {
         turn.eulerAngles.y = p.yaw * .pi / 180
         bank.eulerAngles.z = p.roll * .pi / 180
         figure.scale = SCNVector3(1 + p.squash * 0.55, 1 - p.squash, 1 + p.squash * 0.55)
-        for pupil in pupils { pupil.position = SCNVector3(min(max(p.lookX, -1), 1) * 0.06, min(max(p.lookY, -1), 1) * 0.06, 0.1) }
+        // The wind is on the screen; turn it into his own directions.
+        let back = simd_quatd(angle: -p.yaw * .pi / 180, axis: SIMD3(0, 1, 0)) * simd_quatd(angle: -p.pitch * .pi / 180, axis: SIMD3(1, 0, 0))
+        let sway = back.act(life.sway), angle = ChefLife.length(life.twist)
+        let axis = angle > 0.01 ? life.twist / angle : SIMD3(0, 1, 0)
+        for (node, bend) in fur {
+            node.position = SCNVector3(sway.x * bend, sway.y * bend, sway.z * bend)
+            node.rotation = SCNVector4(axis.x, axis.y, axis.z, angle * bend * .pi / 180)
+        }
+        let face = life.face
+        let look = SIMD2(min(max(p.lookX + face.lookX, -1), 1), min(max(p.lookY + face.lookY, -1), 1))
+        for eye in eyes { eye.show(face, blink: life.blink, look: look) }
+        for (node, weight) in mouths {
+            let w = min(max(face[keyPath: weight] * 1.25 - 0.25, 0), 1)
+            node.isHidden = w < 0.02
+            node.scale = SCNVector3(0.5 + 0.5 * w, max(w, 0.02), max(w, 0.02))
+        }
         SCNTransaction.commit()
     }
 
@@ -103,36 +131,57 @@ final class Chef3D {
         scene.rootNode.addChildNode(node)
     }
 
-    // MARK: Body
+    // MARK: Fur
 
-    private static let shells = 16
-    private static let furLength = 0.15
-    private static var bodies: [Double: SCNNode] = [:]
+    private static let shells = 26
+    private static let furLength = 0.4
+    /// Skin first, then the fur from the roots to the tips. Shared by every figure of a colour.
+    private static var made: [Double: [SCNGeometry]] = [:]
 
     /// Deep fur reads as a colder colour than the flat accent, so it is made a little warmer.
     private static func furHue(_ hue: Double) -> Double { ((hue - 13) / 360).truncatingRemainder(dividingBy: 1) + (hue < 13 ? 1 : 0) }
 
-    private static func body(hue: Double) -> SCNNode {
-        if let made = bodies[hue] { return made.clone() }
-        let node = SCNNode()
+    private static func layers(hue: Double) -> [SCNGeometry] {
+        if let ready = made[hue] { return ready }
         let skin = SCNMaterial()
         skin.lightingModel = .lambert
-        skin.diffuse.contents = NSColor(hue: furHue(hue), saturation: 0.9, brightness: 0.66, alpha: 1)
-        node.addChildNode(layer(mesh(grow: 0), skin, order: 0))
-        // Fur: thin layers, each keeping fewer and thinner hairs than the one below it.
-        let fur = NSColor(hue: furHue(hue), saturation: 0.82, brightness: 1, alpha: 1).usingColorSpace(.sRGB) ?? .green
-        let side = 256
+        skin.diffuse.contents = NSColor(hue: furHue(hue), saturation: 0.92, brightness: 0.55, alpha: 1)
+        let body = mesh(height: 0)
+        body.materials = [skin]
+        // Fur: thin layers. Hairs are two dots wide and end at their own height; neighbours form locks.
+        let hairs = 144, side = hairs * 2, locks = 18
         var random = SplitMix(state: 7)
-        let hairs = (0..<side * side).map { _ in (keep: random.next01(), shade: random.next01()) }
+        let lockLength = (0..<locks * locks).map { _ in 0.62 + 0.38 * random.next01() }
+        let lockLight = (0..<locks * locks).map { _ in 0.84 + 0.3 * random.next01() }
+        var ends = [Double](repeating: 0, count: hairs * hairs), light = ends
+        for y in 0..<hairs {
+            for x in 0..<hairs {
+                func lock(_ at: Int) -> Int { (Int((Double(at) + (random.next01() - 0.5) * 5) * Double(locks) / Double(hairs) + Double(locks))) % locks }
+                let near = lock(y) * locks + lock(x)
+                // Longest in the middle of a lock, so that it comes to a point.
+                let fx = (Double(x * locks) / Double(hairs)).truncatingRemainder(dividingBy: 1) - 0.5
+                let fy = (Double(y * locks) / Double(hairs)).truncatingRemainder(dividingBy: 1) - 0.5
+                let middle = 1 - 0.75 * (fx * fx + fy * fy).squareRoot()
+                ends[y * hairs + x] = random.next01() < 0.2 ? 0 : lockLength[near] * middle * (0.55 + 0.45 * random.next01()) * 1.12
+                light[y * hairs + x] = lockLight[near] * (0.9 + 0.2 * random.next01())
+            }
+        }
+        var all = [body]
         for number in 1...shells {
             let height = Double(number) / Double(shells)
+            let color = NSColor(hue: furHue(hue), saturation: 0.86 - 0.16 * height, brightness: 1, alpha: 1).usingColorSpace(.sRGB) ?? .green
+            let parts = [Double(color.redComponent), Double(color.greenComponent), Double(color.blueComponent)]
             var pixels = [UInt8](repeating: 0, count: side * side * 4)
-            for (i, hair) in hairs.enumerated() where hair.keep >= 0.18 + height * 0.78 {
-                let light = (0.62 + 0.42 * height) * (0.86 + 0.28 * hair.shade), alpha = 1 - height * 0.45
-                for (c, part) in [fur.redComponent, fur.greenComponent, fur.blueComponent].enumerated() {
-                    pixels[i * 4 + c] = UInt8(min(max(Double(part) * light, 0), 1) * alpha * 255)
+            pixels.withUnsafeMutableBufferPointer { pixels in
+                for y in 0..<side {
+                    for x in 0..<side {
+                        let hair = y / 2 * hairs + x / 2, left = ends[hair] - height
+                        if left < 0 || (left < 0.12 && (x + y) % 2 == 0) { continue } // tips are thinner
+                        let bright = (0.5 + 0.62 * height) * light[hair], at = (y * side + x) * 4
+                        for c in 0..<3 { pixels[at + c] = UInt8(min(max(parts[c] * bright, 0), 1) * 255) }
+                        pixels[at + 3] = 255
+                    }
                 }
-                pixels[i * 4 + 3] = UInt8(alpha * 255)
             }
             let material = SCNMaterial()
             material.lightingModel = .lambert
@@ -140,19 +189,14 @@ final class Chef3D {
             material.diffuse.wrapS = .repeat
             material.diffuse.wrapT = .repeat
             material.diffuse.mipFilter = .linear
-            material.blendMode = .alpha
-            material.writesToDepthBuffer = false
-            node.addChildNode(layer(mesh(grow: furLength * height), material, order: number))
+            // Cut out, not blended: hairs hide each other and the face correctly from every side.
+            material.shaderModifiers = [.fragment: "if (_output.color.a < 0.42) { discard_fragment(); } _output.color.rgb /= _output.color.a; _output.color.a = 1.0;"]
+            let layer = mesh(height: height)
+            layer.materials = [material]
+            all.append(layer)
         }
-        bodies[hue] = node
-        return node.clone()
-    }
-
-    private static func layer(_ geometry: SCNGeometry, _ material: SCNMaterial, order: Int) -> SCNNode {
-        geometry.materials = [material]
-        let node = SCNNode(geometry: geometry)
-        node.renderingOrder = order // inner layers first
-        return node
+        made[hue] = all
+        return all
     }
 
     private static func image(_ pixels: [UInt8], side: Int) -> CGImage? {
@@ -178,106 +222,190 @@ final class Chef3D {
     private static func surface(_ u: Double, _ v: Double) -> SIMD3<Double> {
         let around = u * 2 * .pi, up = (v - 0.5) * .pi
         // Radius of a triangle with corners at 0°, 120° and 240°, softened towards a circle.
-        let turn = (around + .pi / 3).truncatingRemainder(dividingBy: 2 * .pi / 3)
-        let sector = abs((turn < 0 ? turn + 2 * .pi / 3 : turn) - .pi / 3)
-        let triangle = 0.62 / cos(.pi / 3 - sector)
-        let radius = 1.13 / pow(pow(1 / triangle, 7) + 1, 1.0 / 7)
+        let turn = (around + .pi / 3 + 2 * .pi).truncatingRemainder(dividingBy: 2 * .pi / 3)
+        let triangle = 0.62 / cos(.pi / 3 - abs(turn - .pi / 3))
+        let radius = 1.02 / pow(pow(1 / triangle, 7) + 1, 1.0 / 7)
         let ring = pow(max(0, cos(up)), 0.62) * radius
         return SIMD3(cos(around) * ring + 0.02, sin(around) * ring, (sin(up) < 0 ? -1 : 1) * pow(abs(sin(up)), 0.85) * 0.5)
     }
 
-    private static func mesh(grow: Double) -> SCNGeometry {
-        let columns = 72, rows = 28, e = 0.004
+    /// How long the fur is at a point: short around the face, with a tuft at the top corner.
+    private static func length(at p: SIMD3<Double>) -> Double {
+        var face = 1.0
+        if p.z > 0 {
+            let t = min(max((hypot((p.x + 0.08) / 1.2, (p.y - 0.22) / 1.05) - 0.36) / 0.36, 0), 1)
+            face = t * t * (3 - 2 * t)
+        }
+        let tuft = exp(-(pow(p.x + 0.45, 2) + pow(p.y - 0.85, 2)) / 0.09)
+        return 0.16 + 0.84 * face + 0.55 * tuft
+    }
+
+    private static func mesh(height: Double) -> SCNGeometry {
+        let columns = 60, rows = 26, e = 0.004
         var points: [SCNVector3] = [], normals: [SCNVector3] = [], places: [CGPoint] = [], corners: [Int32] = []
         for j in 0...rows {
             for i in 0...columns {
-                let u = Double(i) / Double(columns), v = min(max(Double(j) / Double(rows), 0.004), 0.996)
+                let u = Double(i) / Double(columns), v = min(max(Double(j) / Double(rows), 0.00001), 0.99999)
                 let along = surface(u + e, v) - surface(u - e, v)
                 let across = surface(u, min(0.999, v + e)) - surface(u, max(0.001, v - e))
                 var n = SIMD3(along.y * across.z - along.z * across.y, along.z * across.x - along.x * across.z, along.x * across.y - along.y * across.x)
-                let length = (n * n).sum().squareRoot()
-                n = abs(v - 0.5) > 0.45 ? SIMD3(0, 0, v > 0.5 ? 1 : -1) : n / length
-                // Hair droops a little: gravity pulls the tips.
-                let p = surface(u, v) + n * grow + SIMD3(0.1, -0.35, 0) * (grow * grow * 3)
+                n = abs(v - 0.5) > 0.45 ? SIMD3(0, 0, v > 0.5 ? 1 : -1) : n / ChefLife.length(n)
+                let root = surface(u, v), length = length(at: root)
+                // Hair hangs towards its tip and lies in locks that wave a little.
+                let hang = SIMD3(0.05, -0.42, 0.05) * (furLength * length * height * height)
+                let wave = SIMD3(sin(root.y * 11 + root.z * 6), 0.6 * sin(root.x * 10 - root.z * 7), sin(root.x * 8 + root.y * 9)) * (0.05 * length * height * height)
+                let p = root + n * (furLength * length * height) + hang + wave
                 points.append(SCNVector3(p.x, p.y, p.z))
                 normals.append(SCNVector3(n.x, n.y, n.z))
-                places.append(CGPoint(x: p.x * 0.75 + (n.z > 0 ? 0 : 0.37), y: p.y * 0.75))
-                if i < columns, j < rows {
-                    let a = Int32(j * (columns + 1) + i), c = a + Int32(columns) + 1
-                    corners += [a, a + 1, c + 1, a, c + 1, c]
-                }
+                places.append(CGPoint(x: root.x * 0.75 + (n.z > 0 ? 0 : 0.37), y: root.y * 0.75))
             }
         }
-        return SCNGeometry(sources: [SCNGeometrySource(vertices: points), SCNGeometrySource(normals: normals), SCNGeometrySource(textureCoordinates: places)],
-                           elements: [SCNGeometryElement(indices: corners, primitiveType: .triangles)])
+        for j in 0..<rows { for i in 0..<columns { corners += quad(j, i, columns) } }
+        return geometry(points, normals, corners, places)
+    }
+
+    private static func quad(_ row: Int, _ column: Int, _ columns: Int) -> [Int32] {
+        let a = Int32(row * (columns + 1) + column), c = a + Int32(columns) + 1
+        return [a, a + 1, c + 1, a, c + 1, c]
+    }
+
+    private static func geometry(_ points: [SCNVector3], _ normals: [SCNVector3], _ corners: [Int32], _ places: [CGPoint] = []) -> SCNGeometry {
+        var sources = [SCNGeometrySource(vertices: points), SCNGeometrySource(normals: normals)]
+        if !places.isEmpty { sources.append(SCNGeometrySource(textureCoordinates: places)) }
+        return SCNGeometry(sources: sources, elements: [SCNGeometryElement(indices: corners, primitiveType: .triangles)])
     }
 
     // MARK: Face
 
-    private static func ball(_ size: SCNVector3, _ color: NSColor, glossy: Bool = true) -> SCNNode {
-        let sphere = SCNSphere(radius: 1)
-        sphere.segmentCount = 28
-        let material = SCNMaterial()
-        material.lightingModel = glossy ? .blinn : .lambert
-        material.diffuse.contents = color
-        if glossy {
-            material.specular.contents = NSColor.white
-            material.shininess = 0.7
-        }
-        sphere.materials = [material]
-        let node = SCNNode(geometry: sphere)
-        node.scale = size
-        node.renderingOrder = 100 // in front of the fur
-        return node
-    }
+    private enum Half { case none, lower, upper }
 
-    private func addEye(x: Double) {
-        let eye = SCNNode()
-        eye.position = SCNVector3(x, 0.27, 0.62)
-        eye.addChildNode(Self.ball(SCNVector3(0.19, 0.19, 0.12), NSColor(srgbRed: 0.96, green: 0.96, blue: 0.94, alpha: 1)))
-        let pupil = SCNNode()
-        pupil.addChildNode(Self.ball(SCNVector3(0.095, 0.095, 0.05), NSColor(srgbRed: 0.06, green: 0.06, blue: 0.07, alpha: 1)))
-        eye.addChildNode(pupil)
-        pupils.append(pupil)
-        figure.addChildNode(eye)
-    }
-
-    /// An open smile: the lower half of a dark ball with a flat top, and a tongue in it.
-    private func addMouth() {
-        let mouth = SCNNode()
-        mouth.position = SCNVector3(-0.03, -0.03, 0.6)
-        mouth.addChildNode(Self.halfBall(SCNVector3(0.22, 0.21, 0.09), NSColor(srgbRed: 0.13, green: 0.06, blue: 0.06, alpha: 1)))
-        let tongue = Self.halfBall(SCNVector3(0.12, 0.08, 0.05), NSColor(srgbRed: 0.93, green: 0.36, blue: 0.4, alpha: 1))
-        tongue.position = SCNVector3(0, -0.1, 0.05)
-        mouth.addChildNode(tongue)
-        figure.addChildNode(mouth)
-    }
-
-    private static func halfBall(_ size: SCNVector3, _ color: NSColor) -> SCNNode {
-        let columns = 28, rows = 16
+    private static func ball(_ rx: Double, _ ry: Double, _ rz: Double, _ color: NSColor, half: Half = .none, glossy: Bool = false) -> SCNNode {
+        let columns = 24, rows = 14
         var points: [SCNVector3] = [], normals: [SCNVector3] = [], corners: [Int32] = []
         for j in 0...rows {
             for i in 0...columns {
                 let a = Double(i) * 2 * .pi / Double(columns), b = (Double(j) / Double(rows) - 0.5) * .pi
-                let n = SCNVector3(cos(a) * cos(b), sin(b), -sin(a) * cos(b))
-                points.append(SCNVector3(n.x, min(0, n.y), n.z))
-                normals.append(n.y > 0 ? SCNVector3(0, 1, 0) : n)
-                if i < columns, j < rows {
-                    let p = Int32(j * (columns + 1) + i), q = p + Int32(columns) + 1
-                    corners += [p, p + 1, q + 1, p, q + 1, q]
-                }
+                var n = SIMD3(cos(a) * cos(b), sin(b), -sin(a) * cos(b))
+                let cut = half == .lower && n.y > 0 || half == .upper && n.y < 0 // closed with a flat side
+                points.append(SCNVector3(n.x * rx, cut ? 0 : n.y * ry, n.z * rz))
+                n = cut ? SIMD3(0, half == .lower ? 1 : -1, 0) : n / SIMD3(rx, ry, rz)
+                n /= ChefLife.length(n)
+                normals.append(SCNVector3(n.x, n.y, n.z))
+                if i < columns, j < rows { corners += quad(j, i, columns) }
             }
         }
-        let shape = SCNGeometry(sources: [SCNGeometrySource(vertices: points), SCNGeometrySource(normals: normals)],
-                                elements: [SCNGeometryElement(indices: corners, primitiveType: .triangles)])
+        return part(geometry(points, normals, corners), color, glossy: glossy)
+    }
+
+    /// A round stroke along a flat curve: `bow` above 0 arches up, below 0 hangs down.
+    private static func stroke(_ width: Double, bow: Double, thick: Double, _ color: NSColor) -> SCNNode {
+        let steps = 18, around = 10
+        var points: [SCNVector3] = [], normals: [SCNVector3] = [], corners: [Int32] = []
+        for i in 0...steps {
+            let t = Double(i) / Double(steps) * 2 - 1, long = hypot(width / 2, 2 * bow * t)
+            let side = SIMD2(2 * bow * t, width / 2) / long, radius = thick * max(0, 1 - pow(t, 6)).squareRoot()
+            for j in 0...around {
+                let a = Double(j) * 2 * .pi / Double(around)
+                let n = SIMD3(side.x * cos(a), side.y * cos(a), sin(a))
+                points.append(SCNVector3(t * width / 2 + n.x * radius, bow * (1 - t * t) + n.y * radius, n.z * radius))
+                normals.append(SCNVector3(n.x, n.y, n.z))
+                if i < steps, j < around { corners += quad(i, j, around).reversed() }
+            }
+        }
+        return part(geometry(points, normals, corners), color)
+    }
+
+    private static func part(_ geometry: SCNGeometry, _ color: NSColor, glossy: Bool = false) -> SCNNode {
         let material = SCNMaterial()
-        material.lightingModel = .lambert
+        material.lightingModel = glossy ? .blinn : .lambert
         material.diffuse.contents = color
-        shape.materials = [material]
-        let node = SCNNode(geometry: shape)
-        node.scale = size
-        node.renderingOrder = 100
-        return node
+        material.isDoubleSided = true
+        if glossy {
+            material.specular.contents = NSColor.white
+            material.shininess = 0.7
+        }
+        geometry.materials = [material]
+        return SCNNode(geometry: geometry)
+    }
+
+    private static let dark = NSColor(srgbRed: 0.13, green: 0.06, blue: 0.06, alpha: 1)
+    private static let tongue = NSColor(srgbRed: 0.93, green: 0.36, blue: 0.4, alpha: 1)
+    private static let white = NSColor(srgbRed: 0.965, green: 0.965, blue: 0.95, alpha: 1)
+
+    @MainActor
+    private final class Eye {
+        private let side: Double // -1 left, 1 right
+        private let ball = SCNNode(), pupil = SCNNode(), arc: SCNNode, brow: SCNNode
+        private let lids = SCNNode(), upper: SCNNode, lower: SCNNode
+        private let browHome: SCNVector3
+
+        init(in figure: SCNNode, x: Double, side: Double, brow browColor: NSColor, lid: NSColor) {
+            self.side = side
+            ball.position = SCNVector3(x, 0.27, 0.63)
+            ball.addChildNode(Chef3D.ball(0.195, 0.195, 0.125, Chef3D.white, glossy: true))
+            pupil.addChildNode(Chef3D.ball(0.1, 0.1, 0.05, NSColor(srgbRed: 0.06, green: 0.06, blue: 0.07, alpha: 1), glossy: true))
+            let shine = Chef3D.ball(0.026, 0.026, 0.02, .white)
+            shine.position = SCNVector3(0.035, 0.04, 0.042)
+            pupil.addChildNode(shine)
+            ball.addChildNode(pupil)
+            upper = Chef3D.ball(0.212, 0.212, 0.212, lid, half: .upper)
+            lower = Chef3D.ball(0.212, 0.212, 0.212, lid, half: .lower)
+            let flat = SCNNode()
+            flat.scale = SCNVector3(1, 1, 0.8)
+            flat.addChildNode(upper)
+            flat.addChildNode(lower)
+            lids.addChildNode(flat)
+            ball.addChildNode(lids)
+            figure.addChildNode(ball)
+            arc = Chef3D.stroke(0.34, bow: 0.15, thick: 0.042, Chef3D.dark)
+            arc.position = SCNVector3(x, 0.2, 0.72)
+            figure.addChildNode(arc)
+            brow = Chef3D.stroke(0.33, bow: 0.045, thick: 0.045, browColor)
+            browHome = SCNVector3(x * 0.94, 0.56, 0.72)
+            figure.addChildNode(brow)
+        }
+
+        func show(_ f: ChefFace, blink: Double, look: SIMD2<Double>) {
+            let shown = min(max(1 - f.arcs * 1.6, 0), 1), smiling = min(max(f.arcs * 1.6 - 0.6, 0), 1)
+            ball.isHidden = shown < 0.05
+            let size = f.eyes * (0.6 + 0.4 * shown)
+            ball.scale = SCNVector3(size, size, size)
+            arc.isHidden = smiling < 0.05
+            arc.scale = SCNVector3(max(smiling, 0.05), max(smiling, 0.05), max(smiling, 0.05))
+            pupil.scale = SCNVector3(f.pupils, f.pupils, 1)
+            pupil.position = SCNVector3(look.x * 0.075, look.y * 0.075, 0.095)
+            // Turned back, a lid hides inside the head; at 0 it covers its half of the eye.
+            upper.eulerAngles.x = -88 * f.upperLid * (1 - blink) * .pi / 180
+            lower.eulerAngles.x = 88 * f.lowerLid * (1 - blink) * .pi / 180
+            lids.eulerAngles.z = side * f.lidTilt * (1 - blink) * .pi / 180
+            brow.eulerAngles.z = side * f.browTilt * .pi / 180
+            brow.position = SCNVector3(browHome.x, browHome.y + f.browLift + side * f.browSkew * 0.6 - blink * 0.02, browHome.z)
+        }
+    }
+
+    private func addMouths() {
+        func add(_ x: Double, _ y: Double, _ weight: KeyPath<ChefFace, Double>, _ parts: (node: SCNNode, at: SCNVector3)...) {
+            let mouth = SCNNode()
+            mouth.position = SCNVector3(x, y, 0.62)
+            for part in parts {
+                part.node.position = part.at
+                mouth.addChildNode(part.node)
+            }
+            figure.addChildNode(mouth)
+            mouths.append((mouth, weight))
+        }
+        let here = SCNVector3Zero
+        add(-0.03, -0.04, \.smile, (Self.ball(0.21, 0.19, 0.09, Self.dark, half: .lower), here),
+            (Self.ball(0.12, 0.07, 0.05, Self.tongue, half: .lower), SCNVector3(0, -0.1, 0.05)))
+        add(-0.03, -0.02, \.grin, (Self.ball(0.29, 0.31, 0.1, Self.dark, half: .lower), here),
+            (Self.ball(0.25, 0.06, 0.06, Self.white, half: .lower), SCNVector3(0, -0.005, 0.055)),
+            (Self.ball(0.16, 0.1, 0.05, Self.tongue, half: .lower), SCNVector3(0, -0.17, 0.055)))
+        let smirk = Self.stroke(0.2, bow: -0.035, thick: 0.036, Self.dark)
+        smirk.eulerAngles.z = 14 * .pi / 180
+        add(0.07, -0.13, \.smirk, (smirk, here))
+        add(-0.03, -0.13, \.line, (Self.stroke(0.25, bow: -0.03, thick: 0.036, Self.dark), here))
+        add(-0.03, -0.14, \.round, (Self.ball(0.1, 0.125, 0.08, Self.dark), here), (Self.ball(0.06, 0.045, 0.04, Self.tongue), SCNVector3(0, -0.06, 0.05)))
+        add(-0.03, -0.2, \.frown, (Self.stroke(0.29, bow: 0.09, thick: 0.038, Self.dark), here))
     }
 }
 
@@ -370,8 +498,8 @@ final class ChefOnScreen {
     let root = CALayer()
     private let canvas: ChefCanvas
     private let shadow = CAGradientLayer()
-    private static let side: CGFloat = 120
-    private static let center = CGPoint(x: 42, y: 40)
+    private static let side: CGFloat = 156
+    private static let center = CGPoint(x: 46, y: 44)
 
     init?(hue: Double, scale: CGFloat) {
         guard let canvas = ChefCanvas(side: Self.side, resolution: scale * 1.5, hue: hue) else { return nil }
@@ -387,6 +515,10 @@ final class ChefOnScreen {
         show(.rest)
     }
 
+    func advance(_ dt: Double, pose: ChefPose, speed: CGVector) {
+        canvas.chef.advance(dt, pose: pose, mood: ChefFeelings.mood, speed: speed)
+    }
+
     func show(_ p: ChefPose) {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -395,7 +527,7 @@ final class ChefOnScreen {
         canvas.layer.position = CGPoint(x: Self.center.x, y: Self.center.y - lift * 34)
         canvas.layer.transform = CATransform3DMakeScale(1 + lift * 0.5, 1 + lift * 0.5, 1)
         let spread = 1 + lift * 0.45 + CGFloat(p.squash) * 0.5
-        shadow.position = CGPoint(x: Self.center.x + 1 + lift * 26, y: Self.center.y + 31 + lift * 34)
+        shadow.position = CGPoint(x: Self.center.x + 1 + lift * 26, y: Self.center.y + 36 + lift * 34)
         shadow.transform = CATransform3DMakeScale(spread, spread, 1)
         shadow.opacity = Float(1 - lift * 0.6)
         CATransaction.commit()

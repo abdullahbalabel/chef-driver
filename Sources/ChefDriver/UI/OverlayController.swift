@@ -248,6 +248,7 @@ final class OverlayController: OverlayPresenting {
             }
         }
         setCursorFloat(true)
+        if !reduceMotion, overlays.contains(where: { $0.chef != nil }) { runClock(near: point) }
         if wasShown, glide > 0, let startPoint, overlays.contains(where: { $0.chef != nil }) {
             fly(from: startPoint, to: point, duration: glide)
         } else if wasShown, glide > 0, let startPoint {
@@ -268,17 +269,30 @@ final class OverlayController: OverlayPresenting {
 
     private func fly(from start: CGPoint, to end: CGPoint, duration: CFTimeInterval) {
         startMotion(.flight(ChefFlight(from: start, to: end), start: CACurrentMediaTime(), duration: duration), near: end)
-        chefFrame() // off the end point before the first refresh
+        withoutImplicitAnimations { overlays.forEach { $0.cursor.position = start } } // off the end point before the first refresh
     }
 
     private func startMotion(_ next: Motion, near point: CGPoint) {
         motion = next
-        clock.stop()
-        clock.run(on: NSScreen.screens.first { ScreenGeometry.quartzFrame(of: $0).contains(point) })
+        runClock(near: point)
     }
+
+    /// One clock draws every frame while he is on screen: flight, press, face and fur.
+    private func runClock(near point: CGPoint) {
+        let screen = NSScreen.screens.first { ScreenGeometry.quartzFrame(of: $0).contains(point) }
+        if clockScreen != screen { clock.stop() }
+        clockScreen = screen
+        clock.run(on: screen)
+    }
+    private var clockScreen: NSScreen?
+    private var lastFrame: CFTimeInterval = 0
 
     private func chefFrame() {
         let now = CACurrentMediaTime()
+        let dt = min(max(now - lastFrame, 0), 0.1)
+        // In the air every frame counts; standing, thirty a second are enough.
+        if motion == nil, dt < 0.03 { return }
+        lastFrame = now
         var pose = ChefPose.rest
         var place: CGPoint?
         switch motion {
@@ -293,12 +307,19 @@ final class OverlayController: OverlayPresenting {
         }
         withoutImplicitAnimations {
             for overlay in overlays {
+                var speed = CGVector.zero
+                if let place, dt > 0.001 {
+                    let before = overlay.cursor.position
+                    speed = CGVector(dx: (place.x - before.x) / dt, dy: (place.y - before.y) / dt)
+                }
                 if let place { overlay.cursor.position = place }
                 // Only the screen he is on needs a picture.
-                if overlay.quartzFrame.insetBy(dx: -120, dy: -120).contains(overlay.cursor.position) || motion == nil { overlay.chef?.show(pose) }
+                guard overlay.quartzFrame.insetBy(dx: -120, dy: -120).contains(overlay.cursor.position) else { continue }
+                overlay.chef?.advance(dt, pose: pose, speed: speed)
+                overlay.chef?.show(pose)
             }
         }
-        if motion == nil { clock.stop() }
+        if motion == nil, !cursorShown, transientCount == 0 { clock.stop() }
     }
 
     // MARK: - Cursor path
@@ -452,7 +473,6 @@ final class OverlayController: OverlayPresenting {
     private func pressCursor() {
         guard !reduceMotion else { return }
         if overlays.contains(where: { $0.chef != nil }) {
-            if case .flight = motion { chefFrame() }
             if let point = lastCursorPoint {
                 withoutImplicitAnimations { overlays.forEach { $0.cursor.position = point } }
                 startMotion(.press(start: CACurrentMediaTime()), near: point)

@@ -1586,8 +1586,8 @@ private struct ChefFigure: View {
 
     var body: some View {
         if let hue = AgentIdentity.figureHue {
-            FigureLayer(side: size * 1.85, hue: hue, still: still)
-                .frame(width: size * 1.85, height: size * 1.85)
+            FigureLayer(side: size * 2.3, hue: hue, still: still)
+                .frame(width: size * 2.3, height: size * 2.3)
                 .shadow(color: .black.opacity(0.4), radius: 4, x: 3, y: 5)
                 .frame(width: size, height: size)
         } else {
@@ -1635,7 +1635,12 @@ private final class FigureView: NSView {
         if let canvas { layer = canvas.layer }
         wantsLayer = true
         canvas?.draw(pose)
+        feelings = NotificationCenter.default.addObserver(forName: ChefFeelings.changed, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.wake() }
+        }
     }
+
+    deinit { if let feelings { NotificationCenter.default.removeObserver(feelings) } }
 
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
 
@@ -1645,8 +1650,19 @@ private final class FigureView: NSView {
         canvas?.draw(pose)
     }
 
+    private var lastFrame: CFTimeInterval = 0
+    private var wasAt: CGPoint?
+    private var feelings: NSObjectProtocol?
+
+    private func wake() {
+        guard !still, let window, window.isVisible else { return }
+        clock.run(on: window.screen)
+    }
+
     private func watchPointer() {
         guard let window, window.isVisible else { return }
+        if let life = canvas?.chef.life, life.wantsBlink || !life.atRest { wake() }
+        if wasAt != window.frame.origin { wake() }
         let mouse = NSEvent.mouseLocation, me = window.convertPoint(toScreen: convert(CGPoint(x: bounds.midX, y: bounds.midY), to: nil))
         let dx = Double(mouse.x - me.x), dy = Double(mouse.y - me.y), distance = hypot(dx, dy)
         var next = ChefPose.rest
@@ -1657,16 +1673,29 @@ private final class FigureView: NSView {
             (next.lookX, next.lookY) = (dx / distance * pull, dy / distance * pull)
         }
         goal = next
-        if abs(goal.yaw - pose.yaw) + abs(goal.pitch - pose.pitch) > 1.5 { clock.run(on: window.screen) }
+        if abs(goal.yaw - pose.yaw) + abs(goal.pitch - pose.pitch) > 1.5 { wake() }
     }
 
     private func step() {
-        let k = 0.14
+        let now = CACurrentMediaTime()
+        let gap = now - lastFrame
+        guard gap > 0.015 else { return }
+        lastFrame = now
+        let dt = min(gap, 0.05)
+        if gap > 0.5 { canvas?.chef.skip(gap - dt) } // he slept between two frames
+        let k = 1 - exp(-dt * 9)
         pose.yaw += (goal.yaw - pose.yaw) * k
         pose.pitch += (goal.pitch - pose.pitch) * k
-        pose.lookX += (goal.lookX - pose.lookX) * k * 2
-        pose.lookY += (goal.lookY - pose.lookY) * k * 2
+        pose.lookX += (goal.lookX - pose.lookX) * min(1, k * 2)
+        pose.lookY += (goal.lookY - pose.lookY) * min(1, k * 2)
+        // Being dragged around ruffles him too.
+        var speed = CGVector.zero
+        let place = window?.frame.origin
+        if let place, let wasAt { speed = CGVector(dx: (place.x - wasAt.x) / dt, dy: -(place.y - wasAt.y) / dt) }
+        let moved = place != wasAt
+        wasAt = place
+        canvas?.chef.advance(dt, pose: pose, mood: ChefFeelings.mood, speed: speed)
         canvas?.draw(pose)
-        if abs(goal.yaw - pose.yaw) + abs(goal.pitch - pose.pitch) < 0.3 { clock.stop() }
+        if !moved, canvas?.chef.life.atRest ?? true, abs(goal.yaw - pose.yaw) + abs(goal.pitch - pose.pitch) < 0.3 { clock.stop() }
     }
 }

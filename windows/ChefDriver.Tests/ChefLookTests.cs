@@ -59,6 +59,27 @@ public class ChefLookTests
                     sheet.Children.Add(big);
                 }
                 Save(sheet, "chef.png");
+
+                var faces = new Canvas { Width = 1260, Height = 660, Background = new SolidColorBrush(Color.FromRgb(0xE9, 0xEE, 0xF5)) };
+                foreach (var mood in Enum.GetValues<Mood>())
+                {
+                    var i = (int)mood;
+                    var chef = new Chef3D(420);
+                    chef.Life.Feel(mood);
+                    for (var n = 0; n < 40; n++) chef.Life.Advance(0.03, Pose.Rest);
+                    chef.Show(Pose.Rest with { Yaw = -8 });
+                    Canvas.SetLeft(chef, i % 3 * 420);
+                    Canvas.SetTop(chef, i / 3 * 330 - 40);
+                    faces.Children.Add(chef);
+                    var small = new Chef3D(120);
+                    small.Life.Feel(mood);
+                    for (var n = 0; n < 40; n++) small.Life.Advance(0.03, Pose.Rest);
+                    small.Show(Pose.Rest);
+                    Canvas.SetLeft(small, i % 3 * 420 + 310);
+                    Canvas.SetTop(small, i / 3 * 330 + 215);
+                    faces.Children.Add(small);
+                }
+                Save(faces, "faces.png");
             }
             catch (Exception e) { failure = e; }
         });

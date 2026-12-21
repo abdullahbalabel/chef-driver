@@ -204,6 +204,7 @@ enum TaskRunner {
         agent.onPhaseChange = { phase in
             if phase.isBusy { wasBusy = true }
             activity.agentActive = phase.isBusy
+            ChefFeelings.phaseChanged(phase)
             overlay?.setWorking(phase.isBusy && phase != .paused) // show the glow in --run-task too (owner request, 21 Dec 2026)
             print("          [\(Self.describe(phase))]")
         }
