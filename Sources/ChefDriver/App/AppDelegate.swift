@@ -129,6 +129,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             return
         }
+        if let folder = DebugOptions.value(after: "--chef-sheet", in: arguments) {
+            exit(ChefSheet.write(to: URL(fileURLWithPath: folder, isDirectory: true)) ? 0 : 1)
+        }
         if arguments.contains("--demo-3d") {
             // Flights, presses and a speech bubble on the main screen (no model, no real pointer or keys).
             overlay.setWorking(true)

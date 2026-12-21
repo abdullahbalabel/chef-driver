@@ -62,7 +62,7 @@ final class Chef3D {
     let camera = SCNNode()
     private(set) var life = ChefLife()
     private let turn = SCNNode(), lean = SCNNode(), bank = SCNNode(), figure = SCNNode()
-    private var fur: [(node: SCNNode, bend: Double)] = []
+    private var fur: [(node: SCNNode, material: SCNMaterial, height: Double)] = []
     private var eyes: [Eye] = []
     private var mouths: [(node: SCNNode, weight: KeyPath<ChefFace, Double>)] = []
 
@@ -81,10 +81,16 @@ final class Chef3D {
         turn.addChildNode(bank)
         bank.addChildNode(figure)
         for (i, geometry) in Self.layers(hue: hue).enumerated() {
-            let node = SCNNode(geometry: geometry)
+            guard i > 0, let own = geometry.copy() as? SCNGeometry, let material = geometry.firstMaterial?.copy() as? SCNMaterial else {
+                figure.addChildNode(SCNNode(geometry: geometry))
+                continue
+            }
+            own.materials = [material] // the ripples are this figure's own
+            let node = SCNNode(geometry: own)
+            // The soft outer layers go over the face, from the roots outwards.
+            if i > Self.solidShells { node.renderingOrder = 10 + i }
             figure.addChildNode(node)
-            // Roots stay on the skin, tips move the most: every hair bends.
-            if i > 0 { fur.append((node, pow(Double(i) / Double(Self.shells), 1.7))) }
+            fur.append((node, material, Double(i) / Double(Self.shells)))
         }
         let brow = NSColor(hue: Self.furHue(hue), saturation: 0.92, brightness: 0.33, alpha: 1)
         let lid = NSColor(hue: Self.furHue(hue), saturation: 0.84, brightness: 0.76, alpha: 1)
@@ -102,14 +108,22 @@ final class Chef3D {
         lean.eulerAngles.x = p.pitch * .pi / 180
         turn.eulerAngles.y = p.yaw * .pi / 180
         bank.eulerAngles.z = p.roll * .pi / 180
-        figure.scale = SCNVector3(1 + p.squash * 0.55, 1 - p.squash, 1 + p.squash * 0.55)
+        let wide = life.jelly.at.y, stretch = 1 - p.squash - wide
+        figure.scale = SCNVector3(1 + p.squash * 0.55 + wide * 0.5, stretch, 1 + p.squash * 0.55 + wide * 0.5)
+        bank.eulerAngles.z += life.jelly.at.x * 1.1
         // The wind is on the screen; turn it into his own directions.
         let back = simd_quatd(angle: -p.yaw * .pi / 180, axis: SIMD3(0, 1, 0)) * simd_quatd(angle: -p.pitch * .pi / 180, axis: SIMD3(1, 0, 0))
-        let sway = back.act(life.sway), angle = ChefLife.length(life.twist)
-        let axis = angle > 0.01 ? life.twist / angle : SIMD3(0, 1, 0)
-        for (node, bend) in fur {
-            node.position = SCNVector3(sway.x * bend, sway.y * bend, sway.z * bend)
-            node.rotation = SCNVector4(axis.x, axis.y, axis.z, angle * bend * .pi / 180)
+        let middle = back.act(life.middle.at), tips = back.act(life.tips.at)
+        for (node, material, height) in fur {
+            // Roots stay on the skin; further out a hair follows its middle, and then its late tip.
+            let near = height * (1 - 0.45 * height), far = height * height * 0.75
+            let move = middle * near + tips * far
+            let turn = life.middleTwist.at * near + life.tipTwist.at * far
+            let angle = ChefLife.length(turn), axis = angle > 0.01 ? turn / angle : SIMD3(0, 1, 0)
+            node.position = SCNVector3(move.x, move.y, move.z)
+            node.rotation = SCNVector4(axis.x, axis.y, axis.z, angle * .pi / 180)
+            material.setValue(NSNumber(value: life.clock.truncatingRemainder(dividingBy: 1000)), forKey: "chefTime")
+            material.setValue(NSNumber(value: (0.006 + 0.05 * life.ruffle) * height * height), forKey: "chefRipple")
         }
         let face = life.face
         let look = SIMD2(min(max(p.lookX + face.lookX, -1), 1), min(max(p.lookY + face.lookY, -1), 1))
@@ -133,8 +147,21 @@ final class Chef3D {
 
     // MARK: Fur
 
-    private static let shells = 26
-    private static let furLength = 0.4
+    private static let shells = 36
+    /// The dense layers near the skin are cut out; the ones above are see-through, so the edge is soft.
+    private static let solidShells = 12
+    private static let furLength = 0.42
+    /// Small waves that run through the fur, each part of it at its own moment.
+    private static let ripples = """
+        #pragma arguments
+        float chefTime;
+        float chefRipple;
+        #pragma body
+        float3 p = _geometry.position.xyz;
+        float a = chefTime * 7.0 - p.x * 4.5 + p.y * 3.0;
+        float b = chefTime * 5.3 + p.y * 5.0 + p.z * 4.0;
+        _geometry.position.xyz += chefRipple * float3(sin(a) + 0.5 * sin(b * 1.7), 0.7 * sin(b), 0.8 * sin(a * 0.8 + b));
+        """
     /// Skin first, then the fur from the roots to the tips. Shared by every figure of a colour.
     private static var made: [Double: [SCNGeometry]] = [:]
 
@@ -148,38 +175,44 @@ final class Chef3D {
         skin.diffuse.contents = NSColor(hue: furHue(hue), saturation: 0.92, brightness: 0.55, alpha: 1)
         let body = mesh(height: 0)
         body.materials = [skin]
-        // Fur: thin layers. Hairs are two dots wide and end at their own height; neighbours form locks.
-        let hairs = 144, side = hairs * 2, locks = 18
+        // Fur: thin layers. A hair is a soft round dot that gets thinner and paler on every layer up to its end.
+        let hairs = 104, dot = 4, side = hairs * dot
         var random = SplitMix(state: 7)
-        let lockLength = (0..<locks * locks).map { _ in 0.62 + 0.38 * random.next01() }
-        let lockLight = (0..<locks * locks).map { _ in 0.84 + 0.3 * random.next01() }
-        var ends = [Double](repeating: 0, count: hairs * hairs), light = ends
-        for y in 0..<hairs {
-            for x in 0..<hairs {
-                func lock(_ at: Int) -> Int { (Int((Double(at) + (random.next01() - 0.5) * 5) * Double(locks) / Double(hairs) + Double(locks))) % locks }
-                let near = lock(y) * locks + lock(x)
-                // Longest in the middle of a lock, so that it comes to a point.
-                let fx = (Double(x * locks) / Double(hairs)).truncatingRemainder(dividingBy: 1) - 0.5
-                let fy = (Double(y * locks) / Double(hairs)).truncatingRemainder(dividingBy: 1) - 0.5
-                let middle = 1 - 0.75 * (fx * fx + fy * fy).squareRoot()
-                ends[y * hairs + x] = random.next01() < 0.2 ? 0 : lockLength[near] * middle * (0.55 + 0.45 * random.next01()) * 1.12
-                light[y * hairs + x] = lockLight[near] * (0.9 + 0.2 * random.next01())
+        // Gentle patches of light and length, without edges between them.
+        func patches(_ cells: Int) -> [Double] {
+            let grid = (0..<cells * cells).map { _ in random.next01() }
+            return (0..<hairs * hairs).map { at in
+                let x = Double(at % hairs) * Double(cells) / Double(hairs), y = Double(at / hairs) * Double(cells) / Double(hairs)
+                let fx = x - x.rounded(.down), fy = y - y.rounded(.down), sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy)
+                func g(_ i: Int, _ j: Int) -> Double { grid[(Int(y) + j) % cells * cells + (Int(x) + i) % cells] }
+                return (g(0, 0) * (1 - sx) + g(1, 0) * sx) * (1 - sy) + (g(0, 1) * (1 - sx) + g(1, 1) * sx) * sy
             }
+        }
+        let longer = patches(9), lighter = patches(13)
+        struct Hair { var x = 0.0, y = 0.0, end = 0.0, light = 0.0 }
+        let coat = (0..<hairs * hairs).map { at in
+            Hair(x: 0.3 + 0.4 * random.next01(), y: 0.3 + 0.4 * random.next01(), end: (0.72 + 0.28 * longer[at]) * (0.7 + 0.32 * random.next01()),
+                 light: (0.88 + 0.2 * lighter[at]) * (0.93 + 0.14 * random.next01()))
         }
         var all = [body]
         for number in 1...shells {
-            let height = Double(number) / Double(shells)
-            let color = NSColor(hue: furHue(hue), saturation: 0.86 - 0.16 * height, brightness: 1, alpha: 1).usingColorSpace(.sRGB) ?? .green
+            let height = Double(number) / Double(shells), solid = number <= solidShells
+            let color = NSColor(hue: furHue(hue), saturation: 0.88 - 0.22 * height, brightness: 1, alpha: 1).usingColorSpace(.sRGB) ?? .green
             let parts = [Double(color.redComponent), Double(color.greenComponent), Double(color.blueComponent)]
             var pixels = [UInt8](repeating: 0, count: side * side * 4)
             pixels.withUnsafeMutableBufferPointer { pixels in
                 for y in 0..<side {
                     for x in 0..<side {
-                        let hair = y / 2 * hairs + x / 2, left = ends[hair] - height
-                        if left < 0 || (left < 0.12 && (x + y) % 2 == 0) { continue } // tips are thinner
-                        let bright = (0.5 + 0.62 * height) * light[hair], at = (y * side + x) * 4
-                        for c in 0..<3 { pixels[at + c] = UInt8(min(max(parts[c] * bright, 0), 1) * 255) }
-                        pixels[at + 3] = 255
+                        let hair = coat[y / dot * hairs + x / dot]
+                        let left = (hair.end - height) / hair.end
+                        if left <= 0 { continue }
+                        let dx = (Double(x % dot) + 0.5) / Double(dot) - hair.x, dy = (Double(y % dot) + 0.5) / Double(dot) - hair.y
+                        let radius = 0.2 + 0.36 * left.squareRoot()
+                        let alpha = min(max((radius - (dx * dx + dy * dy).squareRoot()) * 5, 0), 1) * (solid ? 1 : 0.4 + 0.6 * min(1, left * 2))
+                        if alpha <= 0 { continue }
+                        let bright = (0.46 + 0.62 * height) * hair.light, at = (y * side + x) * 4
+                        for c in 0..<3 { pixels[at + c] = UInt8(min(max(parts[c] * bright, 0), 1) * alpha * 255) }
+                        pixels[at + 3] = UInt8(alpha * 255)
                     }
                 }
             }
@@ -189,8 +222,14 @@ final class Chef3D {
             material.diffuse.wrapS = .repeat
             material.diffuse.wrapT = .repeat
             material.diffuse.mipFilter = .linear
-            // Cut out, not blended: hairs hide each other and the face correctly from every side.
-            material.shaderModifiers = [.fragment: "if (_output.color.a < 0.42) { discard_fragment(); } _output.color.rgb /= _output.color.a; _output.color.a = 1.0;"]
+            material.diffuse.maxAnisotropy = 8
+            material.shaderModifiers = [.geometry: ripples]
+            if solid {
+                material.shaderModifiers?[.fragment] = "if (_output.color.a < 0.4) { discard_fragment(); } _output.color.rgb /= _output.color.a; _output.color.a = 1.0;"
+            } else {
+                material.blendMode = .alpha
+                material.writesToDepthBuffer = false
+            }
             let layer = mesh(height: height)
             layer.materials = [material]
             all.append(layer)
@@ -253,7 +292,7 @@ final class Chef3D {
                 let root = surface(u, v), length = length(at: root)
                 // Hair hangs towards its tip and lies in locks that wave a little.
                 let hang = SIMD3(0.05, -0.42, 0.05) * (furLength * length * height * height)
-                let wave = SIMD3(sin(root.y * 11 + root.z * 6), 0.6 * sin(root.x * 10 - root.z * 7), sin(root.x * 8 + root.y * 9)) * (0.05 * length * height * height)
+                let wave = SIMD3(sin(root.y * 5 + root.z * 3), 0.6 * sin(root.x * 5 - root.z * 4), sin(root.x * 4 + root.y * 4)) * (0.022 * length * height * height)
                 let p = root + n * (furLength * length * height) + hang + wave
                 points.append(SCNVector3(p.x, p.y, p.z))
                 normals.append(SCNVector3(n.x, n.y, n.z))
@@ -531,5 +570,53 @@ final class ChefOnScreen {
         shadow.transform = CATransform3DMakeScale(spread, spread, 1)
         shadow.opacity = Float(1 - lift * 0.6)
         CATransaction.commit()
+    }
+}
+
+/// `--chef-sheet <folder>`: every face, and a flight frame by frame, as pictures. No screen needed.
+@MainActor
+enum ChefSheet {
+    static func write(to folder: URL) -> Bool {
+        guard let device = MTLCreateSystemDefaultDevice() else { return false }
+        func picture(_ chef: Chef3D, _ side: Int) -> NSImage {
+            let renderer = SCNRenderer(device: device, options: nil)
+            renderer.scene = chef.scene
+            renderer.pointOfView = chef.camera
+            return renderer.snapshot(atTime: 0, with: CGSize(width: side, height: side), antialiasingMode: .multisampling4X)
+        }
+        func sheet(_ name: String, _ images: [NSImage], columns: Int, side: Int) -> Bool {
+            let rows = (images.count + columns - 1) / columns
+            guard let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: columns * side, pixelsHigh: rows * side, bitsPerSample: 8, samplesPerPixel: 4,
+                                                hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { return false }
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: bitmap)
+            NSColor(srgbRed: 0.91, green: 0.93, blue: 0.96, alpha: 1).setFill()
+            NSRect(x: 0, y: 0, width: columns * side, height: rows * side).fill()
+            for (i, image) in images.enumerated() {
+                image.draw(in: NSRect(x: i % columns * side, y: (rows - 1 - i / columns) * side, width: side, height: side))
+            }
+            NSGraphicsContext.restoreGraphicsState()
+            guard let data = bitmap.representation(using: .png, properties: [:]) else { return false }
+            return (try? data.write(to: folder.appendingPathComponent(name))) != nil
+        }
+        var faces: [NSImage] = []
+        for mood in ChefMood.allCases {
+            let chef = Chef3D(hue: AgentSkin.chefHue)
+            for _ in 0..<60 { chef.advance(0.02, pose: .rest, mood: mood) }
+            var pose = ChefPose.rest
+            pose.yaw = -8
+            chef.show(pose)
+            faces.append(picture(chef, 420))
+        }
+        let chef = Chef3D(hue: AgentSkin.chefHue), flight = ChefFlight(from: CGPoint(x: 0, y: 0), to: CGPoint(x: 900, y: 120))
+        var frames: [NSImage] = [], before = CGPoint.zero
+        for i in 0..<90 {
+            let t = Double(i) / 60, (point, pose) = flight.at(t / 0.32)
+            chef.advance(1.0 / 60, pose: pose, mood: .focused, speed: CGVector(dx: (point.x - before.x) * 60, dy: (point.y - before.y) * 60))
+            before = point
+            chef.show(pose)
+            if i % 5 == 0 { frames.append(picture(chef, 260)) }
+        }
+        return sheet("faces.png", faces, columns: 3, side: 420) && sheet("flight.png", frames, columns: 6, side: 260)
     }
 }
