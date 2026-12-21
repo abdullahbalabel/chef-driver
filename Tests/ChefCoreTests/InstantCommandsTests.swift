@@ -62,7 +62,7 @@ final class InstantCommandsTests: XCTestCase {
         }
         XCTAssertTrue(KnownApps.tabbedBundleIDs.isSuperset(of: KnownApps.browserBundleIDs))
         // The one browser list, also used to load pages in the current tab (AppLauncher).
-        XCTAssertEqual(KnownApps.browserBundleIDs, [
+        XCTAssertEqual(Set(KnownApps.browserBundleIDs.filter { !$0.hasPrefix("win.") }), [
             "com.apple.Safari", "com.apple.SafariTechnologyPreview", "com.google.Chrome", "com.google.Chrome.canary",
             "company.thebrowser.Browser", "com.brave.Browser", "com.microsoft.edgemac", "org.mozilla.firefox",
             "com.operasoftware.Opera", "com.vivaldi.Vivaldi", "app.zen-browser.zen", "org.chromium.Chromium",

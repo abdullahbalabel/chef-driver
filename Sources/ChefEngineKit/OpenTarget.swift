@@ -35,8 +35,11 @@ enum OpenTarget: Equatable {
         guard !text.contains(" "), !text.contains("\\"), let host = text.split(separator: "/").first else { return false }
         let parts = host.split(separator: ":").first?.split(separator: ".", omittingEmptySubsequences: false) ?? []
         guard parts.count >= 2, parts.allSatisfy({ !$0.isEmpty }), let tld = parts.last else { return false }
-        return (2...12).contains(tld.count) && tld.allSatisfy(\.isLetter) && !runnable.contains(tld.lowercased())
+        return (2...12).contains(tld.count) && tld.allSatisfy(\.isLetter) && (webEndings.contains(tld.lowercased()) || !runnable.contains(tld.lowercased()))
     }
+
+    /// Also file types, but a bare name that ends in them is a web site (example.com).
+    private static let webEndings: Set<String> = ["com", "py"]
 
     /// File types that run code when opened, or hold something that does.
     private static let runnable: Set<String> = [

@@ -1,0 +1,122 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+
+namespace ChefDriver;
+
+/// Notices the person at the computer taking the mouse or keyboard while Chef works, and Escape pressed twice.
+/// Listens only while `Active`; input made by programs (Chef's own included) doesn't count. What is typed is not kept.
+internal sealed class InputWatcher
+{
+    public required Action TookOver { get; init; }
+    public required Action Idle { get; init; }
+    public required Action DoubleEscape { get; init; }
+
+    [StructLayout(LayoutKind.Sequential)] private struct KeyInfo { public uint vk, scan, flags, time; public nint extra; }
+    [StructLayout(LayoutKind.Sequential)] private struct MouseInfo { public int x, y; public uint data, flags, time; public nint extra; }
+
+    private readonly System.Windows.Threading.Dispatcher thread;
+    private readonly Native.HookProc onKey, onMouse;
+    private nint keyHook, mouseHook;
+    private readonly Stopwatch clock = Stopwatch.StartNew();
+    private readonly Timer idle;
+    private long lastInput, lastEscape = long.MinValue / 2, lastMove;
+    private double travel;
+    private int lastX, lastY;
+    private bool taken, active;
+
+    public InputWatcher()
+    {
+        (onKey, onMouse) = (Key, Mouse);
+        idle = new Timer(_ => CheckIdle());
+        // Hooks slow down all input while their thread is busy, so they get a thread of their own.
+        var ready = new TaskCompletionSource<System.Windows.Threading.Dispatcher>();
+        var own = new Thread(() => { ready.SetResult(System.Windows.Threading.Dispatcher.CurrentDispatcher); System.Windows.Threading.Dispatcher.Run(); }) { IsBackground = true, Name = "input-watcher" };
+        own.Start();
+        thread = ready.Task.Result;
+    }
+
+    public bool Active
+    {
+        get => active;
+        set
+        {
+            if (active == value) return;
+            active = value;
+            thread.BeginInvoke(() =>
+            {
+                if (value && keyHook == 0)
+                {
+                    (taken, travel, lastX) = (false, 0, int.MinValue);
+                    var module = Native.GetModuleHandle(null);
+                    keyHook = Native.SetWindowsHookEx(13, onKey, module, 0);
+                    mouseHook = Native.SetWindowsHookEx(14, onMouse, module, 0);
+                }
+                else if (!value && keyHook != 0)
+                {
+                    Native.UnhookWindowsHookEx(keyHook);
+                    Native.UnhookWindowsHookEx(mouseHook);
+                    (keyHook, mouseHook) = (0, 0);
+                    idle.Change(Timeout.Infinite, Timeout.Infinite);
+                }
+            });
+        }
+    }
+
+    private nint Key(int code, nint w, nint l)
+    {
+        if (code >= 0 && w is 0x100 or 0x104)
+        {
+            var info = Marshal.PtrToStructure<KeyInfo>(l);
+            if ((info.flags & 0x10) == 0) // not injected
+            {
+                var now = clock.ElapsedMilliseconds;
+                if (info.vk == 0x1B)
+                {
+                    if (now - lastEscape < 1000) { lastEscape = long.MinValue / 2; Task.Run(DoubleEscape); }
+                    else lastEscape = now;
+                }
+                else if (Native.Pid(Native.GetForegroundWindow()) != Environment.ProcessId) Take();
+            }
+        }
+        return Native.CallNextHookEx(0, code, w, l);
+    }
+
+    private nint Mouse(int code, nint w, nint l)
+    {
+        if (code >= 0)
+        {
+            var info = Marshal.PtrToStructure<MouseInfo>(l);
+            if ((info.flags & 1) == 0)
+            {
+                var now = clock.ElapsedMilliseconds;
+                if (w == 0x200)
+                {
+                    if (now - lastMove > 500) travel = 0;
+                    if (lastX != int.MinValue) travel += Math.Abs(info.x - lastX) + Math.Abs(info.y - lastY);
+                    (lastX, lastY, lastMove) = (info.x, info.y, now);
+                    if (travel > 12 || taken) Take();
+                }
+                else Take();
+            }
+            else if (w == 0x200) (lastX, lastY) = (info.x, info.y);
+        }
+        return Native.CallNextHookEx(0, code, w, l);
+    }
+
+    private void Take()
+    {
+        lastInput = clock.ElapsedMilliseconds;
+        if (taken) return;
+        taken = true;
+        Task.Run(TookOver);
+        idle.Change(300, 300);
+    }
+
+    private void CheckIdle()
+    {
+        if (!taken || clock.ElapsedMilliseconds - lastInput < 1200) return;
+        taken = false;
+        idle.Change(Timeout.Infinite, Timeout.Infinite);
+        Idle();
+    }
+}

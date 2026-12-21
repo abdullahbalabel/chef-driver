@@ -1,0 +1,93 @@
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace ChefDriver;
+
+/// What the user chose. Saved as JSON in %APPDATA%\Chef Driver; API keys go to the Windows Credential Manager.
+internal sealed class SettingsStore
+{
+    public string Provider { get; set; } = "claude";
+    public Dictionary<string, string> Models { get; set; } = [];
+    public Dictionary<string, string> BaseUrls { get; set; } = [];
+    public string Screenshots { get; set; } = "auto";
+    public string CustomInstructions { get; set; } = "";
+    public bool Welcomed { get; set; }
+    /// Where the icon sits, in physical pixels.
+    public int? IconX { get; set; }
+    public int? IconY { get; set; }
+
+    public static string Folder => Environment.GetEnvironmentVariable("CHEF_SETTINGS_DIR") is { Length: > 0 } custom ? custom
+        : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Chef Driver");
+    private static string FilePath => Path.Combine(Folder, "settings.json");
+
+    public static SettingsStore Load()
+    {
+        try { return JsonSerializer.Deserialize<SettingsStore>(File.ReadAllText(FilePath)) ?? new(); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { return new(); }
+    }
+
+    public void Save()
+    {
+        try
+        {
+            Directory.CreateDirectory(Folder);
+            var draft = FilePath + ".new";
+            File.WriteAllText(draft, JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = true }));
+            File.Move(draft, FilePath, overwrite: true);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
+
+    public JsonObject ForEngine() => Configuration(Provider, Models.GetValueOrDefault(Provider, ""), BaseUrls.GetValueOrDefault(Provider, ""), KeyStore.Read(Provider) ?? "");
+
+    public JsonObject Configuration(string provider, string model, string baseUrl, string key) => new()
+    {
+        ["provider"] = provider, ["model"] = model, ["baseURL"] = baseUrl, ["apiKey"] = key, ["screenshots"] = Screenshots, ["customInstructions"] = CustomInstructions,
+    };
+}
+
+/// API keys in the Windows Credential Manager, one per provider.
+internal static class KeyStore
+{
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct CREDENTIAL
+    {
+        public uint Flags, Type; public string TargetName; public string? Comment; public long LastWritten; public uint BlobSize; public nint Blob;
+        public uint Persist, AttributeCount; public nint Attributes; public string? TargetAlias, UserName;
+    }
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true, EntryPoint = "CredWriteW")] private static extern bool CredWrite(ref CREDENTIAL c, uint flags);
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true, EntryPoint = "CredReadW")] private static extern bool CredRead(string target, uint type, uint flags, out nint c);
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, EntryPoint = "CredDeleteW")] private static extern bool CredDelete(string target, uint type, uint flags);
+    [DllImport("advapi32.dll")] private static extern void CredFree(nint c);
+
+    private static string Target(string provider) => "Chef Driver/" + provider;
+
+    public static string? Read(string provider)
+    {
+        if (!CredRead(Target(provider), 1, 0, out var pointer)) return null;
+        try
+        {
+            var c = Marshal.PtrToStructure<CREDENTIAL>(pointer);
+            return c.BlobSize == 0 ? null : Marshal.PtrToStringUni(c.Blob, (int)c.BlobSize / 2);
+        }
+        finally { CredFree(pointer); }
+    }
+
+    /// Saves a key; an empty one removes it. False when Windows refuses.
+    public static bool Write(string provider, string key)
+    {
+        if (key.Length == 0) { CredDelete(Target(provider), 1, 0); return true; }
+        var bytes = Encoding.Unicode.GetBytes(key);
+        var blob = Marshal.AllocHGlobal(bytes.Length);
+        try
+        {
+            Marshal.Copy(bytes, 0, blob, bytes.Length);
+            var c = new CREDENTIAL { Type = 1, TargetName = Target(provider), BlobSize = (uint)bytes.Length, Blob = blob, Persist = 2, UserName = provider };
+            return CredWrite(ref c, 0);
+        }
+        finally { Marshal.FreeHGlobal(blob); }
+    }
+}

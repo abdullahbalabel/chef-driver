@@ -1,0 +1,270 @@
+using System.IO;
+using System.Text.Json.Nodes;
+using System.Windows;
+using System.Windows.Interop;
+using Forms = System.Windows.Forms;
+
+namespace ChefDriver;
+
+/// Wires the engine, the desktop and the windows together.
+internal sealed class ChefApp : Application
+{
+    private readonly string? task;
+    private readonly TextWriter? log;
+    private readonly SettingsStore settings = SettingsStore.Load();
+    private EngineClient engine = null!;
+    private Desktop desktop = null!;
+    private Overlay overlay = null!;
+    private Panel panel = null!;
+    private InputWatcher watcher = null!;
+    private Forms.NotifyIcon? tray;
+    private SettingsWindow? settingsWindow;
+    private HwndSource? keys;
+    private List<JsonObject> providers = [];
+    private bool busy, hotkeyWorks, taskRan, prewarmed;
+    private string said = "";
+    private int engineFailures;
+
+    [STAThread]
+    private static int Main(string[] args)
+    {
+        string? Option(string name) => Array.IndexOf(args, name) is >= 0 and var i && i + 1 < args.Length ? args[i + 1] : null;
+        var task = Option("--run-task");
+        using var single = new Mutex(true, "Local\\ChefDriver", out var first);
+        using var show = new EventWaitHandle(false, EventResetMode.AutoReset, "Local\\ChefDriver.Show");
+        if (task is null && !first) { show.Set(); return 0; } // already running: bring its bubble up
+        using var log = Option("--log") is { } path ? new StreamWriter(path) { AutoFlush = true } : null;
+        var app = new ChefApp(task, log);
+        if (task is null) ThreadPool.RegisterWaitForSingleObject(show, (_, _) => app.Dispatcher.BeginInvoke(() => app.panel.Open(focus: true)), null, -1, false);
+        return app.Run();
+    }
+
+    private ChefApp(string? task, TextWriter? log)
+    {
+        (this.task, this.log) = (task, log);
+        ShutdownMode = ShutdownMode.OnExplicitShutdown;
+        DispatcherUnhandledException += (_, e) => { Log("crash", e.Exception.ToString()); e.Handled = true; panel?.Reply("Something went wrong: " + e.Exception.Message); };
+    }
+
+    private void Log(string kind, string text) { if (log is not null) lock (log) log.WriteLine($"{DateTime.Now:HH:mm:ss.fff} {kind}: {text}"); }
+
+    protected override void OnStartup(StartupEventArgs e)
+    {
+        desktop = new Desktop();
+        overlay = new Overlay();
+        panel = new Panel(settings)
+        {
+            Submit = Submit, Stop = StopWork, NewConversation = () => engine.Send("newConversation"), OpenSettings = OpenSettings, ModelChoices = ModelChoices,
+            ReturnFocus = () => desktop.FocusTarget(), Typing = () => { if (!prewarmed) { prewarmed = true; engine.Send("prewarm"); } },
+        };
+        desktop.ShowCursor = (x, y) => Dispatcher.InvokeAsync(() => overlay.MoveTo(x, y)).Task.Unwrap();
+        desktop.ShowClick = (_, _) => Dispatcher.BeginInvoke(overlay.Click);
+        desktop.PassThrough = panel.PassThrough;
+        desktop.Confirm = text => { Log("confirm", text); return Dispatcher.InvokeAsync(() => panel.Ask(text)).Task.Unwrap(); };
+        watcher = new InputWatcher
+        {
+            TookOver = () => { Log("user", "took over"); engine.Send("userTookOver"); }, Idle = () => { Log("user", "idle"); engine.Send("userResumed"); },
+            DoubleEscape = () => Dispatcher.BeginInvoke(StopWork),
+        };
+        keys = new HwndSource(new HwndSourceParameters("Chef Driver keys") { ParentWindow = -3 });
+        keys.AddHook((nint h, int message, nint w, nint l, ref bool handled) => { if (message == 0x312) { panel.Toggle(); handled = true; } return 0; });
+        hotkeyWorks = Native.RegisterHotKey(keys.Handle, 1, 0x4000 | 1 | 2, 0x20); // Ctrl+Alt+Space, no repeat
+        if (task is null) MakeTray();
+        Apps.Prewarm();
+        StartEngine();
+    }
+
+    private void MakeTray()
+    {
+        using var picture = new System.Drawing.Bitmap(GetResourceStream(new Uri("pack://application:,,,/ChefDriver;component/Assets/chef.png")).Stream);
+        using var small = new System.Drawing.Bitmap(picture, 32, 32);
+        var menu = new Forms.ContextMenuStrip();
+        menu.Items.Add("Ask Chef", null, (_, _) => panel.Open(focus: true));
+        menu.Items.Add("New conversation", null, (_, _) => { panel.Reply(""); engine.Send("newConversation"); });
+        menu.Items.Add("Settings…", null, (_, _) => OpenSettings());
+        menu.Items.Add(new Forms.ToolStripSeparator());
+        menu.Items.Add("Quit Chef Driver", null, (_, _) => Quit(0));
+        tray = new Forms.NotifyIcon { Icon = System.Drawing.Icon.FromHandle(small.GetHicon()), Text = "Chef Driver", Visible = true, ContextMenuStrip = menu };
+        tray.MouseClick += (_, e) => { if (e.Button == Forms.MouseButtons.Left) panel.Open(focus: true); };
+    }
+
+    private void StartEngine()
+    {
+        engine = new EngineClient
+        {
+            Handler = async (method, p) =>
+            {
+                var clock = System.Diagnostics.Stopwatch.StartNew();
+                try
+                {
+                    var answer = await desktop.Handle(method, p);
+                    // What is typed stays out of the log.
+                    Log("call", $"{method} {(method == "type" ? "…" : p.ToJsonString())} -> {Brief(method, answer)} {clock.ElapsedMilliseconds} ms");
+                    return answer;
+                }
+                catch (Exception e) { Log("call", $"{method} failed: {e.Message}"); throw; }
+            },
+            Event = (name, p) => Dispatcher.BeginInvoke(() => OnEvent(name, p)),
+            Exited = tail => Dispatcher.BeginInvoke(() => EngineEnded(tail)),
+        };
+        var path = EngineClient.FindEngine();
+        if (path is null)
+        {
+            panel.Reply("Chef's engine (engine\\chef-engine.exe) is missing. Please download Chef Driver again.");
+            if (task is not null) Quit(2);
+            return;
+        }
+        engine.Start(path);
+        engine.Send("configure", settings.ForEngine());
+        engine.Send("providers");
+    }
+
+    private static string Brief(string method, JsonObject answer) => method == "observe"
+        ? $"{(string?)answer["app"]}, {answer["elements"]?.AsArray().Count ?? 0} elements, picture {((string?)answer["jpeg"])?.Length / 1365 ?? 0} KB" : answer.ToJsonString();
+
+    private void EngineEnded(string tail)
+    {
+        Log("engine", "ended: " + tail);
+        SetBusy(false);
+        panel.Answer(false);
+        if (task is not null) { Quit(3); return; }
+        if (++engineFailures > 3) { panel.Reply("Chef's engine keeps stopping. Please quit and open Chef Driver again."); return; }
+        panel.Reply("Chef's engine stopped and was started again. Please ask once more.");
+        StartEngine();
+    }
+
+    private void OnEvent(string name, JsonObject p)
+    {
+        var text = (string?)p["text"] ?? "";
+        if (name is not ("providers" or "models")) Log(name, p.ToJsonString());
+        switch (name)
+        {
+            case "providers":
+                providers = p["providers"]!.AsArray().Select(v => (JsonObject)v!).ToList();
+                ShowModel();
+                if (task is not null && !taskRan) { taskRan = true; Submit(task); }
+                else if (task is null && !settings.Welcomed)
+                {
+                    settings.Welcomed = true;
+                    settings.Save();
+                    panel.Reply("Hi, I'm Chef. Tell me what to do and I'll do it on your screen. I ask before I send, buy or delete anything.");
+                    if (hotkeyWorks) panel.Status("Ctrl + Alt + Space brings me up");
+                }
+                break;
+            case "phase":
+            {
+                var phase = (string?)p["phase"];
+                SetBusy((bool?)p["busy"] == true);
+                panel.Status(phase switch { "idle" => "Ready", "starting" or "thinking" => "Thinking…", "acting" => "Working…", "confirming" => "Is this OK?", "paused" => "Paused while you use the PC", "error" => "Stopped", _ => "" });
+                if (phase == "error" && text.Length > 0) panel.Reply(text);
+                if (task is not null && taskRan && phase is "idle" or "error") _ = FinishTask(phase == "idle" ? 0 : 1);
+                break;
+            }
+            case "activity": if (text.Length > 0) panel.Status(text); break;
+            case "taskStarted": said = ""; panel.Reply(""); break;
+            case "said": said = said.Length == 0 ? text : said + "\n" + text; panel.Reply(said); break;
+            case "error": panel.Reply(text); break;
+            case "testResult": settingsWindow?.ShowResult((bool?)p["ok"] == true, text); break;
+            case "models": settingsWindow?.ShowModels((string?)p["provider"] ?? "", p["models"]!.AsArray().Select(m => (string)m!)); break;
+            case "annotate":
+                overlay.Draw((string?)p["kind"] ?? "box", p["rect"]?.AsArray().Select(v => (double)v!).ToArray(),
+                    p["points"]?.AsArray().Select(v => v!.AsArray().Select(n => (double)n!).ToArray()).ToList() ?? [], (string?)p["label"], (string?)p["color"]);
+                break;
+            case "clearAnnotations": overlay.ClearDrawings(); break;
+            case "cancelInput": desktop.CancelInput(); panel.Answer(false); break;
+        }
+    }
+
+    private int finishing;
+    /// `--run-task`: the phase can return to idle between two turns, so only a lasting idle ends the run.
+    private async Task FinishTask(int code)
+    {
+        var mine = ++finishing;
+        await Task.Delay(1500);
+        if (mine == finishing && !busy) Quit(code);
+    }
+
+    private void SetBusy(bool now)
+    {
+        if (now) finishing++;
+        if (busy == now) return;
+        busy = now;
+        watcher.Active = now;
+        panel.Busy(now);
+        if (!now) _ = HideSoon();
+    }
+
+    private async Task HideSoon()
+    {
+        await Task.Delay(900);
+        if (!busy) overlay.Hide();
+    }
+
+    private void Submit(string text)
+    {
+        if (Desktop.Locked()) { panel.Reply("This PC is locked. Unlock it, then ask me again."); if (task is not null) Quit(4); return; }
+        overlay.ClearDrawings();
+        engine.Send("submit", new() { ["text"] = text, ["frontBundle"] = Apps.Of(desktop.Target()).Bundle });
+    }
+
+    private void StopWork()
+    {
+        engine.Send("stop");
+        desktop.CancelInput();
+        panel.Answer(false);
+        overlay.ClearDrawings();
+    }
+
+    // Models
+
+    private JsonObject? Provider(string id) => providers.FirstOrDefault(p => (string?)p["id"] == id);
+    private static string ShortTitle(JsonObject p) => ((string?)p["title"] ?? "").Split(" (")[0];
+    private string ModelOf(string id) => settings.Models.GetValueOrDefault(id) is { Length: > 0 } m ? m : (string?)Provider(id)?["defaultModel"] ?? "";
+
+    private void ShowModel() { if (Provider(settings.Provider) is { } p) panel.ModelTitle = $"{ShortTitle(p)} · {ModelOf(settings.Provider)}"; }
+
+    private IEnumerable<(string, bool, Action)> ModelChoices()
+    {
+        foreach (var p in providers)
+        {
+            var id = (string)p["id"]!;
+            var ready = id == "claude" || id == settings.Provider || settings.Models.ContainsKey(id) && ((bool?)p["needsKey"] != true || KeyStore.Read(id) is not null);
+            if (!ready) continue;
+            foreach (var name in p["models"]!.AsArray().Select(m => (string)m!).Append(ModelOf(id)).Distinct())
+                yield return ($"{ShortTitle(p)} · {name}", id == settings.Provider && name == ModelOf(id), () =>
+                {
+                    settings.Provider = id;
+                    settings.Models[id] = name;
+                    settings.Save();
+                    Reconfigure();
+                });
+        }
+    }
+
+    private void Reconfigure()
+    {
+        engine.Send("configure", settings.ForEngine());
+        prewarmed = false;
+        ShowModel();
+    }
+
+    private void OpenSettings()
+    {
+        if (providers.Count == 0) return;
+        if (settingsWindow is null)
+        {
+            settingsWindow = new SettingsWindow(settings, engine, providers, hotkeyWorks, Reconfigure);
+            settingsWindow.Closed += (_, _) => settingsWindow = null;
+            settingsWindow.Show();
+        }
+        settingsWindow.Activate();
+    }
+
+    private void Quit(int code)
+    {
+        watcher.Active = false;
+        if (tray is not null) tray.Visible = false;
+        engine.Dispose();
+        Shutdown(code);
+    }
+}
