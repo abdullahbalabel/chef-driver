@@ -69,21 +69,19 @@ struct CommandPanelView: View {
         .clipShape(Self.barShape(radius))
         .overlay {
             if Island.enabled {
-                // The island has to stand out from the black notch and menu bar: a bright outline with a pulsing glow.
-                ZStack {
-                    Self.barShape(radius).stroke(Color.uiAccent, lineWidth: 3)
-                    Self.barShape(radius).stroke(Color.uiAccent, lineWidth: 7).blur(radius: 5)
-                        .phaseAnimator([0.35, 0.9]) { glow, level in glow.opacity(reduceMotion ? 0.6 : level) } animation: { _ in
-                            .easeInOut(duration: 1.4)
-                        }
-                }
-                .allowsHitTesting(false)
+                // The island has to stand out from the black notch and menu bar: a bright outline (the glow itself
+                // is drawn outside the pill, below).
+                Self.barShape(radius).stroke(Color.uiAccent, lineWidth: 3)
+                    .allowsHitTesting(false)
             } else {
                 RoundedRectangle(cornerRadius: radius, style: .continuous)
                     .strokeBorder(AgentOptions.playfulBar ? Color.uiAccent.opacity(0.5) : Color.commandBarHairline,
                                   lineWidth: AgentOptions.playfulBar ? 1.5 : 0.5)
             }
         }
+        .modifier(IslandGlow(on: Island.enabled, reduceMotion: reduceMotion))
+        .padding(.horizontal, Island.glowMargin)
+        .padding(.bottom, Island.glowMargin)
         .keyframeAnimator(initialValue: BarGulp(), trigger: model.gulpTick) { content, value in
             content
                 .overlay(
@@ -1406,6 +1404,22 @@ private struct CommandBarAgentFace: View {
             }
         } else {
             Circle().fill(Color.uiAccent).frame(width: 7, height: 7)
+        }
+    }
+}
+
+/// A glow that pulses around the island pill, outside its edge (the window leaves a transparent margin for it).
+private struct IslandGlow: ViewModifier {
+    let on: Bool
+    let reduceMotion: Bool
+
+    func body(content: Content) -> some View {
+        if on {
+            content.phaseAnimator([6.0, 15.0]) { view, radius in
+                view.shadow(color: Color.uiAccent.opacity(0.95), radius: reduceMotion ? 11 : radius)
+            } animation: { _ in .easeInOut(duration: 1.3) }
+        } else {
+            content
         }
     }
 }

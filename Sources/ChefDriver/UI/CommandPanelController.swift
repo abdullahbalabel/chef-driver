@@ -800,7 +800,7 @@ final class CommandPanelController: PanelPresenting {
         let visible = layoutVisibleFrame()
         let maxWidth = max(CommandPanelView.restingSize.width, visible.width - 2 * CommandBarAnchor.sideInset)
         if model.maxWidth != maxWidth { model.maxWidth = maxWidth }
-        let width = min(model.surface.width, maxWidth)
+        let width = min(model.surface.width, maxWidth) + 2 * Island.glowMargin
         let maxHeight = (visible.height * CommandPanelView.maxHeightFraction).rounded(.down)
         let height = min(max(contentHeight, CommandPanelView.minimumHeight(for: model.surface)), maxHeight)
         return anchor.frame(size: CGSize(width: width, height: height), in: visible)

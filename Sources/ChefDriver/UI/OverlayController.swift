@@ -226,7 +226,9 @@ final class OverlayController: OverlayPresenting {
                     badge.position = point
                     badge.opacity = 1
                     badge.isHidden = false
-                    OverlayDrawing.fadeIn(badge, duration: 0.12, delay: 0, now: CACurrentMediaTime())
+                    if !emergeFromBar(badge, to: point, in: overlay) {
+                        OverlayDrawing.fadeIn(badge, duration: 0.12, delay: 0, now: CACurrentMediaTime())
+                    }
                     continue
                 }
                 let from = badge.presentation()?.position ?? badge.position
@@ -634,6 +636,54 @@ final class OverlayController: OverlayPresenting {
             }
         }
         updateWindowVisibility()
+    }
+
+    /// The agent pops out of the command bar (which gulps as it lets go), drops a little, then swoops to where it
+    /// works, stretching on the way and settling with a small bounce. Returns false when it should just fade in.
+    private func emergeFromBar(_ badge: CALayer, to point: CGPoint, in overlay: OverlayScreenLayers) -> Bool {
+        guard AgentOptions.flyToBar, !reduceMotion else { return false }
+        let frame = overlay.quartzFrame
+        let bar = BarBeacon.publishedQuartzFrame()
+            ?? CGRect(x: frame.midX - 110, y: frame.minY, width: 220, height: 36)
+        let startScale: CGFloat = 0.3
+        let from = CGPoint(x: bar.midX - 40 * startScale, y: bar.midY - 40 * startScale)
+        let total = Self.barFlightDuration * 0.95
+        let dx = point.x - from.x, dy = point.y - from.y
+        let distance = max(1, hypot(dx, dy))
+        let drop = CGPoint(x: from.x, y: from.y + 30)
+        let bulge = min(110, 40 + distance * 0.12) * (dx >= 0 ? -1 : 1)
+        let swoosh = CGPoint(x: drop.x + (point.x - drop.x) * 0.6 - dy / distance * bulge,
+                             y: drop.y + (point.y - drop.y) * 0.6 + dx / distance * bulge)
+
+        let move = CAKeyframeAnimation(keyPath: "position")
+        move.values = [from, drop, swoosh, point].map { NSValue(point: $0) }
+        move.keyTimes = [0, 0.16, 0.62, 1]
+        move.calculationMode = .cubic
+        let sx = CAKeyframeAnimation(keyPath: "transform.scale.x")
+        sx.values = [startScale, 0.62, 1.2, 0.92, 1]
+        sx.keyTimes = [0, 0.16, 0.55, 0.8, 1]
+        let sy = CAKeyframeAnimation(keyPath: "transform.scale.y")
+        sy.values = [startScale, 0.5, 0.88, 1.1, 1]
+        sy.keyTimes = [0, 0.16, 0.55, 0.8, 1]
+        let tilt = CAKeyframeAnimation(keyPath: "transform.rotation.z")
+        tilt.values = [0, 0.3, -0.26, 0.1, 0]
+        tilt.keyTimes = [0, 0.16, 0.5, 0.78, 1]
+        let fade = CAKeyframeAnimation(keyPath: "opacity")
+        fade.values = [0, 1, 1]
+        fade.keyTimes = [0, 0.1, 1]
+        fade.calculationMode = .linear
+        for animation in [move, sx, sy, tilt, fade] {
+            animation.duration = total
+            animation.fillMode = .backwards
+            if animation !== move, animation !== fade { animation.calculationMode = .cubic }
+        }
+        badge.add(move, forKey: "emerge")
+        badge.add(sx, forKey: "emergeSX")
+        badge.add(sy, forKey: "emergeSY")
+        badge.add(tilt, forKey: "emergeTilt")
+        badge.add(fade, forKey: "emergeFade")
+        BarBeacon.postArrival(accent: AgentIdentity.accent, delay: 0)
+        return true
     }
 
     /// How long the flight into the command bar takes.

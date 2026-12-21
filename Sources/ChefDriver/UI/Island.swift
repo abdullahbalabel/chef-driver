@@ -26,4 +26,6 @@ enum Island {
     static var restingHeight: CGFloat { enabled ? max(notchHeight, 34) : 36 }
     static var restingWidth: CGFloat { enabled ? (notchHeight > 0 ? notchWidth + 2 * sideWidth : 210) : 220 }
     static var topInset: CGFloat { enabled ? 0 : 8 }
+    /// Transparent room around the pill (sides and bottom) where the glow is drawn, so it shines outward.
+    static var glowMargin: CGFloat { enabled ? 24 : 0 }
 }
