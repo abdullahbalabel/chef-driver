@@ -899,11 +899,17 @@ final class OverlayController: OverlayPresenting {
         root.addSublayer(bubble)
 
         let label = CATextLayer()
-        label.string = NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: textColor])
+        // Arabic reads from the right, also when a name in Latin letters is in it.
+        let letters = text.unicodeScalars.filter { $0.properties.isAlphabetic }
+        let isArabic = letters.filter { (0x0600...0x06FF).contains($0.value) }.count * 2 > letters.count
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.baseWritingDirection = isArabic ? .rightToLeft : .leftToRight
+        paragraph.alignment = isArabic ? .right : .left
+        label.string = NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: textColor, .paragraphStyle: paragraph])
         label.name = "label"
         label.isWrapped = true
         label.truncationMode = .end
-        label.alignmentMode = .left
+        label.alignmentMode = isArabic ? .right : .left
         label.contentsScale = scale
         label.isGeometryFlipped = false
         let top: CGFloat = flippedUp ? 0 : tail
