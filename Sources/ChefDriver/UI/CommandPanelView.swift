@@ -439,6 +439,7 @@ private struct CommandBarFieldRow: View {
         } trailing: {
             HStack(spacing: CommandPanelView.controlGap) {
                 if showsModelMenu && !model.isListening {
+                    CommandBarTeamButton()
                     CommandBarModelMenu(model: model)
                 }
                 CommandBarMicButton(isListening: model.isListening, diameter: 28,
@@ -604,6 +605,26 @@ private struct CommandBarIconButtonStyle: ButtonStyle {
             .frame(width: diameter, height: diameter)
             .background(Circle().fill(Color.primary.opacity(configuration.isPressed ? 0.14 : hovered ? 0.08 : 0)))
             .contentShape(Circle())
+    }
+}
+
+/// Work as a team: the task is split between agents that work side by side.
+private struct CommandBarTeamButton: View {
+    @AppStorage(AgentOptions.Key.teamMode, store: AgentOptions.store) private var isOn = false
+
+    var body: some View {
+        CommandBarHoverReader { hovered in
+            Button { isOn.toggle() } label: {
+                Image(systemName: isOn ? "person.3.fill" : "person.3")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(isOn ? AnyShapeStyle(Color.uiAccent) : AnyShapeStyle(hovered ? HierarchicalShapeStyle.primary : .secondary))
+                    .symbolEffect(.bounce, value: isOn)
+            }
+            .buttonStyle(CommandBarIconButtonStyle(diameter: 28, hovered: hovered || isOn))
+        }
+        .help(isOn ? "A team works on your next task" : "Let several agents work on it together")
+        .accessibilityLabel("Work as a team")
+        .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 }
 

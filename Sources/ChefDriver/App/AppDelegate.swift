@@ -352,6 +352,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func stopTask() {
         ChefFeelings.stopped()
         panel.noteStopRequested()
+        if let team {
+            team.stop()
+            self.team = nil
+            statusItem?.setBusy(false)
+            overlay.hideAgentCursor()
+            panel.agentPhaseChanged(.idle)
+        }
         agent.stop()
     }
 
@@ -534,6 +541,58 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Sends an instruction to the agent. If Claude Code is still being located (just after launch)
     /// and is needed to start, waits for that first so the task doesn't fail with "not found".
     private func submitToAgent(_ text: String, source: InputSource) {
+        if let team { // a new wish while a team works: that one starts over with it
+            team.stop()
+            self.team = nil
+        }
+        if !agent.phase.isBusy, AgentOptions.teamMode || TeamPlan.isWanted(text),
+           InstantCommands.actions(for: text, frontmostBundleID: nil) == nil {
+            startTeam(text, source: source)
+            return
+        }
+        submitToOne(text, source: source)
+    }
+
+    private var team: TeamRun?
+
+    /// Splits the task between several agents; when one is enough, it goes the usual way.
+    private func startTeam(_ text: String, source: InputSource) {
+        let run = TeamRun(task: text, modelID: settings.model, settings: settings, overlay: overlay)
+        team = run
+        uiFanout.agentTaskStarted(text)
+        panel.agentPhaseChanged(.thinking)
+        panel.agentActivity("Putting a team together")
+        statusItem?.setBusy(true)
+        run.onEvent = { [weak self] event in
+            guard let self, self.team === run else { return }
+            self.panel.agentPhaseChanged(.acting)
+            self.panel.agentActivity(event)
+        }
+        run.confirm = { [weak self] question in
+            guard let self, self.team === run else { return false }
+            self.panel.agentPhaseChanged(.confirming)
+            defer { self.panel.agentPhaseChanged(.acting) }
+            return await self.uiFanout.agentConfirm(question)
+        }
+        Task { [weak self] in
+            let outcome = await run.run()
+            guard let self, self.team === run else { return }
+            self.team = nil
+            self.statusItem?.setBusy(false)
+            switch outcome {
+            case .solo: self.submitToOne(text, source: source)
+            case let .finished(result):
+                self.uiFanout.agentSaid(result)
+                self.panel.agentPhaseChanged(.idle)
+            case let .failed(problem):
+                self.uiFanout.agentError(problem)
+                self.panel.agentPhaseChanged(.error(problem))
+            case .stopped: self.panel.agentPhaseChanged(.idle)
+            }
+        }
+    }
+
+    private func submitToOne(_ text: String, source: InputSource) {
         guard settings.apiPreset == nil, let lookup = claudeLookup, !session.isRunning,
               knownClaudePath(override: settings.claudePath) == nil
         else {
@@ -560,7 +619,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         uiFanout.onError = { [weak self] text in self?.connectorError = text }
         connector = ConnectorServer(handlers: ConnectorHandlers(
             submit: { [weak self] task in
-                guard let self, !self.agent.phase.isBusy else { return nil }
+                guard let self, !self.agent.phase.isBusy, self.team == nil else { return nil }
                 self.connectorTaskID += 1
                 self.connectorTask = task
                 self.connectorReply = nil
@@ -571,9 +630,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             stop: { [weak self] in self?.stopTask() },
             status: { [weak self] in
                 guard let self else { return [:] }
-                var state = "idle", error = self.connectorError
+                var state = self.team == nil ? "idle" : "acting", error = self.connectorError
                 switch self.agent.phase {
-                case .idle: state = "idle"
+                case .idle: break
                 case .starting: state = "starting"
                 case .thinking: state = "thinking"
                 case .acting: state = "acting"
@@ -581,7 +640,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 case .paused: state = "paused"
                 case let .error(message): state = "error"; error = error ?? message
                 }
-                var result: [String: Any] = ["state": state, "busy": self.agent.phase.isBusy, "task_id": self.connectorTaskID]
+                var result: [String: Any] = ["state": state, "busy": self.agent.phase.isBusy || self.team != nil, "task_id": self.connectorTaskID]
                 if let task = self.connectorTask { result["task"] = task }
                 if let reply = self.connectorReply { result["reply"] = reply }
                 if let error { result["error"] = error }
@@ -702,7 +761,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.agent.userResumed()
         }
         activity.onDoubleEscape = { [weak self] in
-            guard let self, self.agent.phase.isBusy else { return }
+            guard let self, self.agent.phase.isBusy || self.team != nil else { return }
             self.stopTask()
         }
         activity.start()

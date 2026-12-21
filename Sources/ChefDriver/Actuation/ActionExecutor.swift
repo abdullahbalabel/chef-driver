@@ -436,12 +436,14 @@ final class ActionExecutor: ActionExecuting {
                 delegate?.executorDidSay(text)
                 break
             }
+            try await team.untilAgreed()
             if let problem = team.tell(name, text) { throw ExecutorError.failed(problem) }
 
         case .hear(let name):
             announce(action, action.shortDescription)
             guard let team = TeamLink.shared else { throw ExecutorError.failed("there are no teammates here") }
             Stage.giveBackSoon()
+            try await team.untilAgreed()
             if let note = try await team.hear(name) { addFeedback(note) }
 
         case .confirm(let message):

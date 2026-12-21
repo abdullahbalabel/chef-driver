@@ -20,6 +20,7 @@ enum AgentOptions {
         static let playfulBar = "barPlayful"
         static let windowGlow = "agentsWindowGlow"
         static let followScreen = "barFollowScreen"
+        static let teamMode = "teamMode"
         static let connectorEnabled = "connectorEnabled"
         static let connectorPort = "connectorPort"
     }
@@ -50,6 +51,9 @@ enum AgentOptions {
 
     /// The bar moves to the screen the pointer is on.
     static var followScreen: Bool { flag(Key.followScreen) }
+
+    /// New tasks go to several agents at once, when they can be split.
+    static var teamMode: Bool { flag(Key.teamMode, default: false) }
 
     static var connectorEnabled: Bool { flag(Key.connectorEnabled, default: false) }
 

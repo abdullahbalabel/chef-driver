@@ -67,6 +67,12 @@ final class TeamLink {
         return script.plan.members.map(\.name).first { $0 != name && $0.lowercased() == key }
     }
 
+    /// Nobody talks over the agreement on screen.
+    func untilAgreed() async throws {
+        let wait = script.endsAt + 0.5 - Date().timeIntervalSince1970
+        if wait > 0 { try await Task.sleep(for: .seconds(wait)) }
+    }
+
     /// nil when sent, else what is wrong.
     func tell(_ raw: String, _ text: String) -> String? {
         guard let to = teammate(raw) else {
