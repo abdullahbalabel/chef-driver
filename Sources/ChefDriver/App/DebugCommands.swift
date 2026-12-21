@@ -154,6 +154,7 @@ enum TaskRunner {
         var agentSettings = settings.agentSettings
         agentSettings.model = modelID
         agentSettings.instantCommands = false // this mode tests the model
+        agentSettings.headStart = TargetApp.query == nil
         let frozen = agentSettings
 
         let session: ClaudeSessioning

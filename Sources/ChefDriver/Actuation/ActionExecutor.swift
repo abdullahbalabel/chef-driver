@@ -368,7 +368,15 @@ final class ActionExecutor: ActionExecuting {
             try await ensureKeyboardTarget()
             try Task.checkCancellation()
             let last = combos.last
-            let focusBefore = last.map(Self.movesFocus) == true ? await ActuationAX.focusedField() : nil
+            var focusBefore: ActuationAX.FocusedField?
+            if last.map(Self.movesFocus) == true {
+                focusBefore = await ActuationAX.focusedField()
+            } else if last?.key == "return", last?.modifiers.isEmpty == true,
+                      NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.apple.finder" {
+                // Return on a selected file opens its name for typing (it ends the typing when already there).
+                let field = await ActuationAX.focusedField()
+                if !Self.isTextInput(field.role) { focusBefore = field }
+            }
             let clipboardBefore = NSPasteboard.general.changeCount
             try await pressCheckingLiveTargets(combos, generation: gen)
             await settle(Self.keySettle)

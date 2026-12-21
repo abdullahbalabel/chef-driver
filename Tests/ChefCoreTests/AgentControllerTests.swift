@@ -95,6 +95,22 @@ final class AgentControllerTests: XCTestCase {
         XCTAssertEqual(ui.tasks, ["open Safari"])
     }
 
+    func testHeadStartOpensTheFirstAppBeforeTheFirstLook() async {
+        settings.headStart = true
+        controller.submit("open Notes and write a list", source: .voice)
+        await waitUntil("model asked") { session.sent.count == 1 }
+        XCTAssertEqual(executor.performed, [.open("Notes")])
+    }
+
+    func testFailedHeadStartLeavesTheTaskAlone() async {
+        settings.headStart = true
+        executor.failNext = "not installed"
+        controller.submit("open Notes and write a list", source: .voice)
+        await waitUntil("model asked") { session.sent.count == 1 }
+        XCTAssertFalse(session.sentTexts[0].contains("not installed"))
+        XCTAssertEqual(controller.phase, .thinking)
+    }
+
     func testFailedInstantCommandFallsBackToTheModel() async {
         settings.instantCommands = true
         executor.failNext = "no app named Safarri"

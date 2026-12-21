@@ -83,6 +83,17 @@ final class InstantCommandsTests: XCTestCase {
         XCTAssertEqual(InstantCommands.actions(for: "scroll down more"), [.scroll(nil, dx: 0, dy: 5)])
     }
 
+    func testHeadStartOnlyForAKnownAppAtTheStart() {
+        XCTAssertEqual(InstantCommands.headStart(for: "Open Calculator, clear it"), "Calculator")
+        XCTAssertEqual(InstantCommands.headStart(for: "In Microsoft Word, write a letter"), "Microsoft Word")
+        XCTAssertEqual(InstantCommands.headStart(for: "please open Notes and write"), "Notes")
+        XCTAssertEqual(InstantCommands.headStart(for: "افتح TextEdit واعمل مستند"), "TextEdit")
+        for other in ["In the morning, call Sam", "Open maps.google.com", "Open Notes folder", "Where is Safari?",
+                      "open Banking and pay", "in Wordle, guess"] {
+            XCTAssertNil(InstantCommands.headStart(for: other), other)
+        }
+    }
+
     func testAppNotesInTheScreenBlock() {
         let safari = ScreenObservation(appName: "Safari", bundleID: "com.apple.Safari", canvas: .unknown, elements: [])
         XCTAssertTrue(ObservationFormatter.format(safari).contains("app notes: ⌘L focuses the address bar"))

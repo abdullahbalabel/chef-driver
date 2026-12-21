@@ -255,7 +255,8 @@ final class AppSettings: ObservableObject {
     var agentSettings: AgentSettings {
         AgentSettings(model: model, effort: effort, maxStepsPerTask: maxStepsPerTask,
                       screenshotPolicy: screenshotPolicy, customInstructions: customInstructions,
-                      claudePath: claudePath, instantCommands: instantCommands)
+                      claudePath: claudePath, instantCommands: instantCommands,
+                      headStart: instantCommands && TargetApp.query == nil)
     }
 
     // MARK: Providers

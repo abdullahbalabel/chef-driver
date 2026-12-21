@@ -55,11 +55,15 @@ public struct AgentSettings: Sendable, Equatable {
     public var sparseElementThreshold: Int
     /// Run simple requests ("open Safari", "new tab") without a model turn (see `InstantCommands`).
     public var instantCommands: Bool
+    /// Open the app a task starts with ("open Calculator and…") before the first look, so the model's first
+    /// turn already sees it (see `InstantCommands.headStart`).
+    public var headStart: Bool
 
     public init(model: String = "haiku", effort: String = "low", maxStepsPerTask: Int = 40,
                 screenshotPolicy: ScreenshotPolicy = .auto, customInstructions: String = "",
                 claudePath: String = "", settleDelayMs: Int = 120, sparseElementThreshold: Int = 12,
-                instantCommands: Bool = true) {
+                instantCommands: Bool = true, headStart: Bool = false) {
+        self.headStart = headStart
         self.instantCommands = instantCommands
         self.model = model
         self.effort = effort

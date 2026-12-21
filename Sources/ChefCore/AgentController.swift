@@ -422,7 +422,22 @@ public final class AgentController: ActionExecutorDelegate {
             ignoredTurns = outstandingTurns
             session.interrupt()
         }
-        lookTask = Task { [weak self] in await self?.observeAndSend(.task, wantScreenshot: false, generation: gen) }
+        lookTask = Task { [weak self] in
+            await self?.openFirstApp(for: instruction, generation: gen)
+            await self?.observeAndSend(.task, wantScreenshot: false, generation: gen)
+        }
+    }
+
+    /// Opens the app the task starts with, so the first screen the model gets already shows it: one turn less.
+    /// When it doesn't open, nothing is lost: the model starts from the screen as it is.
+    private func openFirstApp(for instruction: String, generation gen: Int) async {
+        guard settings().headStart, let app = InstantCommands.headStart(for: instruction) else { return }
+        _ = executor.takeFeedback() // ends any dropping left from the last task, so this runs
+        executor.enqueue(.open(app))
+        await executor.drain()
+        guard gen == generation else { return }
+        _ = executor.takeFeedback()
+        batchFailure = nil
     }
 
     /// Launches the CLI for a new task, or restarts it for a fresh conversation when the current one
@@ -624,6 +639,7 @@ public final class AgentController: ActionExecutorDelegate {
     /// matches the one its batch acted on (see `SettleTracker`), so a slow app isn't reported as unchanged.
     private func observeAndSend(_ outgoing: Outgoing, wantScreenshot: Bool, generation gen: Int,
                                 settle: (plan: SettleTracker.Plan, batchEnded: ContinuousClock.Instant)? = nil) async {
+        guard gen == generation else { return }
         let current = settings()
         let clock = ContinuousClock()
         let started = clock.now

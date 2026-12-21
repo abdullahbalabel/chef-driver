@@ -352,11 +352,13 @@ final class InputController {
             return
         }
         var previousWasKey = false
-        for (index, segment) in Self.segments(for: text).enumerated() {
+        let isSum = Self.isSum(text)
+        let segments = isSum ? text.map { TypingSegment.unicode(Array(String($0).utf16)) } : Self.segments(for: text)
+        for (index, segment) in segments.enumerated() {
             let isKey: Bool
             if case .key = segment { isKey = true } else { isKey = false }
             if index > 0 {
-                guard await pause(isKey || previousWasKey ? Self.keyPressGap : Self.typingChunkGap) else { return }
+                guard await pause(isKey || previousWasKey || isSum ? Self.keyPressGap : Self.typingChunkGap) else { return }
             }
             switch segment {
             case .unicode(let units):
@@ -504,6 +506,11 @@ final class InputController {
 
     private static func isFunctionKey(_ key: String) -> Bool {
         key.count >= 2 && key.count <= 3 && key.hasPrefix("f") && Int(key.dropFirst()) != nil
+    }
+
+    /// "48*125=": Calculator and games read one character per key press, so a chunk would lose the rest.
+    private static func isSum(_ text: String) -> Bool {
+        text.count <= 40 && text.allSatisfy { "0123456789+-*/=().,%^ ".contains($0) }
     }
 
     /// Splits text into Unicode chunks (never splitting a grapheme cluster) and Return/Tab presses.

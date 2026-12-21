@@ -170,6 +170,39 @@ public enum InstantCommands {
         return parts.allSatisfy { !$0.isEmpty }
     }
 
+    // MARK: Head start
+
+    /// Everyday apps a task can start with. Only these exact names: a guess would open the wrong app.
+    private static let headStartApps: Set<String> = [
+        "safari", "google chrome", "chrome", "microsoft edge", "edge", "firefox", "arc", "finder", "textedit", "notes", "calculator",
+        "calendar", "reminders", "maps", "music", "spotify", "photos", "preview", "pages", "numbers", "keynote",
+        "word", "microsoft word", "excel", "microsoft excel", "powerpoint", "microsoft powerpoint", "outlook", "microsoft outlook",
+        "teams", "microsoft teams", "slack", "mail", "messages", "whatsapp", "telegram", "system settings",
+        "activity monitor", "app store", "books", "freeform", "stickies", "xcode", "visual studio code", "figma", "notion",
+    ]
+
+    /// The app to open while the model gets ready: "open Calculator and work out…", "in Finder, rename…",
+    /// "افتح TextEdit واكتب…". nil when the request doesn't start with a known app.
+    public static func headStart(for instruction: String) -> String? {
+        let text = instruction.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        var rest = Substring(text)
+        for polite in ["please ", "can you ", "could you ", "ممكن ", "لو سمحت "] where rest.lowercased().hasPrefix(polite) {
+            rest = rest.dropFirst(polite.count)
+        }
+        let verbs = ["open up ", "open ", "launch ", "start ", "switch to ", "in ", "using ", "افتح ", "شغل ", "شغّل ", "في "]
+        guard let verb = verbs.first(where: { rest.lowercased().hasPrefix($0) }) else { return nil }
+        rest = rest.dropFirst(verb.count)
+        // The longest name wins: "Microsoft Word" before a shorter one.
+        let lower = rest.lowercased()
+        let name = headStartApps.filter { name in
+            guard lower.hasPrefix(name) else { return false }
+            let after = lower.dropFirst(name.count)
+            // "maps" the app, not "maps.google.com"; "Notes" but not "Notes folder".
+            return after.isEmpty || [",", ":", "،", ". ", " and ", " then ", " to ", " و"].contains { after.hasPrefix($0) }
+        }.max { $0.count < $1.count }
+        return name.map { String(rest.prefix($0.count)) }
+    }
+
     // MARK: Normalizing
 
     static func normalized(_ instruction: String) -> String {
@@ -219,7 +252,7 @@ public enum AppNotes {
         "com.google.Chrome": "⌘L focuses the address bar; ⌘T opens a tab; ⌘F jumps to a text far down a long page",
         "company.thebrowser.Browser": "⌘L opens the command bar for URLs and search; ⌘T opens a new tab",
         "org.mozilla.firefox": "⌘L focuses the address bar; ⌘T opens a tab",
-        "com.apple.finder": "⇧⌘G opens Go to Folder (type a path); ⌘⌫ moves the selection to the Trash (destructive); Return renames the selected file: only the name without its extension is selected, so type just that",
+        "com.apple.finder": "⇧⌘G opens Go to Folder (type a path); ⇧⌘N makes a folder whose name is ready to type (no Return first); ⌘⌫ moves the selection to the Trash (destructive); Return renames the selected file: only the name without its extension is selected, so type just that",
         "com.apple.mail": "⌘N starts a message; ⇧⌘D sends it (needs confirmation); the To field takes Return between addresses",
         "com.apple.MobileSMS": "Return sends a message; ⌘N starts a new conversation",
         "com.tinyspeck.slackmacgap": "⌘K jumps to a channel or person; Return sends a message; ⇧Return adds a line break",
