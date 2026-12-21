@@ -90,6 +90,8 @@ struct SettingsAgentsTab: View {
     @AppStorage(AgentOptions.Key.flyToBar, store: AgentOptions.store) private var flyToBar = true
     @AppStorage(AgentOptions.Key.playfulBar, store: AgentOptions.store) private var playfulBar = true
     @AppStorage(AgentOptions.Key.islandBar, store: AgentOptions.store) private var islandBar = true
+    @AppStorage(AgentOptions.Key.windowGlow, store: AgentOptions.store) private var windowGlow = true
+    @AppStorage(AgentOptions.Key.followScreen, store: AgentOptions.store) private var followScreen = true
 
     var body: some View {
         Section {
@@ -123,6 +125,14 @@ struct SettingsAgentsTab: View {
                 title: "Island bar",
                 detail: "The bar sits in the very top edge of the screen like the Dynamic Island: it wraps around the camera notch, stays small while idle and drops down when you talk to it. Turn off to float the bar below the menu bar. Takes effect after you reopen the app.",
                 isOn: $islandBar)
+            SettingsToggleRow(
+                title: "Follow my screen",
+                detail: "With two or more displays the bar jumps to the one your pointer is on, with a little bounce, so it is always where you are looking.",
+                isOn: $followScreen)
+            SettingsToggleRow(
+                title: "Glow around the window an agent controls",
+                detail: "A thin, bright frame in the agent's colour appears around the window it is working in, and moves with the window.",
+                isOn: $windowGlow)
         }
     }
 }

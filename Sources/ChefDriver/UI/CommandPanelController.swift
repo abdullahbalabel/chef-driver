@@ -25,6 +25,9 @@ final class CommandPanelController: PanelPresenting {
     private var shrinkTask: Task<Void, Never>?
     /// The screen the bar is laid out on while visible (picked by show() and by a drag).
     private var layoutScreen: NSScreen?
+    private var followTimer: Timer?
+    private var pendingScreen: NSScreen?
+    private var moveGeneration = 0
     private var anchor: CommandBarAnchor
     /// The panel is fading out; it is ordered out when the fade ends unless shown again.
     private var isHiding = false
@@ -136,6 +139,7 @@ final class CommandPanelController: PanelPresenting {
                 let delay = info["delay"] as? Double ?? 0
                 DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
                     MainActor.assumeIsolated {
+                        self?.model.noteAgentColor(color)
                         guard let self, AgentOptions.playfulBar, self.panel.isVisible, !self.reduceMotion else { return }
                         self.model.gulpColor = color
                         self.model.gulpTick += 1
@@ -143,6 +147,11 @@ final class CommandPanelController: PanelPresenting {
                 }
             }
             .store(in: &subscriptions)
+
+        // The bar follows the screen the pointer is on.
+        followTimer = Timer.scheduledTimer(withTimeInterval: 0.3, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.followActiveScreen() }
+        }
 
         // Agents in other processes find the bar through its published frame (top row only).
         beaconTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
@@ -829,6 +838,55 @@ final class CommandPanelController: PanelPresenting {
         guard isDragging else { return }
         isDragging = false
         scheduleLayout()
+    }
+
+    /// With several displays the bar goes to the one the pointer is on (after the pointer has stayed there for a
+    /// moment, so crossing a screen does not make it flicker).
+    private func followActiveScreen() {
+        guard panel.isVisible, !isHiding, !isDragging, !isSnapshotMode, AgentOptions.followScreen,
+              NSScreen.screens.count > 1, let target = Self.screenWithMouse(), let current = layoutScreen,
+              target != current else { pendingScreen = nil; return }
+        if panel.isKeyWindow && !model.input.isEmpty { return }
+        if pendingScreen == target {
+            pendingScreen = nil
+            moveToScreen(target)
+        } else {
+            pendingScreen = target
+        }
+    }
+
+    /// The bar shrinks up into the top edge of its screen and pops out of the top edge of the new one with a bounce.
+    private func moveToScreen(_ screen: NSScreen) {
+        moveGeneration += 1
+        let generation = moveGeneration
+        shrinkTask?.cancel()
+        shrinkTask = nil
+        guard !reduceMotion else {
+            layoutScreen = screen
+            applyFrame(targetFrame())
+            return
+        }
+        withAnimation(.easeIn(duration: 0.16)) { model.presentScale = 0.55 }
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.16
+            panel.animator().alphaValue = 0
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, generation == self.moveGeneration, self.panel.isVisible, !self.isHiding else { return }
+                self.layoutScreen = screen
+                self.applyFrame(self.targetFrame())
+                self.model.presentScale = 0.55
+                self.panel.alphaValue = 0
+                NSAnimationContext.runAnimationGroup { context in
+                    context.duration = 0.12
+                    self.panel.animator().alphaValue = 1
+                }
+                withAnimation(.spring(response: 0.42, dampingFraction: 0.52)) { self.model.presentScale = 1 }
+                self.model.gulpColor = self.model.glowColors.first ?? Color.uiAccent
+                self.model.gulpTick += 1
+            }
+        }
     }
 
     /// The screen configuration changed: re-anchor on the bar's screen, or on the pointer's if it is gone.

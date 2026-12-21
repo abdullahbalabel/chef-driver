@@ -280,6 +280,14 @@ final class CommandPanelModel: ObservableObject {
     /// An agent has just flown into the bar: the bar gulps (squash and stretch) and flashes in the agent's colour.
     @Published var gulpTick = 0
     @Published var gulpColor: Color = .clear
+    /// Colours of the agents that recently flew into or out of the bar (newest first); the island glow wears them.
+    @Published var glowColors: [Color] = []
+
+    func noteAgentColor(_ color: Color) {
+        glowColors.removeAll { $0 == color }
+        glowColors.insert(color, at: 0)
+        if glowColors.count > 4 { glowColors.removeLast() }
+    }
     /// The bar is on screen: looping animations (the acting arc, breathing ember, dots) only run then.
     @Published var isOnScreen = false
     /// The bar is never wider than the screen allows (visible width minus margins).

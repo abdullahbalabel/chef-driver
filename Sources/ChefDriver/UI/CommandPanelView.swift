@@ -71,7 +71,7 @@ struct CommandPanelView: View {
             if Island.enabled {
                 // The island has to stand out from the black notch and menu bar: a bright outline (the glow itself
                 // is drawn outside the pill, below).
-                Self.barShape(radius).stroke(Color.uiAccent, lineWidth: 3)
+                Self.barShape(radius).stroke(Self.glowGradient(model.glowColors), lineWidth: 3)
                     .allowsHitTesting(false)
             } else {
                 RoundedRectangle(cornerRadius: radius, style: .continuous)
@@ -79,7 +79,7 @@ struct CommandPanelView: View {
                                   lineWidth: AgentOptions.playfulBar ? 1.5 : 0.5)
             }
         }
-        .modifier(IslandGlow(on: Island.enabled, reduceMotion: reduceMotion))
+        .modifier(IslandGlow(on: Island.enabled, reduceMotion: reduceMotion, colors: model.glowColors, shape: Self.barShape(radius)))
         .padding(.horizontal, Island.glowMargin)
         .padding(.bottom, Island.glowMargin)
         .keyframeAnimator(initialValue: BarGulp(), trigger: model.gulpTick) { content, value in
@@ -121,6 +121,12 @@ struct CommandPanelView: View {
         .environment(\.commandBarDebugBackdrop, model.debugBackdrop)
         .environment(\.commandBarAnimates, model.isOnScreen)
         .environment(\.colorScheme, Island.enabled ? .dark : colorScheme)
+    }
+
+    /// The island's outline and glow: the colours of the agents that came through the bar (the bar's own accent when none did).
+    static func glowGradient(_ colors: [Color]) -> LinearGradient {
+        let palette = colors.isEmpty ? [Color.uiAccent] : colors
+        return LinearGradient(colors: palette.count == 1 ? [palette[0], palette[0]] : palette, startPoint: .leading, endPoint: .trailing)
     }
 
     static func barShape(_ r: CGFloat) -> AnyShape {
@@ -1412,12 +1418,18 @@ private struct CommandBarAgentFace: View {
 private struct IslandGlow: ViewModifier {
     let on: Bool
     let reduceMotion: Bool
+    let colors: [Color]
+    let shape: AnyShape
 
     func body(content: Content) -> some View {
         if on {
-            content.phaseAnimator([6.0, 15.0]) { view, radius in
-                view.shadow(color: Color.uiAccent.opacity(0.95), radius: reduceMotion ? 11 : radius)
-            } animation: { _ in .easeInOut(duration: 1.3) }
+            content.background {
+                shape.stroke(CommandPanelView.glowGradient(colors), lineWidth: 9)
+                    .blur(radius: 8)
+                    .phaseAnimator([0.5, 1.0]) { glow, level in glow.opacity(reduceMotion ? 0.8 : level) } animation: { _ in
+                        .easeInOut(duration: 1.3)
+                    }
+            }
         } else {
             content
         }

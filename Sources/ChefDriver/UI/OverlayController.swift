@@ -838,9 +838,55 @@ final class OverlayController: OverlayPresenting {
         withoutImplicitAnimations { overlays.forEach { $0.setGlowSlice(index: index, count: count) } }
     }
 
+    // MARK: - Glow around the controlled window
+
+    private var windowGlowTimer: Timer?
+
+    /// The frame (Quartz global points) of the frontmost normal window of `pid`.
+    private static func frontWindowFrame(pid: pid_t) -> CGRect? {
+        let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+        for info in list {
+            guard (info[kCGWindowOwnerPID as String] as? Int32) == pid,
+                  (info[kCGWindowLayer as String] as? Int) == 0,
+                  (info[kCGWindowAlpha as String] as? Double ?? 1) > 0.05,
+                  let dict = info[kCGWindowBounds as String] as? NSDictionary,
+                  let frame = CGRect(dictionaryRepresentation: dict as CFDictionary),
+                  frame.width > 120, frame.height > 80 else { continue }
+            return frame
+        }
+        return nil
+    }
+
+    private func refreshWindowGlow() {
+        var frame: CGRect?
+        if working, AgentOptions.windowGlow {
+            let me = getpid()
+            let app = TargetApp.resolve()
+                ?? NSWorkspace.shared.frontmostApplication.flatMap { $0.processIdentifier == me ? nil : $0 }
+            if let app { frame = Self.frontWindowFrame(pid: app.processIdentifier) }
+        }
+        let color = AgentIdentity.accent
+        let animated = !reduceMotion
+        for overlay in overlays { overlay.setWindowGlow(frame: frame, color: color, animated: animated) }
+    }
+
+    private func setWindowGlowActive(_ active: Bool) {
+        windowGlowTimer?.invalidate()
+        windowGlowTimer = nil
+        if active {
+            refreshWindowGlow()
+            windowGlowTimer = Timer.scheduledTimer(withTimeInterval: 0.3, repeats: true) { [weak self] _ in
+                MainActor.assumeIsolated { self?.refreshWindowGlow() }
+            }
+        } else {
+            refreshWindowGlow()
+        }
+    }
+
     func setWorking(_ isWorking: Bool) {
         guard isWorking != working else { return }
         working = isWorking
+        defer { setWindowGlowActive(isWorking) }
         if isWorking { updateWindowVisibility() }
         registerSelf(working: isWorking)
         if isWorking {
@@ -1037,6 +1083,69 @@ private final class OverlayScreenLayers {
             cursor.isHidden = true
             Self.buildCursorBadge(in: cursor, scale: scale)
             annotationContainer.addSublayer(cursor)
+        }
+    }
+
+    private let windowGlow = CAShapeLayer()
+    private var windowGlowVisible = false
+
+    /// A narrow, dense frame in the agent's colour around the window it controls (nil hides it).
+    func setWindowGlow(frame: CGRect?, color: NSColor, animated: Bool) {
+        withoutImplicitAnimations {
+            if windowGlow.superlayer == nil {
+                windowGlow.fillColor = nil
+                windowGlow.lineJoin = .round
+                windowGlow.opacity = 0
+                annotationContainer.insertSublayer(windowGlow, below: cursor)
+            }
+        }
+        guard let frame, quartzFrame.intersects(frame) else {
+            guard windowGlowVisible else { return }
+            windowGlowVisible = false
+            let fade = CABasicAnimation(keyPath: "opacity")
+            fade.fromValue = windowGlow.presentation()?.opacity ?? 1
+            fade.toValue = 0
+            fade.duration = animated ? 0.25 : 0
+            windowGlow.opacity = 0
+            windowGlow.add(fade, forKey: "fadeOut")
+            return
+        }
+        let rect = frame.insetBy(dx: -1.5, dy: -1.5)
+        let path = CGPath(roundedRect: rect, cornerWidth: 11, cornerHeight: 11, transform: nil)
+        withoutImplicitAnimations {
+            windowGlow.strokeColor = color.withAlphaComponent(0.96).cgColor
+            windowGlow.lineWidth = 3
+            windowGlow.shadowColor = color.cgColor
+            windowGlow.shadowOpacity = 1
+            windowGlow.shadowRadius = 5
+            windowGlow.shadowOffset = .zero
+        }
+        if windowGlowVisible, animated, let old = windowGlow.path, old != path {
+            let move = CABasicAnimation(keyPath: "path")
+            move.fromValue = windowGlow.presentation()?.path ?? old
+            move.toValue = path
+            move.duration = 0.18
+            move.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            windowGlow.add(move, forKey: "move")
+        }
+        withoutImplicitAnimations { windowGlow.path = path }
+        if !windowGlowVisible {
+            windowGlowVisible = true
+            let fade = CABasicAnimation(keyPath: "opacity")
+            fade.fromValue = 0
+            fade.toValue = 1
+            fade.duration = animated ? 0.22 : 0
+            windowGlow.opacity = 1
+            windowGlow.add(fade, forKey: "fadeIn")
+            if animated {
+                // A quick pulse as the frame lands on the window.
+                let pulse = CAKeyframeAnimation(keyPath: "lineWidth")
+                pulse.values = [9, 3]
+                pulse.keyTimes = [0, 1]
+                pulse.duration = 0.35
+                pulse.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                windowGlow.add(pulse, forKey: "pulse")
+            }
         }
     }
 
