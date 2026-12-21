@@ -890,8 +890,13 @@ final class CommandPanelController: PanelPresenting {
             // Where the icon was dropped on this screen; by default the middle, or just right of the camera notch.
             var iconCenter = visible.midX + (Island.hasNotch ? Island.notchWidth / 2 + 12 + 28 : 0)
             if let screen = layoutScreen ?? Self.screenWithMouse(),
-               let fraction = (UserDefaults.standard.dictionary(forKey: "iconPlaces") as? [String: Double])?[Self.screenKey(screen)] {
-                iconCenter = visible.minX + CGFloat(fraction) * visible.width
+               let place = (UserDefaults.standard.dictionary(forKey: "iconPlaceXY") as? [String: [Double]])?[Self.screenKey(screen)],
+               place.count == 2 {
+                iconCenter = visible.minX + CGFloat(place[0]) * visible.width
+                // The icon can sit anywhere on the screen, not only in the menu bar; the bubble opens below it.
+                let iconY = visible.maxY - CGFloat(place[1]) * visible.height
+                let top = min(iconY + Island.restingHeight / 2, visible.maxY)
+                frame.origin.y = max(top - size.height, visible.minY + 4)
             }
             let x = (iconCenter - size.width / 2).rounded()
             frame.origin.x = min(max(x, visible.minX + 4), visible.maxX - size.width - 4)
@@ -1003,10 +1008,13 @@ final class CommandPanelController: PanelPresenting {
         // The icon can be dropped anywhere along the top edge of this screen; it stays there.
         anchor = Island.enabled ? .center : CommandBarAnchor.nearest(midX: center.x, in: screen.visibleFrame)
         model.anchor = anchor
-        if Island.enabled, screen.frame.width > 0 {
-            var all = UserDefaults.standard.dictionary(forKey: "iconPlaces") as? [String: Double] ?? [:]
-            all[Self.screenKey(screen)] = Double((center.x - screen.frame.minX) / screen.frame.width)
-            UserDefaults.standard.set(all, forKey: "iconPlaces")
+        if Island.enabled, screen.frame.width > 0, screen.frame.height > 0 {
+            // Remember where the icon (not the whole window) was dropped, as fractions of this screen.
+            let iconY = panel.frame.maxY - Island.restingHeight / 2
+            var all = UserDefaults.standard.dictionary(forKey: "iconPlaceXY") as? [String: [Double]] ?? [:]
+            all[Self.screenKey(screen)] = [Double((center.x - screen.frame.minX) / screen.frame.width),
+                                           Double((screen.frame.maxY - iconY) / screen.frame.height)]
+            UserDefaults.standard.set(all, forKey: "iconPlaceXY")
         }
         shrinkTask?.cancel()
         shrinkTask = nil
@@ -1193,6 +1201,9 @@ private final class CommandPanelWindow: NSPanel {
 
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
+
+    /// The icon may be dragged anywhere, also into the menu bar area (AppKit would otherwise push it below).
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
 
     /// The field editor draws Chef Driver's caret and selection (not the system accent).
     private lazy var accentFieldEditor: NSTextView = {

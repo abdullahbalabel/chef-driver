@@ -1296,12 +1296,21 @@ final class CommandPanelDragView: NSView {
 
     override func mouseDown(with event: NSEvent) {
         guard let window else { return }
-        let origin = window.frame.origin
+        // Our own drag loop (not performDrag): the system keeps windows out of the menu bar area and refuses some
+        // moves there, and the icon has to be free to go anywhere. Synchronous: returns once the button is released.
+        let startMouse = NSEvent.mouseLocation
+        let startOrigin = window.frame.origin
+        var moved = false
         onDragStarted?()
-        // Synchronous: returns once the button is released.
-        window.performDrag(with: event)
-        let moved = hypot(window.frame.origin.x - origin.x, window.frame.origin.y - origin.y)
-        if moved > Self.clickThreshold { onDragEnded?() } else { onClick?() }
+        while let next = window.nextEvent(matching: [.leftMouseDragged, .leftMouseUp], until: .distantFuture,
+                                          inMode: .eventTracking, dequeue: true) {
+            if next.type == .leftMouseUp { break }
+            let now = NSEvent.mouseLocation
+            let dx = now.x - startMouse.x, dy = now.y - startMouse.y
+            if !moved, hypot(dx, dy) > Self.clickThreshold { moved = true }
+            if moved { window.setFrameOrigin(NSPoint(x: startOrigin.x + dx, y: startOrigin.y + dy)) }
+        }
+        if moved { onDragEnded?() } else { onClick?() }
     }
 }
 
@@ -1492,7 +1501,7 @@ private struct ChefIcon: View {
                     SpringKeyframe(1, duration: 0.45, spring: .bouncy)
                 }
             }
-            .background(CommandPanelDragArea(onClick: { model.onRowClicked() }, onDragStarted: { model.onDragStarted() },
+            .overlay(CommandPanelDragArea(onClick: { model.onRowClicked() }, onDragStarted: { model.onDragStarted() },
                                              onDragEnded: { model.onDragEnded() }))
             .help("Ask Chef Driver")
             .onChange(of: model.hoverOpen) { _, open in
