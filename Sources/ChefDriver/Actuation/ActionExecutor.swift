@@ -428,7 +428,7 @@ final class ActionExecutor: ActionExecuting {
             // Menu items respond reliably to AXPress (no hover/timing issues); fall back to clicking.
             if button == .left, count == 1, modifiers.isEmpty,
                let element = target.element, let axElement = element.axElement,
-               element.info.isMenuBarItem || element.info.role == "AXMenuItem" || element.info.role == "AXMenuBarItem" {
+               BackgroundMode.enabled || element.info.isMenuBarItem || element.info.role == "AXMenuItem" || element.info.role == "AXMenuBarItem" {
                 let outcome = await ActuationAX.press(axElement)
                 try Task.checkCancellation()
                 if outcome == .performed {

@@ -88,7 +88,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         permissions = PermissionsManager()
         perception = PerceptionEngine(settings: settings)
         overlay = OverlayController()
-        overlay.setAgentName(DebugOptions.value(after: "--agent-name", in: arguments) ?? ProcessInfo.processInfo.environment["CHEF_AGENT_NAME"])
+        overlay.setAgentName(DebugOptions.value(after: "--agent-name", in: arguments) ?? ProcessInfo.processInfo.environment["CHEF_AGENT_NAME"],
+                              skinPath: DebugOptions.value(after: "--skin", in: arguments) ?? ProcessInfo.processInfo.environment["CHEF_SKIN"])
         BackgroundMode.enabled = !(arguments.contains("--foreground") || ProcessInfo.processInfo.environment["CHEF_FOREGROUND"] == "1")
         executor = ActionExecutor(resolver: perception, overlay: overlay, settings: settings)
 

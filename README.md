@@ -421,3 +421,11 @@ Chef Driver is a private fork of [Glide](https://github.com/kendrekaran/glide) (
 - **Two cursors (default).** The agent works in the background: its events go to the app under its target (`CGEvent.postToPid`), only the blue agent cursor moves on screen, and your own pointer and keyboard stay yours. Moving the mouse or typing no longer stops a run (double Escape still does). Browsers and Electron apps ignore background events, so for them the real pointer is used. `--foreground` (or `CHEF_FOREGROUND=1`) goes back to the real pointer everywhere.
 - **Agent cursor.** A large light-blue arrow with a white rim and glow, a bold name pill, a gentle float, a curved ease-in-out path with a comet trail, a lean into the move, and a press plus two rings on every click.
 - **Next.** Accessibility actions first (AXPress, set value), then an optional SkyLight path for browsers.
+
+## Agent look and several agents at once
+
+- **Icon cursor.** The cursor is the Chef icon (a fuzzy green "play" character) hanging down-right of the target, with a small aim dot on the exact click point, a breathing halo in the agent's colour and a name pill. `CHEF_CURSOR=arrow` brings back the arrow.
+- **One look per agent.** Chef keeps the green icon and the light blue accent. Any other `--agent-name` gets the same icon in its own colour (a stable hue from the name) and the pill, halo, rings, trail and screen glow follow that colour. Own picture: put `<name>.png` in `~/Library/Application Support/ChefDriver/skins/` or pass `--skin file.png`.
+- **Several agents at once.** Every `ChefDriver --run-task` is its own process with its own cursor, so agents can work together, each in its own app. Do not give two agents the same app (they would share one keyboard), and do not run two on a browser at the same time (browsers use the real pointer).
+- **Buttons first.** In background mode a click on a control is done with the accessibility action (AXPress) when the app offers it, then falls back to a posted click.
+- Icon: Icons8 (https://icons8.com), "Play". The free licence needs a link back to Icons8.

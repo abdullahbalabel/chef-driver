@@ -369,7 +369,7 @@ final class OverlayController: OverlayPresenting {
                     let dot = CALayer()
                     dot.bounds = CGRect(x: 0, y: 0, width: 11, height: 11)
                     dot.cornerRadius = 5.5
-                    dot.backgroundColor = OverlayPalette.blue.cgColor
+                    dot.backgroundColor = AgentIdentity.accent.cgColor
                     dot.position = Self.arcPoint(from: start, to: end, fraction: fraction)
                     dot.opacity = 0
                     // The cursor eases out (cubic): it reaches this fraction of the path at this fraction of the time.
@@ -448,8 +448,8 @@ final class OverlayController: OverlayPresenting {
         ring.bounds = CGRect(x: 0, y: 0, width: radius * 2, height: radius * 2)
         ring.position = point
         ring.path = CGPath(ellipseIn: ring.bounds.insetBy(dx: 1.5, dy: 1.5), transform: nil)
-        ring.fillColor = OverlayPalette.blueSoft.cgColor
-        ring.strokeColor = OverlayPalette.blue.cgColor
+        ring.fillColor = AgentIdentity.accentSoft.cgColor
+        ring.strokeColor = AgentIdentity.accent.cgColor
         ring.lineWidth = 2
         ring.contentsScale = scale
         ring.opacity = 0
@@ -521,10 +521,10 @@ final class OverlayController: OverlayPresenting {
     // MARK: - Working glow
 
     /// Changes the name in the cursor pill (rebuilds the overlay windows; call it before a task starts).
-    func setAgentName(_ raw: String?) {
+    func setAgentName(_ raw: String?, skinPath: String? = nil) {
         let name = AgentIdentity.clean(raw)
-        guard name != AgentIdentity.name else { return }
         AgentIdentity.name = name
+        AgentSkin.apply(name: name, skinPath: skinPath)
         rebuildWindows()
     }
 
@@ -754,7 +754,7 @@ private final class OverlayScreenLayers {
     /// ramp, so the visible half fades inward regardless of the gradient's unit-space orientation.
     private static func edgeGradients(size: CGSize) -> [CALayer] {
         let thickness: CGFloat = 44 // wider glow (owner request, 21 Dec 2026)
-        let glowBlue = OverlayPalette.blue
+        let glowBlue = AgentIdentity.accent
         let colors = [NSColor.clear.cgColor, glowBlue.withAlphaComponent(0.95).cgColor, NSColor.clear.cgColor]
         func gradient(_ frame: CGRect, vertical: Bool) -> CAGradientLayer {
             let layer = CAGradientLayer()
@@ -773,9 +773,83 @@ private final class OverlayScreenLayers {
         ]
     }
 
+    /// The icon cursor: the agent's picture hangs down-right of the target, a small aim dot marks the exact
+    /// click point (so the picture never hides what is being clicked), and a coloured halo breathes behind it.
+    private static func buildIconCursor(in badge: CALayer, image: CGImage, scale: CGFloat) {
+        let iconSize: CGFloat = 68
+        let origin = CGPoint(x: 6, y: 6)
+        let accent = AgentIdentity.accent
+        let pointer = CALayer()
+        pointer.name = "pointer"
+
+        let aura = CAGradientLayer()
+        aura.name = "aura"
+        aura.type = .radial
+        let center = CGPoint(x: origin.x + iconSize / 2, y: origin.y + iconSize / 2)
+        aura.frame = CGRect(x: center.x - 64, y: center.y - 64, width: 128, height: 128)
+        aura.colors = [accent.withAlphaComponent(0.5).cgColor, accent.withAlphaComponent(0).cgColor]
+        aura.startPoint = CGPoint(x: 0.5, y: 0.5)
+        aura.endPoint = CGPoint(x: 1, y: 1)
+        aura.contentsScale = scale
+        pointer.addSublayer(aura)
+
+        let icon = CALayer()
+        icon.frame = CGRect(origin: origin, size: CGSize(width: iconSize, height: iconSize))
+        icon.contents = image
+        icon.contentsGravity = .resizeAspect
+        icon.contentsScale = scale
+        icon.minificationFilter = .trilinear
+        icon.shadowColor = NSColor.black.cgColor
+        icon.shadowOpacity = 0.35
+        icon.shadowRadius = 5
+        icon.shadowOffset = CGSize(width: 0, height: 2)
+        pointer.addSublayer(icon)
+
+        let aim = CAShapeLayer()
+        aim.path = CGPath(ellipseIn: CGRect(x: -6, y: -6, width: 12, height: 12), transform: nil)
+        aim.fillColor = accent.cgColor
+        aim.strokeColor = NSColor.white.cgColor
+        aim.lineWidth = 2.4
+        aim.contentsScale = scale
+        aim.shadowColor = accent.cgColor
+        aim.shadowOpacity = 0.95
+        aim.shadowRadius = 6
+        aim.shadowOffset = .zero
+        pointer.addSublayer(aim)
+        badge.addSublayer(pointer)
+
+        let text = AgentIdentity.name
+        let font = NSFont.systemFont(ofSize: 14.5, weight: .bold)
+        let textSize = (text as NSString).size(withAttributes: [.font: font])
+        let lineHeight = ceil(font.ascender - font.descender + font.leading)
+        let size = CGSize(width: ceil(textSize.width) + 26, height: lineHeight + 10)
+        let pill = CALayer()
+        pill.name = "pill"
+        pill.frame = CGRect(x: origin.x + iconSize - 10, y: origin.y + iconSize - 6, width: size.width, height: size.height)
+        pill.backgroundColor = accent.cgColor
+        pill.cornerRadius = size.height / 2
+        pill.borderColor = NSColor.white.cgColor
+        pill.borderWidth = 1.8
+        pill.shadowColor = NSColor.black.cgColor
+        pill.shadowOpacity = 0.35
+        pill.shadowRadius = 4
+        pill.shadowOffset = CGSize(width: 0, height: 1)
+        let label = OverlayDrawing.textLayer(text, font: font,
+                                             color: NSColor(srgbRed: 0.02, green: 0.14, blue: 0.30, alpha: 1),
+                                             wrapped: false, scale: scale)
+        label.alignmentMode = .center
+        label.frame = CGRect(x: 0, y: (size.height - lineHeight) / 2, width: size.width, height: lineHeight)
+        pill.addSublayer(label)
+        badge.addSublayer(pill)
+    }
+
     /// The agent cursor: a large rounded arrow (light blue body, white rim, thin dark edge, blue glow) whose tip is
     /// the layer's origin, with a bold name pill below-right. Bigger than the system pointer so it is easy to follow.
     private static func buildCursorBadge(in badge: CALayer, scale: CGFloat) {
+        if let skin = AgentIdentity.skin, ProcessInfo.processInfo.environment["CHEF_CURSOR"] != "arrow" {
+            buildIconCursor(in: badge, image: skin, scale: scale)
+            return
+        }
         let grow: CGFloat = 2.0
         let base = CGMutablePath()
         // A slim arrow; the thick round-joined strokes below turn every corner into a soft curve.
@@ -797,7 +871,7 @@ private final class OverlayScreenLayers {
         edge.lineWidth = 9
         edge.lineJoin = .round
         edge.contentsScale = scale
-        edge.shadowColor = OverlayPalette.blue.cgColor
+        edge.shadowColor = AgentIdentity.accent.cgColor
         edge.shadowOpacity = 0.95
         edge.shadowRadius = 9
         edge.shadowOffset = .zero
@@ -839,7 +913,7 @@ private final class OverlayScreenLayers {
         aura.name = "aura"
         aura.type = .radial
         aura.frame = CGRect(x: -34, y: -30, width: 88, height: 88)
-        aura.colors = [OverlayPalette.blue.withAlphaComponent(0.5).cgColor, OverlayPalette.blue.withAlphaComponent(0).cgColor]
+        aura.colors = [AgentIdentity.accent.withAlphaComponent(0.5).cgColor, AgentIdentity.accent.withAlphaComponent(0).cgColor]
         aura.startPoint = CGPoint(x: 0.5, y: 0.5)
         aura.endPoint = CGPoint(x: 1, y: 1)
         aura.contentsScale = scale
@@ -854,7 +928,7 @@ private final class OverlayScreenLayers {
         let pill = CALayer()
         pill.name = "pill"
         pill.frame = CGRect(x: 20, y: 40, width: size.width, height: size.height)
-        pill.backgroundColor = OverlayPalette.blue.cgColor
+        pill.backgroundColor = AgentIdentity.accent.cgColor
         pill.cornerRadius = size.height / 2
         pill.borderColor = NSColor.white.cgColor
         pill.borderWidth = 1.8
@@ -1004,6 +1078,10 @@ private struct OverlayDismissButton: View {
 enum AgentIdentity {
     static let defaultName = "Chef"
     nonisolated(unsafe) static var name = defaultName
+    /// The picture on the cursor (nil falls back to the arrow) and the colour of everything around it.
+    nonisolated(unsafe) static var skin: CGImage?
+    nonisolated(unsafe) static var accent: NSColor = OverlayPalette.blue
+    static var accentSoft: NSColor { accent.withAlphaComponent(0.2) }
 
     /// A short, single-line version of a requested name; an empty one falls back to the default.
     static func clean(_ raw: String?) -> String {
