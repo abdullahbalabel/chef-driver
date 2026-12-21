@@ -13,6 +13,8 @@ enum AgentRegion {
     private static var placement = 0
     /// The display the agents share: the one with the target app's window (not always the main display).
     private static var sharedScreen: NSScreen?
+    /// Centre of the target app's window (Quartz), when it is known.
+    private static var targetCenter: CGPoint?
     private static var isWide: Bool {
         guard let frame = sharedScreen?.frame else { return false }
         return frame.width / max(1, frame.height) > 2
@@ -57,9 +59,12 @@ enum AgentRegion {
         // window is never moved again when a sibling finishes (re-tiling mid-task made siblings stall).
         guard count > 1 else { return }
         if let tiled = lastTiled, count <= tiled.count { return }
+        sharedScreen = screenOfTarget()
+        var index = index
+        // On a wide screen each agent takes the column its own window is in, so it does not have to move it.
+        if isWide, let column = windowColumn(of: count) { index = column }
         slice = (index, count)
         lastTiled = (index, count)
-        sharedScreen = screenOfTarget()
         if ProcessInfo.processInfo.environment["CHEF_NO_TILE"] == nil, let app = TargetApp.resolve(), let region = current {
             let name = layout(index: index, count: count).menu
             // The macOS tiling items only work for the front app, so bring it forward for a moment first.
@@ -95,12 +100,21 @@ enum AgentRegion {
         slice = (0, 1)
         lastTiled = nil
         sharedScreen = nil
+        targetCenter = nil
     }
 
     /// The shared display below the menu bar and above the Dock, in Quartz coordinates.
     private static func usableFrame() -> CGRect {
         guard let screen = sharedScreen ?? NSScreen.screens.first else { return .zero }
         return ScreenGeometry.quartzRect(fromCocoa: screen.visibleFrame)
+    }
+
+    private static func windowColumn(of count: Int) -> Int? {
+        guard let center = targetCenter, count > 1 else { return nil }
+        let n = min(count, 4)
+        let frame = usableFrame()
+        guard frame.width > 0, frame.contains(center) else { return nil }
+        return min(n - 1, max(0, Int((center.x - frame.minX) / frame.width * CGFloat(n))))
     }
 
     /// The display that holds the target app's main window; the display under the pointer if that is unknown.
@@ -117,6 +131,7 @@ enum AgentRegion {
                    AXUIElementCopyAttributeValue(window, kAXSizeAttribute as CFString, &sizeRef) == .success,
                    AXValueGetValue(posRef as! AXValue, .cgPoint, &origin), AXValueGetValue(sizeRef as! AXValue, .cgSize, &size),
                    let screen = ScreenGeometry.screen(containingQuartz: CGPoint(x: origin.x + size.width / 2, y: origin.y + size.height / 2)) {
+                    targetCenter = CGPoint(x: origin.x + size.width / 2, y: origin.y + size.height / 2)
                     return screen
                 }
             }
