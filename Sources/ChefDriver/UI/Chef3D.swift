@@ -209,7 +209,7 @@ final class Chef3D {
             Hair(x: 0.3 + 0.4 * random.next01(), y: 0.3 + 0.4 * random.next01(), end: (0.72 + 0.28 * longer[at]) * (0.7 + 0.32 * random.next01()),
                  light: (0.88 + 0.2 * lighter[at]) * (0.93 + 0.14 * random.next01()))
         }
-        let shells = shells, solidShells = solidShells, bytes = side * side * 4
+        let shells = Chef3D.shells, solidShells = Chef3D.solidShells, bytes = side * side * 4
         let pictures = UnsafeMutablePointer<UInt8>.allocate(capacity: shells * bytes)
         pictures.initialize(repeating: 0, count: shells * bytes)
         defer { pictures.deallocate() }
