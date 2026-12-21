@@ -237,6 +237,7 @@ final class Chef3D {
                     }
                 }
             }
+        }
         return (1...shells).map { number in
             let height = Double(number) / Double(shells), solid = number <= solidShells
             let material = SCNMaterial()
