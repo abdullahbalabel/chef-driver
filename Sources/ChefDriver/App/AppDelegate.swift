@@ -129,6 +129,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             return
         }
+        if arguments.contains("--demo-3d") {
+            // Flights, presses and a speech bubble on the main screen (no model, no real pointer or keys).
+            overlay.setWorking(true)
+            let frame = NSScreen.screens.first.map(ScreenGeometry.quartzFrame(of:)) ?? CGRect(x: 0, y: 0, width: 1400, height: 900)
+            Task { @MainActor in
+                func fly(_ x: Double, _ y: Double, _ duration: Double, press: Bool = true) async {
+                    let point = CGPoint(x: frame.minX + frame.width * x, y: frame.minY + frame.height * y)
+                    overlay.moveAgentCursor(to: point, duration: duration)
+                    try? await Task.sleep(for: .seconds(duration + 0.02))
+                    if press { overlay.showClickRipple(at: point) }
+                    try? await Task.sleep(for: .seconds(0.85))
+                }
+                try? await Task.sleep(for: .seconds(0.4))
+                await fly(0.2, 0.3, 0, press: false)
+                await fly(0.7, 0.35, 0.55)
+                await fly(0.35, 0.65, 0.55)
+                await fly(0.42, 0.25, 0.45)
+                overlay.showAgentSpeech("I'm right here, in your space. What next?")
+                try? await Task.sleep(for: .seconds(4))
+                overlay.setWorking(false)
+                overlay.hideAgentCursor()
+                try? await Task.sleep(for: .seconds(3))
+                exit(0)
+            }
+            return
+        }
         if let demo = DebugOptions.value(after: "--demo-speech", in: arguments) {
             // Shows the agent cursor with a speech capsule for a few seconds (no model needed).
             overlay.setWorking(true)
