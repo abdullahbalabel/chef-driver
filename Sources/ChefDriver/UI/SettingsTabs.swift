@@ -40,12 +40,14 @@ struct SettingsHeader: View {
         VStack(spacing: 12) {
             HStack(spacing: 12) {
                 face
+                    .shadow(color: .black.opacity(0.35), radius: 0, x: 2, y: 3)
                 VStack(alignment: .leading, spacing: 1) {
                     Text("Chef Driver")
-                        .font(.system(size: 20, weight: .heavy, design: .rounded))
+                        .font(.system(size: 24, weight: .black, design: .rounded))
+                        .foregroundStyle(.white)
                     Text("Your agents, how they look and how they work")
-                        .font(.system(size: 12, design: .rounded))
-                        .foregroundStyle(.secondary)
+                        .font(.system(size: 12, weight: .semibold, design: .rounded))
+                        .foregroundStyle(.white.opacity(0.85))
                 }
                 Spacer()
             }
@@ -59,11 +61,18 @@ struct SettingsHeader: View {
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 7)
                         .background(
-                            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                .fill(tab == item ? Color.uiAccent : Color.primary.opacity(0.06))
+                            ZStack {
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .fill(Color.black.opacity(0.55))
+                                    .offset(x: 0, y: tab == item ? 3 : 2)
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .fill(tab == item ? Color.white : Color.white.opacity(0.22))
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .strokeBorder(Color.black.opacity(0.55), lineWidth: 2)
+                            }
                         )
-                        .foregroundStyle(tab == item ? Color.white : Color.primary.opacity(0.75))
-                        .scaleEffect(tab == item ? 1.04 : 1)
+                        .foregroundStyle(tab == item ? Color.black.opacity(0.85) : Color.white)
+                        .scaleEffect(tab == item ? 1.05 : 1)
                     }
                     .buttonStyle(.plain)
                 }
@@ -71,7 +80,8 @@ struct SettingsHeader: View {
         }
         .padding(.horizontal, 20)
         .padding(.top, 16)
-        .padding(.bottom, 12)
+        .padding(.bottom, 14)
+        .background(Color.uiAccent)
     }
 
     @ViewBuilder private var face: some View {
@@ -80,7 +90,7 @@ struct SettingsHeader: View {
                 .resizable()
                 .interpolation(.high)
                 .aspectRatio(contentMode: .fit)
-                .frame(width: 44, height: 44)
+                .frame(width: 52, height: 52)
         } else {
             Circle().fill(Color.uiAccent).frame(width: 30, height: 30)
         }
@@ -96,7 +106,7 @@ struct SettingsToggleRow: View {
     var body: some View {
         Toggle(isOn: $isOn) {
             VStack(alignment: .leading, spacing: 3) {
-                Text(title).font(.system(size: 13, weight: .semibold))
+                Text(title).font(.system(size: 13.5, weight: .heavy, design: .rounded))
                 Text(detail)
                     .font(.system(size: 11.5))
                     .foregroundStyle(.secondary)
@@ -104,7 +114,8 @@ struct SettingsToggleRow: View {
             }
         }
         .toggleStyle(.switch)
-        .padding(.vertical, 2)
+        .tint(Color.uiAccent)
+        .padding(.vertical, 3)
     }
 }
 
@@ -144,6 +155,7 @@ struct SettingsAgentsTab: View {
     @AppStorage(AgentOptions.Key.speechBubbles, store: AgentOptions.store) private var speechBubbles = true
     @AppStorage(AgentOptions.Key.flyToBar, store: AgentOptions.store) private var flyToBar = true
     @AppStorage(AgentOptions.Key.playfulBar, store: AgentOptions.store) private var playfulBar = true
+    @AppStorage(AgentOptions.Key.islandBar, store: AgentOptions.store) private var islandBar = true
 
     var body: some View {
         Section {
@@ -173,6 +185,10 @@ struct SettingsAgentsTab: View {
                 title: "Playful command bar",
                 detail: "The bar shows the agent's face, a coloured border and a rounded font, bobs while it waits and gulps (squash and stretch, a flash of the agent's colour) when an agent flies in. Turn off for the plain bar.",
                 isOn: $playfulBar)
+            SettingsToggleRow(
+                title: "Island bar",
+                detail: "The bar sits in the very top edge of the screen like the Dynamic Island: it wraps around the camera notch, stays small while idle and drops down when you talk to it. Turn off to float the bar below the menu bar. Takes effect after you reopen the app.",
+                isOn: $islandBar)
         }
     }
 }

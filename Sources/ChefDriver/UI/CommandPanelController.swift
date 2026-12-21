@@ -173,6 +173,7 @@ final class CommandPanelController: PanelPresenting {
         panel.becomesKeyOnlyIfNeeded = false
         panel.hidesOnDeactivate = false
         panel.level = .statusBar
+        if Island.enabled { panel.appearance = NSAppearance(named: .darkAqua) }
         // Drags are handled by the bar's empty areas (so a click without a drag can focus the field).
         panel.isMovableByWindowBackground = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
@@ -808,6 +809,8 @@ final class CommandPanelController: PanelPresenting {
     private func layoutVisibleFrame() -> NSRect {
         let screen = layoutScreen.flatMap { screen in NSScreen.screens.contains(screen) ? screen : nil }
             ?? Self.screenWithMouse()
+        Island.update(for: screen)
+        if Island.enabled, let screen { return screen.frame }
         return screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
     }
 

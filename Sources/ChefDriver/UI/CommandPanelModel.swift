@@ -9,7 +9,7 @@ enum CommandBarAnchor: String, CaseIterable {
     case leading, center, trailing
 
     /// The bar's top edge sits this far below the top of the visible frame.
-    static let topInset: CGFloat = 8
+    static var topInset: CGFloat { Island.topInset }
     /// Leading and trailing bars sit this far from the side of the visible frame.
     static let sideInset: CGFloat = 12
 
@@ -65,7 +65,7 @@ enum CommandBarAnchor: String, CaseIterable {
 enum CommandBarSurface: Equatable {
     case resting, typing, listening, transcribing, working, steering, confirming, error, finished, conversation
 
-    static let restingWidth: CGFloat = 220
+    static var restingWidth: CGFloat { Island.restingWidth }
     static let expandedWidth: CGFloat = 520
 
     var width: CGFloat { self == .resting ? Self.restingWidth : Self.expandedWidth }

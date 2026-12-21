@@ -110,8 +110,9 @@ private struct SettingsView: View {
     var body: some View {
         VStack(spacing: 0) {
             SettingsHeader(tab: $tab)
-            Divider()
             form
+                .scrollContentBackground(.hidden)
+                .background(Color.uiAccent.opacity(0.10))
             Divider()
             HStack {
                 Text("Changes are saved as you make them.")
@@ -121,6 +122,7 @@ private struct SettingsView: View {
                 Button("Done", action: onDone)
                     .keyboardShortcut(.cancelAction) // Esc also closes
                     .controlSize(.large)
+                    .tint(Color.uiAccent)
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 12)

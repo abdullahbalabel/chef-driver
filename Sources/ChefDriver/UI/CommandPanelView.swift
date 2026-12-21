@@ -7,7 +7,7 @@ import ChefCore
 ///
 /// Every row shares one grid: a 16 pt glyph column at x 14, then the text column at x 40.
 struct CommandPanelView: View {
-    static let restingSize = CGSize(width: CommandBarSurface.restingWidth, height: 36)
+    static var restingSize: CGSize { CGSize(width: CommandBarSurface.restingWidth, height: Island.restingHeight) }
     static let restingRadius: CGFloat = 18
     static let expandedWidth = CommandBarSurface.expandedWidth
     static let rowHeight: CGFloat = 44
@@ -34,13 +34,14 @@ struct CommandPanelView: View {
     }
 
     static func minimumHeight(for surface: CommandBarSurface) -> CGFloat {
-        surface == .resting ? restingSize.height : rowHeight
+        surface == .resting ? restingSize.height : rowHeight + (Island.enabled ? Island.notchHeight : 0)
     }
 
     @ObservedObject var model: CommandPanelModel
     let meter: CommandPanelVoiceMeter
     let pointer: CommandBarPointer
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         let surface = model.surface
@@ -52,19 +53,24 @@ struct CommandPanelView: View {
                     .transition(.opacity.animation(reduceMotion ? .linear(duration: 0.1) : .easeOut(duration: 0.16)))
             }
         }
+        .padding(.top, Island.enabled && surface != .resting ? Island.notchHeight : 0)
         .frame(width: model.width)
-        .background(CommandBarMaterial(radius: radius))
-        .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: radius, style: .continuous)
-                .strokeBorder(AgentOptions.playfulBar ? Color.uiAccent.opacity(0.5) : Color.commandBarHairline,
-                              lineWidth: AgentOptions.playfulBar ? 1.5 : 0.5)
-        )
+        .background {
+            if Island.enabled { Color.black } else { CommandBarMaterial(radius: radius) }
+        }
+        .clipShape(Self.barShape(radius))
+        .overlay {
+            if !Island.enabled {
+                RoundedRectangle(cornerRadius: radius, style: .continuous)
+                    .strokeBorder(AgentOptions.playfulBar ? Color.uiAccent.opacity(0.5) : Color.commandBarHairline,
+                                  lineWidth: AgentOptions.playfulBar ? 1.5 : 0.5)
+            }
+        }
         .keyframeAnimator(initialValue: BarGulp(), trigger: model.gulpTick) { content, value in
             content
                 .overlay(
-                    RoundedRectangle(cornerRadius: radius, style: .continuous)
-                        .strokeBorder(model.gulpColor, lineWidth: 4)
+                    Self.barShape(radius)
+                        .stroke(model.gulpColor, lineWidth: 4)
                         .opacity(value.ring)
                 )
                 .scaleEffect(x: value.x, y: value.y, anchor: model.anchor.unitPoint)
@@ -98,6 +104,15 @@ struct CommandPanelView: View {
         .environmentObject(pointer)
         .environment(\.commandBarDebugBackdrop, model.debugBackdrop)
         .environment(\.commandBarAnimates, model.isOnScreen)
+        .environment(\.colorScheme, Island.enabled ? .dark : colorScheme)
+    }
+
+    static func barShape(_ r: CGFloat) -> AnyShape {
+        if Island.enabled {
+            return AnyShape(UnevenRoundedRectangle(topLeadingRadius: 0, bottomLeadingRadius: r, bottomTrailingRadius: r,
+                                                   topTrailingRadius: 0, style: .continuous))
+        }
+        return AnyShape(RoundedRectangle(cornerRadius: r, style: .continuous))
     }
 }
 
@@ -211,6 +226,30 @@ private struct CommandBarRestingRow: View {
     @ObservedObject var model: CommandPanelModel
 
     var body: some View {
+        if Island.hasNotch {
+            let h = CommandPanelView.restingSize.height
+            HStack(spacing: 0) {
+                CommandBarGlyph(kind: model.setupHint != nil ? .ring : .ember)
+                    .frame(width: Island.sideWidth, height: h, alignment: .leading)
+                    .padding(.leading, 24)
+                    .frame(width: Island.sideWidth, alignment: .leading)
+                    .allowsHitTesting(false)
+                Color.clear.frame(width: Island.notchWidth, height: h)
+                CommandBarMicButton(isListening: false, diameter: 24, meter: nil) { model.onToggleVoice() }
+                    .frame(width: Island.sideWidth, height: h, alignment: .trailing)
+                    .padding(.trailing, 14)
+                    .frame(width: Island.sideWidth, alignment: .trailing)
+            }
+            .frame(height: h)
+            .background(CommandPanelDragArea(onClick: { model.onRowClicked() }, onDragStarted: { model.onDragStarted() },
+                                             onDragEnded: { model.onDragEnded() }))
+            .help("Ask Chef Driver")
+        } else {
+            plainRow
+        }
+    }
+
+    private var plainRow: some View {
         CommandBarRow(model: model, height: CommandPanelView.restingSize.height,
                       glyph: model.setupHint != nil ? .ring : .ember, allowsMinimize: true, trailingPadding: 6) {
             Text("Ask Chef Driver")
