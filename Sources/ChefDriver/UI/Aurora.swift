@@ -298,3 +298,106 @@ struct VoiceBars: View {
         .accessibilityHidden(true)
     }
 }
+
+/// A choice between a few values: a pill slides under the chosen one.
+struct GlowChoice<Value: Hashable>: View {
+    let title: String
+    @Binding var selection: Value
+    let options: [(value: Value, name: String)]
+    @Namespace private var pill
+
+    var body: some View {
+        LabeledContent(title) {
+            HStack(spacing: 2) {
+                ForEach(options, id: \.value) { option in
+                    let isOn = option.value == selection
+                    Button { withAnimation(.spring(response: 0.34, dampingFraction: 0.74)) { selection = option.value } } label: {
+                        Text(option.name)
+                            .font(.system(size: 12.5, weight: isOn ? .semibold : .medium, design: .rounded))
+                            .foregroundStyle(isOn ? AnyShapeStyle(Color.black.opacity(0.85)) : AnyShapeStyle(.secondary))
+                            .padding(.horizontal, 15)
+                            .padding(.vertical, 6)
+                            .background {
+                                if isOn {
+                                    Capsule().fill(LinearGradient(colors: [Look.lime, Look.mint], startPoint: .leading, endPoint: .trailing))
+                                        .shadow(color: Look.lime.opacity(0.4), radius: 8)
+                                        .matchedGeometryEffect(id: "pill", in: pill)
+                                }
+                            }
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(isOn ? .isSelected : [])
+                }
+            }
+            .padding(3)
+            .background(Capsule().fill(Color.primary.opacity(0.08)))
+        }
+    }
+}
+
+/// A choice from a longer list, in a glass menu.
+struct GlowMenu<Value: Hashable>: View {
+    let title: String
+    @Binding var selection: Value
+    let options: [(value: Value, name: String)]
+    @State private var hovered = false
+
+    var body: some View {
+        LabeledContent(title) {
+            Menu {
+                Picker(title, selection: $selection) { ForEach(options, id: \.value) { Text($0.name).tag($0.value) } }
+                    .pickerStyle(.inline).labelsHidden()
+            } label: {
+                HStack(spacing: 8) {
+                    Text(options.first { $0.value == selection }?.name ?? "Choose…").lineLimit(1)
+                    Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .bold)).foregroundStyle(.secondary)
+                }
+                .font(.system(size: 13, weight: .medium, design: .rounded))
+                .padding(.horizontal, 14)
+                .padding(.vertical, 7)
+                .background(Capsule().fill(Color.primary.opacity(hovered ? 0.14 : 0.08)))
+                .overlay(Capsule().strokeBorder(Color.primary.opacity(0.1)))
+                .contentShape(Capsule())
+            }
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .onHover { hovered = $0 }
+        }
+    }
+}
+
+/// Name on the left, the control at the right edge.
+struct GlowRowStyle: LabeledContentStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 14) {
+            configuration.label.font(.system(size: 14, weight: .semibold, design: .rounded))
+            Spacer(minLength: 12)
+            configuration.content
+        }
+        .frame(minHeight: 28)
+    }
+}
+
+/// A text field cut into the glass; it lights up while it is typed in.
+struct GlowFieldStyle: TextFieldStyle {
+    func _body(configuration: TextField<Self._Label>) -> some View { Field(field: configuration) }
+
+    private struct Field<Content: View>: View {
+        let field: Content
+        @FocusState private var isFocused: Bool
+        var body: some View {
+            field
+                .textFieldStyle(.plain)
+                .focused($isFocused)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 7)
+                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.black.opacity(0.16)))
+                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(isFocused ? AnyShapeStyle(Look.lime.opacity(0.8)) : AnyShapeStyle(Color.primary.opacity(0.12)), lineWidth: isFocused ? 1.5 : 1))
+                .animation(.easeOut(duration: 0.15), value: isFocused)
+        }
+    }
+}

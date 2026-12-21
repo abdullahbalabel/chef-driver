@@ -118,7 +118,9 @@ private struct SettingsView: View {
         .background { Aurora(phase: Double(SettingsTab.allCases.firstIndex(of: tab) ?? 0) / 6, strength: 0.85) }
         .animation(.easeInOut(duration: 1.1), value: tab)
         .toggleStyle(GlowToggleStyle())
-        .controlSize(.large)
+        .labeledContentStyle(GlowRowStyle())
+        .textFieldStyle(GlowFieldStyle())
+        .buttonStyle(GlowButtonStyle(filled: false))
         .tint(Look.mint)
         .frame(minWidth: 860, minHeight: 560)
     }
@@ -132,9 +134,7 @@ private struct SettingsView: View {
                 providerSection
                 if settings.apiPreset == nil { claudeSection }
                 Section("Shortcut") {
-                    Picker("Open Chef Driver", selection: $settings.hotKey) {
-                        ForEach(HotKeyPreset.allCases) { Text($0.displayName).tag($0) }
-                    }
+                    GlowChoice(title: "Open Chef Driver", selection: $settings.hotKey, options: HotKeyPreset.allCases.map { ($0, $0.displayName) })
                 }
                 customInstructionsSection
             case .behavior:
@@ -164,22 +164,13 @@ private struct SettingsView: View {
     /// Provider picker (Claude Code first, then every API preset) and the chosen provider's setup.
     private var providerSection: some View {
         Section {
-            Picker("Provider", selection: Binding(get: { settings.providerID },
-                                                  set: { settings.selectProvider($0) })) {
-                Text("Claude Code (subscription)").tag(AppSettings.claudeProviderID)
-                Divider()
-                ForEach(ModelPreset.all) { Text($0.title).tag($0.id) }
-            }
+            GlowMenu(title: "Provider", selection: Binding(get: { settings.providerID }, set: { settings.selectProvider($0) }),
+                     options: [(AppSettings.claudeProviderID, "Claude Code (subscription)")] + ModelPreset.all.map { ($0.id, $0.title) })
             if let preset = settings.apiPreset {
                 UIProviderSetup(preset: preset, settings: settings, keys: keys, state: providerState)
             } else {
-                Picker("Model", selection: $settings.model) {
-                    ForEach(claudeChoices) { Text($0.menuTitle).tag($0.id) }
-                }
-                Picker("Effort", selection: $settings.effort) {
-                    ForEach(efforts, id: \.self) { Text($0.capitalized).tag($0) }
-                }
-                .pickerStyle(.segmented)
+                GlowMenu(title: "Model", selection: $settings.model, options: claudeChoices.map { ($0.id, $0.menuTitle) })
+                GlowChoice(title: "Effort", selection: $settings.effort, options: efforts.map { ($0, $0.capitalized) })
             }
         } header: {
             Text("AI provider")
@@ -201,22 +192,12 @@ private struct SettingsView: View {
     }
 
     private var behaviorSection: some View {
-        Section("Behavior") {
-            Picker("Mouse speed", selection: $settings.mouseSpeed) {
-                ForEach(MouseSpeed.allCases) { Text($0.displayName).tag($0) }
-            }
-            Picker("Screenshots", selection: $settings.screenshotPolicy) {
-                Text("Auto").tag(ScreenshotPolicy.auto)
-                Text("Always").tag(ScreenshotPolicy.always)
-                Text("Never").tag(ScreenshotPolicy.never)
-            }
-            .pickerStyle(.segmented)
-            Picker("Screenshot width", selection: $settings.screenshotWidth) {
-                ForEach(screenshotWidths, id: \.self) { Text("\($0) px").tag($0) }
-            }
-            .pickerStyle(.segmented)
-            Stepper(value: $settings.maxStepsPerTask, in: 5...200, step: 5) {
-                LabeledContent("Max steps per task", value: "\(settings.maxStepsPerTask)")
+        Section("While it works") {
+            GlowChoice(title: "Mouse speed", selection: $settings.mouseSpeed, options: MouseSpeed.allCases.map { ($0, $0.displayName) })
+            GlowChoice(title: "Screenshots", selection: $settings.screenshotPolicy, options: [(.auto, "Auto"), (.always, "Always"), (.never, "Never")])
+            GlowChoice(title: "Screenshot width", selection: $settings.screenshotWidth, options: screenshotWidths.map { ($0, "\($0) px") })
+            LabeledContent("Max steps per task") {
+                Stepper("\(settings.maxStepsPerTask)", value: $settings.maxStepsPerTask, in: 5...200, step: 5).monospacedDigit()
             }
             SettingsToggleRow(title: "Pause when I use the mouse or keyboard",
                               detail: "If you touch the mouse or keyboard while an agent works with the real pointer, it stops so you never fight over it.",
@@ -232,12 +213,8 @@ private struct SettingsView: View {
 
     private var voiceSection: some View {
         Section {
-            Picker("Language", selection: $settings.voiceLocale) {
-                ForEach(languages, id: \.id) { Text($0.name).tag($0.id) }
-            }
-            Picker("Voice accuracy", selection: $settings.voiceAccuracy) {
-                ForEach(VoiceAccuracy.allCases) { Text($0.displayName).tag($0) }
-            }
+            GlowMenu(title: "Language", selection: $settings.voiceLocale, options: languages.map { ($0.id, $0.name) })
+            GlowMenu(title: "Accuracy", selection: $settings.voiceAccuracy, options: VoiceAccuracy.allCases.map { ($0, $0.displayName) })
             if settings.voiceAccuracy == .best {
                 UIVoiceModelStatusRow(store: voiceModel, languageSupported: settings.voiceModelLanguage != nil)
             }
@@ -253,7 +230,7 @@ private struct SettingsView: View {
             }
             SettingsToggleRow(title: "Speak replies", detail: "Chef reads his answers out loud.", isOn: $settings.speakReplies)
         } header: {
-            Text("Voice")
+            Text("Listening and answering")
         } footer: {
             Text(voiceFooter)
                 .font(.system(size: 11))
@@ -304,9 +281,13 @@ private struct SettingsView: View {
     private var claudeSection: some View {
         Section("Claude Code CLI") {
             UIClaudeStatusRows(claude: claude)
-            TextField("CLI path", text: $settings.claudePath, prompt: Text("Auto-detect"))
-                .font(.system(size: 12, design: .monospaced))
-                .onSubmit { claude.recheck() }
+            LabeledContent("Location") {
+                TextField("CLI path", text: $settings.claudePath, prompt: Text("Found by itself"))
+                    .labelsHidden()
+                    .font(.system(size: 12, design: .monospaced))
+                    .frame(maxWidth: 300)
+                    .onSubmit { claude.recheck() }
+            }
             VStack(alignment: .leading, spacing: 6) {
                 Text("Chef Driver uses the Claude Code you already use in Terminal, with your subscription. If it isn't signed in, run claude in Terminal once and sign in.")
                     .font(.system(size: 11.5))
@@ -318,7 +299,7 @@ private struct SettingsView: View {
     }
 
     private var permissionsSection: some View {
-        Section("Permissions") {
+        Section("On this Mac") {
             ForEach(PermissionKind.allCases) { kind in
                 UIPermissionRow(
                     title: kind.displayName,

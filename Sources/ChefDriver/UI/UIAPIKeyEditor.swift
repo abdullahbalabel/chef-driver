@@ -120,7 +120,7 @@ struct UIProviderSetup: View {
                           prompt: Text(preset.baseURL.absoluteString))
                     .labelsHidden()
                     .multilineTextAlignment(.leading)
-                    .textFieldStyle(.roundedBorder)
+                    .textFieldStyle(GlowFieldStyle())
                     .font(.system(size: 12, design: .monospaced))
                     .focused($baseURLFocused)
                     .onSubmit(commitBaseURL)
@@ -178,7 +178,7 @@ struct UIProviderSetup: View {
                         SecureField("API key", text: $state.keyDraft, prompt: Text(keyPlaceholder))
                             .labelsHidden()
                             .multilineTextAlignment(.leading)
-                            .textFieldStyle(.roundedBorder)
+                            .textFieldStyle(GlowFieldStyle())
                             .onSubmit(saveKey)
                         Button("Save", action: saveKey)
                             .disabled(state.keyDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -237,12 +237,7 @@ struct UIProviderSetup: View {
 
     @ViewBuilder
     private var modelRows: some View {
-        Picker("Model", selection: modelBinding) {
-            if currentModel.isEmpty {
-                Text("Choose a model").tag("")
-            }
-            ForEach(modelOptions, id: \.self) { Text($0).tag($0) }
-        }
+        GlowMenu(title: "Model", selection: modelBinding, options: modelOptions.map { ($0, $0) })
         // Onboarding keeps the custom model field (OpenRouter's note says to type any id) but leaves out
         // the list refresh for providers that ship suggestions.
         customModelField
@@ -255,7 +250,7 @@ struct UIProviderSetup: View {
                 TextField("Custom model", text: $state.customModel, prompt: Text("Type any model name"))
                     .labelsHidden()
                     .multilineTextAlignment(.leading)
-                    .textFieldStyle(.roundedBorder)
+                    .textFieldStyle(GlowFieldStyle())
                     .onSubmit(useCustomModel)
                 Button("Use", action: useCustomModel)
                     .disabled(state.customModel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)

@@ -175,7 +175,22 @@ final class Chef3D {
         skin.diffuse.contents = NSColor(hue: furHue(hue), saturation: 0.9, brightness: 0.68, alpha: 1)
         let body = mesh(height: 0)
         body.materials = [skin]
-        // Fur: thin layers. A hair is a soft round dot that gets thinner and paler on every layer up to its end.
+        var all = [body]
+        for (i, coat) in coats.enumerated() {
+            let height = Double(i + 1) / Double(shells)
+            let material = coat.firstMaterial?.copy() as? SCNMaterial ?? SCNMaterial()
+            material.multiply.contents = NSColor(hue: furHue(hue), saturation: 0.88 - 0.22 * height, brightness: 1, alpha: 1)
+            let layer = coat.copy() as? SCNGeometry ?? coat
+            layer.materials = [material]
+            all.append(layer)
+        }
+        made[hue] = all
+        return all
+    }
+
+    /// The fur without its colour: thin layers. A hair is a soft round dot that gets thinner and paler on every layer up
+    /// to its end. Drawing them takes a moment, so it is done once, on all cores.
+    private static let coats: [SCNGeometry] = {
         let hairs = 104, dot = 4, side = hairs * dot
         var random = SplitMix(state: 7)
         // Gentle patches of light and length, without edges between them.
@@ -194,13 +209,16 @@ final class Chef3D {
             Hair(x: 0.3 + 0.4 * random.next01(), y: 0.3 + 0.4 * random.next01(), end: (0.72 + 0.28 * longer[at]) * (0.7 + 0.32 * random.next01()),
                  light: (0.88 + 0.2 * lighter[at]) * (0.93 + 0.14 * random.next01()))
         }
-        var all = [body]
-        for number in 1...shells {
-            let height = Double(number) / Double(shells), solid = number <= solidShells
-            let color = NSColor(hue: furHue(hue), saturation: 0.88 - 0.22 * height, brightness: 1, alpha: 1).usingColorSpace(.sRGB) ?? .green
-            let parts = [Double(color.redComponent), Double(color.greenComponent), Double(color.blueComponent)]
-            var pixels = [UInt8](repeating: 0, count: side * side * 4)
-            pixels.withUnsafeMutableBufferPointer { pixels in
+        let shells = shells, solidShells = solidShells, bytes = side * side * 4
+        let pictures = UnsafeMutablePointer<UInt8>.allocate(capacity: shells * bytes)
+        pictures.initialize(repeating: 0, count: shells * bytes)
+        defer { pictures.deallocate() }
+        nonisolated(unsafe) let canvas = pictures
+        coat.withUnsafeBufferPointer { hairsOnSkin in
+            nonisolated(unsafe) let coat = hairsOnSkin
+            DispatchQueue.concurrentPerform(iterations: shells) { layer in
+                let height = Double(layer + 1) / Double(shells), solid = layer < solidShells
+                let pixels = canvas + layer * bytes
                 for y in 0..<side {
                     for x in 0..<side {
                         let hair = coat[y / dot * hairs + x / dot]
@@ -211,14 +229,19 @@ final class Chef3D {
                         let alpha = min(max((radius - (dx * dx + dy * dy).squareRoot()) * 5, 0), 1) * (solid ? 1 : 0.4 + 0.6 * min(1, left * 2))
                         if alpha <= 0 { continue }
                         let bright = (0.46 + 0.62 * height) * hair.light, at = (y * side + x) * 4
-                        for c in 0..<3 { pixels[at + c] = UInt8(min(max(parts[c] * bright, 0), 1) * alpha * 255) }
+                        let gray = UInt8(min(max(bright, 0), 1) * alpha * 255)
+                        pixels[at] = gray
+                        pixels[at + 1] = gray
+                        pixels[at + 2] = gray
                         pixels[at + 3] = UInt8(alpha * 255)
                     }
                 }
             }
+        return (1...shells).map { number in
+            let height = Double(number) / Double(shells), solid = number <= solidShells
             let material = SCNMaterial()
             material.lightingModel = .lambert
-            material.diffuse.contents = image(pixels, side: side)
+            material.diffuse.contents = image(Data(bytes: pictures + (number - 1) * bytes, count: bytes), side: side)
             material.diffuse.wrapS = .repeat
             material.diffuse.wrapT = .repeat
             material.diffuse.mipFilter = .linear
@@ -232,14 +255,12 @@ final class Chef3D {
             }
             let layer = mesh(height: height)
             layer.materials = [material]
-            all.append(layer)
+            return layer
         }
-        made[hue] = all
-        return all
-    }
+    }()
 
-    private static func image(_ pixels: [UInt8], side: Int) -> CGImage? {
-        guard let provider = CGDataProvider(data: Data(pixels) as CFData) else { return nil }
+    private static func image(_ pixels: Data, side: Int) -> CGImage? {
+        guard let provider = CGDataProvider(data: pixels as CFData) else { return nil }
         return CGImage(width: side, height: side, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: side * 4,
                        space: CGColorSpace(name: CGColorSpace.sRGB)!,
                        bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),

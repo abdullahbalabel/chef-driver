@@ -171,6 +171,8 @@ private struct SetupView: View {
         }
         .frame(width: Self.size.width, height: Self.size.height)
         .preferredColorScheme(.dark)
+        .toggleStyle(GlowToggleStyle())
+        .labeledContentStyle(GlowRowStyle())
         .tint(Look.mint)
         .onAppear(perform: resetProvider)
         .onChange(of: settings.providerID) { _, _ in resetProvider() }
@@ -296,9 +298,8 @@ private struct SetupView: View {
             if let preset = settings.apiPreset {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
-                        Picker("Provider", selection: Binding(get: { settings.providerID }, set: { settings.selectProvider($0) })) {
-                            ForEach(ModelPreset.all) { Text($0.title).tag($0.id) }
-                        }
+                        GlowMenu(title: "Provider", selection: Binding(get: { settings.providerID }, set: { settings.selectProvider($0) }),
+                                 options: ModelPreset.all.map { ($0.id, $0.title) })
                         UIProviderSetup(preset: preset, settings: settings, keys: keys, state: provider, compact: true)
                         Text(settings.privacyNote(for: preset))
                             .font(.system(size: 11)).foregroundStyle(.secondary)
