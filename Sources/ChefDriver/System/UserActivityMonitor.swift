@@ -96,7 +96,11 @@ final class UserActivityMonitor: UserActivityMonitoring {
             registerEscape(at: event.timestamp)
         }
         // Typing into Chef Driver's own panel (e.g. a steering instruction) is never a takeover.
-        guard !insideGlide, agentActive, !BackgroundMode.enabled else { return }
+        guard !insideGlide, agentActive else { return }
+        if BackgroundMode.enabled {
+            // The mouse stays the user's own. Their typing goes to the app the agent works in, so it takes over.
+            guard BackgroundMode.worksInFrontApp, event.type == .keyDown else { return }
+        }
         registerRealInput(event)
     }
 

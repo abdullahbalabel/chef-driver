@@ -305,6 +305,7 @@ final class ActionExecutor: ActionExecuting {
             let point = try resolve(target).point
             try await withPointerPassThrough(at: [point]) {
                 try await glide(to: point)
+                await input.hover(at: point)
             }
 
         case let .drag(from, to):
@@ -323,7 +324,10 @@ final class ActionExecutor: ActionExecuting {
 
         case let .scroll(target, dx, dy):
             announce(action, Self.scrollDescription(dx: dx, dy: dy) + (target.map { " in \(phrase(for: $0))" } ?? ""))
+            // In the background the user's pointer can be anywhere: scroll where the agent is, or in the middle
+            // of the window it works in.
             let point = try target.map { try resolve($0).point }
+                ?? (BackgroundMode.worksInFrontApp ? overlay.agentCursorPoint ?? Self.frontWindowMiddle() : nil)
             // Without a target the wheel event goes wherever the pointer is, which may be the panel
             // the user just clicked into.
             try await withPointerPassThrough(at: [point ?? input.mouseLocation]) {
@@ -415,6 +419,16 @@ final class ActionExecutor: ActionExecuting {
         }
     }
 
+    private static func frontWindowMiddle() -> CGPoint? {
+        guard let front = NSWorkspace.shared.frontmostApplication?.processIdentifier, front != getpid(),
+              let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return nil }
+        for info in windows where info[kCGWindowOwnerPID as String] as? Int == Int(front) && info[kCGWindowLayer as String] as? Int == 0 {
+            guard let raw = info[kCGWindowBounds as String] as? NSDictionary, let frame = CGRect(dictionaryRepresentation: raw), frame.height > 80 else { continue }
+            return CGPoint(x: frame.midX, y: frame.midY)
+        }
+        return nil
+    }
+
     private func announce(_ action: Action, _ description: String) {
         delegate?.executorWillPerform(action, description: description)
     }
@@ -430,7 +444,14 @@ final class ActionExecutor: ActionExecuting {
             if button == .left, count == 1, modifiers.isEmpty,
                let element = target.element, let axElement = element.axElement,
                BackgroundMode.enabled || element.info.isMenuBarItem || element.info.role == "AXMenuItem" || element.info.role == "AXMenuBarItem" {
-                let outcome = await ActuationAX.press(axElement)
+                let outcome: ActuationAX.PressOutcome
+                if element.info.isMenuBarItem || ActuationAX.isPressable(role: element.info.role) {
+                    outcome = await ActuationAX.press(axElement)
+                } else if Self.isListItem(element) {
+                    outcome = await ActuationAX.select(axElement) ? .performed : .unsupported
+                } else {
+                    outcome = .unsupported
+                }
                 try Task.checkCancellation()
                 if outcome == .performed {
                     overlay.showClickRipple(at: target.point)
@@ -442,6 +463,17 @@ final class ActionExecutor: ActionExecuting {
             await input.click(at: target.point, button: button, count: count, modifiers: modifiers)
             overlay.showClickRipple(at: target.point)
             await settle(Self.clickSettle)
+        }
+    }
+
+    /// A file, a row or a cell, whose click means "select this". A text field counts only as a file's name in
+    /// Finder; anywhere else the click has to put the caret in it.
+    private static func isListItem(_ element: ResolvedElement) -> Bool {
+        switch element.info.role {
+        case "AXRow", "AXOutlineRow", "AXCell": return true
+        case "AXImage", "AXStaticText", "AXTextField", "AXGroup":
+            return !element.info.focused && NSRunningApplication(processIdentifier: element.pid)?.bundleIdentifier == "com.apple.finder"
+        default: return false
         }
     }
 

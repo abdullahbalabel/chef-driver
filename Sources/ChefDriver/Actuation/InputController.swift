@@ -21,6 +21,12 @@ enum TargetApp {
 /// so the user's own pointer and keyboard are never moved or captured. Set by `--background` or CHEF_BACKGROUND=1.
 enum BackgroundMode {
     nonisolated(unsafe) static var enabled = false
+
+    /// The agent works in whatever app is in front (no app was pinned with `--app`). Its keys and clicks then go
+    /// the normal way, exactly where the user's would: apps handle them more reliably than events posted to a
+    /// process, and the keys can never land in an app that was used earlier. The user's pointer is put back
+    /// right after each click.
+    static var worksInFrontApp: Bool { enabled && (TargetApp.query ?? "").trimmingCharacters(in: .whitespaces).isEmpty }
 }
 
 /// Posts synthetic mouse and keyboard events (`CGEvent`) for the agent.
@@ -81,6 +87,7 @@ final class InputController {
         guard BackgroundMode.enabled else { return }
         routePid = nil
         routeWindowNumber = nil
+        guard !BackgroundMode.worksInFrontApp else { return }
         let options: CGWindowListOption = [.optionOnScreenOnly, .excludeDesktopElements]
         let windows = (CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]]) ?? []
         for info in windows { // front to back
@@ -106,6 +113,10 @@ final class InputController {
     /// Keys follow the last pointer target; with none yet, the active app that is not ours.
     private func routeForKeyboard() {
         guard BackgroundMode.enabled else { return }
+        guard !BackgroundMode.worksInFrontApp else {
+            routePid = nil
+            return
+        }
         if let pinned = TargetApp.resolve() {
             routeWindowNumber = nil
             if Self.hasModalDialog(pid: pinned.processIdentifier) {
@@ -195,12 +206,33 @@ final class InputController {
 
     // MARK: - Mouse
 
+    /// Runs `body` with the real pointer and puts it back where the user left it.
+    private func borrowingPointer(_ body: () async -> Void) async {
+        guard BackgroundMode.worksInFrontApp, let home = CGEvent(source: nil)?.location else { return await body() }
+        await body()
+        try? await Task.sleep(for: .milliseconds(12)) // the app reads the last event before the pointer leaves
+        CGWarpMouseCursorPosition(home)
+        CGAssociateMouseAndMouseCursorPosition(1) // no pause in the user's own movement after a warp
+    }
+
+    /// Puts the real pointer on `point` and leaves it there: hovering only works while it stays.
+    func hover(at point: CGPoint) async {
+        await ForegroundGate.wait()
+        guard !Task.isCancelled else { return }
+        route(toPoint: point)
+        postMouse(.mouseMoved, at: point, button: .left)
+    }
+
     /// Glides the pointer to `point` with an ease-out curve at ~120 Hz (drag events while a
     /// button is held). A zero duration posts a single move.
     func moveMouse(to point: CGPoint, duration: TimeInterval) async {
         await ForegroundGate.wait()
         guard !Task.isCancelled else { return }
         let (type, button) = pointerMoveEvent()
+        if BackgroundMode.worksInFrontApp { // only the agent's own cursor flies; the click borrows the pointer
+            if duration > 0 { await pause(.seconds(duration)) }
+            return
+        }
         if BackgroundMode.enabled {
             route(toPoint: point)
             if routePid != nil { // background: only the agent cursor on screen moves
@@ -224,20 +256,30 @@ final class InputController {
         let flags = KeyCodes.flags(for: modifiers)
         let (down, up, cgButton) = Self.clickEvents(for: button)
         let clicks = min(max(count, 1), 5)
-        for n in 1...clicks {
-            if n > 1 {
-                guard await pause(Self.clickPairGap) else { return }
-            } else if Task.isCancelled {
-                return
+        await borrowingPointer {
+            if BackgroundMode.worksInFrontApp { // it didn't glide there: let the app notice where it is
+                postMouse(.mouseMoved, at: point, button: .left)
+                guard await pause(.milliseconds(8)) else { return }
             }
-            postMouse(down, at: point, button: cgButton, clickState: Int64(n), flags: flags)
-            postMouse(up, at: point, button: cgButton, clickState: Int64(n), flags: flags)
+            for n in 1...clicks {
+                if n > 1 {
+                    guard await pause(Self.clickPairGap) else { return }
+                } else if Task.isCancelled {
+                    return
+                }
+                postMouse(down, at: point, button: cgButton, clickState: Int64(n), flags: flags)
+                postMouse(up, at: point, button: cgButton, clickState: Int64(n), flags: flags)
+            }
         }
     }
 
     /// Presses the left button at `start`, drags to `end` in steps, and releases.
     /// The button is released even if the task is cancelled mid-drag.
     func drag(from start: CGPoint, to end: CGPoint, duration: TimeInterval) async {
+        await borrowingPointer { await dragNow(from: start, to: end, duration: duration) }
+    }
+
+    private func dragNow(from start: CGPoint, to end: CGPoint, duration: TimeInterval) async {
         guard !Task.isCancelled else { return }
         route(toPoint: start)
         postMouse(.mouseMoved, at: start, button: .left)
@@ -262,6 +304,10 @@ final class InputController {
     /// Moves the pointer to `point` first when given; large amounts go in chunks of ≤ 3 lines.
     func scroll(at point: CGPoint?, dx: Int, dy: Int) async {
         await ForegroundGate.wait()
+        await borrowingPointer { await scrollNow(at: point, dx: dx, dy: dy) }
+    }
+
+    private func scrollNow(at point: CGPoint?, dx: Int, dy: Int) async {
         guard !Task.isCancelled else { return }
         var remainingX = min(max(dx, -1_000), 1_000)
         var remainingY = min(max(dy, -1_000), 1_000)

@@ -42,7 +42,12 @@ enum AppLauncherError: LocalizedError {
 @MainActor
 final class AppLauncher {
     /// Schemes that open without asking: web pages and a new mail draft.
-    private static let trustedSchemes: Set<String> = ["http", "https", "mailto"]
+    private static let trustedSchemes: Set<String> = ["http", "https", "mailto", "maps", "x-apple.systempreferences"]
+    /// Documents that only show something. Anything else may run code or change settings when opened.
+    private static let plainDocuments: Set<String> = [
+        "txt", "md", "rtf", "csv", "pdf", "png", "jpg", "jpeg", "heic", "gif", "webp", "tiff", "mp3", "m4a", "wav", "mp4", "mov",
+        "pages", "numbers", "key", "docx", "xlsx", "pptx", "html", "htm",
+    ]
     private static let maxPromptTargetLength = 200
     private static let indexLifetime: TimeInterval = 60
     private static let frontmostTimeout: TimeInterval = 3
@@ -497,7 +502,7 @@ final class AppLauncher {
         let path = url.standardizedFileURL.path
         var isDirectory: ObjCBool = false
         guard FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory) else { return false }
-        guard isDirectory.boolValue else { return true }
+        guard isDirectory.boolValue else { return !plainDocuments.contains(url.resolvingSymlinksInPath().pathExtension.lowercased()) }
         guard NSWorkspace.shared.isFilePackage(atPath: path) else { return false }
         return !isStandardApp(atPath: path)
     }

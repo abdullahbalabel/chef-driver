@@ -215,8 +215,8 @@ public enum KnownApps {
 /// replaces them.
 public enum AppNotes {
     public static let builtIn: [String: String] = [
-        "com.apple.Safari": "⌘L focuses the address bar; ⌘T opens a tab; type a URL then Return to load it",
-        "com.google.Chrome": "⌘L focuses the address bar; ⌘T opens a tab; type a URL then Return to load it",
+        "com.apple.Safari": "⌘L focuses the address bar; ⌘T opens a tab; ⌘F jumps to a text far down a long page",
+        "com.google.Chrome": "⌘L focuses the address bar; ⌘T opens a tab; ⌘F jumps to a text far down a long page",
         "company.thebrowser.Browser": "⌘L opens the command bar for URLs and search; ⌘T opens a new tab",
         "org.mozilla.firefox": "⌘L focuses the address bar; ⌘T opens a tab",
         "com.apple.finder": "⇧⌘G opens Go to Folder (type a path); ⌘⌫ moves the selection to the Trash (destructive); Return renames",
@@ -234,6 +234,7 @@ public enum AppNotes {
         "com.googlecode.iterm2": "Return runs the typed command: check commands before sending Return",
         "com.microsoft.VSCode": "⇧⌘P opens the command palette; ⌘P opens a file by name",
         "com.apple.TextEdit": "⌘N makes a document; ⌘S saves",
+        "com.apple.Maps": "for a route, open \"maps://?saddr=FROM&daddr=TO&dirflg=d\" (d drive, w walk, r transit); for a place, open \"maps://?q=NAME\"",
         "win.msedge": "ctrl+l focuses the address bar; ctrl+t opens a tab; type a URL then Return to load it",
         "win.chrome": "ctrl+l focuses the address bar; ctrl+t opens a tab; type a URL then Return to load it",
         "win.firefox": "ctrl+l focuses the address bar; ctrl+t opens a tab",

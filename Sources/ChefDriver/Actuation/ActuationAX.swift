@@ -153,6 +153,48 @@ enum ActuationAX {
         }.value
     }
 
+    /// Roles that really do something when pressed. Others (a file in Finder, a table row, a text area) may accept
+    /// a press and ignore it, so they get a real click or a selection instead.
+    static func isPressable(role: String) -> Bool { pressableRoles.contains(role) }
+    private static let pressableRoles: Set<String> = [
+        "AXButton", "AXMenuButton", "AXPopUpButton", "AXCheckBox", "AXRadioButton", "AXSwitch", "AXToggle", "AXLink",
+        "AXDisclosureTriangle", "AXMenuItem", "AXMenuBarItem", "AXTab",
+    ]
+
+    /// Selects the row or item that `element` belongs to, alone, and gives its list the keyboard.
+    /// False when the app doesn't allow it or it didn't take effect: click it then.
+    static func select(_ element: AXUIElement) async -> Bool {
+        let box = ElementBox(element: element)
+        return await Task.detached(priority: .userInitiated) { () -> Bool in
+            func read(_ e: AXUIElement, _ name: String) -> CFTypeRef? {
+                var value: CFTypeRef?
+                return AXUIElementCopyAttributeValue(e, name as CFString, &value) == .success ? value : nil
+            }
+            func canSet(_ e: AXUIElement, _ name: String) -> Bool {
+                var settable = DarwinBoolean(false)
+                return AXUIElementIsAttributeSettable(e, name as CFString, &settable) == .success && settable.boolValue
+            }
+            func parent(_ e: AXUIElement) -> AXUIElement? {
+                guard let value = read(e, kAXParentAttribute), CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
+                return (value as! AXUIElement)
+            }
+            var item = box.element
+            AXUIElementSetMessagingTimeout(item, pressTimeout)
+            for _ in 0..<5 {
+                guard let list = parent(item) else { return false }
+                for name in [kAXSelectedRowsAttribute, kAXSelectedChildrenAttribute] where canSet(list, name) {
+                    guard AXUIElementSetAttributeValue(list, name as CFString, [item] as CFArray) == .success else { continue }
+                    let now = read(list, name) as? [AXUIElement] ?? []
+                    guard now.count == 1, CFEqual(now[0], item) else { continue }
+                    AXUIElementSetAttributeValue(list, kAXFocusedAttribute as CFString, kCFBooleanTrue)
+                    return true
+                }
+                item = list
+            }
+            return false
+        }.value
+    }
+
     // MARK: - Private
 
     /// AXUIElement is an immutable CF handle that is safe to use from any thread.
