@@ -483,6 +483,7 @@ final class OverlayController: OverlayPresenting {
     /// The final reply: a taller bubble on the agent's picture that stays until it can be read, and the agent waits
     /// for it before it flies back into the bar.
     func showAgentReply(_ text: String) { presentSpeech(text, isReply: true) }
+    var speechRemaining: TimeInterval { max(0, speechUntil.timeIntervalSinceNow) }
 
     /// Until when a speech bubble is meant to stay; the agent does not leave before that.
     private var speechUntil = Date.distantPast

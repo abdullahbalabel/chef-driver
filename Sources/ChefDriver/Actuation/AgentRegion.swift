@@ -65,6 +65,10 @@ enum AgentRegion {
         if isWide, let column = windowColumn(of: count) { index = column }
         slice = (index, count)
         lastTiled = (index, count)
+        if isWide, ProcessInfo.processInfo.environment["CHEF_NO_TILE"] == nil {
+            startPlacement()
+            return
+        }
         if ProcessInfo.processInfo.environment["CHEF_NO_TILE"] == nil, let app = TargetApp.resolve(), let region = current {
             let name = layout(index: index, count: count).menu
             // The macOS tiling items only work for the front app, so bring it forward for a moment first.
@@ -104,6 +108,10 @@ enum AgentRegion {
         lastTiled = nil
         sharedScreen = nil
         targetCenter = nil
+        placementTimer?.invalidate()
+        placementTimer = nil
+        placedFor = nil
+        placedWindow = nil
     }
 
     /// The shared display below the menu bar and above the Dock, in Quartz coordinates.
@@ -122,6 +130,10 @@ enum AgentRegion {
 
     /// The display that holds the target app's main window; the display under the pointer if that is unknown.
     private static func screenOfTarget() -> NSScreen? {
+        // CHEF_SCREEN=widest pins the shared display to the widest one (an ultrawide), wherever the apps open.
+        if ProcessInfo.processInfo.environment["CHEF_SCREEN"] == "widest" {
+            return NSScreen.screens.max { $0.frame.width < $1.frame.width }
+        }
         if let app = TargetApp.resolve() {
             let axApp = AXUIElementCreateApplication(app.processIdentifier)
             var ref: CFTypeRef?
@@ -204,6 +216,90 @@ enum AgentRegion {
         }
         if let value = AXValueCreate(.cgPoint, &origin) { // some apps shift the window while resizing
             AXUIElementSetAttributeValue(window, kAXPositionAttribute as CFString, value)
+        }
+    }
+
+    // MARK: - Placing the window in the agent's column (wide screens)
+
+    private static var placementTimer: Timer?
+    private static var placedFor: CGRect?
+    private static var placedWindow: AXUIElement?
+    private static var sliding = false
+
+    private static func startPlacement() {
+        placementTimer?.invalidate()
+        placedFor = nil
+        // The agent may still be opening its app: look for the window every moment until it is in its column.
+        placementTimer = Timer.scheduledTimer(withTimeInterval: 0.3, repeats: true) { _ in
+            MainActor.assumeIsolated { placementTick() }
+        }
+    }
+
+    private static func mainWindow(of app: NSRunningApplication) -> AXUIElement? {
+        let axApp = AXUIElementCreateApplication(app.processIdentifier)
+        var ref: CFTypeRef?
+        let found = AXUIElementCopyAttributeValue(axApp, kAXMainWindowAttribute as CFString, &ref) == .success
+            || AXUIElementCopyAttributeValue(axApp, kAXFocusedWindowAttribute as CFString, &ref) == .success
+        guard found, let ref, CFGetTypeID(ref) == AXUIElementGetTypeID() else { return nil }
+        return (ref as! AXUIElement)
+    }
+
+    private static func frame(of window: AXUIElement) -> CGRect? {
+        var posRef: CFTypeRef?, sizeRef: CFTypeRef?
+        var origin = CGPoint.zero, size = CGSize.zero
+        guard AXUIElementCopyAttributeValue(window, kAXPositionAttribute as CFString, &posRef) == .success,
+              AXUIElementCopyAttributeValue(window, kAXSizeAttribute as CFString, &sizeRef) == .success,
+              AXValueGetValue(posRef as! AXValue, .cgPoint, &origin), AXValueGetValue(sizeRef as! AXValue, .cgSize, &size) else { return nil }
+        return CGRect(origin: origin, size: size)
+    }
+
+    private static func set(_ window: AXUIElement, frame: CGRect) {
+        var origin = frame.origin, size = frame.size
+        if let v = AXValueCreate(.cgSize, &size) { AXUIElementSetAttributeValue(window, kAXSizeAttribute as CFString, v) }
+        if let v = AXValueCreate(.cgPoint, &origin) { AXUIElementSetAttributeValue(window, kAXPositionAttribute as CFString, v) }
+    }
+
+    private static func placementTick() {
+        guard !sliding, slice.count > 1, let column = current?.insetBy(dx: 12, dy: 12) else { return }
+        guard let app = TargetApp.resolve(), let window = mainWindow(of: app), let now = frame(of: window),
+              now.width > 80, now.height > 60 else { return }
+        // Already placed: only a different window (the agent opened a new document) or a changed column places again.
+        if let done = placedFor, done == column, let placed = placedWindow, CFEqual(placed, window) { return }
+        let center = CGPoint(x: now.midX, y: now.midY)
+        if column.insetBy(dx: -30, dy: -30).contains(center), abs(now.width - column.width) < 60 {
+            placedFor = column
+            placedWindow = window
+            return
+        }
+        // Start just inside the column, a little smaller, and grow into place: it looks like the window lands there.
+        // A tidy window (not edge to edge): the column's width, at most 1000 pt tall, centred in the column.
+        let height = min(column.height, 1000)
+        let end = CGRect(x: column.minX, y: column.midY - height / 2, width: column.width, height: height)
+        let start = end.insetBy(dx: end.width * 0.06, dy: end.height * 0.06).offsetBy(dx: 0, dy: 24)
+        set(window, frame: start)
+        sliding = true
+        let steps = 22
+        var step = 0
+        Timer.scheduledTimer(withTimeInterval: 1.0 / 60.0, repeats: true) { timer in
+            MainActor.assumeIsolated {
+                step += 1
+                let t = min(1, Double(step) / Double(steps))
+                let e = CGFloat(1 - pow(1 - t, 3)) // ease-out
+                let f = CGRect(x: start.minX + (end.minX - start.minX) * e, y: start.minY + (end.minY - start.minY) * e,
+                               width: start.width + (end.width - start.width) * e, height: start.height + (end.height - start.height) * e)
+                set(window, frame: f)
+                if step >= steps {
+                    timer.invalidate()
+                    // A window that keeps its own size (it cannot be resized) is centred in the column, near the top.
+                    if let actual = frame(of: window), actual.width < column.width * 0.9 {
+                        var origin = CGPoint(x: column.midX - actual.width / 2, y: column.minY + 30)
+                        if let v = AXValueCreate(.cgPoint, &origin) { AXUIElementSetAttributeValue(window, kAXPositionAttribute as CFString, v) }
+                    }
+                    sliding = false
+                    placedFor = column
+                    placedWindow = window
+                }
+            }
         }
     }
 }

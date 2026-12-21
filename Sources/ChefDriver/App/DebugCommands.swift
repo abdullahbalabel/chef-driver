@@ -123,6 +123,21 @@ enum TaskRunner {
     static func run(arguments: [String], settings: AppSettings, perception: PerceptionEngine,
                     executor: ActionExecuting, permissions: PermissionsProviding,
                     overlay: OverlayPresenting? = nil) async -> Int32 {
+        let code = await runTask(arguments: arguments, settings: settings, perception: perception,
+                                 executor: executor, permissions: permissions, overlay: overlay)
+        // The last reply streams in letter by letter and stays a few seconds; this process must not exit before it
+        // has been read (the real app waits for it too). An async sleep keeps the main thread free so the text
+        // keeps streaming. CHEF_QUICK_EXIT=1 skips the wait.
+        if let overlay, ProcessInfo.processInfo.environment["CHEF_QUICK_EXIT"] != "1" {
+            let wait = min(30, overlay.speechRemaining + 0.4)
+            if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
+        }
+        return code
+    }
+
+    private static func runTask(arguments: [String], settings: AppSettings, perception: PerceptionEngine,
+                    executor: ActionExecuting, permissions: PermissionsProviding,
+                    overlay: OverlayPresenting? = nil) async -> Int32 {
         setvbuf(stdout, nil, _IOLBF, 0)
         let options = DebugOptions(arguments: arguments)
         if let problem = options.problem {
