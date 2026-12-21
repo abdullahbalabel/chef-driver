@@ -11,10 +11,22 @@ enum AgentRegion {
     private static var lastTiled: (index: Int, count: Int)?
     /// Bumped on every new placement so a delayed step of an older one (other agents were still joining) does nothing.
     private static var placement = 0
+    /// The display the agents share: the one with the target app's window (not always the main display).
+    private static var sharedScreen: NSScreen?
+    private static var isWide: Bool {
+        guard let frame = sharedScreen?.frame else { return false }
+        return frame.width / max(1, frame.height) > 2
+    }
 
     /// The macOS window-tiling item for this agent and its part of the screen. Two agents: left and right half.
     /// Three: the first takes the left half, the others the right quarters. Four or more: the four quarters.
     private static func layout(index: Int, count: Int) -> (menu: String, unit: CGRect) {
+        // An ultrawide screen is better cut into vertical columns than into halves and quarters.
+        if isWide, count >= 2 {
+            let n = min(count, 4)
+            let i = index % n
+            return ("", CGRect(x: CGFloat(i) / CGFloat(n), y: 0, width: 1 / CGFloat(n), height: 1))
+        }
         switch count {
         case ...1: return ("", CGRect(x: 0, y: 0, width: 1, height: 1))
         case 2: return index == 0 ? ("Left", CGRect(x: 0, y: 0, width: 0.5, height: 1)) : ("Right", CGRect(x: 0.5, y: 0, width: 0.5, height: 1))
@@ -47,6 +59,7 @@ enum AgentRegion {
         if let tiled = lastTiled, count <= tiled.count { return }
         slice = (index, count)
         lastTiled = (index, count)
+        sharedScreen = screenOfTarget()
         if ProcessInfo.processInfo.environment["CHEF_NO_TILE"] == nil, let app = TargetApp.resolve(), let region = current {
             let name = layout(index: index, count: count).menu
             // The macOS tiling items only work for the front app, so bring it forward for a moment first.
@@ -81,13 +94,35 @@ enum AgentRegion {
     static func reset() {
         slice = (0, 1)
         lastTiled = nil
+        sharedScreen = nil
     }
 
-    /// The main display below the menu bar and above the Dock, in Quartz coordinates.
+    /// The shared display below the menu bar and above the Dock, in Quartz coordinates.
     private static func usableFrame() -> CGRect {
-        guard let screen = NSScreen.screens.first else { return .zero }
-        let visible = screen.visibleFrame
-        return CGRect(x: visible.minX, y: ScreenGeometry.primaryHeight - visible.maxY, width: visible.width, height: visible.height)
+        guard let screen = sharedScreen ?? NSScreen.screens.first else { return .zero }
+        return ScreenGeometry.quartzRect(fromCocoa: screen.visibleFrame)
+    }
+
+    /// The display that holds the target app's main window; the display under the pointer if that is unknown.
+    private static func screenOfTarget() -> NSScreen? {
+        if let app = TargetApp.resolve() {
+            let axApp = AXUIElementCreateApplication(app.processIdentifier)
+            var ref: CFTypeRef?
+            if AXUIElementCopyAttributeValue(axApp, kAXMainWindowAttribute as CFString, &ref) == .success, let ref,
+               CFGetTypeID(ref) == AXUIElementGetTypeID() {
+                let window = ref as! AXUIElement
+                var posRef: CFTypeRef?, sizeRef: CFTypeRef?
+                var origin = CGPoint.zero, size = CGSize.zero
+                if AXUIElementCopyAttributeValue(window, kAXPositionAttribute as CFString, &posRef) == .success,
+                   AXUIElementCopyAttributeValue(window, kAXSizeAttribute as CFString, &sizeRef) == .success,
+                   AXValueGetValue(posRef as! AXValue, .cgPoint, &origin), AXValueGetValue(sizeRef as! AXValue, .cgSize, &size),
+                   let screen = ScreenGeometry.screen(containingQuartz: CGPoint(x: origin.x + size.width / 2, y: origin.y + size.height / 2)) {
+                    return screen
+                }
+            }
+        }
+        let mouse = NSEvent.mouseLocation
+        return NSScreen.screens.first { $0.frame.contains(mouse) }
     }
 
     /// Window > Move & Resize > `name` (the same tiling macOS offers), pressed through accessibility.
