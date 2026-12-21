@@ -171,6 +171,7 @@ final class ActionExecutor: ActionExecuting {
         var items = feedback + (TeamLink.shared?.takeInbox() ?? [])
         if let note = batchDrop.takeNote() { items.append(note) }
         feedback.removeAll()
+        heldConfirm = nil
         keyboardHold = nil // the batch is over; the next one starts from a fresh look
         openedAppPID = nil
         // A `confirm` covers the next action of its own batch only. One whose action never ran (the line
@@ -453,7 +454,7 @@ final class ActionExecutor: ActionExecuting {
 
         case .confirm(let message):
             announce(action, action.shortDescription)
-            if await guardedShortcutIsNext(generation: gen) {
+            if try await guardedShortcutIsNext(generation: gen) {
                 heldConfirm = message
                 break
             }
@@ -1209,12 +1210,27 @@ final class ActionExecutor: ActionExecuting {
     /// The model's question about a shortcut that gets its own, exact question anyway: asked only if that one isn't.
     private var heldConfirm: String?
 
-    /// Whether the step after a `confirm` is a guarded shortcut. Two questions in a row about one step would be one too
-    /// many, and the executor's own names what is really selected.
-    private func guardedShortcutIsNext(generation gen: Int) async -> Bool {
-        for _ in 0..<20 where queue.isEmpty && gen == generation { await settle(.milliseconds(20)) } // still streaming in
-        guard gen == generation, case let .key(combos)? = queue.first else { return false }
-        return await Self.guardedShortcutPrompt(for: combos) != nil
+    /// Whether a `confirm` is about a guarded shortcut: that comes next, or right after selecting something in a list.
+    /// Two questions about one step would be one too many, and the executor's own names what is really selected.
+    /// Anything else in between (a button, typing) could be the risky step itself, so then the model's question is asked.
+    private func guardedShortcutIsNext(generation gen: Int) async throws -> Bool {
+        var next = 0
+        for _ in 0..<25 {
+            guard gen == generation else { return false }
+            while next < queue.count, next < 2, selectsInList(queue[next]) { next += 1 }
+            if next < queue.count { break }
+            await settle(.milliseconds(20)) // still streaming in
+        }
+        guard next < queue.count, case let .key(combos) = queue[next],
+              combos.contains(where: { combo in Self.guardedShortcuts.contains { $0.key == combo.key && $0.modifiers == Set(combo.modifiers) } })
+        else { return false }
+        try await Stage.take() // in a team: whether it is guarded depends on the app in front
+        return gen == generation && await Self.guardedShortcutPrompt(for: combos) != nil
+    }
+
+    private func selectsInList(_ action: Action) -> Bool {
+        guard case let .click(.element(id), .left, 1, _) = action, let role = resolver.resolve(elementID: id)?.info.role else { return false }
+        return ["AXRow", "AXCell", "AXTextField", "AXStaticText", "AXImage"].contains(role)
     }
 
     /// Asks with an executor-written prompt naming the exact step (a guarded shortcut, or an
