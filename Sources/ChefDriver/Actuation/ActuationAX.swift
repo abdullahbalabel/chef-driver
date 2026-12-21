@@ -165,11 +165,14 @@ enum ActuationAX {
     private struct FocusContext: Sendable {
         let frontmostPID: pid_t?
         let ownPID: pid_t
+        /// True when `frontmostPID` is the pinned app rather than the app in front.
+        let pinned: Bool
 
         @MainActor
         static func current() -> FocusContext {
-            FocusContext(frontmostPID: NSWorkspace.shared.frontmostApplication?.processIdentifier,
-                         ownPID: ProcessInfo.processInfo.processIdentifier)
+            let pinnedPID = TargetApp.resolve()?.processIdentifier
+            return FocusContext(frontmostPID: pinnedPID ?? NSWorkspace.shared.frontmostApplication?.processIdentifier,
+                                ownPID: ProcessInfo.processInfo.processIdentifier, pinned: pinnedPID != nil)
         }
     }
 
@@ -186,7 +189,7 @@ enum ActuationAX {
     }
 
     private static func lookUpFocus(_ context: FocusContext, timeout: Float) -> FocusLookup {
-        guard let app = focusedApplication(frontmostPID: context.frontmostPID) else { return .failed }
+        guard let app = focusedApplication(frontmostPID: context.frontmostPID, preferFront: context.pinned) else { return .failed }
         // Querying our own process could stall until the timeout while the main thread waits.
         var pid: pid_t = 0
         if AXUIElementGetPid(app, &pid) == .success, pid == context.ownPID { return .ownProcess }
@@ -260,7 +263,8 @@ enum ActuationAX {
                          selectionLength: hasRange ? range.length : nil)
     }
 
-    private static func focusedApplication(frontmostPID: pid_t?) -> AXUIElement? {
+    private static func focusedApplication(frontmostPID: pid_t?, preferFront: Bool = false) -> AXUIElement? {
+        if preferFront, let frontmostPID { return AXUIElementCreateApplication(frontmostPID) }
         let systemWide = AXUIElementCreateSystemWide()
         var appRef: CFTypeRef?
         if AXUIElementCopyAttributeValue(systemWide, kAXFocusedApplicationAttribute as CFString, &appRef) == .success,
@@ -449,7 +453,7 @@ extension ActuationAX {
         guard wantsDefault || LiveKeyCheck.needsContainerText(key: key, focused: focused, defaultButton: nil) else {
             return LiveKeyCheck.Target(focused: focused, defaultButton: nil)
         }
-        if container == nil, !budget.isSpent, let app = focusedApplication(frontmostPID: context.frontmostPID) {
+        if container == nil, !budget.isSpent, let app = focusedApplication(frontmostPID: context.frontmostPID, preferFront: context.pinned) {
             container = attributeElement(app, kAXFocusedWindowAttribute)
         }
         guard var container, !budget.isSpent else { return LiveKeyCheck.Target(focused: focused, defaultButton: nil) }

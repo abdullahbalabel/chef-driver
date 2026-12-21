@@ -17,6 +17,37 @@ enum AgentRegistry {
     static let startTime = Date().timeIntervalSince1970
     nonisolated(unsafe) private static var exitHookInstalled = false
 
+    nonisolated(unsafe) private static var claimedSlot: Int?
+
+    /// Reserves a colour slot for this process, atomically (an exclusive file create), so agents that start in
+    /// the same instant never get the same colour. Starts at `preferred` and takes the next free slot.
+    static func claimSlot(preferred: Int, count: Int) -> Int {
+        if let claimedSlot { return claimedSlot }
+        guard let dir = directory, count > 0 else { return preferred }
+        for offset in 0..<count {
+            let index = (preferred + offset) % count
+            let url = dir.appendingPathComponent("slot-\(index).lock")
+            for _ in 0..<2 {
+                let fd = open(url.path, O_CREAT | O_EXCL | O_WRONLY, 0o644)
+                if fd >= 0 {
+                    let text = "\(getpid())"
+                    _ = text.withCString { Darwin.write(fd, $0, strlen($0)) }
+                    close(fd)
+                    claimedSlot = index
+                    return index
+                }
+                // Taken. Free it only if its owner is gone; a half-written file counts as taken.
+                if let owner = (try? String(contentsOf: url, encoding: .utf8)).flatMap({ Int32($0.trimmingCharacters(in: .whitespacesAndNewlines)) }),
+                   kill(owner, 0) != 0, errno == ESRCH {
+                    try? FileManager.default.removeItem(at: url)
+                    continue
+                }
+                break
+            }
+        }
+        return preferred
+    }
+
     private static var directory: URL? {
         guard let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else { return nil }
         let dir = support.appendingPathComponent("ChefDriver/agents", isDirectory: true)
@@ -35,6 +66,7 @@ enum AgentRegistry {
 
     static func removeOwn() {
         guard let dir = directory else { return }
+        if let slot = claimedSlot { try? FileManager.default.removeItem(at: dir.appendingPathComponent("slot-\(slot).lock")) }
         try? FileManager.default.removeItem(at: dir.appendingPathComponent("\(getpid()).json"))
     }
 

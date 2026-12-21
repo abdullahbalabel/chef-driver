@@ -109,6 +109,28 @@ final class PerceptionScreenCapture {
         return await captureOnce(key, crop: crop)
     }
 
+    // MARK: - Hung capture calls
+
+    /// Several agent processes share one capture daemon; a request it drops would never come back and would
+    /// freeze the whole run. Gives up on a call after `seconds` and returns nil so the caller can fall back.
+    static func raced<T>(_ what: String, seconds: Double, _ operation: @escaping () async -> T?) async -> T? {
+        await withCheckedContinuation { (continuation: CheckedContinuation<T?, Never>) in
+            var finished = false
+            Task { @MainActor in
+                let result = await operation()
+                if !finished { finished = true; continuation.resume(returning: result) }
+            }
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(seconds))
+                if !finished {
+                    finished = true
+                    FileHandle.standardError.write(Data("[capture] \(what) timed out after \(seconds) s\n".utf8))
+                    continuation.resume(returning: nil)
+                }
+            }
+        }
+    }
+
     // MARK: - One-shot capture
 
     private func captureOnce(_ key: StreamKey, crop: CGRect?) async -> Data? {
@@ -116,7 +138,9 @@ final class PerceptionScreenCapture {
         let filter = SCContentFilter(display: target.display, excludingApplications: target.excludedApps, exceptingWindows: [])
         let configuration = Self.configuration(for: key, streaming: false)
         do {
-            let image = PerceptionImageBox(image: try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration))
+            guard let image: PerceptionImageBox = await Self.raced("screenshot", seconds: 4, {
+                (try? await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration)).map { PerceptionImageBox(image: $0) }
+            }) else { return nil }
             let encoder = self.encoder
             return await Task.detached(priority: .userInitiated) { encoder.jpeg(from: image.image, crop: crop) }.value
         } catch {
@@ -146,7 +170,9 @@ final class PerceptionScreenCapture {
             return
         }
         let task = Task { [weak self] in
-            let fresh = try? await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: false)
+            let fresh: SCShareableContent? = await Self.raced("shareable content", seconds: 5, {
+                try? await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: false)
+            })
             self?.applyContent(fresh)
         }
         contentTask = task
@@ -205,7 +231,8 @@ final class PerceptionScreenCapture {
         let newStream = SCStream(filter: filter, configuration: Self.configuration(for: key, streaming: true), delegate: output)
         do {
             try newStream.addStreamOutput(output, type: .screen, sampleHandlerQueue: sampleQueue)
-            try await newStream.startCapture()
+            let started: Bool? = await Self.raced("stream start", seconds: 5, { (try? await newStream.startCapture()) == nil ? nil : true })
+            if started == nil { throw CancellationError() }
         } catch {
             frames.invalidate(generation: generation)
             recordFailure(key)

@@ -548,6 +548,7 @@ final class OverlayController: OverlayPresenting {
         let count = max(1, active.count)
         guard force || index != glowSlice.index || count != glowSlice.count else { return }
         glowSlice = (index, count)
+        AgentRegion.update(index: index, count: count)
         withoutImplicitAnimations { overlays.forEach { $0.setGlowSlice(index: index, count: count) } }
     }
 
@@ -565,6 +566,7 @@ final class OverlayController: OverlayPresenting {
         } else {
             glowTimer?.invalidate()
             glowTimer = nil
+            AgentRegion.reset()
         }
 
         let breathe = !reduceMotion

@@ -430,3 +430,9 @@ Chef Driver is a private fork of [Glide](https://github.com/kendrekaran/glide) (
 - **Several agents at once.** Every `ChefDriver --run-task` is its own process with its own cursor, so agents can work together, each in its own app. Do not give two agents the same app (they would share one keyboard), and do not run two on a browser at the same time (browsers use the real pointer).
 - **Buttons first.** In background mode a click on a control is done with the accessibility action (AXPress) when the app offers it, then falls back to a posted click.
 - Icon: Icons8 (https://icons8.com), "Play". The free licence needs a link back to Icons8.
+
+## Working together: the screen is divided
+
+When several agents work at the same time, each takes its own vertical band of the main display (the same band as its part of the screen glow). Pin each agent to its app with `--app "<App>"`: the app's window is moved into the band, and clicks, moves, drags and scrolls outside the band are refused with a message telling the agent where its part is. A single agent has the whole screen. The band is kept until the task ends. `CHEF_NO_REGION=1` turns the division off, `CHEF_NO_TILE=1` keeps the refusal but does not move windows.
+
+Screen capture calls (`SCShareableContent`, `SCStream.startCapture`, `SCScreenshotManager`) are given a time limit (3 agents sharing the capture daemon could make a call never return), and a timeout is logged as `[capture] ... timed out`.

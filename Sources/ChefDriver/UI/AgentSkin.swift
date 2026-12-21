@@ -20,13 +20,7 @@ enum AgentSkin {
         var paletteIndex = -1
         var hue = chefHue
         if !isDefault {
-            let taken = Set(AgentRegistry.live().filter { $0.pid != getpid() }.map(\.paletteIndex))
-            var index = Int(stableHash(name) % UInt64(palette.count))
-            var tries = 0
-            while taken.contains(index), tries < palette.count {
-                index = (index + 1) % palette.count
-                tries += 1
-            }
+            let index = AgentRegistry.claimSlot(preferred: Int(stableHash(name) % UInt64(palette.count)), count: palette.count)
             paletteIndex = index
             hue = palette[index]
         }

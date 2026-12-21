@@ -260,6 +260,7 @@ final class PerceptionEngine: Perceiving, ElementResolving {
 
     /// The frontmost app unless it is Chef Driver itself; then the last other app that was active.
     private func targetApplication() -> NSRunningApplication? {
+        if let pinned = TargetApp.resolve() { return pinned }
         let workspace = NSWorkspace.shared
         if let front = workspace.frontmostApplication, front.processIdentifier != ownPID, !front.isTerminated {
             return front

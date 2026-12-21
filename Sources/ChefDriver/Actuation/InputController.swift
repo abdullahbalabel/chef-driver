@@ -3,6 +3,20 @@ import Carbon
 import CoreGraphics
 import ChefCore
 
+/// An agent can be pinned to one app (`--app <name or bundle id>`, or CHEF_APP): it reads that app and its keys go
+/// to it, whichever app happens to be in front. Needed when several agents work in different apps at once.
+enum TargetApp {
+    nonisolated(unsafe) static var query: String?
+
+    static func resolve() -> NSRunningApplication? {
+        guard let query = query?.trimmingCharacters(in: .whitespaces), !query.isEmpty else { return nil }
+        let apps = NSWorkspace.shared.runningApplications.filter { !$0.isTerminated && $0.activationPolicy == .regular }
+        return apps.first { $0.bundleIdentifier?.caseInsensitiveCompare(query) == .orderedSame }
+            ?? apps.first { $0.localizedName?.caseInsensitiveCompare(query) == .orderedSame }
+            ?? apps.first { $0.localizedName?.localizedCaseInsensitiveContains(query) == true }
+    }
+}
+
 /// Background mode ("two cursors"): the agent's events go to the process under its target instead of the HID tap,
 /// so the user's own pointer and keyboard are never moved or captured. Set by `--background` or CHEF_BACKGROUND=1.
 enum BackgroundMode {
@@ -85,7 +99,13 @@ final class InputController {
 
     /// Keys follow the last pointer target; with none yet, the active app that is not ours.
     private func routeForKeyboard() {
-        guard BackgroundMode.enabled, routePid == nil else { return }
+        guard BackgroundMode.enabled else { return }
+        if let pinned = TargetApp.resolve() {
+            routePid = pinned.processIdentifier
+            routeWindowNumber = nil
+            return
+        }
+        guard routePid == nil else { return }
         routePid = NSWorkspace.shared.runningApplications
             .first { $0.isActive && $0.processIdentifier != getpid() }?.processIdentifier
     }

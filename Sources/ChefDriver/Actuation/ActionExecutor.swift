@@ -304,7 +304,7 @@ final class ActionExecutor: ActionExecuting {
             announce(action, "Move to \(phrase(for: target))")
             let point = try resolve(target).point
             try await withPointerPassThrough(at: [point]) {
-                await glide(to: point)
+                try await glide(to: point)
             }
 
         case let .drag(from, to):
@@ -312,9 +312,10 @@ final class ActionExecutor: ActionExecuting {
             let start = try resolve(from)
             let end = try resolve(to)
             try await withPointerPassThrough(at: [start.point, end.point]) {
-                await glide(to: start.point)
+                try await glide(to: start.point)
                 try Task.checkCancellation()
                 let duration = max(0.2, settings.mouseSpeed.glideDuration * 1.5)
+                try ensureInOwnRegion(end.point)
                 overlay.moveAgentCursor(to: end.point, duration: duration)
                 await input.drag(from: start.point, to: end.point, duration: duration)
                 await settle(Self.clickSettle)
@@ -327,7 +328,7 @@ final class ActionExecutor: ActionExecuting {
             // the user just clicked into.
             try await withPointerPassThrough(at: [point ?? input.mouseLocation]) {
                 if let point {
-                    await glide(to: point)
+                    try await glide(to: point)
                     try Task.checkCancellation()
                 }
                 await input.scroll(at: point, dx: dx, dy: dy)
@@ -422,7 +423,7 @@ final class ActionExecutor: ActionExecuting {
 
     private func click(_ target: ResolvedTarget, button: MouseButton, count: Int, modifiers: [KeyModifier]) async throws {
         try await withPointerPassThrough(at: [target.point]) {
-            await glide(to: target.point)
+            try await glide(to: target.point)
             try Task.checkCancellation()
 
             // Menu items respond reliably to AXPress (no hover/timing issues); fall back to clicking.
@@ -468,7 +469,7 @@ final class ActionExecutor: ActionExecuting {
             field = focused
         } else {
             try await withPointerPassThrough(at: [resolved.point]) {
-                await glide(to: resolved.point)
+                try await glide(to: resolved.point)
                 try Task.checkCancellation()
                 await input.click(at: resolved.point, button: .left, count: 1, modifiers: [])
                 overlay.showClickRipple(at: resolved.point)
@@ -502,7 +503,7 @@ final class ActionExecutor: ActionExecuting {
     /// the target has it. Nil means "click it instead".
     private func focusWithoutClicking(_ resolved: ResolvedTarget) async -> ActuationAX.FocusedField? {
         guard let element = resolved.element, let axElement = element.axElement,
-              element.pid == NSWorkspace.shared.frontmostApplication?.processIdentifier else { return nil }
+              element.pid == (TargetApp.resolve()?.processIdentifier ?? NSWorkspace.shared.frontmostApplication?.processIdentifier) else { return nil }
         await prepareKeyboard()
         guard !Task.isCancelled, await ActuationAX.setFocused(axElement) else { return nil }
         let field = await ActuationAX.focusedField()
@@ -552,8 +553,17 @@ final class ActionExecutor: ActionExecuting {
         await settle(Self.passThroughSettle) // route the last events before the panel takes the mouse back
     }
 
+    /// With several agents working, an agent may only act inside its own band of the screen.
+    private func ensureInOwnRegion(_ point: CGPoint) throws {
+        guard let region = AgentRegion.current else { return }
+        guard region.insetBy(dx: -30, dy: -30).contains(point) else {
+            throw ExecutorError.failed("That point is outside your part of the screen. Several agents are working at the same time and yours is x \(Int(region.minX)) to \(Int(region.maxX)), y \(Int(region.minY)) to \(Int(region.maxY)). Work only inside it.")
+        }
+    }
+
     /// Glides the real pointer and the overlay's cursor badge together.
-    private func glide(to point: CGPoint) async {
+    private func glide(to point: CGPoint) async throws {
+        try ensureInOwnRegion(point)
         var duration = glideDuration(to: point)
         if BackgroundMode.enabled, duration > 0 {
             // Only the agent cursor moves, so give it a longer, smoother path.
