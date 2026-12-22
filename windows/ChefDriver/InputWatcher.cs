@@ -27,7 +27,7 @@ internal sealed class InputWatcher
     public InputWatcher()
     {
         (onKey, onMouse) = (Key, Mouse);
-        idle = new Timer(_ => CheckIdle());
+        idle = new Timer(_ => thread!.BeginInvoke(CheckIdle)); // where the hooks are, so that nothing comes in between
         // Hooks slow down all input while their thread is busy, so they get a thread of their own.
         var ready = new TaskCompletionSource<System.Windows.Threading.Dispatcher>();
         var own = new Thread(() => { ready.SetResult(System.Windows.Threading.Dispatcher.CurrentDispatcher); System.Windows.Threading.Dispatcher.Run(); }) { IsBackground = true, Name = "input-watcher" };

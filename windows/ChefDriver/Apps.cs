@@ -216,11 +216,11 @@ internal static class Apps
                         var h = (nint)(long)open.HWND;
                         if (string.Equals((string)open.Document.Folder.Self.Path, path, StringComparison.OrdinalIgnoreCase) && Native.Text(h).StartsWith(title, StringComparison.OrdinalIgnoreCase) && Native.IsWindowVisible(h)) return h;
                     }
-                    catch (Exception e) when (e is COMException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException or InvalidCastException) { } // a web page, or just closing
+                    catch (Exception) { } // a web page, or just closing: Explorer says so in many ways
                 return (nint)0;
             }).WaitAsync(TimeSpan.FromSeconds(2), cancel);
         }
-        catch (Exception e) when (e is COMException or TimeoutException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException) { return null; }
+        catch (Exception e) when (e is not OperationCanceledException) { return null; }
         if (window == 0) return null;
         Activate(window);
         var front = await WaitFor(() => Native.GetForegroundWindow() == window, 1000, cancel);
@@ -228,7 +228,8 @@ internal static class Apps
     }
 
     /// Whether an agent can take this window for its work: a program's ordinary one, and no question of it waits for an answer.
-    public static bool CanWorkIn(nint window) => !IsWebApp(window) && Native.GetWindow(window, 4) == 0 && Native.IsWindowEnabled(window);
+    public static bool CanWorkIn(nint window) => !IsWebApp(window) && Native.GetWindow(window, 4) == 0 && Native.IsWindowEnabled(window) && !Native.IsHungAppWindow(window)
+        && (Of(window).Bundle != "win.explorer" || Native.Class(window) == "CabinetWClass"); // not the progress of copying
 
     /// The desktop, the taskbar and the Start menu: places everybody passes through.
     public static bool IsShell(nint window) => Native.Class(window) is "Progman" or "WorkerW" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd" or "XamlExplorerHostIslandWindow" or "Windows.UI.Core.CoreWindow" or "ForegroundStaging";

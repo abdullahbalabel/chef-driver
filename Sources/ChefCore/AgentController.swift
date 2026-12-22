@@ -257,6 +257,8 @@ public final class AgentController: ActionExecutorDelegate {
             steerGoesOn = source == .voice && lastVoiceAt.map { (voiceBegan ?? Date()).timeIntervalSince($0) < Self.sameBreath } ?? false
             (lastVoiceAt, voiceBegan) = (source == .voice ? Date() : nil, nil)
             steer(text)
+            // Said with a hand on the mouse: it goes out when that is still. What was written needed the keyboard, and is done.
+            if handsAreOn { if source == .voice { pause() } else { handsAreOn = false } }
         } else {
             lastVoiceAt = source == .voice ? Date() : nil
             startTask(text)
@@ -290,7 +292,7 @@ public final class AgentController: ActionExecutorDelegate {
         // Results and skip notes of the stopped batch must not reach the next task's first screen.
         _ = executor.takeFeedback()
         executor.isPaused = false
-        (heldByVoice, planIsOpen) = (false, false)
+        (heldByVoice, planIsOpen, handsAreOn) = (false, false, false)
         batchFailure = nil
         clearSteer()
         unsentTaskInstruction = nil
@@ -325,9 +327,15 @@ public final class AgentController: ActionExecutorDelegate {
     /// carries on from a fresh look at the screen in `userResumed()`.
     /// Ignored while confirming (the user is answering the prompt) or when not busy.
     public func userTookOver() {
-        guard phase.isBusy, phase != .confirming else { return }
+        guard phase.isBusy else { return }
         handsAreOn = true
+        guard phase != .confirming else { return } // the answer comes first; then he waits for the hands
         pause()
+    }
+
+    /// A click on Continue is made with the mouse: he goes on when it is still.
+    private func untilHandsAreOff(_ gen: Int) async {
+        while handsAreOn, gen == generation, phase == .confirming { try? await Task.sleep(for: .milliseconds(30)) }
     }
 
     private func pause() {
@@ -457,6 +465,7 @@ public final class AgentController: ActionExecutorDelegate {
         if phase != .confirming { phaseBeforeConfirm = phase }
         phase = .confirming
         let approved = await ui.agentConfirm(message)
+        if approved { await untilHandsAreOff(gen) }
         guard gen == generation else { return false }
         let restored = phaseBeforeConfirm ?? .acting
         phaseBeforeConfirm = nil
@@ -716,6 +725,8 @@ public final class AgentController: ActionExecutorDelegate {
             let approved = await self.ui.agentConfirm(Self.planQuestion)
             guard gen == self.generation else { return }
             guard approved else { return self.leavePlan(said: false) }
+            await self.untilHandsAreOff(gen)
+            guard gen == self.generation else { return }
             self.planIsOpen = false
             self.phase = .thinking
             self.lookTask = Task { [weak self] in
@@ -1758,8 +1769,7 @@ public final class AgentController: ActionExecutorDelegate {
         keepTask()
         if !keepFeedback { _ = executor.takeFeedback() }
         executor.isPaused = false
-        heldByVoice = false
-        planIsOpen = false
+        (heldByVoice, planIsOpen, handsAreOn) = (false, false, false)
         clearSteer()
         phase = .idle
         ui.agentActivity(nil)

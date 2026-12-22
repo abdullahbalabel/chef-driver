@@ -11,6 +11,8 @@ extension Engine {
             guard let plan = TeamPlan.parse(reply, goal: task, sharesBrowser: true) else { return host.notify("plan", ["solo": true]) }
             controller.teamBegan(plan)
             tell(plan, screen: screen) { plan.rules(for: $0, windowIsReady: true) }
+        } catch is CancellationError {
+            // The user stopped it, or wants something else by now.
         } catch {
             host.notify("plan", ["error": error.localizedDescription])
             controller.teamNotPlanned(task, problem: error.localizedDescription)
@@ -59,7 +61,7 @@ extension Engine {
             session = ClaudeSession(configProvider: { final }, prewarmStandby: false)
         }
         planner = session
-        defer { session.shutdown(); planner = nil }
+        defer { session.shutdown(); if planner === session { planner = nil } }
         var streamed = "", whole = "", isOver = false, problem: String?
         session.eventHandler = { event in
             switch event {
@@ -72,7 +74,10 @@ extension Engine {
         session.terminationHandler = { problem = $0 ?? "the model stopped"; isOver = true }
         try session.start()
         try session.send(text: question, imageJPEG: nil, priority: nil)
-        for _ in 0..<1200 where !isOver { try await Task.sleep(for: .milliseconds(25)) }
+        for _ in 0..<1200 where !isOver {
+            guard planner === session else { throw CancellationError() }
+            try await Task.sleep(for: .milliseconds(25))
+        }
         if let problem { throw HostError(problem) }
         guard isOver else { throw HostError("the model didn't answer") }
         return streamed.isEmpty ? whole : streamed

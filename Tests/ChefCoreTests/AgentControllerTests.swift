@@ -1275,6 +1275,21 @@ final class AgentControllerTests: XCTestCase {
     func testHandsAndVoiceTogetherVoiceEndsFirst() async { await handsAndVoice(voiceEndsFirst: true) }
     func testHandsAndVoiceTogetherHandsEndFirst() async { await handsAndVoice(voiceEndsFirst: false) }
 
+    /// A new wish said with a hand on the mouse waits for the hand; a written one doesn't.
+    func testANewWishWithAHandOnTheMouse() async {
+        await startTask()
+        session.push(.messageStart, .textDelta("click #1\n"))
+        controller.userTookOver()
+        session.push(.result(.interrupted))
+        controller.submit("make it March", source: .voice)
+        await settle()
+        XCTAssertEqual(controller.phase, .paused)
+        XCTAssertEqual(session.sent.count, 1)
+        controller.userResumed()
+        await waitUntil { session.sent.count == 2 }
+        XCTAssertTrue(session.sentTexts[1].hasSuffix("<user>make it March</user>"))
+    }
+
     func testTheMouseWhileHeListens() async {
         await startTask()
         session.push(.messageStart, .textDelta("click #1\n"))

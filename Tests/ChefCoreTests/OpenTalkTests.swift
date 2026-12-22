@@ -395,6 +395,31 @@ final class OpenTalkTests: XCTestCase {
         }
     }
 
+    /// Talk in the room with the word in it, or a word that only sounds like it, approves nothing.
+    func testTheWordInOtherTalkApprovesNothing() {
+        for (word, heard) in [("key", "مفتاح العربية فين"), ("key", "هات المفتاح"), ("key", "لحظة مفتاح"), ("orange", "hold on, orange"), ("orange", "an orange car"), ("camel", "he came in"), ("camel", "came"), ("camel", "كامل"), ("chair", "hair"), ("school", "المدرس"), ("cat", "وقف قطة")] {
+            var question: VoiceApproval
+            repeat { question = VoiceApproval(question: "Delete “old.zip”?") } while question.word?.english != word
+            XCTAssertNotEqual(question.answer(heard), .yes, "\(word): \(heard)")
+        }
+    }
+
+    /// "Stop" to a question stops everything, "cancel" and "no" only answer it.
+    func testStopWhileHeAsks() {
+        for question in ["Delete “old.zip”?", "Send the email to Sam?"] {
+            for (words, order) in [("وقف", OpenTalk.Order.stop), ("خلاص وقف اللي بتعمله", .stop), ("stop", .stop), ("لا", .decline), ("cancel", .decline), ("استنى", .listen)] {
+                let talk = atWork()
+                talk.asks(question)
+                XCTAssertEqual(talk.heard(words, at: now), order, "\(question) \(words)")
+            }
+        }
+    }
+
+    func testOrdersInWriting() {
+        for (text, order) in [("وقف", SpokenOrder.stop), ("استنى", .wait), ("كمل", .goOn), ("stop", .stop), ("خلاص سيبها", .stop), ("بطل", .stop), ("بطل كده", .stop)] as [(String, SpokenOrder?)] { XCTAssertEqual(SpokenOrder.written(text), order, text) }
+        for text in ["وقف الموسيقى", "كمل التقرير", "يا بطل", "stop the music", "لا"] { XCTAssertNil(SpokenOrder.written(text), text) }
+    }
+
     /// Heard badly, or talk in the room, is no try at guessing, so his own word still counts afterwards. It never approves either.
     func testOnlyOtherWordsAreGuesses() {
         var question: VoiceApproval

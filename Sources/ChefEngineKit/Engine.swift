@@ -57,7 +57,7 @@ public final class Engine: AgentUI {
             desk.use(folder: settings.routinesFolder)
             if settings.place != nil, settings.worksAlone, !pickedUp { pickedUp = true; controller.pickUpPlace() }
             if !settings.routinesFolder.isEmpty, clock == nil { watchClock() }
-        case "route": route(message["text"] as? String ?? "", id: JSON.int(message["id"]) ?? 0)
+        case "route": route(message["text"] as? String ?? "", id: JSON.int(message["id"]) ?? 0, isBusy: message["busy"] as? Bool ?? false)
         case "goOn": controller.goOn()
         case "forgetPlace": controller.forgetPlace()
         case "sleep": controller.suspend((message["why"] as? String).flatMap(TaskPlace.Interruption.init(rawValue:)) ?? .sleep)
@@ -100,7 +100,7 @@ public final class Engine: AgentUI {
         case "teamFinished":
             if message["ok"] as? Bool == true { controller.teamOver(); desk.finishedByTeam(message["text"] as? String ?? "", message["result"] as? String ?? "") }
             settings.memory?.finished(message["text"] as? String ?? "", result: message["result"] as? String ?? "")
-        case "stopPlanning": planner?.shutdown()
+        case "stopPlanning": planner?.shutdown(); planner = nil
         case "told": executor.told(by: message["from"] as? String ?? "", message["text"] as? String ?? "")
         case "shutdown": controller.quit()
         default: host.notify("log", ["text": "unknown message \(message["type"] as? String ?? "?")"])
@@ -109,8 +109,17 @@ public final class Engine: AgentUI {
 
     /// What the user's words are for: a routine, the open panel, the task that waits, or simply a new task. The host asks
     /// before it starts anything.
-    private func route(_ text: String, id: Int) {
+    private func route(_ text: String, id: Int, isBusy: Bool) {
         func answer(_ kind: String, _ more: [String: Any] = [:]) { host.notify("routed", ["id": id, "kind": kind].merging(more) { $1 }) }
+        // Written while he, or his team, works: the same orders as said aloud.
+        if isBusy, let order = SpokenOrder.written(text) {
+            switch order {
+            case .stop: return answer("stop")
+            case .wait: return answer("wait")
+            case .goOn: return answer("onWithIt")
+            default: break
+            }
+        }
         if let said = controller.progress(askedWith: text) {
             host.notify("progress", ["text": said])
             controller.release()
