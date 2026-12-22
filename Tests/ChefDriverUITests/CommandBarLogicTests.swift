@@ -3,6 +3,15 @@ import XCTest
 import ChefCore
 @testable import ChefDriver
 
+final class WindowLevelTests: XCTestCase {
+    @MainActor
+    func testTheGlowNeverCoversTheBarOrAnAnswer() {
+        XCTAssertGreaterThan(NSWindow.Level.statusBar.rawValue, OverlayController.glowLevel.rawValue)
+        XCTAssertGreaterThan(AnswerPanelController.level.rawValue, OverlayController.glowLevel.rawValue)
+        XCTAssertGreaterThan(OverlayController.glowLevel.rawValue, NSWindow.Level.floating.rawValue)
+    }
+}
+
 final class CommandBarAnchorTests: XCTestCase {
     private let visible = CGRect(x: 0, y: 58, width: 1920, height: 992)
 

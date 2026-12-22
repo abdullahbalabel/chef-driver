@@ -14,6 +14,8 @@ import ChefCore
 /// animation runs while idle.
 @MainActor
 final class OverlayController: OverlayPresenting {
+    /// Below Chef's bar and the answer panel, over other apps.
+    static let glowLevel = NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue - 1)
     private var overlays: [OverlayScreenLayers] = []
     private var windowsShown = false
 
@@ -1381,7 +1383,7 @@ private final class OverlayScreenLayers {
         let size = screen.frame.size
 
         let window = Self.makeWindow(on: screen, level: Int(CGWindowLevelForKey(.overlayWindow)))
-        let backWindow = Self.makeWindow(on: screen, level: NSWindow.Level.statusBar.rawValue - 1)
+        let backWindow = Self.makeWindow(on: screen, level: OverlayController.glowLevel.rawValue)
         self.window = window
         self.backWindow = backWindow
         let flipped = Self.hostLayer(in: window, size: size)
