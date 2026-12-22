@@ -30,6 +30,7 @@ public final class Engine: AgentUI {
         switch message["type"] as? String {
         case "configure":
             settings = EngineSettings(json: message)
+            perception.canvasLongEdge = settings.screenshotWidth
             controller.settingsChanged()
         case "submit":
             frontBundle = message["frontBundle"] as? String
@@ -43,6 +44,7 @@ public final class Engine: AgentUI {
             host.notify("providers", ["providers": Self.providers()])
             await refreshClaudeModels()
         case "test": await test(EngineSettings(json: message))
+        case "claudeStatus": await claudeStatus(path: message["claudePath"] as? String ?? "")
         case "models": await listModels(EngineSettings(json: message))
         case "shutdown": controller.stop()
         default: host.notify("log", ["text": "unknown message \(message["type"] as? String ?? "?")"])
@@ -90,6 +92,16 @@ public final class Engine: AgentUI {
             (ok, text) = (status.isInstalled && status.loggedIn, status.detail ?? (status.loggedIn ? "Signed in" : "Not signed in"))
         }
         host.notify("testResult", ["ok": ok, "text": text])
+    }
+
+    /// Whether Claude Code is there and signed in, for Setup and Settings.
+    private func claudeStatus(path: String) async {
+        let status = await ClaudeCLI.status(override: path)
+        var params: [String: Any] = ["installed": status.isInstalled, "signedIn": status.loggedIn]
+        if let v = status.cliPath { params["path"] = v }
+        if let v = status.version { params["version"] = v }
+        if let v = status.detail { params["text"] = v }
+        host.notify("claudeStatus", params)
     }
 
     private func listModels(_ settings: EngineSettings) async {

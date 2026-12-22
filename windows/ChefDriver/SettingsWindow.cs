@@ -3,186 +3,319 @@ using System.Text.Json.Nodes;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Threading;
 
 namespace ChefDriver;
 
-/// Which model Chef thinks with, his key, and a few habits.
-internal sealed class SettingsWindow : Window
+/// What the settings pages need from the app.
+internal sealed class SettingsHost
 {
+    public required SettingsStore Settings { get; init; }
+    public required EngineClient Engine { get; init; }
+    public required Func<IReadOnlyList<JsonObject>> Providers { get; init; }
+    /// The brain or how it works changed: the engine has to know.
+    public required Action Reconfigure { get; init; }
+    /// Tries the chosen shortcut; false when another app has it.
+    public Func<bool> UseShortcut { get; init; } = () => true;
+}
+
+/// Settings: Chef and the pages on the left, glass cards over moving light on the right. Saved as you go.
+internal sealed class SettingsWindow
+{
+    private enum Page { General, Behavior, Agents, Voice, Connections, Permissions }
+
+    private static readonly (Page page, string glyph, string tagline, Mood mood)[] pages =
+    [
+        (Page.General, "\uE9E9", "Which brain to use, and how to wake it up", Mood.Happy), (Page.Behavior, "\uE8B0", "How fast, how careful and how polite", Mood.Focused),
+        (Page.Agents, "\uE716", "How your agents look and work together", Mood.Proud), (Page.Voice, "\uE720", "Talk to it, and let it talk back", Mood.Talking),
+        (Page.Connections, "\uE71B", "Let other apps send it work", Mood.Thinking), (Page.Permissions, "\uEA18", "What Windows lets it see and touch", Mood.Asking),
+    ];
+
+    public Window Window { get; }
+    private readonly SettingsHost host;
     private readonly SettingsStore settings;
-    private readonly EngineClient engine;
-    private readonly IReadOnlyList<JsonObject> providers;
-    private readonly Action saved;
-    private readonly ComboBox provider = new(), model = new() { IsEditable = true }, screenshots = new();
-    private readonly TextBox url = new(), instructions = new() { AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, Height = 74, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
-    private readonly PasswordBox key = new();
-    private readonly CheckBox startup = new() { Content = "Start Chef Driver when I sign in to Windows" };
-    private readonly CheckBox calm = new() { Content = "Calmer movements (applies after a restart)" };
-    private readonly TextBlock note = Small(""), result = Small(""), keyState = Small("");
-    private readonly StackPanel keyRow = new(), urlRow = new();
-    private readonly Button getKey;
+    private readonly Aurora aurora;
+    private readonly ChefFigure chef;
+    private readonly Dictionary<Page, (Border row, Border tile, TextBlock glyph, TextBlock name)> tabs = [];
+    private readonly ScrollViewer scroll = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, Focusable = false };
+    private BrainPane? brain;
+    private StackPanel? claude;
+    private Page page = (Page)(-1);
 
-    private static readonly (string id, string title)[] pictures = [("auto", "When it helps (faster)"), ("always", "Always"), ("never", "Never (reads controls only)")];
-
-    public SettingsWindow(SettingsStore settings, EngineClient engine, IReadOnlyList<JsonObject> providers, bool hotkeyWorks, Action saved)
+    public SettingsWindow(SettingsHost host, string start = "General")
     {
-        (this.settings, this.engine, this.providers, this.saved) = (settings, engine, providers, saved);
-        Title = "Chef Driver Settings";
-        Icon = Look.Chef;
-        FontFamily = Look.Font;
-        FontSize = 13.5;
-        Width = 520;
-        SizeToContent = SizeToContent.Height;
-        MaxHeight = SystemParameters.WorkArea.Height;
-        ResizeMode = ResizeMode.CanMinimize;
-        WindowStartupLocation = WindowStartupLocation.CenterScreen;
-        Background = Look.Brush(Color.FromRgb(0xF7, 0xFB, 0xF2));
+        (this.host, settings) = (host, host.Settings);
+        aurora = new Aurora(0.85, settings.CalmMotion);
+        chef = new ChefFigure(50, calm: settings.CalmMotion);
+        var side = new DockPanel { Margin = new(14, 30, 14, 16) };
+        var name = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new(14, 0, 0, 0), Children = { Glow.Text("Chef Driver", 17, FontWeights.Bold), Glow.Text("Settings", 12.5, FontWeights.Medium, 0.6) } };
+        var head = new StackPanel { Orientation = Orientation.Horizontal, Margin = new(12, 10, 0, 24), Children = { chef, name } };
+        DockPanel.SetDock(head, Dock.Top);
+        side.Children.Add(head);
+        var foot = new DockPanel { Margin = new(6, 0, 6, 0) };
+        var done = Glow.Button("Done", () => Window!.Close());
+        DockPanel.SetDock(done, Dock.Right);
+        foot.Children.Add(done);
+        var note = Glow.Text("Saved as you go", 11.5, FontWeights.Medium, 0.4);
+        note.VerticalAlignment = VerticalAlignment.Center;
+        foot.Children.Add(note);
+        DockPanel.SetDock(foot, Dock.Bottom);
+        side.Children.Add(foot);
+        var list = new StackPanel();
+        foreach (var (p, glyph, _, _) in pages) list.Children.Add(Tab(p, glyph));
+        side.Children.Add(list);
 
-        var page = new StackPanel { Margin = new(24, 18, 24, 20) };
-        var title = new StackPanel { Orientation = Orientation.Horizontal, Margin = new(0, 0, 0, 14) };
-        title.Children.Add(new System.Windows.Controls.Image { Source = Look.Chef, Width = 46, Height = 46, Margin = new(0, 0, 12, 0) });
-        title.Children.Add(new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { new TextBlock { Text = "Chef Driver", FontSize = 19, FontWeight = FontWeights.Bold }, Small(hotkeyWorks ? "Press Ctrl + Alt + Space anywhere. Press Esc twice to stop." : "Ctrl + Alt + Space is used by another app; click the icon instead. Press Esc twice to stop.") } });
-        page.Children.Add(title);
-
-        page.Children.Add(Label("Brain"));
-        foreach (var p in providers) provider.Items.Add(new ComboBoxItem { Content = (string?)p["title"], Tag = (string?)p["id"] });
-        page.Children.Add(Named(provider, "Brain"));
-        page.Children.Add(note);
-        page.Children.Add(Label("Model"));
-        page.Children.Add(Named(model, "Model"));
-        urlRow.Children.Add(Label("Server address"));
-        urlRow.Children.Add(Named(url, "Server address"));
-        page.Children.Add(urlRow);
-        keyRow.Children.Add(Label("API key"));
-        keyRow.Children.Add(Named(key, "API key"));
-        getKey = Look.Button("Get a key", OpenKeyPage);
-        var keyLine = new DockPanel { Margin = new(0, 6, 0, 0) };
-        DockPanel.SetDock(getKey, Dock.Right);
-        keyLine.Children.Add(getKey);
-        keyLine.Children.Add(keyState);
-        keyRow.Children.Add(keyLine);
-        page.Children.Add(keyRow);
-        var test = new DockPanel { Margin = new(0, 12, 0, 4) };
-        var button = Look.Button("Test", Test);
-        DockPanel.SetDock(button, Dock.Left);
-        test.Children.Add(button);
-        result.Margin = new(12, 0, 0, 0);
-        result.VerticalAlignment = VerticalAlignment.Center;
-        test.Children.Add(result);
-        page.Children.Add(test);
-
-        page.Children.Add(Label("Pictures of the screen"));
-        foreach (var (id, text) in pictures) screenshots.Items.Add(new ComboBoxItem { Content = text, Tag = id });
-        page.Children.Add(Named(screenshots, "Pictures of the screen"));
-        page.Children.Add(Small("Chef reads the front window's controls, and sometimes a picture of the screen. Both go to the brain you choose; with Ollama or LM Studio they stay on this PC."));
-        page.Children.Add(Label("Things Chef should always know"));
-        page.Children.Add(Named(instructions, "Things Chef should always know"));
-        startup.Margin = new(0, 14, 0, 0);
-        page.Children.Add(startup);
-        calm.Margin = new(0, 8, 0, 0);
-        page.Children.Add(calm);
-
-        var done = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new(0, 18, 0, 0) };
-        var cancel = Look.Button("Cancel", Close);
-        var save = Look.Button("Save", Save, prominent: true);
-        save.Margin = new(8, 0, 0, 0);
-        done.Children.Add(cancel);
-        done.Children.Add(save);
-        page.Children.Add(done);
-        Content = new ScrollViewer { Content = page, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
-
-        instructions.Text = settings.CustomInstructions;
-        Select(screenshots, settings.Screenshots);
-        startup.IsChecked = Startup.Enabled;
-        calm.IsChecked = settings.ReduceMotion;
-        provider.SelectionChanged += (_, _) => ShowProvider();
-        Select(provider, settings.Provider);
+        var both = new Grid { ColumnDefinitions = { new() { Width = new(236) }, new() } };
+        both.Children.Add(new Border { Background = Look.Brush(Colors.Black, 0.26), BorderBrush = Glow.White(0.07), BorderThickness = new(0, 0, 1, 0), Child = side });
+        Grid.SetColumn(scroll, 1);
+        both.Children.Add(scroll);
+        Window = Glow.Window("Chef Driver Settings", 980, Math.Min(720, SystemParameters.WorkArea.Height), true, new Grid { Children = { aurora, both } });
+        (Window.MinWidth, Window.MinHeight) = (860, 520);
+        Window.PreviewKeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Escape) Window.Close(); };
+        Show(Enum.Parse<Page>(start));
     }
 
-    private static TextBlock Label(string text) => new() { Text = text, FontWeight = FontWeights.SemiBold, Margin = new(0, 13, 0, 5) };
-    private static TextBlock Small(string text) => new() { Text = text, FontSize = 12, Opacity = 0.72, TextWrapping = TextWrapping.Wrap, Margin = new(0, 5, 0, 0) };
-    private static Control Named(Control control, string name)
+    private Button Tab(Page p, string glyph)
     {
-        System.Windows.Automation.AutomationProperties.SetName(control, name);
-        control.Padding = new(8, 6, 8, 6);
-        return control;
-    }
-    private static void Select(ComboBox box, string id) => box.SelectedItem = box.Items.Cast<ComboBoxItem>().FirstOrDefault(i => (string?)i.Tag == id) ?? box.Items[0];
-    private static string Chosen(ComboBox box) => (string?)(box.SelectedItem as ComboBoxItem)?.Tag ?? "";
-    private JsonObject Current => providers.First(p => (string?)p["id"] == Chosen(provider));
-
-    private void ShowProvider()
-    {
-        var p = Current;
-        var id = Chosen(provider);
-        note.Text = (string?)p["note"] ?? "";
-        model.Items.Clear();
-        foreach (var name in p["models"]!.AsArray()) model.Items.Add((string)name!);
-        model.Text = settings.Models.GetValueOrDefault(id) is { Length: > 0 } chosen ? chosen : (string?)p["defaultModel"] ?? "";
-        urlRow.Visibility = (bool?)p["customURL"] == true ? Visibility.Visible : Visibility.Collapsed;
-        url.Text = settings.BaseUrls.GetValueOrDefault(id) is { Length: > 0 } saved ? saved : (string?)p["baseURL"] ?? "";
-        keyRow.Visibility = (bool?)p["needsKey"] == true || (bool?)p["customURL"] == true ? Visibility.Visible : Visibility.Collapsed;
-        getKey.Visibility = p["keyURL"] is null ? Visibility.Collapsed : Visibility.Visible;
-        key.Clear();
-        keyState.Text = KeyStore.Read(id) is null ? "Kept in the Windows Credential Manager." : "A key is saved. Leave this empty to keep it.";
-        result.Text = "";
-        engine.Send("models", settings.Configuration(id, model.Text, Address, KeyStore.Read(id) ?? ""));
+        var sign = Glow.Icon(glyph, 14, Glow.White(0.65));
+        var tile = new Border { Width = 30, Height = 30, CornerRadius = new(9), Background = Glow.White(0.07), Child = sign };
+        var title = Glow.Text(p.ToString(), 14, FontWeights.Medium, 0.65);
+        title.Margin = new(12, 0, 0, 0);
+        title.VerticalAlignment = VerticalAlignment.Center;
+        var row = new Border { CornerRadius = new(14), Padding = new(7), BorderThickness = new(1), BorderBrush = Brushes.Transparent, Background = Brushes.Transparent, Child = new StackPanel { Orientation = Orientation.Horizontal, Children = { tile, title } } };
+        var tab = Glow.Click(row, p.ToString(), () => Show(p));
+        tab.Margin = new(0, 0, 0, 4);
+        tab.MouseEnter += (_, _) => { if (page != p) row.Background = Glow.White(0.05); };
+        tab.MouseLeave += (_, _) => { if (page != p) row.Background = Brushes.Transparent; };
+        tabs[p] = (row, tile, sign, title);
+        return tab;
     }
 
-    private string Address => urlRow.Visibility == Visibility.Visible ? url.Text.Trim() : "";
+    public void Show(string name) => Show(Enum.Parse<Page>(name));
 
-    private void OpenKeyPage()
+    private void Show(Page next)
     {
-        if ((string?)Current["keyURL"] is { } link && link.StartsWith("https://")) Process.Start(new ProcessStartInfo(link) { UseShellExecute = true })?.Dispose();
+        if (page == next) return;
+        page = next;
+        foreach (var (p, (row, tile, glyph, name)) in tabs)
+        {
+            var isOn = p == next;
+            row.Background = isOn ? Glow.White(0.075) : Brushes.Transparent;
+            row.BorderBrush = isOn ? new LinearGradientBrush(Color.FromArgb(62, 255, 255, 255), Color.FromArgb(10, 255, 255, 255), 90) : Brushes.Transparent;
+            tile.Background = isOn ? Glow.Shine() : Glow.White(0.07);
+            tile.Effect = isOn ? new System.Windows.Media.Effects.DropShadowEffect { Color = Glow.Lime, BlurRadius = 14, ShadowDepth = 0, Opacity = 0.5 } : null;
+            glyph.Foreground = isOn ? Look.Brush(Colors.Black, 0.8) : Glow.White(0.65);
+            (name.Foreground, name.FontWeight) = (Glow.White(isOn ? 1 : 0.65), isOn ? FontWeights.SemiBold : FontWeights.Medium);
+        }
+        var (_, glyphs, tagline, mood) = pages[(int)next];
+        chef.Mood = mood;
+        aurora.Phase((int)next / 6.0);
+        (brain, claude) = (null, null);
+        var stack = new StackPanel { Margin = new(34, 34, 34, 28), MaxWidth = 752 };
+        var title = Glow.Text(next.ToString(), 38, FontWeights.Bold);
+        var tag = Glow.Text(tagline, 14.5, FontWeights.Medium, 0.62);
+        tag.Margin = new(1, 2, 0, 0);
+        var scene = Scene(next, glyphs);
+        DockPanel.SetDock(scene, Dock.Right);
+        stack.Children.Add(new DockPanel { MinHeight = 100, Margin = new(0, 0, 0, 14), Children = { scene, new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { title, tag } } } });
+        foreach (var card in next switch { Page.General => General(), Page.Behavior => Behavior(), Page.Agents => Agents(), Page.Voice => Voice(), Page.Connections => Connections(), _ => Permissions() }) stack.Children.Add(card);
+        // Cards come in one after another.
+        var delay = 0;
+        foreach (UIElement card in stack.Children)
+        {
+            if (settings.CalmMotion) break;
+            var move = new TranslateTransform(0, 34);
+            card.RenderTransform = move;
+            card.Opacity = 0;
+            Glow.Fade(card, 1, 260, delay);
+            move.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(0, TimeSpan.FromMilliseconds(480)) { BeginTime = TimeSpan.FromMilliseconds(delay), EasingFunction = new BackEase { Amplitude = 0.35, EasingMode = EasingMode.EaseOut } });
+            delay += 60;
+        }
+        scroll.Content = stack;
+        scroll.ScrollToTop();
+        if (next == Page.General) brain?.AskClaude();
     }
 
-    private void Test()
+    /// A small living scene about the page.
+    private FrameworkElement Scene(Page p, string glyph)
     {
-        result.Text = "Checking…";
-        engine.Send("test", settings.Configuration(Chosen(provider), model.Text.Trim(), Address, key.Password.Length > 0 ? key.Password.Trim() : KeyStore.Read(Chosen(provider)) ?? ""));
+        FrameworkElement scene = p switch
+        {
+            Page.General => new Keycaps(settings.Shortcut, 40, settings.CalmMotion),
+            Page.Agents => new AgentsTalking(settings.CalmMotion),
+            Page.Voice => new VoiceBars(21, 54, calm: settings.CalmMotion),
+            _ => Glow.Glass(new Border { Width = 84, Height = 84, Child = Glow.Icon(glyph, 34, Glow.Shine(90)) }, 26),
+        };
+        scene.VerticalAlignment = VerticalAlignment.Center;
+        return scene;
     }
 
-    public void ShowResult(bool ok, string text) => result.Text = (ok ? "✓ " : "✗ ") + text;
+    // Building blocks
 
-    public void ShowModels(string id, IEnumerable<string> names)
+    private static StackPanel Card(string title, params FrameworkElement?[] rows)
     {
-        if (id != Chosen(provider)) return;
-        var text = model.Text;
-        foreach (var name in names.Where(n => !model.Items.Contains(n))) model.Items.Add(name);
-        model.Text = text;
+        var inside = new StackPanel();
+        foreach (var row in rows.OfType<FrameworkElement>())
+        {
+            if (inside.Children.Count > 0) row.Margin = new(row.Margin.Left, row.Margin.Top + 17, row.Margin.Right, row.Margin.Bottom);
+            inside.Children.Add(row);
+        }
+        var name = Glow.Text(title, 13, FontWeights.SemiBold, 0.6);
+        name.Margin = new(6, 0, 0, 10);
+        var pane = Glow.Glass(inside);
+        pane.Padding = new(20);
+        return new StackPanel { Margin = new(0, 0, 0, 24), Children = { name, pane } };
     }
 
-    private void Save()
+    private static TextBlock Small(string text) => Glow.Text(text, 12, opacity: 0.6);
+
+    private void Keep() => settings.Save();
+    private void KeepAndTell() { settings.Save(); host.Reconfigure(); }
+
+    // Pages
+
+    private IEnumerable<FrameworkElement> General()
     {
-        var id = Chosen(provider);
-        if (key.Password.Length > 0 && !KeyStore.Write(id, key.Password.Trim())) { result.Text = "✗ Windows couldn't save the key."; return; }
-        settings.Provider = id;
-        settings.Models[id] = model.Text.Trim();
-        if (urlRow.Visibility == Visibility.Visible) settings.BaseUrls[id] = Address;
-        settings.Screenshots = Chosen(screenshots);
-        settings.CustomInstructions = instructions.Text.Trim();
-        settings.ReduceMotion = calm.IsChecked == true;
-        settings.Save();
-        Startup.Enabled = startup.IsChecked == true;
-        saved();
-        Close();
+        brain = new BrainPane(settings, host.Engine, host.Providers, () => { host.Reconfigure(); Later(); });
+        yield return Card("AI provider", brain);
+        if (settings.Provider == "claude")
+        {
+            claude = new StackPanel();
+            FillClaude();
+            yield return Card("Claude Code", claude);
+        }
+        var problem = Small("");
+        problem.Visibility = Visibility.Collapsed;
+        yield return Card("Shortcut", new StackPanel { Children = { Glow.Row("Open Chef Driver", Glow.Choice("Shortcut", [.. Shortcuts.All.Select(s => (s.name, s.name))], settings.Shortcut, name =>
+        {
+            settings.Shortcut = name;
+            Keep();
+            var works = host.UseShortcut();
+            problem.Text = works ? "" : $"{name} is used by another app. Pick another one, or click the icon.";
+            problem.Visibility = works ? Visibility.Collapsed : Visibility.Visible;
+        })), problem } });
+        var words = new TextBox { AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 90, Text = settings.CustomInstructions, MaxHeight = 220, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, VerticalContentAlignment = VerticalAlignment.Top };
+        words.LostKeyboardFocus += (_, _) => { if (words.Text.Trim() == settings.CustomInstructions) return; settings.CustomInstructions = words.Text.Trim(); KeepAndTell(); };
+        Window.Closing += (_, _) => { if (words.Text.Trim() == settings.CustomInstructions) return; settings.CustomInstructions = words.Text.Trim(); KeepAndTell(); };
+        yield return Card("Custom instructions", Glow.Field(words, "Custom instructions", hint: "e.g. Prefer keyboard shortcuts. My browser is Edge."), Small("Added to every task."));
+    }
+
+    private string shownProvider = "";
+    /// Another provider brings other cards.
+    private void Later()
+    {
+        var kind = settings.Provider == "claude" ? "claude" : "api";
+        if (shownProvider == kind) return;
+        shownProvider = kind;
+        Window.Dispatcher.BeginInvoke(() => { if (page != Page.General) return; page = (Page)(-1); Show(Page.General); }, DispatcherPriority.Background);
+    }
+
+    private void FillClaude()
+    {
+        shownProvider = "claude";
+        if (claude is null) return;
+        claude.Children.Clear();
+        var status = new StackPanel { Orientation = Orientation.Horizontal };
+        var line = Glow.Text(BrainPane.ClaudeLine, 13);
+        line.VerticalAlignment = VerticalAlignment.Center;
+        line.Margin = new(0, 0, 10, 0);
+        status.Children.Add(line);
+        status.Children.Add(Glow.Button("Check again", () => { line.Text = "Checking…"; brain?.AskClaude(); }));
+        claude.Children.Add(Glow.Row("Status", status));
+        if ((string?)BrainPane.Claude?["version"] is { } version) claude.Children.Add(Glow.Row("Version", Glow.Text(version, 13, opacity: 0.7)));
+        var path = new TextBox { Text = settings.ClaudePath };
+        void Use() { var text = path.Text.Trim().Trim('"'); if (text == settings.ClaudePath) return; settings.ClaudePath = text; KeepAndTell(); brain?.AskClaude(); }
+        path.LostKeyboardFocus += (_, _) => Use();
+        path.KeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Return) Use(); };
+        claude.Children.Add(Glow.Row("Location", Glow.Field(path, "Claude Code path", 330, (string?)BrainPane.Claude?["path"] ?? "Found by itself")));
+        if ((bool?)BrainPane.Claude?["signedIn"] == true) { Space(claude); return; }
+        claude.Children.Add(Small("Chef uses the Claude Code you already use in a terminal. If it isn't signed in, run this once and sign in:"));
+        claude.Children.Add(Glow.Code((bool?)BrainPane.Claude?["installed"] == false ? "irm https://claude.ai/install.ps1 | iex" : "claude"));
+        Space(claude);
+    }
+
+    private static void Space(StackPanel rows) { for (var i = 1; i < rows.Children.Count; i++) ((FrameworkElement)rows.Children[i]).Margin = new(0, 12, 0, 0); }
+
+    private IEnumerable<FrameworkElement> Behavior()
+    {
+        var steps = Glow.Text(settings.MaxSteps.ToString(), 14, FontWeights.SemiBold);
+        (steps.Width, steps.TextAlignment, steps.VerticalAlignment) = (44, TextAlignment.Center, VerticalAlignment.Center);
+        void Step(int by) { settings.MaxSteps = Math.Clamp(settings.MaxSteps + by, 5, 200); steps.Text = settings.MaxSteps.ToString(); KeepAndTell(); }
+        yield return Card("While it works",
+            Glow.Row("Mouse speed", Glow.Choice("Mouse speed", [("instant", "Instant"), ("fast", "Fast"), ("balanced", "Balanced"), ("deliberate", "Deliberate")], settings.MouseSpeed, v => { settings.MouseSpeed = v; Keep(); })),
+            Glow.Row("Screenshots", Glow.Choice("Screenshots", [("auto", "Auto"), ("always", "Always"), ("never", "Never")], settings.Screenshots, v => { settings.Screenshots = v; KeepAndTell(); })),
+            Glow.Row("Screenshot width", Glow.Choice("Screenshot width", [(1024, "1024 px"), (1280, "1280 px"), (1568, "1568 px")], settings.ScreenshotWidth, v => { settings.ScreenshotWidth = v; KeepAndTell(); })),
+            Glow.Row("Max steps per task", new StackPanel { Orientation = Orientation.Horizontal, Children = { Glow.Button("−", () => Step(-5)), steps, Glow.Button("+", () => Step(5)) } }),
+            Glow.Switch("Pause when I use the mouse or keyboard", "If you touch the mouse or keyboard while Chef works with the real pointer, he stops so you never fight over it.", settings.PauseOnUserInput, v => { settings.PauseOnUserInput = v; Keep(); }),
+            Glow.Switch("Run simple requests instantly", "Requests like “open Edge”, “new tab” or “scroll down” run straight away, without asking the AI model first.", settings.InstantCommands, v => { settings.InstantCommands = v; KeepAndTell(); }),
+            Glow.Switch("Keep drawings after a task", "The circles and arrows Chef draws on the screen stay after the task instead of fading away.", settings.KeepDrawings, v => { settings.KeepDrawings = v; Keep(); }));
+        yield return Card("On this PC",
+            Glow.Switch("Start with Windows", "Chef is there when you sign in.", Startup.Enabled, v => Startup.Enabled = v),
+            Glow.Switch("Calmer movements", "Chef moves in simple lines, and nothing sways or bounces. Applies after a restart of Chef Driver.", settings.ReduceMotion, v => { settings.ReduceMotion = v; Keep(); }));
+    }
+
+    private IEnumerable<FrameworkElement> Agents() { yield break; }
+    private IEnumerable<FrameworkElement> Voice() { yield break; }
+    private IEnumerable<FrameworkElement> Connections() { yield break; }
+
+    private IEnumerable<FrameworkElement> Permissions()
+    {
+        static FrameworkElement Line(string glyph, string title, string detail, string state, bool good, Action? act = null, string action = "")
+        {
+            var tile = new Border { Width = 38, Height = 38, CornerRadius = new(11), Background = good ? Glow.Shine() : Glow.White(0.08), Child = Glow.Icon(glyph, 17, good ? Look.Brush(Colors.Black, 0.8) : Glow.White(0.8)) };
+            DockPanel.SetDock(tile, Dock.Left);
+            var right = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new(14, 0, 0, 0) };
+            var words = Glow.Text(state, 13, FontWeights.SemiBold);
+            words.Foreground = good ? Look.Brush(Glow.Lime) : Glow.White(0.7);
+            words.VerticalAlignment = VerticalAlignment.Center;
+            right.Children.Add(words);
+            if (act is not null) { var b = Glow.Button(action, act); b.Margin = new(12, 0, 0, 0); right.Children.Add(b); }
+            DockPanel.SetDock(right, Dock.Right);
+            return new DockPanel { Children = { tile, right, new StackPanel { Margin = new(14, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, Children = { Glow.Text(title, 14, FontWeights.SemiBold), Small(detail) } } } };
+        }
+        static void Open(string page) => Process.Start(new ProcessStartInfo("ms-settings:" + page) { UseShellExecute = true })?.Dispose();
+        var ears = Microphone.Allowed;
+        yield return Card("On this PC",
+            Line("\uE7B3", "See the screen", "Reads the front window, and takes a picture when the text isn't enough.", "On", true),
+            Line("\uE8B0", "Mouse and keyboard", "Clicks and types for you. Password fields always ask first.", "On", true),
+            Line("\uE720", "Microphone", "Only while you talk to Chef. Your speech is turned into text on this PC.", ears ? "On" : "Off", ears, () => Open("privacy-microphone"), "Open Settings"));
+        yield return Card("Good to know", Small("Windows doesn't let Chef click in apps that run as administrator, on the lock screen, or in its own permission questions. That is on purpose, and Chef doesn't work around it."));
+    }
+
+    // What the engine answers
+
+    public void Hear(string name, JsonObject p)
+    {
+        brain?.Hear(name, p);
+        if (name == "claudeStatus") FillClaude();
     }
 }
 
-/// The per-user "start when I sign in" entry.
-internal static class Startup
+/// Three agents in conversation: whoever talks is looked at by the others.
+internal sealed class AgentsTalking : StackPanel
 {
-    private const string Run = @"Software\Microsoft\Windows\CurrentVersion\Run";
-
-    public static bool Enabled
+    public AgentsTalking(bool calm)
     {
-        get { using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(Run); return key?.GetValue("Chef Driver") is not null; }
-        set
+        Orientation = Orientation.Horizontal;
+        double[] hues = [272, Chef3D.ChefHue, 30];
+        var figures = hues.Select(h => new ChefFigure(46, h, calm) { Margin = new(17, 0, 17, 0), RenderTransform = new TranslateTransform() }).ToArray();
+        foreach (var f in figures) Children.Add(f);
+        var speaker = 0;
+        void Turn()
         {
-            if (value == Enabled) return;
-            using var key = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(Run);
-            if (value) key.SetValue("Chef Driver", $"\"{Environment.ProcessPath}\"");
-            else key.DeleteValue("Chef Driver", throwOnMissingValue: false);
+            for (var i = 0; i < 3; i++)
+            {
+                figures[i].Mood = i == speaker ? Mood.Talking : Mood.Happy;
+                figures[i].Gaze = new(i == speaker ? (i == 0 ? 0.9 : i == 2 ? -0.9 : 0) : Math.Sign(speaker - i) * 0.9, 0);
+                ((TranslateTransform)figures[i].RenderTransform).BeginAnimation(TranslateTransform.YProperty, Glow.Spring(i == speaker ? -7 : 0));
+            }
         }
+        Turn();
+        if (calm) return;
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1.8) };
+        timer.Tick += (_, _) => { speaker = (speaker + Random.Shared.Next(1, 3)) % 3; Turn(); };
+        Loaded += (_, _) => timer.Start();
+        Unloaded += (_, _) => timer.Stop();
     }
 }

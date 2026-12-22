@@ -62,7 +62,7 @@ enum JSON {
 public final class HostPerception: Perceiving {
     private let host: DesktopHost
     /// The longer edge of what the model sees, in pixels.
-    static let canvasLongEdge = 1280
+    public var canvasLongEdge = 1280
     /// What the model saw last; commands refer to it.
     public private(set) var last: ScreenObservation?
 
@@ -75,21 +75,21 @@ public final class HostPerception: Perceiving {
     public func observe(includeScreenshot: Bool, wholeDisplay: Bool) async -> ScreenObservation {
         let started = ContinuousClock.now
         let answer = try? await host.call("observe", ["screenshot": includeScreenshot, "wholeDisplay": wholeDisplay,
-                                                      "longEdge": Self.canvasLongEdge])
-        let observation = Self.observation(from: answer ?? [:], milliseconds: Self.milliseconds(since: started))
+                                                      "longEdge": canvasLongEdge])
+        let observation = Self.observation(from: answer ?? [:], longEdge: canvasLongEdge, milliseconds: Self.milliseconds(since: started))
         last = observation
         return observation
     }
 
     public func forget() { last = nil }
 
-    static func observation(from o: [String: Any], milliseconds: Int) -> ScreenObservation {
+    static func observation(from o: [String: Any], longEdge: Int = 1280, milliseconds: Int) -> ScreenObservation {
         let display = JSON.rect(o["display"]) ?? CGRect(x: 0, y: 0, width: 1920, height: 1080)
         let jpeg = (o["jpeg"] as? String).flatMap { Data(base64Encoded: $0) }
         return ScreenObservation(
             appName: o["app"] as? String ?? "Unknown", bundleID: o["bundle"] as? String,
             pid: Int32(truncatingIfNeeded: JSON.int(o["pid"]) ?? 0), windowTitle: o["title"] as? String,
-            canvas: .fitting(display: display, maxLongEdge: canvasLongEdge),
+            canvas: .fitting(display: display, maxLongEdge: longEdge),
             elements: (o["elements"] as? [Any] ?? []).compactMap { JSON.element($0) },
             cursor: JSON.point(o["cursor"]) ?? .zero, screenshotJPEG: jpeg,
             runningApps: o["running"] as? [String] ?? [], truncated: o["truncated"] as? Bool ?? false,

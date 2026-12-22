@@ -27,6 +27,10 @@ internal sealed class Overlay
     private Window? board;
     private Canvas? sheet;
 
+    /// How long trips take, against the usual; 0 jumps.
+    public double Pace { get; set; } = 1;
+    public static double PaceOf(string speed) => speed switch { "instant" => 0, "fast" => 0.55, "deliberate" => 1.9, _ => 1 };
+
     public Overlay(bool calm = false)
     {
         this.calm = calm;
@@ -111,8 +115,9 @@ internal sealed class Overlay
         flight?.arrived.TrySetResult();
         flight = null;
         pressed = null;
-        var path = new Flight(x, y, toX, toY, calm);
+        var path = new Flight(x, y, toX, toY, calm) { Pace = Pace };
         if (path.Distance < 2) return;
+        if (Pace <= 0) { (x, y) = (toX, toY); Place(); Run(); return; }
         var arrived = new TaskCompletionSource();
         flight = (path, clock.Elapsed.TotalSeconds, arrived);
         Run();

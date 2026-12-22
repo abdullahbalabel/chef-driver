@@ -38,8 +38,7 @@ public class LookTests
         png.Save(file);
     }
 
-    [Fact]
-    public void PanelAsksAndOnlyAClickSaysYes()
+    private static void OnScreenThread(Action work)
     {
         Exception? failure = null;
         var thread = new Thread(() =>
@@ -47,47 +46,107 @@ public class LookTests
             try
             {
                 SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext()); // as in the running app
-                var app = Application.Current ?? new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
-                
-                var panel = new Panel(new SettingsStore { IconX = 900, IconY = 500 }) { ModelTitle = "Claude Code · haiku" };
-                Pump(60);
-                panel.Reply("تمام، فتحت الآلة الحاسبة وكتبت الرقم.");
-                panel.Status("Working…");
-                panel.Busy(true);
-                var answer = panel.Ask("Send the email to Sam?");
-                Pump(110);
-                if (Environment.GetEnvironmentVariable("CHEF_RENDER") is { Length: > 0 }) Save(app.Windows.Cast<Window>().ToList()[1], "unfold");
-                Pump(700);
-                foreach (Window window in app.Windows) Save(window, "panel" + app.Windows.Cast<Window>().ToList().IndexOf(window));
-                Assert.False(answer.IsCompleted);
-                panel.Answer(false);
-                Assert.False(answer.Result);
-
-                var overlay = new Overlay();
-                _ = overlay.MoveTo(500, 300);
-                Pump(500);
-                overlay.Draw("arrow", null, [[200, 200], [420, 330]], "Click here", null);
-                overlay.Draw("circle", [500, 300, 160, 60], [], "الوضع الداكن", "orange");
-                Pump(100);
-                var windows = app.Windows.Cast<Window>().ToList();
-                Save(windows[2], "cursor");
-                Save(windows[3], "drawings");
-
-                var providers = new List<JsonObject>
-                {
-                    (JsonObject)JsonNode.Parse("""{"id":"claude","title":"Claude Code (your Claude subscription)","defaultModel":"haiku","models":["haiku","sonnet"],"needsKey":false,"customURL":false,"note":"Install Claude Code, run claude once in a terminal and sign in."}""")!,
-                    (JsonObject)JsonNode.Parse("""{"id":"deepseek","title":"DeepSeek API","defaultModel":"m","models":["m"],"needsKey":true,"customURL":false,"keyURL":"https://example.com","note":"Pay as you go."}""")!,
-                };
-                var settings = new SettingsWindow(new SettingsStore { Provider = "deepseek" }, new EngineClient { Handler = (_, _) => throw new NotSupportedException(), Event = (_, _) => { } }, providers, true, () => { }) { ShowActivated = false };
-                settings.Show();
-                Pump(200);
-                Save(settings, "settings");
+                work();
             }
             catch (Exception e) { failure = e; }
         });
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
-        Assert.True(thread.Join(TimeSpan.FromSeconds(20)));
+        Assert.True(thread.Join(TimeSpan.FromSeconds(60)));
         Assert.True(failure is null, failure?.ToString());
+    }
+
+    private static readonly List<JsonObject> providers =
+    [
+        (JsonObject)JsonNode.Parse("""{"id":"claude","title":"Claude Code (your Claude subscription)","defaultModel":"haiku","models":["haiku","sonnet","opus"],"titles":{"haiku":"Fastest","sonnet":"Balanced","opus":"Smartest"},"needsKey":false,"customURL":false,"note":"Install Claude Code, run claude once in a terminal and sign in."}""")!,
+        (JsonObject)JsonNode.Parse("""{"id":"deepseek-test","title":"DeepSeek API","defaultModel":"m","models":["m"],"needsKey":true,"customURL":false,"keyURL":"https://example.com","note":"Pay as you go."}""")!,
+    ];
+
+    private static SettingsHost Host(string provider) => new()
+    {
+        Settings = new SettingsStore { Provider = provider }, Providers = () => providers, Reconfigure = () => { },
+        Engine = new EngineClient { Handler = (_, _) => throw new NotSupportedException(), Event = (_, _) => { } },
+    };
+
+    [Fact]
+    public void WindowsShowEveryPageAndTheBubbleAsks()
+    {
+        Environment.SetEnvironmentVariable("CHEF_SETTINGS_DIR", Path.Combine(Path.GetTempPath(), "chef-look-tests"));
+        OnScreenThread(() =>
+        {
+            var app = Application.Current ?? new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+            var panel = new Panel(new SettingsStore { IconX = 900, IconY = 500 }) { ModelTitle = "Fastest", Talk = () => { }, Team = _ => { } };
+            Window Bubble() => app.Windows.Cast<Window>().ElementAt(1);
+            void Look(string name) { Pump(520); Save(Bubble(), "bubble-" + name); }
+            Pump(60);
+            Save(app.Windows.Cast<Window>().First(), "icon");
+            panel.Open(focus: false);
+            Look("idle");
+            panel.Asked("Open Calculator and add 12 and 30");
+            panel.Busy(true);
+            panel.Status("Thinking…");
+            Look("thinking");
+            panel.Status("Click “Equals”");
+            panel.Say("تمام، فتحت الآلة الحاسبة وكتبت الرقم.");
+            Look("working");
+            var answer = panel.Ask("Send “See you at 6” to Alex?");
+            Look("asking");
+            Assert.False(answer.IsCompleted);
+            panel.Answer(false);
+            Assert.False(answer.Result);
+            panel.Say("The calculator shows 42.");
+            panel.Busy(false);
+            panel.Finish(PanelState.Done, "Done  ·  first action 1.2 s");
+            Look("done");
+            panel.Finish(PanelState.Trouble, "Couldn't finish", "The free usage limit is reached for now. Try again later, or pick another provider in Settings.");
+            Look("trouble");
+            panel.Finish(PanelState.Idle, "");
+            panel.Listening(true);
+            panel.Loudness(0.7);
+            panel.Heard("open my calendar and");
+            Look("listening");
+            panel.Listening(false);
+            panel.Close(force: true);
+
+            var overlay = new Overlay();
+            _ = overlay.MoveTo(500, 300);
+            Pump(500);
+            overlay.Draw("arrow", null, [[200, 200], [420, 330]], "Click here", null);
+            overlay.Draw("circle", [500, 300, 160, 60], [], "الوضع الداكن", "orange");
+            Pump(100);
+            var windows = app.Windows.Cast<Window>().ToList();
+            Save(windows[2], "cursor");
+            Save(windows[3], "drawings");
+
+            BrainPane.Claude = (JsonObject)JsonNode.Parse("""{"installed":true,"signedIn":true,"path":"C:\\Users\\you\\.local\\bin\\claude.exe","version":"2.1.355"}""")!;
+            foreach (var provider in new[] { "claude", "deepseek-test" })
+            {
+                var settings = new SettingsWindow(Host(provider));
+                settings.Window.ShowActivated = false;
+                settings.Window.Show();
+                foreach (var page in provider == "claude" ? new[] { "General", "Behavior", "Agents", "Voice", "Connections", "Permissions" } : ["General"])
+                {
+                    settings.Show(page);
+                    Pump(1100);
+                    Save(settings.Window, $"settings-{provider}-{page}".ToLowerInvariant());
+                }
+                settings.Window.Close();
+                var setup = new SetupWindow(Host(provider), () => { }, provider == "claude" ? "Hello" : "Brain");
+                setup.Window.ShowActivated = false;
+                setup.Window.Show();
+                Pump(1200);
+                Save(setup.Window, "setup-" + provider);
+                setup.Window.Close();
+            }
+            foreach (var step in new[] { "Brain", "Voice", "Ready" })
+            {
+                var setup = new SetupWindow(Host("claude"), () => { }, step);
+                setup.Window.ShowActivated = false;
+                setup.Window.Show();
+                Pump(1000);
+                Save(setup.Window, "setup-" + step.ToLowerInvariant());
+                setup.Window.Close();
+            }
+        });
     }
 }

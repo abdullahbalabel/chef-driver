@@ -13,7 +13,19 @@ internal sealed class SettingsStore
     public Dictionary<string, string> Models { get; set; } = [];
     public Dictionary<string, string> BaseUrls { get; set; } = [];
     public string Screenshots { get; set; } = "auto";
+    public int ScreenshotWidth { get; set; } = 1280;
     public string CustomInstructions { get; set; } = "";
+    /// How long Claude Code may think: low, medium or high.
+    public string Effort { get; set; } = "low";
+    public string ClaudePath { get; set; } = "";
+    public int MaxSteps { get; set; } = 40;
+    public bool InstantCommands { get; set; } = true;
+    public bool PauseOnUserInput { get; set; } = true;
+    public bool KeepDrawings { get; set; }
+    /// instant, fast, balanced or deliberate.
+    public string MouseSpeed { get; set; } = "balanced";
+    public string Shortcut { get; set; } = Shortcuts.All[0].name;
+    public bool TeamMode { get; set; }
     /// Simple, flat movements. Also on when Windows' own animations are off.
     public bool ReduceMotion { get; set; }
     [System.Text.Json.Serialization.JsonIgnore] public bool CalmMotion => ReduceMotion || !System.Windows.SystemParameters.ClientAreaAnimation;
@@ -49,7 +61,16 @@ internal sealed class SettingsStore
     public JsonObject Configuration(string provider, string model, string baseUrl, string key) => new()
     {
         ["provider"] = provider, ["model"] = model, ["baseURL"] = baseUrl, ["apiKey"] = key, ["screenshots"] = Screenshots, ["customInstructions"] = CustomInstructions,
+        ["effort"] = Effort, ["maxSteps"] = MaxSteps, ["instantCommands"] = InstantCommands, ["claudePath"] = ClaudePath, ["screenshotWidth"] = ScreenshotWidth,
     };
+}
+
+/// The key combinations that can bring Chef up.
+internal static class Shortcuts
+{
+    /// Windows' numbers: 1 is Alt, 2 is Ctrl, 4 is Shift.
+    public static readonly (string name, uint modifiers)[] All = [("Ctrl + Alt + Space", 3), ("Ctrl + Shift + Space", 6), ("Ctrl + Space", 2), ("Alt + Space", 1)];
+    public static uint Modifiers(string name) => All.FirstOrDefault(s => s.name == name) is { name: not null } found ? found.modifiers : All[0].modifiers;
 }
 
 /// API keys in the Windows Credential Manager, one per provider.

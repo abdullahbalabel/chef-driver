@@ -19,7 +19,10 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Interop.UIAutomationClient" Version="10.19041.0" />
+    <PackageReference Include="Vortice.Direct3D11" Version="3.8.3" />
+    <PackageReference Include="Vortice.D3DCompiler" Version="3.8.3" />
     <Resource Include="Assets\chef.png" />
+    <EmbeddedResource Include="Chef.hlsl" LogicalName="Chef.hlsl" />
     <Using Remove="System.Windows.Forms" />
     <Using Remove="System.Drawing" />
     <InternalsVisibleTo Include="ChefDriver.Tests" />

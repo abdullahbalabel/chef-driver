@@ -15,6 +15,8 @@ public struct EngineSettings: Equatable, Sendable {
     public var customInstructions = ""
     public var claudePath = ""
     public var instantCommands = true
+    /// The longer edge of what the model sees, in pixels.
+    public var screenshotWidth = 1280
 
     public init() {}
 
@@ -29,6 +31,7 @@ public struct EngineSettings: Equatable, Sendable {
         customInstructions = json["customInstructions"] as? String ?? ""
         claudePath = json["claudePath"] as? String ?? ""
         instantCommands = json["instantCommands"] as? Bool ?? true
+        screenshotWidth = min(max(JSON.int(json["screenshotWidth"]) ?? screenshotWidth, 640), 2048)
     }
 
     public var preset: ModelPreset? { provider == "claude" ? nil : ModelPreset.preset(id: provider) }

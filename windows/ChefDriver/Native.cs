@@ -21,6 +21,7 @@ internal static partial class Native
     /// Marks input this app sends, so its own keyboard hook ignores it.
     public const nint InputTag = 0x43484546; // "CHEF"
 
+    [DllImport("user32.dll")] public static extern uint GetDpiForSystem();
     [DllImport("user32.dll", SetLastError = true)] public static extern uint SendInput(uint n, INPUT[] inputs, int size);
     [DllImport("user32.dll")] public static extern bool GetCursorPos(out POINT p);
     [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);

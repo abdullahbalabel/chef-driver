@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -10,76 +11,102 @@ using System.Windows.Threading;
 
 namespace ChefDriver;
 
-/// The floating Chef icon and the bubble next to it: a field to ask in, what Chef is doing, his replies and his questions.
+/// What the bubble is showing.
+internal enum PanelState { Idle, Working, Asking, Done, Stopped, Trouble }
+
+/// The floating Chef icon and the bubble next to it: one line to ask in, and as much more as the moment needs. While he
+/// works it shows the step and a Stop button; then his answer; and his questions with Cancel and Continue.
 internal sealed class Panel
 {
     public Action<string> Submit { get; set; } = _ => { };
     public Action Stop { get; set; } = () => { };
     public Action NewConversation { get; set; } = () => { };
     public Action OpenSettings { get; set; } = () => { };
+    public Action Quit { get; set; } = () => { };
     public Action Typing { get; set; } = () => { };
     public Func<IEnumerable<(string title, bool current, Action pick)>> ModelChoices { get; set; } = () => [];
     /// Puts the app the user was in back in front.
     public Action ReturnFocus { get; set; } = () => { };
+    /// Starts or ends listening; null hides the microphone.
+    public Action? Talk { get => talk; set { talk = value; Lay(); } }
+    /// Switches working as a team; null hides the button.
+    public Action<bool>? Team { get => team; set { team = value; Lay(); } }
+
+    private static readonly Color orange = Color.FromRgb(0xFF, 0x66, 0x26), red = Color.FromRgb(0xE8, 0x2C, 0x1E);
+    private const double BubbleWidth = 398;
 
     private readonly SettingsStore settings;
     private readonly Window icon = Look.Floating(false), bubble = Look.Floating(true);
     private readonly nint iconHandle, bubbleHandle;
+
+    // The icon
     private readonly Grid face = new() { Width = 84, Height = 84, Background = Brushes.Transparent, Cursor = Cursors.Hand };
-    private readonly Ellipse spinner;
     private readonly Chef3D chef;
-    private readonly BubbleSlab slab;
     private Pose pose = Pose.Rest, goal = Pose.Rest;
     private bool turning;
     private long lastTurn;
     private Native.POINT? wasAt;
-    private readonly Border card;
-    private readonly TextBlock status = new() { FontSize = 12.5, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
-    private readonly TextBlock reply = new() { FontSize = 14.5, TextWrapping = TextWrapping.Wrap, LineHeight = 21 };
-    private readonly ScrollViewer replyScroll;
+    private Native.POINT dragStart, iconStart;
+    private bool pressed, dragged;
+
+    // The bubble
+    private readonly BubbleSlab slab;
+    private readonly Grid lead = new() { Width = 22, Height = 22, VerticalAlignment = VerticalAlignment.Center };
+    private readonly System.Windows.Controls.Image small = new() { Source = Look.Chef, Width = 22, Height = 22 };
+    private readonly Ellipse spinner = new() { Width = 14, Height = 14, StrokeThickness = 2.2, StrokeDashArray = [13, 6], StrokeDashCap = PenLineCap.Round, Stroke = Look.Brush(orange), RenderTransformOrigin = new(0.5, 0.5), RenderTransform = new RotateTransform() };
+    private readonly TextBlock sign = new() { FontFamily = Glow.Icons, FontSize = 14, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+    private readonly TextBlock status = new() { FontSize = 14, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
+    private readonly TextBlock clockText = new() { FontSize = 11.5, Opacity = 0.45, VerticalAlignment = VerticalAlignment.Center, Margin = new(8, 0, 8, 0) };
+    private readonly Grid statusRow = new() { MinHeight = 30 };
+    private readonly Button stop, teamButton, model, mic, cancel, go, retry, openSettings;
+    private readonly TextBlock modelText = new() { FontSize = 12, FontWeight = FontWeights.Medium, Opacity = 0.62, MaxWidth = 116, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
+    private readonly Border teamFace, micFace;
+    private readonly VoiceBars waves = new(13, 18, Look.Brush(orange), 2.4, 1.8);
+    private readonly Grid inputRow = new() { MinHeight = 30 };
+    private readonly StackPanel inputTools = new() { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBox input;
-    private readonly TextBlock placeholder = new() { Text = "Ask Chef to do something…", FontSize = 14.5, IsHitTestVisible = false, Margin = new(12, 9, 12, 9), Opacity = 0.55 };
-    private readonly Button stop, model;
-    private readonly StackPanel question = new() { Visibility = Visibility.Collapsed, Margin = new(0, 8, 0, 2) };
-    private readonly TextBlock questionText = new() { FontSize = 14.5, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, Margin = new(0, 0, 0, 10) };
+    private readonly TextBlock placeholder = new() { FontSize = 14, IsHitTestVisible = false, Margin = new(3, 0, 0, 0), Opacity = 0.5, VerticalAlignment = VerticalAlignment.Center };
+    private readonly StackPanel lines = new();
+    private readonly ScrollViewer body;
+    private readonly TextBlock questionText = new() { FontSize = 14, FontWeight = FontWeights.Medium, TextWrapping = TextWrapping.Wrap, LineHeight = 20, Margin = new(34, 2, 12, 2) };
+    private readonly StackPanel answers = new() { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new(0, 8, 4, 4) };
+    private Action? talk;
+    private Action<bool>? team;
+
+    private readonly record struct Line(string Text, bool Mine);
+    private readonly List<Line> talkSoFar = [];
+    private int taskStart;
+    private string lastAsked = "", trouble = "";
+    private PanelState state = PanelState.Idle;
+    private readonly Stopwatch working = new();
     private TaskCompletionSource<bool>? pendingAnswer;
     private readonly DispatcherTimer hover = new() { Interval = TimeSpan.FromMilliseconds(200) };
     private int quiet;
-    private bool open, busy, fromRight;
-    private Native.POINT dragStart, iconStart;
-    private bool pressed, dragged;
+    private bool open, busy, above, listening;
 
     public Panel(SettingsStore settings)
     {
         this.settings = settings;
         var ink = Look.Brush(Look.Ink);
-
-        // Icon
-        spinner = new Ellipse { Width = 74, Height = 74, StrokeThickness = 4, Opacity = 0, RenderTransformOrigin = new(0.5, 0.5), RenderTransform = new RotateTransform(),
-            Stroke = new LinearGradientBrush(Look.Accent, Color.FromArgb(0, Look.Accent.R, Look.Accent.G, Look.Accent.B), 90) };
-        face.Children.Add(spinner);
         chef = new Chef3D(118) { Margin = new(-19), Effect = new DropShadowEffect { BlurRadius = 10, ShadowDepth = 5, Direction = 300, Opacity = 0.45 } };
         face.Children.Add(chef);
         icon.Content = face;
-        face.RenderTransformOrigin = new(0.5, 0.5);
 
-        // Bubble
-        stop = Look.Button("■ Stop", () => Stop());
-        stop.Visibility = Visibility.Collapsed;
-        model = Look.Button("", ShowModels);
-        model.FontSize = 12;
-        var header = new DockPanel { Margin = new(2, 0, 0, 8) };
-        var tools = new StackPanel { Orientation = Orientation.Horizontal };
-        DockPanel.SetDock(tools, Dock.Right);
-        tools.Children.Add(stop);
-        foreach (var (glyph, tip, act) in new (string, string, Action)[] { ("\uE710", "New conversation", () => { Reply(""); NewConversation(); }), ("\uE713", "Settings", () => OpenSettings()), ("\uE711", "Close", () => Close()) })
-            tools.Children.Add(Glyph(glyph, tip, act));
-        header.Children.Add(tools);
-        header.Children.Add(status);
-        replyScroll = new ScrollViewer { Content = reply, MaxHeight = 280, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Margin = new(2, 0, 0, 8), Visibility = Visibility.Collapsed, Focusable = false };
-        input = new TextBox { FontSize = 14.5, Background = Brushes.Transparent, BorderThickness = new(0), Padding = new(8), TextWrapping = TextWrapping.Wrap, MaxHeight = 120, AcceptsReturn = false, Foreground = ink, CaretBrush = ink,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto, MaxLength = 8000 };
-        System.Windows.Automation.AutomationProperties.SetName(input, "Ask Chef");
+        // What he does, or what is wrong
+        lead.Children.Add(small);
+        lead.Children.Add(spinner);
+        lead.Children.Add(sign);
+        stop = Glow.Click(Pill(red, 0.14, new TextBlock { Text = "■", FontSize = 9, Margin = new(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center, Foreground = Look.Brush(red) }, new TextBlock { Text = "Stop", FontWeight = FontWeights.SemiBold, FontSize = 12.5, Foreground = Look.Brush(red) }), "Stop", () => Stop());
+        statusRow.ColumnDefinitions.Add(new() { Width = new(34) });
+        statusRow.ColumnDefinitions.Add(new());
+        statusRow.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        Put(statusRow, status, 1);
+        Put(statusRow, new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Children = { clockText, stop } }, 2);
+
+        // The line to ask in
+        input = new TextBox { FontSize = 14, FontWeight = FontWeights.Medium, Background = Brushes.Transparent, BorderThickness = new(0), Padding = new(0, 4, 0, 5), TextWrapping = TextWrapping.Wrap, MaxHeight = 126, Foreground = ink, CaretBrush = ink, SelectionBrush = Look.Brush(orange, 0.6),
+            VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, MaxLength = 8000, VerticalAlignment = VerticalAlignment.Center, FocusVisualStyle = null };
+        Glow.Named(input, "Ask Chef");
         input.TextChanged += (_, _) =>
         {
             placeholder.Visibility = input.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -87,32 +114,45 @@ internal sealed class Panel
             if (input.Text.Length > 0) Typing();
         };
         input.PreviewKeyDown += OnKey;
-        var field = new Border { Background = Look.Brush(Colors.White, 0.72), CornerRadius = new(13), Child = new Grid { Children = { placeholder, input } } };
-        var send = Look.Button("Go", Send, prominent: true);
-        send.Margin = new(8, 0, 0, 0);
-        var row = new DockPanel();
-        DockPanel.SetDock(send, Dock.Right);
-        row.Children.Add(send);
-        row.Children.Add(field);
-        question.Children.Add(questionText);
-        var answers = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new(0, 0, 0, 10) };
-        answers.Children.Add(Look.Button("Cancel", () => Answer(false)));
-        var go = Look.Button("Continue", () => Answer(true), prominent: true);
-        go.Margin = new(8, 0, 0, 0);
-        answers.Children.Add(go);
-        question.Children.Add(answers);
-        var footer = new DockPanel { Margin = new(0, 8, 0, 0) };
-        footer.Children.Add(model);
-        model.HorizontalAlignment = HorizontalAlignment.Left;
-        var content = new StackPanel { Width = 350, Children = { header, replyScroll, question, row, footer } };
-        TextElement(content, ink);
-        card = new Border
-        {
-            Background = new LinearGradientBrush(Color.FromRgb(0xC4, 0xFB, 0x8C), Look.Accent, 90), CornerRadius = new(BubbleSlab.Corner), Padding = new(16, 13, 16, 13), Child = content,
-        };
-        slab = new BubbleSlab(card, settings.CalmMotion);
+        teamFace = new Border { CornerRadius = new(10), Padding = new(6, 3, 6, 4), Child = new TextBlock { Text = "\uE716", FontFamily = Glow.Icons, FontSize = 13, Foreground = Look.Brush(orange) } };
+        teamButton = Glow.Click(teamFace, "Work as a team", () => { if (team is null) return; settings.TeamMode = !settings.TeamMode; settings.Save(); team(settings.TeamMode); Lay(); });
+        teamButton.ToolTip = "Work as a team: several agents share the task";
+        model = Glow.Click(new StackPanel { Orientation = Orientation.Horizontal, Margin = new(7, 4, 7, 4), Children = { modelText, new TextBlock { Text = "\uE70D", FontFamily = Glow.Icons, FontSize = 7.5, Opacity = 0.55, Margin = new(5, 1, 0, 0), VerticalAlignment = VerticalAlignment.Center } } }, "Model", ShowModels);
+        var micGlyph = new TextBlock { Text = "\uE720", FontFamily = Glow.Icons, FontSize = 15, Opacity = 0.75, Margin = new(5, 3, 5, 3) };
+        micFace = new Border { CornerRadius = new(11), Child = new Grid { Children = { micGlyph, waves } } };
+        waves.Margin = new(8, 2, 6, 2);
+        waves.Visibility = Visibility.Collapsed;
+        mic = Glow.Click(micFace, "Talk to Chef", () => talk?.Invoke());
+        mic.ToolTip = "Talk (Ctrl+D)";
+        foreach (var tool in new[] { teamButton, model, mic }) { tool.VerticalAlignment = VerticalAlignment.Center; inputTools.Children.Add(tool); }
+        inputRow.ColumnDefinitions.Add(new() { Width = new(34) });
+        inputRow.ColumnDefinitions.Add(new());
+        inputRow.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        Put(inputRow, new Grid { Children = { placeholder, input } }, 1);
+        Put(inputRow, inputTools, 2);
+
+        body = new ScrollViewer { Content = lines, MaxHeight = 300, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, Focusable = false, Margin = new(34, 0, 10, 4) };
+        cancel = Answering("Cancel", false, () => Answer(false));
+        go = Answering("Continue", true, () => Answer(true));
+        openSettings = Answering("Settings…", false, () => OpenSettings());
+        retry = Answering("Try Again", true, () => { if (lastAsked.Length > 0) { ReturnFocus(); Submit(lastAsked); } });
+        foreach (var b in new[] { openSettings, cancel, retry, go }) answers.Children.Add(b);
+
+        var content = new Grid { Width = BubbleWidth - 20 };
+        for (var i = 0; i < 5; i++) content.RowDefinitions.Add(new() { Height = GridLength.Auto });
+        foreach (var (part, row) in new (UIElement, int)[] { (statusRow, 0), (body, 1), (questionText, 2), (answers, 3), (inputRow, 4) }) { Grid.SetRow(part, row); content.Children.Add(part); }
+        content.Children.Add(lead);
+        lead.HorizontalAlignment = HorizontalAlignment.Left;
+        lead.VerticalAlignment = VerticalAlignment.Top;
+        lead.Margin = new(4, 4, 0, 0);
+        System.Windows.Documents.TextElement.SetForeground(content, ink);
+        var card = new Border { CornerRadius = new(BubbleSlab.Corner), Padding = new(8, 4, 8, 4), Child = content };
+        slab = new BubbleSlab(card, Look.Accent, settings.CalmMotion);
+        bubble.FontFamily = Glow.Display;
         bubble.Content = slab;
         bubble.SizeChanged += (_, _) => { if (open) PlaceBubble(); };
+        bubble.Activated += (_, _) => Lay();
+        bubble.Deactivated += (_, _) => Lay();
 
         icon.Show();
         iconHandle = new WindowInteropHelper(icon).Handle;
@@ -122,7 +162,7 @@ internal sealed class Panel
         Native.SetWindowLongPtr(bubbleHandle, Native.GWL_EXSTYLE, Native.GetWindowLongPtr(bubbleHandle, Native.GWL_EXSTYLE) | Native.WS_EX_TOOLWINDOW);
         Native.HideFromCapture(bubbleHandle);
         PlaceIcon();
-        Status("Ready");
+        Lay();
 
         face.MouseLeftButtonDown += (_, _) =>
         {
@@ -147,22 +187,28 @@ internal sealed class Panel
             else Open(focus: true);
         };
         face.MouseEnter += (_, _) => { if (!pressed) Open(focus: false); };
-        face.MouseRightButtonUp += (_, _) => OpenSettings();
-        hover.Tick += (_, _) => { CloseWhenLeft(); WatchPointer(); };
+        face.MouseRightButtonUp += (_, _) => ShowMenu();
+        hover.Tick += (_, _) => { CloseWhenLeft(); WatchPointer(); if (busy) ShowClock(); };
         hover.Start();
     }
 
-    private static void TextElement(StackPanel panel, Brush ink) { System.Windows.Documents.TextElement.SetForeground(panel, ink); }
+    private static void Put(Grid grid, UIElement part, int column) { Grid.SetColumn(part, column); grid.Children.Add(part); }
 
-    private static Button Glyph(string glyph, string tip, Action act)
+    private static Border Pill(Color colour, double strength, params UIElement[] parts)
     {
-        var button = Look.Button(glyph, act);
-        button.FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets");
-        button.FontWeight = FontWeights.Normal;
-        button.FontSize = 12;
-        button.Margin = new(5, 0, 0, 0);
-        button.ToolTip = tip;
-        System.Windows.Automation.AutomationProperties.SetName(button, tip);
+        var row = new StackPanel { Orientation = Orientation.Horizontal };
+        foreach (var part in parts) row.Children.Add(part);
+        return new() { CornerRadius = new(11), Background = Look.Brush(colour, strength), Padding = new(11, 3, 11, 4), Child = row };
+    }
+
+    private static Button Answering(string text, bool prominent, Action act)
+    {
+        var face = new Border { CornerRadius = new(8), Background = prominent ? Look.Brush(orange) : Look.Brush(Look.Ink, 0.1), Padding = new(12, 5, 12, 6), Child = new TextBlock { Text = text, FontSize = 13, FontWeight = FontWeights.SemiBold } };
+        var button = Glow.Click(face, text, act);
+        button.Focusable = false; // no key press can answer by accident
+        button.Margin = new(8, 0, 0, 0);
+        button.MouseEnter += (_, _) => face.Opacity = 0.82;
+        button.MouseLeave += (_, _) => face.Opacity = 1;
         return button;
     }
 
@@ -202,19 +248,23 @@ internal sealed class Panel
         Move(iconHandle, iconStart.X + now.X - dragStart.X, iconStart.Y + now.Y - dragStart.Y);
     }
 
+    /// Below Chef, or above him in the lower half of the screen, with the tail pointing at him.
     private void PlaceBubble()
     {
         Native.GetWindowRect(iconHandle, out var i);
         var area = Native.WorkArea(Native.MonitorFromWindow(iconHandle, 2));
         Native.GetWindowRect(bubbleHandle, out var b);
-        var left = (i.Left + i.Right) / 2 > (area.Left + area.Right) / 2;
-        var x = left ? i.Left - b.Width + 12 : i.Right - 12;
-        var y = (i.Top + i.Bottom) / 2 > (area.Top + area.Bottom) / 2 ? i.Bottom - b.Height : i.Top;
-        fromRight = left;
-        Move(bubbleHandle, Math.Clamp(x, area.Left, Math.Max(area.Left, area.Right - b.Width)), Math.Clamp(y, area.Top, Math.Max(area.Top, area.Bottom - b.Height)));
+        var scale = VisualTreeHelper.GetDpi(bubble).DpiScaleX;
+        var room = (int)(BubbleSlab.Room * scale);
+        int middle = (i.Left + i.Right) / 2, gap = (int)(5 * scale);
+        above = (i.Top + i.Bottom) / 2 > (area.Top + area.Bottom) / 2;
+        var x = Math.Clamp(middle - b.Width / 2, area.Left - room + 8, Math.Max(area.Left - room + 8, area.Right - b.Width + room - 8));
+        var y = above ? i.Top - b.Height + room - gap : i.Bottom - room + gap;
+        slab.Point((middle - x) / scale - BubbleSlab.Room, above);
+        Move(bubbleHandle, x, Math.Clamp(y, area.Top - room, Math.Max(area.Top - room, area.Bottom - b.Height + room)));
     }
 
-    // Chef turns to watch the pointer; frames are drawn only while he turns.
+    // Chef turns to watch the pointer; frames are drawn only while he moves.
 
     private void WatchPointer()
     {
@@ -222,6 +272,7 @@ internal sealed class Panel
         Native.GetWindowRect(iconHandle, out var i);
         double dx = p.X - (i.Left + i.Right) / 2.0, dy = p.Y - (i.Top + i.Bottom) / 2.0, distance = Math.Sqrt(dx * dx + dy * dy);
         if (open && Native.GetWindowRect(bubbleHandle, out var b)) slab.Lean((p.X - b.Left) / (double)Math.Max(1, b.Width) - 0.5, (p.Y - b.Top) / (double)Math.Max(1, b.Height) - 0.5);
+        if (!turning) chef.Life.Skip(0.2);
         if (chef.Life.WantsBlink || !chef.Life.AtRest) Wake();
         if (settings.CalmMotion || distance < 1) return;
         var pull = Math.Min(1, distance / 420);
@@ -257,7 +308,7 @@ internal sealed class Panel
         chef.Life.Advance(dt, pose, wasAt is { } w && !settings.CalmMotion ? (at.Left - w.X) / dt : 0, wasAt is { } v && !settings.CalmMotion ? (at.Top - v.Y) / dt : 0);
         wasAt = new() { X = at.Left, Y = at.Top };
         chef.Show(pose);
-        if (Math.Abs(goal.Yaw - pose.Yaw) + Math.Abs(goal.Pitch - pose.Pitch) > 0.3 || pressed || busy || !chef.Life.AtRest) return;
+        if (Math.Abs(goal.Yaw - pose.Yaw) + Math.Abs(goal.Pitch - pose.Pitch) > 0.3 || pressed || !chef.Life.AtRest) return;
         turning = false;
         CompositionTarget.Rendering -= Turn;
     }
@@ -270,29 +321,35 @@ internal sealed class Panel
         if (!open)
         {
             open = true;
+            Lay();
             bubble.UpdateLayout();
             PlaceBubble();
             PlaceBubble();
-            _ = slab.Unfold(true, fromRight);
+            _ = slab.Unfold(true, above);
         }
         if (!focus) return;
         bubble.Activate();
         if (Native.GetForegroundWindow() != bubbleHandle) Apps.Activate(bubbleHandle);
+        Lay();
         input.Focus();
         Keyboard.Focus(input);
         input.SelectAll();
     }
 
-    public void Toggle() { if (open && bubble.IsActive) Close(); else Open(focus: true); }
+    public void Toggle() { if (open && bubble.IsActive && pendingAnswer is null) Close(); else Open(focus: true); }
 
     /// Closes the bubble; an unanswered question keeps it open.
     public async void Close(bool force = false)
     {
         if (!open || (pendingAnswer is not null && !force)) return;
         open = false;
+        if (listening) talk?.Invoke();
         if (bubble.IsActive) ReturnFocus();
-        await slab.Unfold(false, fromRight);
-        if (!open) Move(bubbleHandle, -32000, -32000);
+        await slab.Unfold(false, above);
+        if (open) return;
+        Move(bubbleHandle, -32000, -32000);
+        // What was read is out of the way the next time.
+        if (state is PanelState.Done or PanelState.Stopped or PanelState.Trouble) { state = PanelState.Idle; trouble = ""; Lay(); }
     }
 
     private void CloseWhenLeft()
@@ -300,13 +357,77 @@ internal sealed class Panel
         if (!open) return;
         Native.GetCursorPos(out var p);
         bool Near(nint h) => Native.GetWindowRect(h, out var r) && p.X >= r.Left && p.X <= r.Right && p.Y >= r.Top && p.Y <= r.Bottom;
-        if (busy || pendingAnswer is not null || bubble.IsActive || input.Text.Length > 0 || Near(iconHandle) || Near(bubbleHandle)) { quiet = 0; return; }
+        if (busy || pendingAnswer is not null || bubble.IsActive || listening || input.Text.Length > 0 || Near(iconHandle) || Near(bubbleHandle)) { quiet = 0; return; }
         // A reply stays long enough to be read.
-        var limit = reply.Text.Length > 0 && replyScroll.Visibility == Visibility.Visible ? Math.Clamp(reply.Text.Length / 12, 5, 25) : 1;
+        var limit = state switch { PanelState.Done => Math.Clamp(Said.Sum(l => l.Text.Length) / 12, 5, 30), PanelState.Trouble => 20, PanelState.Stopped => 2.5, _ => 1 };
         if (++quiet * 0.2 > limit) Close();
     }
 
     // Content
+
+    private IEnumerable<Line> Said => talkSoFar.Skip(taskStart).Where(l => !l.Mine);
+
+    /// Puts every part where the moment needs it.
+    private void Lay()
+    {
+        bool idle = state == PanelState.Idle, engaged = bubble.IsActive || input.Text.Length > 0 || listening;
+        // Once he is spoken to again, the last answer becomes part of the conversation.
+        if (engaged && state is PanelState.Done or PanelState.Stopped && bubble.IsActive) idle = true;
+        void See(UIElement e, bool visible) => e.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+        var asks = idle || engaged || state == PanelState.Trouble && engaged;
+        See(statusRow, !idle);
+        See(inputRow, asks);
+        Grid.SetRow(inputRow, idle ? 0 : 4);
+        See(small, idle || state == PanelState.Working && status.Text == "Thinking…");
+        See(spinner, state == PanelState.Working && status.Text != "Thinking…");
+        (sign.Text, sign.Foreground) = state switch
+        {
+            PanelState.Asking => ("\uE9CE", Look.Brush(orange)), PanelState.Done => ("\uE73E", Look.Brush(orange)), PanelState.Trouble => ("\uE783", Look.Brush(red)), PanelState.Stopped => ("\uE71A", Look.Brush(Look.Ink, 0.7)), _ => ("", Look.Brush(Look.Ink)),
+        };
+        See(sign, !idle && state != PanelState.Working);
+        See(clockText, busy);
+        See(stop, busy);
+        placeholder.Text = listening ? "Listening…" : state == PanelState.Asking ? "Or tell Chef what to do instead…" : busy ? "Add to the task…" : "What should I do?";
+        See(teamButton, idle && team is not null && !listening);
+        teamFace.Background = Look.Brush(settings.TeamMode ? orange : Look.Ink, settings.TeamMode ? 0.28 : 0.06);
+        See(model, idle && !listening);
+        See(mic, talk is not null);
+        See(waves, listening);
+        See(((Grid)micFace.Child).Children[0], !listening);
+        micFace.Background = listening ? Look.Brush(orange, 0.16) : null;
+        See(questionText, state == PanelState.Asking);
+        See(cancel, state == PanelState.Asking);
+        See(go, state == PanelState.Asking);
+        See(openSettings, state == PanelState.Trouble && !idle);
+        See(retry, state == PanelState.Trouble && !idle && lastAsked.Length > 0);
+        See(answers, state is PanelState.Asking or PanelState.Trouble && !idle);
+        Fill(idle);
+        ((RotateTransform)spinner.RenderTransform).BeginAnimation(RotateTransform.AngleProperty, spinner.IsVisible || spinner.Visibility == Visibility.Visible ? new DoubleAnimation(0, 360, TimeSpan.FromSeconds(0.9)) { RepeatBehavior = RepeatBehavior.Forever } : null);
+    }
+
+    /// The conversation while nothing runs; only this task's answer otherwise.
+    private void Fill(bool idle)
+    {
+        lines.Children.Clear();
+        var shown = state == PanelState.Trouble && trouble.Length > 0 && !idle ? [new Line(trouble, false)] : state == PanelState.Asking ? [] : idle ? (bubble.IsActive ? talkSoFar.TakeLast(14) : []) : state == PanelState.Working ? Said.TakeLast(1) : Said;
+        var first = true;
+        foreach (var line in shown)
+        {
+            var text = new TextBox { Text = line.Text, FontSize = 14, TextWrapping = TextWrapping.Wrap, IsReadOnly = true, IsReadOnlyCaretVisible = false, IsTabStop = false, Background = Brushes.Transparent, BorderThickness = new(0), Padding = new(-2, 0, 0, 0), Foreground = Look.Brush(Look.Ink, line.Mine ? 0.58 : 1),
+                SelectionBrush = Look.Brush(orange, 0.6), FlowDirection = Look.Direction(line.Text), Margin = new(0, first ? 2 : line.Mine ? 11 : 4, 0, 0), FocusVisualStyle = null };
+            System.Windows.Documents.Block.SetLineHeight(text, 20);
+            lines.Children.Add(text);
+            first = false;
+        }
+        body.Visibility = lines.Children.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        body.ScrollToEnd();
+    }
+
+    private void ShowClock()
+    {
+        var time = working.Elapsed;
+        clockText.Text = $"{(int)time.TotalMinutes}:{time.Seconds:00}";
+    }
 
     private void OnKey(object sender, KeyEventArgs e)
     {
@@ -318,39 +439,64 @@ internal sealed class Panel
             e.Handled = true;
         }
         else if (e.Key == Key.Return) { e.Handled = true; Send(); }
+        else if (e.Key == Key.D && (Keyboard.Modifiers & ModifierKeys.Control) != 0) { e.Handled = true; talk?.Invoke(); }
         else if (e.Key == Key.Escape && !busy) { e.Handled = true; Close(); }
     }
 
     private void Send()
     {
         var text = input.Text.Trim();
-        if (text.Length == 0 || pendingAnswer is not null) return;
+        if (text.Length == 0) return;
         input.Clear();
+        if (pendingAnswer is not null) Answer(false); // something else instead
         ReturnFocus();
         Submit(text);
     }
 
-    public void Status(string text) => status.Text = text;
-
-    public void Reply(string text)
+    /// What the user asked, or added while Chef works.
+    public void Asked(string text)
     {
-        reply.Text = text;
-        reply.FlowDirection = Look.Direction(text);
-        replyScroll.Visibility = text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        lastAsked = busy ? lastAsked : text;
+        if (!busy) taskStart = talkSoFar.Count;
+        talkSoFar.Add(new(text, true));
+        if (talkSoFar.Count > 60) { talkSoFar.RemoveRange(0, 20); taskStart = Math.Max(0, taskStart - 20); }
+        Lay();
+    }
+
+    /// Something Chef says.
+    public void Say(string text)
+    {
         if (text.Length == 0) return;
-        replyScroll.ScrollToEnd();
+        talkSoFar.Add(new(text, false));
+        Lay();
         Open(focus: false);
     }
 
-    public string ModelTitle { set => model.Content = value + "  ▾"; }
+    public void Forget() { talkSoFar.Clear(); taskStart = 0; lastAsked = ""; if (!busy) state = PanelState.Idle; Lay(); }
+
+    /// The step he is at.
+    public void Status(string text) { status.Text = text; Lay(); }
+
+    public string ModelTitle { set { modelText.Text = value; Glow.Named(model, "Model: " + value); } }
 
     public void Busy(bool now)
     {
         if (busy == now) return;
         busy = now;
-        stop.Visibility = now ? Visibility.Visible : Visibility.Collapsed;
-        spinner.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(now ? 1 : 0, TimeSpan.FromMilliseconds(200)));
-        ((RotateTransform)spinner.RenderTransform).BeginAnimation(RotateTransform.AngleProperty, now ? new DoubleAnimation(0, 360, TimeSpan.FromSeconds(1.1)) { RepeatBehavior = RepeatBehavior.Forever } : null);
+        if (now) { working.Restart(); state = PanelState.Working; trouble = ""; ShowClock(); Open(focus: false); }
+        else working.Stop();
+        Lay();
+    }
+
+    /// How a task ended.
+    public void Finish(PanelState how, string title, string details = "")
+    {
+        state = how;
+        status.Text = title;
+        trouble = details;
+        quiet = 0;
+        Lay();
+        if (how != PanelState.Idle) Open(focus: false);
     }
 
     /// Shows a question. Only a click on Continue counts as yes: no key press can answer it by accident.
@@ -360,7 +506,9 @@ internal sealed class Panel
         pendingAnswer = new(TaskCreationOptions.RunContinuationsAsynchronously);
         questionText.Text = text;
         questionText.FlowDirection = Look.Direction(text);
-        question.Visibility = Visibility.Visible;
+        state = PanelState.Asking;
+        status.Text = "Needs your OK";
+        Lay();
         Open(focus: false);
         System.Media.SystemSounds.Asterisk.Play();
         return pendingAnswer.Task;
@@ -368,26 +516,60 @@ internal sealed class Panel
 
     public void Answer(bool approved)
     {
-        question.Visibility = Visibility.Collapsed;
         var pending = pendingAnswer;
         pendingAnswer = null;
-        if (bubble.IsActive && pending is not null) ReturnFocus();
-        pending?.TrySetResult(approved);
+        if (pending is null) return;
+        state = busy ? PanelState.Working : PanelState.Idle;
+        status.Text = "";
+        Lay();
+        if (bubble.IsActive) ReturnFocus();
+        pending.TrySetResult(approved);
+    }
+
+    // Voice
+
+    public void Listening(bool on)
+    {
+        listening = on;
+        if (!on) waves.Level(0);
+        Lay();
+        if (on) Open(focus: false);
+    }
+
+    /// How loud the user speaks, 0 to 1.
+    public void Loudness(double level) => waves.Level(level);
+
+    /// The words so far.
+    public void Heard(string text) { input.Text = text; input.CaretIndex = text.Length; }
+
+    // Menus
+
+    private static ContextMenu MakeMenu(UIElement target, System.Windows.Controls.Primitives.PlacementMode place) => new()
+    { PlacementTarget = target, Placement = place, FontFamily = Glow.Display, FontSize = 13 };
+
+    private static void Item(ContextMenu menu, string title, Action act, bool isChecked = false)
+    {
+        var item = new MenuItem { Header = title.Replace("_", "__"), IsChecked = isChecked };
+        item.Click += (_, _) => act();
+        menu.Items.Add(item);
+    }
+
+    private void ShowMenu()
+    {
+        var menu = MakeMenu(face, System.Windows.Controls.Primitives.PlacementMode.MousePoint);
+        Item(menu, "New conversation", () => { Forget(); NewConversation(); });
+        Item(menu, "Settings…", () => OpenSettings());
+        menu.Items.Add(new Separator());
+        Item(menu, "Quit Chef Driver", () => Quit());
+        menu.IsOpen = true;
     }
 
     private void ShowModels()
     {
-        var menu = new ContextMenu { PlacementTarget = model, Placement = System.Windows.Controls.Primitives.PlacementMode.Top };
-        foreach (var (title, current, pick) in ModelChoices())
-        {
-            var item = new MenuItem { Header = title.Replace("_", "__"), IsChecked = current };
-            item.Click += (_, _) => pick();
-            menu.Items.Add(item);
-        }
+        var menu = MakeMenu(model, System.Windows.Controls.Primitives.PlacementMode.Bottom);
+        foreach (var (title, current, pick) in ModelChoices()) Item(menu, title, pick, current);
         menu.Items.Add(new Separator());
-        var more = new MenuItem { Header = "Other models…" };
-        more.Click += (_, _) => OpenSettings();
-        menu.Items.Add(more);
+        Item(menu, "Other models…", () => OpenSettings());
         menu.IsOpen = true;
     }
 }

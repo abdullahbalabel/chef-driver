@@ -19,10 +19,14 @@ internal sealed class ChefApp : Application
     private InputWatcher watcher = null!;
     private Forms.NotifyIcon? tray;
     private SettingsWindow? settingsWindow;
+    private SetupWindow? setup;
+    private readonly string? page;
     private HwndSource? keys;
     private List<JsonObject> providers = [];
     private bool busy, hotkeyWorks, taskRan, prewarmed;
-    private string said = "";
+    private string trouble = "";
+    private int? firstAction;
+    private bool greeted;
     private int engineFailures;
 
     [STAThread]
@@ -34,27 +38,28 @@ internal sealed class ChefApp : Application
         using var show = new EventWaitHandle(false, EventResetMode.AutoReset, "Local\\ChefDriver.Show");
         if (task is null && !first) { show.Set(); return 0; } // already running: bring its bubble up
         using var log = Option("--log") is { } path ? new StreamWriter(path) { AutoFlush = true } : null;
-        var app = new ChefApp(task, log);
+        var app = new ChefApp(task, log, Option("--page"));
         if (task is null) ThreadPool.RegisterWaitForSingleObject(show, (_, _) => app.Dispatcher.BeginInvoke(() => app.panel.Open(focus: true)), null, -1, false);
         return app.Run();
     }
 
-    private ChefApp(string? task, TextWriter? log)
+    private ChefApp(string? task, TextWriter? log, string? page)
     {
-        (this.task, this.log) = (task, log);
+        (this.task, this.log, this.page) = (task, log, page);
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
-        DispatcherUnhandledException += (_, e) => { Log("crash", e.Exception.ToString()); e.Handled = true; panel?.Reply("Something went wrong: " + e.Exception.Message); };
+        DispatcherUnhandledException += (_, e) => { Log("crash", e.Exception.ToString()); e.Handled = true; panel?.Finish(PanelState.Trouble, "Something went wrong", e.Exception.Message); };
     }
 
     private void Log(string kind, string text) { if (log is not null) lock (log) log.WriteLine($"{DateTime.Now:HH:mm:ss.fff} {kind}: {text}"); }
 
     protected override void OnStartup(StartupEventArgs e)
     {
+        FurRenderer.Prewarm();
         desktop = new Desktop();
-        overlay = new Overlay(settings.CalmMotion);
+        overlay = new Overlay(settings.CalmMotion) { Pace = Overlay.PaceOf(settings.MouseSpeed) };
         panel = new Panel(settings)
         {
-            Submit = Submit, Stop = StopWork, NewConversation = () => engine.Send("newConversation"), OpenSettings = OpenSettings, ModelChoices = ModelChoices,
+            Submit = Submit, Stop = StopWork, NewConversation = () => engine.Send("newConversation"), OpenSettings = () => OpenSettings(), Quit = () => Quit(0), ModelChoices = ModelChoices,
             ReturnFocus = () => desktop.FocusTarget(), Typing = () => { if (!prewarmed) { prewarmed = true; engine.Send("prewarm"); } },
         };
         desktop.ShowCursor = (x, y) => Dispatcher.InvokeAsync(() => overlay.MoveTo(x, y)).Task.Unwrap();
@@ -63,15 +68,22 @@ internal sealed class ChefApp : Application
         desktop.Confirm = text => { Log("confirm", text); return Dispatcher.InvokeAsync(() => panel.Ask(text)).Task.Unwrap(); };
         watcher = new InputWatcher
         {
-            TookOver = () => { Log("user", "took over"); engine.Send("userTookOver"); }, Idle = () => { Log("user", "idle"); engine.Send("userResumed"); },
+            TookOver = () => { if (!settings.PauseOnUserInput) return; Log("user", "took over"); engine.Send("userTookOver"); }, Idle = () => { if (!settings.PauseOnUserInput) return; Log("user", "idle"); engine.Send("userResumed"); },
             DoubleEscape = () => Dispatcher.BeginInvoke(StopWork),
         };
         keys = new HwndSource(new HwndSourceParameters("Chef Driver keys") { ParentWindow = -3 });
         keys.AddHook((nint h, int message, nint w, nint l, ref bool handled) => { if (message == 0x312) { panel.Toggle(); handled = true; } return 0; });
-        hotkeyWorks = Native.RegisterHotKey(keys.Handle, 1, 0x4000 | 1 | 2, 0x20); // Ctrl+Alt+Space, no repeat
+        UseShortcut();
         if (task is null) MakeTray();
         Apps.Prewarm();
         StartEngine();
+    }
+
+    /// Asks Windows for the chosen shortcut; false when another app has it.
+    private bool UseShortcut()
+    {
+        Native.UnregisterHotKey(keys!.Handle, 1);
+        return hotkeyWorks = Native.RegisterHotKey(keys.Handle, 1, 0x4000 | Shortcuts.Modifiers(settings.Shortcut), 0x20); // Space, no repeat
     }
 
     private void MakeTray()
@@ -80,7 +92,7 @@ internal sealed class ChefApp : Application
         using var small = new System.Drawing.Bitmap(picture, 32, 32);
         var menu = new Forms.ContextMenuStrip();
         menu.Items.Add("Ask Chef", null, (_, _) => panel.Open(focus: true));
-        menu.Items.Add("New conversation", null, (_, _) => { panel.Reply(""); engine.Send("newConversation"); });
+        menu.Items.Add("New conversation", null, (_, _) => { panel.Forget(); engine.Send("newConversation"); });
         menu.Items.Add("Settings…", null, (_, _) => OpenSettings());
         menu.Items.Add(new Forms.ToolStripSeparator());
         menu.Items.Add("Quit Chef Driver", null, (_, _) => Quit(0));
@@ -110,7 +122,7 @@ internal sealed class ChefApp : Application
         var path = EngineClient.FindEngine();
         if (path is null)
         {
-            panel.Reply("Chef's engine (engine\\chef-engine.exe) is missing. Please download Chef Driver again.");
+            panel.Finish(PanelState.Trouble, "Something needs attention", "Chef's engine (engine\\chef-engine.exe) is missing. Please download Chef Driver again.");
             if (task is not null) Quit(2);
             return;
         }
@@ -130,8 +142,8 @@ internal sealed class ChefApp : Application
         Feel(Mood.Sorry);
         panel.Answer(false);
         if (task is not null) { Quit(3); return; }
-        if (++engineFailures > 3) { panel.Reply("Chef's engine keeps stopping. Please quit and open Chef Driver again."); return; }
-        panel.Reply("Chef's engine stopped and was started again. Please ask once more.");
+        if (++engineFailures > 3) { panel.Finish(PanelState.Trouble, "Something needs attention", "Chef's engine keeps stopping. Please quit and open Chef Driver again."); return; }
+        panel.Finish(PanelState.Trouble, "Couldn't finish", "Chef's engine stopped and was started again. Please ask once more.");
         StartEngine();
     }
 
@@ -144,31 +156,29 @@ internal sealed class ChefApp : Application
             case "providers":
                 providers = p["providers"]!.AsArray().Select(v => (JsonObject)v!).ToList();
                 ShowModel();
+                setup?.Hear(name, p);
+                settingsWindow?.Hear(name, p);
                 if (task is not null && !taskRan) { taskRan = true; Submit(task); }
-                else if (task is null && !settings.Welcomed)
-                {
-                    settings.Welcomed = true;
-                    settings.Save();
-                    panel.Reply("Hi, I'm Chef. Tell me what to do and I'll do it on your screen. I ask before I send, buy or delete anything.");
-                    if (hotkeyWorks) panel.Status("Ctrl + Alt + Space brings me up");
-                }
+                else if (task is null && setup is null && !greeted) { greeted = true; if (page is not null) OpenPage(page); else if (!settings.Welcomed) OpenSetup(); else if (!hotkeyWorks) panel.Finish(PanelState.Trouble, "Something needs attention", $"The shortcut {settings.Shortcut} is used by another app. Pick another one in Settings, or click me."); }
                 break;
             case "phase":
             {
                 var phase = (string?)p["phase"];
-                SetBusy((bool?)p["busy"] == true);
-                panel.Status(phase switch { "idle" => "Ready", "starting" or "thinking" => "Thinking…", "acting" => "Working…", "confirming" => "Is this OK?", "paused" => "Paused while you use the PC", "error" => "Stopped", _ => "" });
+                var isBusy = (bool?)p["busy"] == true;
+                if (phase == "error") trouble = text.Length > 0 ? text : "The task stopped.";
+                SetBusy(isBusy);
+                if (isBusy && phase is not "confirming") panel.Status(phase switch { "starting" or "thinking" => "Thinking…", "acting" => "Working…", "paused" => "Paused while you use the PC", _ => "" });
+                if (phase == "error" && !isBusy) { panel.Finish(PanelState.Trouble, "Couldn't finish", trouble); trouble = ""; }
                 if (ChefLife.For(phase) is { } mood) Feel(mood);
-                if (phase == "error" && text.Length > 0) panel.Reply(text);
                 if (task is not null && taskRan && phase is "idle" or "error") _ = FinishTask(phase == "idle" ? 0 : 1);
                 break;
             }
             case "activity": if (text.Length > 0) panel.Status(text); break;
-            case "taskStarted": chefWorked = true; said = ""; panel.Reply(""); break;
-            case "said": said = said.Length == 0 ? text : said + "\n" + text; panel.Reply(said); break;
-            case "error": panel.Reply(text); break;
-            case "testResult": settingsWindow?.ShowResult((bool?)p["ok"] == true, text); break;
-            case "models": settingsWindow?.ShowModels((string?)p["provider"] ?? "", p["models"]!.AsArray().Select(m => (string)m!)); break;
+            case "taskStarted": chefWorked = true; firstAction = null; break;
+            case "metrics": firstAction ??= (int?)p["firstActionMs"]; break;
+            case "said": panel.Say(text); break;
+            case "error": if (busy) panel.Say(text); else panel.Finish(PanelState.Trouble, "Couldn't finish", text); break;
+            case "testResult" or "models" or "claudeStatus": setup?.Hear(name, p); settingsWindow?.Hear(name, p); break;
             case "annotate":
                 overlay.Draw((string?)p["kind"] ?? "box", p["rect"]?.AsArray().Select(v => (double)v!).ToArray(),
                     p["points"]?.AsArray().Select(v => v!.AsArray().Select(n => (double)n!).ToArray()).ToList() ?? [], (string?)p["label"], (string?)p["color"]);
@@ -211,6 +221,8 @@ internal sealed class ChefApp : Application
         if (now) stopped = false;
         else
         {
+            if (stopped) panel.Finish(PanelState.Stopped, "Stopped");
+            else if (trouble.Length == 0) panel.Finish(PanelState.Done, firstAction is { } ms ? $"Done  ·  first action {ms / 1000.0:0.0} s" : "Done");
             if (chefWorked && !stopped) Feel(Mood.Proud); else Feel(Mood.Happy);
             chefWorked = false;
             _ = HideSoon();
@@ -220,13 +232,19 @@ internal sealed class ChefApp : Application
     private async Task HideSoon()
     {
         await Task.Delay(1900); // long enough to see how he feels about it
-        if (!busy) overlay.Hide();
+        if (busy) return;
+        overlay.Hide();
+        if (settings.KeepDrawings) return;
+        await Task.Delay(9000); // long enough to follow a drawing
+        if (!busy) overlay.ClearDrawings();
     }
 
     private void Submit(string text)
     {
-        if (Desktop.Locked()) { panel.Reply("This PC is locked. Unlock it, then ask me again."); if (task is not null) Quit(4); return; }
+        if (Desktop.Locked()) { panel.Finish(PanelState.Trouble, "Something needs attention", "This PC is locked. Unlock it, then ask me again."); if (task is not null) Quit(4); return; }
         overlay.ClearDrawings();
+        overlay.Pace = Overlay.PaceOf(settings.MouseSpeed);
+        panel.Asked(text);
         engine.Send("submit", new() { ["text"] = text, ["frontBundle"] = Apps.Of(desktop.Target()).Bundle });
     }
 
@@ -248,7 +266,7 @@ internal sealed class ChefApp : Application
     /// "Claude Opus 5.6" for "opus"; other providers' models go by their id.
     private static string TitleOf(JsonObject p, string model) => (string?)p["titles"]?[model] ?? model;
 
-    private void ShowModel() { if (Provider(settings.Provider) is { } p) panel.ModelTitle = $"{ShortTitle(p)} · {TitleOf(p, ModelOf(settings.Provider))}"; }
+    private void ShowModel() { if (Provider(settings.Provider) is { } p) panel.ModelTitle = TitleOf(p, ModelOf(settings.Provider)) is var name && name.Contains('/') ? name.Split('/')[^1] : name; }
 
     private IEnumerable<(string, bool, Action)> ModelChoices()
     {
@@ -275,16 +293,33 @@ internal sealed class ChefApp : Application
         ShowModel();
     }
 
-    private void OpenSettings()
+    private SettingsHost Host => new() { Settings = settings, Engine = engine, Providers = () => providers, Reconfigure = Reconfigure, UseShortcut = UseShortcut };
+
+    private void OpenSettings(string? page = null)
     {
         if (providers.Count == 0) return;
         if (settingsWindow is null)
         {
-            settingsWindow = new SettingsWindow(settings, engine, providers, hotkeyWorks, Reconfigure);
-            settingsWindow.Closed += (_, _) => settingsWindow = null;
-            settingsWindow.Show();
+            settingsWindow = new SettingsWindow(Host, page ?? "General");
+            settingsWindow.Window.Closed += (_, _) => settingsWindow = null;
+            settingsWindow.Window.Show();
         }
-        settingsWindow.Activate();
+        settingsWindow.Window.Activate();
+    }
+
+    private void OpenSetup(string start = "Hello")
+    {
+        setup = new SetupWindow(Host, () => panel.Open(focus: true), start);
+        setup.Window.Closed += (_, _) => setup = null;
+        setup.Window.Show();
+        setup.Window.Activate();
+    }
+
+    /// `--page setup:Brain` or `--page settings:Behavior`: opens there, for a look.
+    private void OpenPage(string page)
+    {
+        var parts = page.Split(':');
+        if (parts[0] == "setup") OpenSetup(parts.ElementAtOrDefault(1) ?? "Hello"); else OpenSettings(parts.ElementAtOrDefault(1));
     }
 
     private void Quit(int code)

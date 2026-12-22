@@ -1,0 +1,261 @@
+using System.Diagnostics;
+using System.Text.Json.Nodes;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Media.Effects;
+using System.Windows.Shapes;
+using System.Windows.Threading;
+
+namespace ChefDriver;
+
+/// First run: Chef introduces himself and asks for one thing at a time: a brain, and ears if the user likes.
+/// Windows needs no permission for the rest.
+internal sealed class SetupWindow
+{
+    private enum Step { Hello, Brain, Voice, Ready }
+
+    private static readonly (string title, string text, Mood mood)[] words =
+    [
+        ("Hi, I'm Chef.", "Tell me what you want done on your PC. I click, type and point things out while you watch, and I ask before anything risky.", Mood.Happy),
+        ("Pick my brain.", "The AI model that reads your screen and decides the next step. You can change it whenever you like.", Mood.Thinking),
+        ("Rather talk?", "Hold a conversation instead of typing. Your speech is turned into text on this PC. You can skip this.", Mood.Talking),
+        ("We're ready.", "Press the shortcut anywhere and tell me what you need. Press Esc twice to stop me at any moment.", Mood.Proud),
+    ];
+
+    public Window Window { get; }
+    private readonly SettingsHost host;
+    private readonly SettingsStore settings;
+    private readonly Action finished;
+    private readonly Aurora aurora;
+    private readonly ChefFigure chef;
+    private readonly RadialGradientBrush halo = new(Color.FromArgb(56, Glow.Lime.R, Glow.Lime.G, Glow.Lime.B), Color.FromArgb(0, Glow.Lime.R, Glow.Lime.G, Glow.Lime.B));
+    private readonly Grid pageHolder = new() { VerticalAlignment = VerticalAlignment.Center };
+    private readonly StackPanel dots = new() { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+    private readonly Button main, skip;
+    private readonly Grid root;
+    private readonly DispatcherTimer watch = new() { Interval = TimeSpan.FromSeconds(1) };
+    private BrainPane? brain;
+    private StackPanel? brainArea;
+    private Step step = (Step)(-1);
+
+    public SetupWindow(SettingsHost host, Action finished, string start = "Hello")
+    {
+        (this.host, settings, this.finished) = (host, host.Settings, finished);
+        aurora = new Aurora(1, settings.CalmMotion);
+        chef = new ChefFigure(218, calm: settings.CalmMotion);
+        var floating = new TranslateTransform();
+        chef.RenderTransform = floating;
+        if (!settings.CalmMotion) floating.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(8, -8, TimeSpan.FromSeconds(1.9)) { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever, EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut } });
+        var stage = new Grid { Width = 400, Margin = new(10, 0, 0, 0), Children = {
+            new Ellipse { Width = 440, Height = 440, Fill = halo, Margin = new(-30) },
+            new Ellipse { Width = 350, Height = 104, Fill = new RadialGradientBrush(Color.FromArgb(130, Glow.Lime.R, Glow.Lime.G, Glow.Lime.B), Color.FromArgb(0, Glow.Lime.R, Glow.Lime.G, Glow.Lime.B)), RenderTransform = new TranslateTransform(0, 162) }, chef } };
+
+        main = Glow.Button("Let's go", Main, filled: true, large: true);
+        main.IsDefault = true;
+        var later = Glow.Text("Skip", 13.5, FontWeights.Medium, 0.6);
+        skip = Glow.Click(later, "Skip", Next);
+        (skip.VerticalAlignment, skip.Margin) = (VerticalAlignment.Center, new(0, 0, 18, 0));
+        var foot = new DockPanel { Height = 50 };
+        DockPanel.SetDock(main, Dock.Right);
+        DockPanel.SetDock(skip, Dock.Right);
+        foot.Children.Add(main);
+        foot.Children.Add(skip);
+        foot.Children.Add(dots);
+        var right = new DockPanel { Margin = new(0, 48, 54, 32) };
+        DockPanel.SetDock(foot, Dock.Bottom);
+        right.Children.Add(foot);
+        right.Children.Add(pageHolder);
+        var both = new DockPanel();
+        DockPanel.SetDock(stage, Dock.Left);
+        both.Children.Add(stage);
+        both.Children.Add(right);
+        root = new Grid { Children = { aurora, both } };
+        Window = Glow.Window("Welcome to Chef Driver", 976, Math.Min(640, SystemParameters.WorkArea.Height), false, root);
+        // Coming back from a terminal (after signing in) or from Windows Settings checks again.
+        Window.Activated += (_, _) => { if (step == Step.Brain && brain is { Ready: false }) brain.AskClaude(); };
+        watch.Tick += (_, _) => Refresh();
+        Window.Loaded += (_, _) => watch.Start();
+        Window.Closed += (_, _) => { watch.Stop(); settings.Welcomed = true; settings.Save(); };
+        Go(Enum.Parse<Step>(start));
+        host.Engine.Send("claudeStatus", new() { ["claudePath"] = settings.ClaudePath });
+    }
+
+    // Pages
+
+    private void Go(Step next)
+    {
+        if (next == step) return;
+        var forward = next > step;
+        step = next;
+        var (title, text, _) = words[(int)next];
+        var big = Glow.Text(title, next is Step.Hello or Step.Ready ? 56 : 47, FontWeights.Bold);
+        big.FontFamily = Glow.Display;
+        big.Foreground = new LinearGradientBrush(Colors.White, Color.FromArgb(199, 255, 255, 255), 90);
+        big.TextWrapping = TextWrapping.NoWrap;
+        var line = Glow.Text(text, 16.5, opacity: 0.74);
+        (line.LineHeight, line.MaxWidth, line.HorizontalAlignment, line.Margin) = (25, 450, HorizontalAlignment.Left, new(2, 10, 0, 0));
+        var page = new StackPanel { Children = { big, line } };
+        if (Extra() is { } extra) { extra.Margin = new(0, 26, 0, 0); page.Children.Add(extra); }
+        Slide(page, forward);
+
+        dots.Children.Clear();
+        foreach (var one in Enum.GetValues<Step>())
+        {
+            var dot = new Border { Width = one == step ? 34 : 9, Height = 9, CornerRadius = new(4.5), Background = one == step ? Glow.Shine(0) : Glow.White(one < step ? 0.5 : 0.17), Margin = new(0, 8, 7, 8) };
+            dots.Children.Add(Glow.Click(dot, $"Step {(int)one + 1} of {words.Length}: {words[(int)one].title}", () => Go(one)));
+        }
+        aurora.Phase((int)step / 3.0);
+        if (step == Step.Ready && !settings.CalmMotion) root.Children.Add(new Confetti());
+        Refresh();
+    }
+
+    private void Slide(FrameworkElement page, bool forward)
+    {
+        if (settings.CalmMotion || pageHolder.Children.Count == 0) { pageHolder.Children.Clear(); pageHolder.Children.Add(page); return; }
+        var old = (FrameworkElement)pageHolder.Children[^1];
+        while (pageHolder.Children.Count > 1) pageHolder.Children.RemoveAt(0);
+        void Move(FrameworkElement e, double from, double to, double fromShown, double toShown, Action? after = null)
+        {
+            var place = new TranslateTransform(from, 0);
+            var blur = new BlurEffect { Radius = Math.Abs(from) / 7 };
+            (e.RenderTransform, e.Effect) = (place, blur);
+            var time = TimeSpan.FromMilliseconds(420);
+            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+            var slide = new DoubleAnimation(from, to, time) { EasingFunction = ease };
+            slide.Completed += (_, _) => { e.Effect = null; after?.Invoke(); };
+            place.BeginAnimation(TranslateTransform.XProperty, slide);
+            blur.BeginAnimation(BlurEffect.RadiusProperty, new DoubleAnimation(Math.Abs(to) / 7, time) { EasingFunction = ease });
+            e.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(fromShown, toShown, time));
+        }
+        pageHolder.Children.Add(page);
+        old.IsHitTestVisible = false;
+        Move(old, 0, forward ? -70 : 70, 1, 0, () => pageHolder.Children.Remove(old));
+        Move(page, forward ? 70 : -70, 0, 0, 1);
+    }
+
+    private FrameworkElement? Extra()
+    {
+        (brain, brainArea) = (null, null);
+        switch (step)
+        {
+            case Step.Hello:
+                var row = new WrapPanel();
+                foreach (var (glyph, name) in new[] { ("\uE8B0", "Clicks"), ("\uE765", "Types"), ("\uE76D", "Points things out") })
+                {
+                    var chip = Glow.Glass(new StackPanel { Orientation = Orientation.Horizontal, Margin = new(14, 9, 14, 10), Children = { Glow.Icon(glyph, 14), new TextBlock { Text = name, FontSize = 13, FontWeight = FontWeights.Medium, Foreground = Glow.White(1), Margin = new(9, 0, 0, 0) } } }, 16);
+                    chip.Margin = new(0, 0, 10, 8);
+                    row.Children.Add(chip);
+                }
+                return row;
+            case Step.Brain:
+                brainArea = new StackPanel();
+                FillBrain();
+                return brainArea;
+            case Step.Voice:
+                var pane = Glow.Glass(new StackPanel { Orientation = Orientation.Horizontal, Margin = new(26, 18, 26, 18), Children = { Glow.Icon("\uE720", 24), new VoiceBars(34, 60, calm: settings.CalmMotion) { Margin = new(20, 0, 0, 0) } } }, 28);
+                pane.HorizontalAlignment = HorizontalAlignment.Left;
+                return pane;
+            default:
+                var tries = Glow.Text("Try one of these", 12.5, FontWeights.SemiBold, 0.5);
+                tries.Margin = new(0, 22, 0, 9);
+                var ready = new StackPanel { Children = { new Keycaps(settings.Shortcut, 56, settings.CalmMotion), tries } };
+                foreach (var idea in new[] { "Where do I change my wallpaper? Show me", "Open Calculator and work out 15% of 240" })
+                {
+                    var words = Glow.Text($"“{idea}”", 13.5, FontWeights.Medium);
+                    words.Margin = new(15, 8, 15, 9);
+                    var chip = Glow.Glass(words, 15);
+                    (chip.HorizontalAlignment, chip.Margin) = (HorizontalAlignment.Left, new(0, 0, 0, 9));
+                    ready.Children.Add(chip);
+                }
+                return ready;
+        }
+    }
+
+    // The AI model
+
+    private string shownBrain = "";
+
+    private void FillBrain()
+    {
+        if (brainArea is null) return;
+        brainArea.Children.Clear();
+        var isClaude = settings.Provider == "claude";
+        shownBrain = settings.Provider + BrainPane.ClaudeLine;
+        brain = new BrainPane(settings, host.Engine, host.Providers, () => { host.Reconfigure(); Window.Dispatcher.BeginInvoke(Refresh); }, compact: true);
+        var other = host.Providers().FirstOrDefault(p => (string?)p["id"] == settings.Provider);
+        void Pick(string id) { if (settings.Provider == id) return; settings.Provider = id; settings.Save(); host.Reconfigure(); FillBrain(); Refresh(); }
+        var cards = new StackPanel { Orientation = Orientation.Horizontal };
+        cards.Children.Add(Choice(isClaude, "\uE945", "Claude Code", BrainPane.ClaudeLine, () => Pick("claude")));
+        cards.Children.Add(Choice(!isClaude, "\uE8D7", isClaude ? "Another model" : ((string?)other?["title"] ?? "").Split(" (")[0], isClaude ? "Your own key, or a model on this PC" : brain.Ready ? "Ready" : "Needs a few details",
+            () => { if (isClaude && host.Providers().FirstOrDefault(p => (string?)p["id"] != "claude") is { } first) Pick((string)first["id"]!); }));
+        brainArea.Children.Add(cards);
+        if (!isClaude)
+        {
+            var pane = Glow.Glass(new ScrollViewer { Content = brain, MaxHeight = 200, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, Focusable = false, Padding = new(18, 16, 18, 4) }, 18);
+            pane.Margin = new(0, 14, 0, 0);
+            brainArea.Children.Add(pane);
+        }
+        else if (BrainPane.Claude is not null && !brain.Ready)
+        {
+            var installed = (bool?)BrainPane.Claude["installed"] == true;
+            var help = Glow.Text(installed ? "Run it once in a terminal and sign in:" : "Install it from a PowerShell window, then run claude once:", 13, opacity: 0.7);
+            help.Margin = new(0, 14, 0, 7);
+            brainArea.Children.Add(help);
+            brainArea.Children.Add(Glow.Code(installed ? "claude" : "irm https://claude.ai/install.ps1 | iex"));
+        }
+    }
+
+    private static FrameworkElement Choice(bool isOn, string glyph, string title, string detail, Action act)
+    {
+        var mark = Glow.Icon(isOn ? "\uE73E" : "", 11, Look.Brush(Colors.Black, 0.85));
+        var badge = new Border { Width = 19, Height = 19, CornerRadius = new(9.5), Background = isOn ? Look.Brush(Glow.Lime) : null, BorderBrush = Glow.White(isOn ? 0 : 0.25), BorderThickness = new(1.4), Child = mark };
+        DockPanel.SetDock(badge, Dock.Right);
+        var sign = Glow.Icon(glyph, 19, isOn ? Look.Brush(Glow.Lime) : Glow.White(0.6));
+        sign.HorizontalAlignment = HorizontalAlignment.Left;
+        var small = Glow.Text(detail, 12, opacity: 0.6);
+        (small.TextWrapping, small.TextTrimming, small.Margin) = (TextWrapping.NoWrap, TextTrimming.CharacterEllipsis, new(0, 2, 0, 0));
+        var name = Glow.Text(title, 16, FontWeights.SemiBold);
+        name.Margin = new(0, 12, 0, 0);
+        var pane = Glow.Glass(new StackPanel { Width = 186, Margin = new(18), Children = { new DockPanel { Children = { badge, sign } }, name, small } }, 20, isOn);
+        if (isOn) pane.Effect = new DropShadowEffect { Color = Glow.Lime, BlurRadius = 24, ShadowDepth = 0, Opacity = 0.25 };
+        var card = Glow.Click(pane, title + (isOn ? ", chosen" : ""), act);
+        card.Margin = new(0, 0, 14, 0);
+        (card.RenderTransformOrigin, card.RenderTransform) = (new(0.5, 0.5), new ScaleTransform());
+        void Size(double s) { foreach (var p in new[] { ScaleTransform.ScaleXProperty, ScaleTransform.ScaleYProperty }) ((ScaleTransform)card.RenderTransform).BeginAnimation(p, Glow.Spring(s, 240)); }
+        card.MouseEnter += (_, _) => Size(1.03);
+        card.MouseLeave += (_, _) => Size(1);
+        return card;
+    }
+
+    // Moving on
+
+    private void Refresh()
+    {
+        if (step == Step.Brain && settings.Provider + BrainPane.ClaudeLine != shownBrain && !(brain?.IsKeyboardFocusWithin ?? false)) FillBrain();
+        var ready = step switch { Step.Brain => brain?.Ready == true, Step.Voice => Microphone.Allowed, _ => true };
+        chef.Mood = step == Step.Brain && ready ? Mood.Happy : words[(int)step].mood;
+        Glow.Retitle(main, step switch { Step.Hello => "Let's go", Step.Voice when !ready => "Open Windows Settings", Step.Ready => "Start", _ => "Continue" });
+        main.IsEnabled = step != Step.Brain || ready;
+        skip.Visibility = ready || step is Step.Hello or Step.Ready ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private void Next() => Go(step + 1);
+
+    private void Main()
+    {
+        if (step == Step.Voice && !Microphone.Allowed) { Process.Start(new ProcessStartInfo("ms-settings:privacy-microphone") { UseShellExecute = true })?.Dispose(); return; }
+        if (step != Step.Ready) { Next(); return; }
+        Window.Close();
+        finished();
+    }
+
+    public void Hear(string name, JsonObject p)
+    {
+        brain?.Hear(name, p);
+        if (name == "claudeStatus") BrainPane.Claude = p;
+        if (name == "claudeStatus" && step == Step.Brain) FillBrain();
+        Refresh();
+    }
+}

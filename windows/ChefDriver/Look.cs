@@ -14,6 +14,17 @@ internal static class Look
     public static readonly FontFamily Font = new("Segoe UI Variable Text, Segoe UI");
     public static readonly BitmapImage Chef = Load("pack://application:,,,/ChefDriver;component/Assets/chef.png");
 
+    /// Hue in degrees, the rest from 0 to 1.
+    public static Color FromHue(double hue, double saturation, double brightness)
+    {
+        byte Part(double shift) => (byte)Math.Round(255 * brightness * (1 - saturation + saturation * Math.Clamp(Math.Abs((hue / 360 + shift) % 1 * 6 - 3) - 1, 0, 1)));
+        return Color.FromRgb(Part(1), Part(2.0 / 3), Part(1.0 / 3));
+    }
+
+    /// An agent's colour: its name, glow and bubble.
+    public static Color AccentFor(double hue) => FromHue(hue, 0.62, 0.97);
+    public static Color Lighter(Color c) => Color.FromRgb((byte)(c.R + (255 - c.R) * 0.35), (byte)(c.G + (255 - c.G) * 0.35), (byte)(c.B + (255 - c.B) * 0.35));
+
     private static BitmapImage Load(string address) { _ = Application.Current; var image = new BitmapImage(new Uri(address)); image.Freeze(); return image; }
 
     public static SolidColorBrush Brush(Color c, double opacity = 1) { var b = new SolidColorBrush(c) { Opacity = opacity }; b.Freeze(); return b; }
