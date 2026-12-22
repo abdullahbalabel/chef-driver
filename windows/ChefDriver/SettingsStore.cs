@@ -52,6 +52,8 @@ internal sealed class SettingsStore
     public string AgentForm { get; set; } = "ring";
     /// system, dark or light, for the calm look.
     public string Tone { get; set; } = "system";
+    /// How much of what is behind it shows through the calm bar: none, little or more.
+    public string SeeThrough { get; set; } = "little";
     /// The calm bar's own words: auto (as the user writes and speaks), ar or en.
     public string BarLanguage { get; set; } = "auto";
     /// What the user last wrote or said was Arabic; null before the first time.

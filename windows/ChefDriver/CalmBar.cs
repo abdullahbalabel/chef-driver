@@ -25,6 +25,8 @@ internal sealed class CalmBar : Front
     private readonly nint handle, shadeHandle;
     private readonly CalmTone tone;
     private readonly BarShape slab, shadow;
+    /// The shadow lies around the bar, not under it: there it would darken what shows through.
+    private readonly Grid hollow = new();
     private readonly Grid stage = new();
     private readonly Grid front = new() { VerticalAlignment = VerticalAlignment.Top };
     private readonly TranslateTransform rise = new();
@@ -49,7 +51,8 @@ internal sealed class CalmBar : Front
     {
         calm = settings.CalmMotion;
         tone = new CalmTone(CalmTone.IsDark(settings));
-        slab = new BarShape(tone.Bar, tone.Line, Below) { Cursor = Cursors.Hand };
+        tone.Show(tone.Dark, CalmTone.Through(settings), false);
+        slab = new BarShape(tone.Glass, tone.Line, Below) { Cursor = Cursors.Hand };
         shadow = new BarShape(Brushes.Black, null, Below) { Effect = new DropShadowEffect { BlurRadius = 34, ShadowDepth = 12, Direction = 270, Opacity = 0.42 } };
 
         input = new TextBox { FontSize = 14.5, Background = Brushes.Transparent, BorderThickness = new(0), Padding = new(0, 2, 0, 3), TextWrapping = TextWrapping.Wrap, MaxHeight = 126, Foreground = tone.Ink, CaretBrush = tone.Ink, SelectionBrush = tone.Accent,
@@ -71,7 +74,9 @@ internal sealed class CalmBar : Front
         stage.Children.Add(slab);
         stage.Children.Add(clip);
         slab.Changed = Follow;
-        foreach (var (w, content) in new (Window, UIElement)[] { (shade, shadow), (window, stage) })
+        hollow.Children.Add(shadow);
+        shadow.Changed = Hollow;
+        foreach (var (w, content) in new (Window, UIElement)[] { (shade, hollow), (window, stage) })
         {
             (w.SizeToContent, w.Width, w.Height, w.Content, w.FontFamily) = (SizeToContent.Manual, 500, 620, content, CalmMark.Font);
             w.Show();
@@ -113,6 +118,13 @@ internal sealed class CalmBar : Front
         shade.Close();
     }
 
+    /// The bar and its shadow as they are now (tests).
+    internal (System.Windows.Media.Imaging.RenderTargetBitmap bar, System.Windows.Media.Imaging.RenderTargetBitmap shadow) Pictures()
+    {
+        static System.Windows.Media.Imaging.RenderTargetBitmap Of(Window w) { var b = new System.Windows.Media.Imaging.RenderTargetBitmap(500, 620, 96, 96, PixelFormats.Pbgra32); b.Render((Visual)w.Content); return b; }
+        return (Of(window), Of(shade));
+    }
+
     protected override bool HasKeyboard => window.IsActive;
 
     // Colours
@@ -120,7 +132,7 @@ internal sealed class CalmBar : Front
     private void OnWindowsChanged(object sender, Microsoft.Win32.UserPreferenceChangedEventArgs e) { if (e.Category == Microsoft.Win32.UserPreferenceCategory.General) window.Dispatcher.BeginInvoke(ShowTone); }
 
     /// The user or Windows changed to dark or light, or the user chose another language.
-    public void ShowTone() { if (CalmTone.IsDark(settings) != tone.Dark) tone.Show(!tone.Dark, !calm); Lay(); }
+    public void ShowTone() { tone.Show(CalmTone.IsDark(settings), CalmTone.Through(settings), !calm); Lay(); }
 
     // Placing
 
@@ -303,7 +315,14 @@ internal sealed class CalmBar : Front
         var corner = high < 60 ? Math.Min(24, high / 2) : 20;
         slab.Grow(wide, high, corner, !first && !calm);
         shadow.Grow(wide, high, corner, !first && !calm);
-        if (first) Follow();
+        if (first) { Follow(); Hollow(); }
+    }
+
+    private void Hollow()
+    {
+        var r = shadow.Bounds;
+        var corner = Math.Min(shadow.Corner, r.Height / 2);
+        hollow.Clip = r.Width > 2 && r.Height > 2 ? new CombinedGeometry(GeometryCombineMode.Exclude, new RectangleGeometry(new Rect(-200, -200, 900, 1020)), new RectangleGeometry(r, corner, corner)) : null;
     }
 
     private void Follow()

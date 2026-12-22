@@ -50,6 +50,7 @@ Pick one in Setup or in Settings > Look. The change shows at once, also while Ch
 
 - **Agents on the screen**: a small ring (the default), a coloured pointer, or Chef himself, with his fur.
 - **Light**: like the system (the default), dark or light.
+- **See-through bar**: how much of what is behind the bar shows through: off, a little (the default) or more. On the Mac it is blurred. With Reduce Transparency (on Windows: transparency effects off) the bar stays solid.
 - **Words in the bar**: Arabic or English, or the one you write in (the default). In Arabic the bar runs from right to left. A step it has no Arabic words for stays in English.
 
 Movements are short and soft, and with Reduce Motion (on Windows: animation effects off) they are left out.

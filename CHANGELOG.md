@@ -57,6 +57,7 @@ All notable changes to Chef Driver are listed here. The format follows [Keep a C
 
 ### Changed
 
+- The calm bar lets a little of what is behind it show through. Settings > Look: off, a little or more.
 - One agent does a task unless you ask for a team in words or with the three-people button, which now counts for the next task only. The old switch could stay on for good and sent every task to several agents; it is replaced by Settings > Agents > "Split work without asking", off. "فريق" in an ordinary request (لفريق المبيعات) no longer starts a team.
 - All browsers count as one app, so a web search is never split between Chrome and Edge. Links open in the browser that is open, in a new tab, instead of the default browser, and an agent of a team stays in its one window. Empty windows a team opened and never used are closed at the end.
 - While Chef speaks, a short yes or no to the plan he is reading out counts, and “Hey Chef, …” is heard to its end. Before, the words were lost. Paying and deleting still need the word on the screen.
