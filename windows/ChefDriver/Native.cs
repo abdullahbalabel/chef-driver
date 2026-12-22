@@ -61,6 +61,7 @@ internal static partial class Native
     [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(nint h, int a, out RECT v, int size);
     [DllImport("user32.dll")] public static extern bool IsZoomed(nint h);
     public delegate void WinEventProc(nint hook, uint ev, nint h, int obj, int child, uint thread, uint time);
+    [DllImport("user32.dll")] public static extern bool UnhookWinEvent(nint hook);
     [DllImport("user32.dll")] public static extern nint SetWinEventHook(uint min, uint max, nint mod, WinEventProc cb, uint pid, uint tid, uint flags);
     public delegate nint HookProc(int code, nint w, nint l);
     [DllImport("user32.dll")] public static extern nint SetWindowsHookEx(int id, HookProc cb, nint mod, uint tid);

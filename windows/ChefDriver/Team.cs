@@ -192,6 +192,7 @@ internal sealed class Team
             {
                 if (m.Desktop.CloseEmpty() is > 0 and var closed) log(m.Name, $"closed {closed} empty window(s) it had opened");
                 m.Desktop.End();
+                m.Desktop.Dispose();
                 m.Overlay.Close();
                 _ = Task.Run(m.Engine.Dispose);
             }

@@ -3,10 +3,13 @@ using System.Text.Json.Nodes;
 namespace ChefDriver;
 
 /// Carries out what the engine asks for: reads the screen, moves the mouse, types, opens apps.
-internal sealed class Desktop
+internal sealed class Desktop : IDisposable
 {
     private readonly ScreenReader reader = new();
-    private readonly Native.WinEventProc foregroundChanged; // kept alive for the hook
+    private readonly Native.WinEventProc foregroundChanged;
+    private readonly nint hook;
+    /// Windows calls these until their hook is taken away. Without this list one could be gone by then, which ends the whole app.
+    private static readonly HashSet<Native.WinEventProc> watching = [];
     private nint lastFront;
     private CancellationTokenSource input = new();
     private readonly Stage stage = new();
@@ -43,13 +46,20 @@ internal sealed class Desktop
     public Desktop()
     {
         foregroundChanged = (_, _, h, _, _, _, _) => Remember(h);
-        Native.SetWinEventHook(3, 3, 0, foregroundChanged, 0, 0, 0);
+        lock (watching) watching.Add(foregroundChanged);
+        hook = Native.SetWinEventHook(3, 3, 0, foregroundChanged, 0, 0, 0);
         Remember(Native.GetForegroundWindow());
     }
 
     /// Which agent of a team has which window. Two of them can work in the same browser, and never take each other's.
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<nint, Desktop> taken = new();
     private bool IsTeammates(nint window) => App is not null && taken.TryGetValue(window, out var who) && who != this;
+
+    /// An agent of a team is done for good. On the thread that made it.
+    public void Dispose()
+    {
+        if (hook == 0 || Native.UnhookWinEvent(hook)) lock (watching) watching.Remove(foregroundChanged);
+    }
 
     private void Remember(nint h)
     {
