@@ -7,7 +7,8 @@ namespace ChefDriver;
 /// agree on screen, passes their questions to the person and collects the results.
 internal sealed class Team
 {
-    public enum Outcome { Solo, Finished, Failed, Stopped }
+    /// Broken: something came in between, and the unfinished parts can go on later.
+    public enum Outcome { Solo, Finished, Failed, Stopped, Broken }
 
     private sealed class Member
     {
@@ -19,6 +20,11 @@ internal sealed class Team
         public string Said = "", Problem = "", Doing = "";
         public string? DoingArabic;
         public bool Busy, Worked, Over, Refused;
+        /// Why its engine left its part unfinished ("connection", "limit"…). It kept its place.
+        public string Left = "";
+        /// Its window from before a break, and what it was told then.
+        public nint Before;
+        public JsonArray Told = [];
         /// Did something in its app since it last heard from a teammate.
         public bool Acted;
         /// From whom something came that its model hasn't waited for yet.
@@ -41,6 +47,11 @@ internal sealed class Team
     private readonly TaskCompletionSource<JsonObject> plan = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly CancellationTokenSource stop = new();
     private readonly SemaphoreSlim asking = new(1, 1);
+    /// Parts that were finished before a break.
+    private readonly List<(string Name, string Job, string Said)> finished = [];
+    private string broken = "";
+    /// Why the team stopped ("sleep"…), when the reason is known; "" when only the problem is.
+    public string Why => broken.Length > 0 ? broken : members.Select(m => m.Left).FirstOrDefault(l => l.Length > 0) ?? "";
 
     /// Create and use on the UI thread.
     public Team(SettingsStore settings, EngineClient lead, Overlay chef, Action<bool> passThrough, Action<string> step, Func<string, string?, Task<bool>> confirm, Action<string, string> log) =>
@@ -88,15 +99,38 @@ internal sealed class Team
 
     public void Planned(JsonObject answer) => plan.TrySetResult(answer);
 
+    /// By the user. With a part finished, the rest can still go on when they say so.
     public void Stop()
     {
+        if (stop.IsCancellationRequested) return;
+        lead.Send("teamLeft", new() { ["why"] = "stopped" });
+        if (finished.Count > 0 || members.Any(m => m.Over && m.Problem.Length == 0)) { Leave("stopped"); return; }
         stop.Cancel();
         plan.TrySetCanceled();
         lead.Send("stopPlanning");
         foreach (var m in members) { m.Engine.Send("stop"); m.Desktop.CancelInput(); }
     }
 
-    public async Task<(Outcome, string)> Run(string task)
+    /// The computer goes to sleep: every agent keeps its place, and so does the lead. Later they go on from there.
+    public void Break(string why)
+    {
+        if (stop.IsCancellationRequested) return;
+        broken = why;
+        lead.Send("teamLeft", new() { ["why"] = why });
+        Leave(why);
+    }
+
+    /// Stops the work. The agents keep their places.
+    private void Leave(string why)
+    {
+        stop.Cancel();
+        plan.TrySetCanceled();
+        lead.Send("stopPlanning");
+        foreach (var m in members) { m.Engine.Send("sleep", new() { ["why"] = why }); m.Desktop.CancelInput(); }
+    }
+
+    /// `goesOn`: the parts that weren't finished before a break.
+    public async Task<(Outcome, string)> Run(string task, bool goesOn = false)
     {
         Native.GetCursorPos(out var mouse);
         var area = Native.WorkArea(Native.MonitorFromPoint(mouse, 2));
@@ -104,10 +138,10 @@ internal sealed class Team
         _ = chef.MoveTo((area.Left + area.Right) / 2 - 40, (area.Top + area.Bottom) / 2 - 220);
         // The script's distances are for a Mac's points; a dense screen needs them larger.
         var scale = Native.GetDpiForSystem() / 96.0;
-        lead.Send("plan", new() { ["text"] = task, ["screen"] = new JsonArray(area.Left / scale, area.Top / scale, area.Width / scale, area.Height / scale) });
+        lead.Send("plan", new() { ["text"] = task, ["goesOn"] = goesOn, ["screen"] = new JsonArray(area.Left / scale, area.Top / scale, area.Width / scale, area.Height / scale) });
         JsonObject answer;
         try { answer = await plan.Task.WaitAsync(TimeSpan.FromSeconds(45)); }
-        catch (OperationCanceledException) { return (Outcome.Stopped, ""); }
+        catch (OperationCanceledException) { return (broken.Length > 0 ? Outcome.Broken : Outcome.Stopped, ""); }
         catch (TimeoutException) { return (Outcome.Failed, "I couldn't plan this: the model didn't answer."); }
         if ((string?)answer["error"] is { } problem) return (Outcome.Failed, "I couldn't plan this: " + problem);
         if ((bool?)answer["solo"] == true) return (Outcome.Solo, "");
@@ -116,12 +150,13 @@ internal sealed class Team
             Native.POINT Seat(JsonNode? p) => new() { X = (int)((double)p![0]! * scale), Y = (int)((double)p[1]! * scale) };
             var list = answer["members"]!.AsArray();
             for (var i = 0; i < list.Count; i++) members.Add(Start((JsonObject)list[i]!, i, list.Count, area, Seat(list[i]!["seat"])));
+            foreach (var part in answer["finished"] as JsonArray ?? []) finished.Add(((string)part!["name"]!, (string)part["job"]!, (string?)part["said"] ?? ""));
             ShowRows();
             foreach (var m in members) m.Desktop.Begin();
             var ready = members.Select(OpenApp).ToList(); // while they talk, so that everybody can start at once
             await Agree(answer, Seat(answer["lead"]));
             await Task.WhenAll(ready);
-            if (stop.IsCancellationRequested) return (Outcome.Stopped, "");
+            if (stop.IsCancellationRequested) return (broken.Length > 0 ? Outcome.Broken : Outcome.Stopped, "");
             chef.Hide();
             planning = false;
             ShowRows();
@@ -129,6 +164,8 @@ internal sealed class Team
             {
                 m.Overlay.Feel(Mood.Focused);
                 m.Engine.Send("submit", new() { ["text"] = m.Job });
+                // What it was told before the break; it hasn't heard it in this conversation.
+                foreach (var note in m.Told) Hand(m, (string)note!["from"]!, (string)note["text"]!);
             }
             var clock = System.Diagnostics.Stopwatch.StartNew();
             while (members.Any(m => !m.Over) && !stop.IsCancellationRequested)
@@ -137,14 +174,15 @@ internal sealed class Team
                 // The phase can return to idle between two turns: only a lasting idle is the end.
                 foreach (var m in members.Where(m => !m.Over && m.Worked)) { m.Idle = m.Busy ? 0 : m.Idle + 1; if (m.Idle >= 14) End(m); }
                 if (clock.Elapsed < TimeSpan.FromMinutes(7)) continue;
-                foreach (var m in members.Where(m => !m.Over)) { m.Problem = "ran out of time"; m.Engine.Send("stop"); End(m); }
+                foreach (var m in members.Where(m => !m.Over)) { m.Problem = "ran out of time"; m.Left = "limit"; m.Engine.Send("sleep", new() { ["why"] = "limit" }); End(m); }
             }
-            if (stop.IsCancellationRequested) return (Outcome.Stopped, "");
-            var lines = members.Where(m => m.Said.Length > 0 || m.Refused).Select(m => $"{m.Name}: {(m.Refused ? "stopped, because you didn't approve that step" : m.Said)}").ToList();
+            if (stop.IsCancellationRequested) return (broken.Length > 0 ? Outcome.Broken : Outcome.Stopped, "");
+            var lines = finished.Where(f => f.Said.Length > 0).Select(f => $"{f.Name}: {f.Said}").ToList();
+            lines.AddRange(members.Where(m => m.Said.Length > 0 || m.Refused).Select(m => $"{m.Name}: {(m.Refused ? "stopped, because you didn't approve that step" : m.Said)}"));
             var missing = members.Where(m => m.Problem.Length > 0).ToList();
             if (missing.Count == 0) return (Outcome.Finished, string.Join("\n", lines));
             lines.AddRange(missing.Select(m => $"{m.Name} didn't finish: {m.Problem}"));
-            return (Outcome.Failed, string.Join("\n", lines));
+            return (Outcome.Broken, string.Join("\n", lines));
         }
         finally
         {
@@ -176,13 +214,17 @@ internal sealed class Team
         {
             Handler = async (method, fields) => { var result = await desktop.Handle(method, fields); if (method is "click" or "type" or "press" or "drag") me.Acted = true; else if (method == "hear") me.Acted = false; log(name, method + (method == "type" ? "" : " " + fields.ToJsonString())); return result; },
             Event = (what, fields) => Application.Current.Dispatcher.BeginInvoke(() => Happened(me, what, fields)),
-            Exited = _ => Application.Current.Dispatcher.BeginInvoke(() => { if (me.Over) return; me.Problem = "its engine stopped"; End(me); }),
+            Exited = _ => Application.Current.Dispatcher.BeginInvoke(() => { if (me.Over) return; (me.Problem, me.Left) = ("its engine stopped", "failed"); End(me); }),
         };
-        me = new Member { Name = name, App = app, Job = (string)p["job"]!, Seat = seat, Engine = engine, Desktop = desktop, Overlay = overlay };
+        me = new Member { Name = name, App = app, Job = (string)p["job"]!, Seat = seat, Engine = engine, Desktop = desktop, Overlay = overlay, Before = (nint)((long?)p["window"] ?? 0), Told = p["told"] as JsonArray ?? [] };
         desktop.ShowCursor = (x, y) => Application.Current.Dispatcher.InvokeAsync(() => overlay.MoveTo(x, y)).Task.Unwrap();
         desktop.ShowClick = (_, _) => Application.Current.Dispatcher.BeginInvoke(overlay.Click);
         desktop.PassThrough = passThrough;
-        desktop.Working = window => Application.Current.Dispatcher.BeginInvoke(() => { if (settings.WindowGlow || window == 0) overlay.Frame(window); });
+        desktop.Working = window => Application.Current.Dispatcher.BeginInvoke(() =>
+        {
+            if (settings.WindowGlow || window == 0) overlay.Frame(window);
+            if (window != 0) lead.Send("teamWindow", new() { ["name"] = name, ["window"] = (long)window });
+        });
         desktop.Confirm = (question, arabic) => Application.Current.Dispatcher.InvokeAsync(() => Ask(me, question, arabic)).Task.Unwrap();
         desktop.Tell = (to, text) => Application.Current.Dispatcher.InvokeAsync(() => Tell(me, to, text)).Task;
         desktop.Hear = (from, cancel) => Application.Current.Dispatcher.InvokeAsync(() => Hear(me, from, cancel)).Task.Unwrap();
@@ -190,7 +232,7 @@ internal sealed class Team
         log(name, $"{app}: {me.Job}");
         engine.Start(EngineClient.FindEngine()!);
         var configuration = settings.ForEngine();
-        configuration["teamRules"] = (string?)p["rules"];
+        (configuration["teamRules"], configuration["teamName"]) = ((string?)p["rules"], name);
         engine.Send("configure", configuration);
         engine.Send("prewarm");
         return me;
@@ -199,6 +241,7 @@ internal sealed class Team
     /// The agent's own window. When it can't be opened here, its first command tries again and hears why.
     private async Task OpenApp(Member m)
     {
+        if (m.Desktop.TakeBack(m.Before)) { log(m.Name, "goes on in its window"); return; }
         try { log(m.Name, "opened: " + (await m.Desktop.Handle("open", new() { ["kind"] = "app", ["target"] = m.App })).ToJsonString()); }
         catch (Exception e) when (e is InvalidOperationException or OperationCanceledException or System.ComponentModel.Win32Exception) { log(m.Name, "not opened: " + e.Message); }
     }
@@ -238,7 +281,7 @@ internal sealed class Team
         chef.Nod();
     }
 
-    private void ShowRows() => Rows([.. members.Select(m => new TeamRow(m.Name, m.Overlay.Hue, m.Job, m.Doing, m.DoingArabic, m.Over, m.Problem.Length > 0 || m.Refused))], planning);
+    private void ShowRows() => Rows([.. finished.Select(f => new TeamRow(f.Name, Chef3D.Palette[(int)(Hash(f.Name) % (ulong)Chef3D.Palette.Length)], f.Job, "", null, true, false)), .. members.Select(m => new TeamRow(m.Name, m.Overlay.Hue, m.Job, m.Doing, m.DoingArabic, m.Over, m.Problem.Length > 0 || m.Refused))], planning);
 
     /// The user chose another look while they work.
     public void Dress() { foreach (var m in members) m.Overlay.Dress(settings); }
@@ -255,21 +298,35 @@ internal sealed class Team
     {
         var all = to.Trim('@', ':', ' ').ToLowerInvariant() is "all" or "everyone" or "team";
         var others = all ? members.Where(m => m != me).ToList() : Find(to, me) is { } one ? [one] : [];
+        if (!all && Done(to) is { Name: not null } done) return $"{done.Name} has finished and doesn't need it";
         if (others.Count == 0) return $"there is no teammate called {to}. Yours: {string.Join(", ", members.Where(m => m != me).Select(m => m.Name))}";
         log("team", $"{me.Name} → {to}: {text}");
         step($"{me.Name} → {(all ? "all" : others[0].Name)}: {text}");
         me.Overlay.LookAt(others[0].Overlay.At, 1.6);
         me.Overlay.Speak((all ? "" : $"@{others[0].Name}  ") + text, Math.Clamp(1.6 + text.Length / 22.0, 2.6, 5));
         if (me.Said.Length == 0) me.Said = text; // its result, when it says nothing else at the end
+        lead.Send("teamTold", new() { ["from"] = me.Name, ["to"] = all ? null : others[0].Name, ["text"] = text });
         foreach (var other in others)
         {
-            other.Engine.Send("told", new() { ["from"] = me.Name, ["text"] = text });
-            other.Unheard.Add(me.Name);
-            other.LastTold[me.Name] = text;
+            Hand(other, me.Name, text);
             me.Overlay.SendNote(other.Overlay.At);
             _ = Thank(me, other, text);
         }
         return null;
+    }
+
+    private static void Hand(Member to, string from, string text)
+    {
+        to.Engine.Send("told", new() { ["from"] = from, ["text"] = text });
+        to.Unheard.Add(from);
+        to.LastTold[from] = text;
+    }
+
+    /// Someone who had finished before the break.
+    private (string Name, string Job, string Said) Done(string? raw)
+    {
+        var key = (raw ?? "").Trim('@', ':', ',', '"', '\'', ' ');
+        return finished.FirstOrDefault(f => f.Name.Equals(key, StringComparison.OrdinalIgnoreCase));
     }
 
     private static async Task Thank(Member from, Member to, string text)
@@ -283,6 +340,7 @@ internal sealed class Team
     /// Waits until a teammate told it something it hasn't waited for yet. Null when it did, else why not.
     private async Task<string?> Hear(Member me, string? raw, CancellationToken cancel)
     {
+        if (Done(raw) is { Name: not null } done) { me.Unheard.RemoveAll(n => n == done.Name); return $"{done.Name} has finished. " + (me.LastTold.TryGetValue(done.Name, out var words) ? $"It told you: “{words}”" : $"Its result: “{done.Said}”"); }
         var from = Find(raw, me);
         if (from is not null) me.Overlay.LookAt(from.Overlay.At, 60);
         try
@@ -293,6 +351,15 @@ internal sealed class Team
                 {
                     if (from is null) me.Unheard.Clear(); else me.Unheard.RemoveAll(n => n == from.Name);
                     return null;
+                }
+                // It was interrupted, so what is waited for comes after the break. Without it the rest would only be guessed.
+                if (from is { Over: true, Problem.Length: > 0 } || from is null && members.All(m => m == me || m.Over) && members.Any(m => m != me && m.Problem.Length > 0))
+                {
+                    var late = from ?? members.First(m => m != me && m.Problem.Length > 0);
+                    me.Problem = $"it waits for {late.Name}";
+                    me.Engine.Send("sleep", new() { ["why"] = late.Left.Length > 0 ? late.Left : "failed" });
+                    End(me);
+                    return "the team was interrupted";
                 }
                 if (from is { Over: true }) return $"{from.Name} has finished and won't say more. " + (me.LastTold.TryGetValue(from.Name, out var told) ? $"It told you: “{told}”" : $"Its result: “{from.Said}”");
                 if (members.All(m => m == me || m.Over)) return "your teammates have all finished; nobody will say more";
@@ -331,6 +398,7 @@ internal sealed class Team
                 if (!me.Over && ChefLife.For((string?)p["phase"]) is { } mood && mood != Mood.Happy) me.Overlay.Feel(mood);
                 if ((string?)p["phase"] == "error") { me.Problem = (string?)p["text"] ?? "it stopped"; me.Worked = true; }
                 break;
+            case "place": if ((string?)p["interrupted"] is { Length: > 0 } why) { me.Left = why; if (me.Problem.Length == 0) me.Problem = "it isn't finished yet"; } break;
             case "activity": if ((string?)p["text"] is { Length: > 0 } text) { (me.Doing, me.DoingArabic) = (text, (string?)p["arabic"]); step($"{me.Name}: {text}"); ShowRows(); } break;
             case "said":
                 me.Said = (string?)p["text"] ?? "";
@@ -345,6 +413,7 @@ internal sealed class Team
         me.Over = true;
         ShowRows();
         if (me.Said.Length == 0 && me.Problem.Length == 0 && !me.Refused) { if (me.Acted) me.Said = $"finished in {me.App}"; else me.Problem = "it ended without a result"; }
+        if (me.Problem.Length == 0) lead.Send("teamDone", new() { ["name"] = me.Name, ["said"] = me.Refused ? "stopped, because you didn't approve that step" : me.Said });
         me.Desktop.End();
         me.Overlay.Frame(0);
         me.Overlay.Feel(me.Problem.Length > 0 ? Mood.Sorry : me.Refused ? Mood.Happy : Mood.Proud);

@@ -75,7 +75,7 @@ A task with several stages begins with a short plan: Chef shows the steps, and b
 
 After each step he writes down where he is. When the connection is lost, the computer sleeps or Chef Driver closes, he stops and tells you at which step. "Go on" (كمّل) continues from there, "leave it" (سيبها) drops it. Before he goes on he looks at the screen, and what you approved in the unfinished step is checked first, so nothing is sent or paid twice. A small task in between doesn't lose the waiting one.
 
-Settings > Behavior > Longer tasks: "Ask me first" (the default) or "Go on alone", which starts plans without asking and tries again by itself after a lost connection. Something older than two hours is always asked about, and after three days it is forgotten. Sending, paying and deleting ask you either way. A task done by a team can't be picked up again yet.
+Settings > Behavior > Longer tasks: "Ask me first" (the default) or "Go on alone", which starts plans without asking and tries again by itself after a lost connection. Something older than two hours is always asked about, and after three days it is forgotten. Sending, paying and deleting ask you either way. A team goes on in the same way: the parts that were finished stay finished, and only the other agents come back, each to where it was, with what its teammates had told it.
 
 ### Routines
 

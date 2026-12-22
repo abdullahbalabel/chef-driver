@@ -14,6 +14,7 @@ extension AppDelegate {
             self.desk.ended(ending, place, said, waits: why != nil && why != .stopped)
             self.panel.offerToKeep(ending == .done && self.panel.wasRealWork)
         }
+        agent.goOnWithTeam = { [weak self] place in self?.startTeam(place.task, source: .typed, after: place) }
         desk.begin = { [weak self] task, place in self?.agent.start(task, place: place) }
         desk.askValue = { [weak self] question, guess in await self?.askValue(question, guess: guess) }
         panel.onGoOn = { [weak self] in self?.agent.goOn() }
@@ -28,7 +29,7 @@ extension AppDelegate {
         uiFanout.onApproved = { [weak self] in self?.desk.approved($0, inAdvance: $1) }
 
         let workspace = NSWorkspace.shared.notificationCenter
-        workspace.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.agent.suspend() } }
+        workspace.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.breakTeam(.sleep); self?.agent.suspend() } }
         workspace.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in
                 try? await Task.sleep(for: .seconds(6)) // the network comes back later than the screen

@@ -107,6 +107,17 @@ internal sealed class Desktop
         if (App is not null) Working(own);
     }
 
+    /// Goes on in the window it had before a break. False when that is gone, or is another program's by now.
+    public bool TakeBack(nint window)
+    {
+        if (App is null || window == 0 || !Native.IsWindow(window) || !Native.IsWindowVisible(window) || !Apps.Is(window, App)) return false;
+        if (Native.IsIconic(window)) Native.ShowWindow(window, 9);
+        others.Remove(window); // his own, though it was there before this began
+        Own(window);
+        Used(); // what he did before is in there, so it is never closed as an empty one
+        return true;
+    }
+
     /// A second window next to the one it already has: Ctrl+N in a browser. More pages are tabs.
     internal static bool AsksForSecondWindow(string[] modifiers, string key) =>
         key.Equals("n", StringComparison.OrdinalIgnoreCase) && modifiers.Any(m => m == "control");

@@ -10,6 +10,8 @@ final class TeamRun {
         case solo
         case finished(String)
         case failed(String)
+        /// Something came in between: the unfinished parts can go on later. nil: the text tells what it was.
+        case broken(String, TaskPlace.Interruption?)
         case stopped
     }
 
@@ -29,10 +31,16 @@ final class TeamRun {
 
     private var agents: [String: Process] = [:]
     private var isStopped = false
+    /// Keeps where the team is; nil for a team that is only tried out (`--team`).
+    private let keeper: AgentController?
+    /// The team goes on after a break.
+    private let after: TaskPlace?
     private var planning: ClaudeSessioning?
 
-    init(task: String, modelID: String, settings: AppSettings, overlay: OverlayController) {
+    init(task: String, modelID: String, settings: AppSettings, overlay: OverlayController, keeper: AgentController? = nil, after: TaskPlace? = nil) {
         self.task = task
+        self.keeper = keeper
+        self.after = after?.team?.isEmpty == false ? after : nil
         self.modelID = modelID
         self.settings = settings
         self.overlay = overlay
@@ -55,19 +63,31 @@ final class TeamRun {
             overlay.stays = false
             ChefFeelings.feel(mood)
         }
-        let reply: String
-        do { reply = try await ask(TeamPlan.plannerPrompt, AgentOptions.memory?.withNotes(task) ?? task) } catch {
-            overlay.hideAgentCursor()
-            if !isStopped { mood = .sorry }
-            return isStopped ? .stopped : .failed("I couldn't plan this: \(error.localizedDescription)")
+        let plan: TeamPlan
+        if let after { plan = after.restOfTeam } else {
+            let reply: String
+            do { reply = try await ask(TeamPlan.plannerPrompt, AgentOptions.memory?.withNotes(task) ?? task) } catch {
+                overlay.hideAgentCursor()
+                if !isStopped { mood = .sorry }
+                return isStopped ? .stopped : .failed("I couldn't plan this: \(error.localizedDescription)")
+            }
+            guard !isStopped else { overlay.hideAgentCursor(); return .stopped }
+            guard let split = TeamPlan.parse(reply, goal: task) else { overlay.hideAgentCursor(); return .solo }
+            plan = split
+            keeper?.teamBegan(plan)
         }
-        guard !isStopped else { overlay.hideAgentCursor(); return .stopped }
-        guard let plan = TeamPlan.parse(reply, goal: task) else { overlay.hideAgentCursor(); return .solo }
+        /// Who had finished before the break.
+        let before = (after?.team ?? []).compactMap { part in part.said.map { (member: part.member, said: $0) } }
 
-        let script = TeamScript(plan: plan, startsAt: Date().timeIntervalSince1970 + 0.9, screen: screen)
+        var script = TeamScript(plan: plan, startsAt: Date().timeIntervalSince1970 + 0.9, screen: screen)
+        script.after = after
         let board: TeamBoard
         do { board = try TeamBoard.create(script) } catch { return .failed("I couldn't start the team: \(error.localizedDescription)") }
         defer { board.remove() }
+        // What was said before the break is said again: the agents begin a new conversation.
+        for part in after?.unfinished ?? [] { for note in part.told { board.post(TeamNote(kind: .tell, from: note.from, to: part.member.name, text: note.text)) } }
+        for one in before { board.post(TeamNote(kind: .done, from: one.member.name, to: TeamBoard.everyone, text: one.said)) }
+        _ = board.news()
         // An app that was opened for an agent who never touched it is an empty window: it goes again. Everything else
         // stays, because the result is in there, and what the user had open is never touched.
         let began = Date(), alreadyOpen = Set(plan.members.filter { TargetApp.resolve($0.app) != nil }.map(\.name))
@@ -78,6 +98,11 @@ final class TeamRun {
             }
         }
         crew = plan.members.reduce(into: []) { $0.append(CalmTeammate(name: $1.name, hue: AgentSkin.hue(for: $1.name, taken: $0.map(\.hue)), job: $1.job, doing: $1.app)) }
+        crew += before.map { one in
+            var mate = CalmTeammate(name: one.member.name, hue: AgentSkin.hue(for: one.member.name, taken: crew.map(\.hue)), job: one.member.job, doing: "")
+            mate.isOver = true
+            return mate
+        }
         for (i, member) in plan.members.enumerated() {
             onEvent("\(member.name) · \(member.app): \(member.job)")
             do { try start(member, index: i, board: board) } catch { onEvent("\(member.name) couldn't start") }
@@ -92,17 +117,25 @@ final class TeamRun {
         var results: [String: String] = [:]
         /// Their step wasn't approved by the user, so they stopped.
         var refused: Set<String> = []
+        /// Interrupted, and why.
+        var left: [String: TaskPlace.Interruption] = [:]
+        func isDone(_ note: TeamNote) {
+            results[note.from] = note.text
+            if note.approved == false { refused.insert(note.from) }
+            left[note.from] = note.left.flatMap(TaskPlace.Interruption.init(rawValue:))
+            if note.left == nil, !note.text.isEmpty { keeper?.teamDone(note.from, said: note.text) }
+        }
         while agents.values.contains(where: \.isRunning) {
             for note in board.news() {
                 switch note.kind {
                 case .tell:
                     onEvent("\(note.from) → \(note.to): \(note.text)")
+                    keeper?.teamTold(from: note.from, to: note.to == TeamBoard.everyone ? nil : note.to, note.text)
                     if let i = crew.firstIndex(where: { $0.name == note.from }) { crew[i].doing = "→ \(note.to): \(note.text)" }
                 case .done:
-                    results[note.from] = note.text
-                    if note.approved == false { refused.insert(note.from) }
-                    onEvent("\(note.from) ✓ \(note.text)")
-                    if let i = crew.firstIndex(where: { $0.name == note.from }) { (crew[i].isOver, crew[i].failed) = (true, note.approved == false || note.text.isEmpty) }
+                    isDone(note)
+                    onEvent("\(note.from) \(note.left == nil ? "✓" : "stopped:") \(note.text)")
+                    if let i = crew.firstIndex(where: { $0.name == note.from }) { (crew[i].isOver, crew[i].failed) = (true, note.approved == false || note.text.isEmpty || note.left != nil) }
                 case .ask:
                     let approved = await confirm("\(note.from): \(note.text)")
                     board.post(TeamNote(id: note.id, kind: .answer, from: TeamScript.lead, to: note.from, text: "", approved: approved))
@@ -111,23 +144,21 @@ final class TeamRun {
             }
             for (name, agent) in agents where !agent.isRunning && results[name] == nil {
                 results[name] = "" // stopped without a result: the others mustn't wait for it
-                board.post(TeamNote(kind: .done, from: name, to: TeamBoard.everyone, text: "it stopped before finishing"))
+                board.post(TeamNote(kind: .done, from: name, to: TeamBoard.everyone, text: "it stopped before finishing", left: TaskPlace.Interruption.failed.rawValue))
                 onEvent("\(name) stopped before finishing")
                 if let i = crew.firstIndex(where: { $0.name == name }) { (crew[i].isOver, crew[i].failed) = (true, true) }
             }
             try? await Task.sleep(for: .milliseconds(100))
         }
-        for note in board.news() where note.kind == .done {
-            results[note.from] = note.text
-            if note.approved == false { refused.insert(note.from) }
-        }
+        for note in board.news() where note.kind == .done && note.from != TeamScript.lead && results[note.from] == nil { isDone(note) }
         scene.cancel()
         guard !isStopped else { return .stopped }
-        let lines = plan.members.compactMap { member in results[member.name].flatMap { $0.isEmpty ? nil : "\(member.name): \($0)" } }
-        let missing = plan.members.filter { (results[$0.name] ?? "").isEmpty }.map(\.name)
+        let lines = before.map { "\($0.member.name): \($0.said)" }
+            + plan.members.compactMap { member in results[member.name].flatMap { $0.isEmpty ? nil : "\(member.name): \($0)" } }
+        let missing = plan.members.filter { (results[$0.name] ?? "").isEmpty || left[$0.name] != nil }.map(\.name)
         guard missing.isEmpty else {
             mood = .sorry
-            return .failed((lines + ["\(missing.joined(separator: " and ")) didn't finish."]).joined(separator: "\n"))
+            return .broken((lines + ["\(missing.joined(separator: " and ")) didn't finish."]).joined(separator: "\n"), left.values.first { $0 != .failed } ?? left.values.first)
         }
         if refused.isEmpty { mood = .proud }
         return .finished(lines.joined(separator: "\n"))
@@ -142,7 +173,7 @@ final class TeamRun {
     private func start(_ member: TeamMember, index: Int, board: TeamBoard) throws {
         let agent = Process()
         agent.executableURL = Bundle.main.executableURL ?? URL(fileURLWithPath: CommandLine.arguments[0])
-        agent.arguments = ["--team-member", board.folder.path, "--agent-name", member.name, "--app", member.app, "--model", modelID]
+        agent.arguments = ["--team-member", board.folder.path, "--agent-name", member.name, "--app", member.app, "--model", modelID] + (keeper == nil ? [] : ["--keeps-place"])
         agent.standardInput = FileHandle.nullDevice
         agent.standardError = FileHandle.nullDevice
         if let onOutput {

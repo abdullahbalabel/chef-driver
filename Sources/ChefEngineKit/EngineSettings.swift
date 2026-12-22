@@ -17,6 +17,8 @@ public struct EngineSettings: Equatable, Sendable {
     public var instantCommands = true
     /// Set for an agent of a team: who else works, and how to talk to them (`TeamPlan.rules`).
     public var teamRules = ""
+    /// Its name.
+    public var teamName = ""
     /// Files and Excel directly, without the mouse (`DirectWork`).
     public var shortWay = true
     /// The longer edge of what the model sees, in pixels.
@@ -46,6 +48,7 @@ public struct EngineSettings: Equatable, Sendable {
         claudePath = json["claudePath"] as? String ?? ""
         instantCommands = json["instantCommands"] as? Bool ?? true
         teamRules = json["teamRules"] as? String ?? ""
+        teamName = json["teamName"] as? String ?? ""
         shortWay = json["shortWay"] as? Bool ?? true
         memoryFile = json["memoryFile"] as? String ?? ""
         goesOnAlone = json["goesOnAlone"] as? Bool ?? false
@@ -59,7 +62,11 @@ public struct EngineSettings: Equatable, Sendable {
 
     /// Not an agent of a team, who does one part of a task that is kept and shown as a whole.
     var worksAlone: Bool { teamRules.isEmpty }
-    var place: TaskPlaceFile? { placeFile.isEmpty || !worksAlone ? nil : TaskPlaceFile(file: URL(fileURLWithPath: placeFile)) }
+    var place: TaskPlaceFile? {
+        guard !placeFile.isEmpty, worksAlone || !teamName.isEmpty else { return nil }
+        let file = TaskPlaceFile(file: URL(fileURLWithPath: placeFile))
+        return worksAlone ? file : file.part(teamName)
+    }
 
     /// An agent of a team stays in its own app.
     var usesShortWay: Bool { shortWay && teamRules.isEmpty }
@@ -73,7 +80,7 @@ public struct EngineSettings: Equatable, Sendable {
         var agent = AgentSettings(model: name, effort: effort, maxStepsPerTask: maxSteps, screenshotPolicy: screenshots,
                              customInstructions: allInstructions, claudePath: claudePath,
                              instantCommands: instantCommands && teamRules.isEmpty, headStart: instantCommands && teamRules.isEmpty)
-        (agent.goesOnAlone, agent.visualAnswers) = (goesOnAlone || !worksAlone, visualAnswers && worksAlone)
+        (agent.goesOnAlone, agent.visualAnswers, agent.isInTeam) = (goesOnAlone || !worksAlone, visualAnswers && worksAlone, !worksAlone)
         return agent
     }
 

@@ -69,8 +69,8 @@ Not there yet: apps that run as administrator, and working behind the lock scree
 One JSON object per line, UTF-8. Coordinates are physical pixels of the desktop.
 
 App to engine: `configure` (`provider`, `model`, `baseURL`, `apiKey`, `effort`, `maxSteps`, `screenshots`, `customInstructions`,
-`claudePath`, `instantCommands`, `shortWay`, `screenshotWidth`, `teamRules`, `memoryFile`, `goesOnAlone`, `visualAnswers`, `placeFile`, `routinesFolder`), `submit` (`text`, `voice`, `frontBundle`), `stop`, `newConversation`, `prewarm`, `userTookOver`,
-`userResumed`, `providers`, `test`, `models`, `claudeStatus`, `plan` (`text`, `screen`), `stopPlanning`, `told` (`from`, `text`), `teamFinished` (`text`, `result`, `ok`), `route` (`id`, `text`), `goOn`, `forgetPlace`, `sleep`, `woke`, `panelClosed`, `routines`, `editRoutine` (`routine`), `removeRoutine`, `runRoutine` (`routine`, `rest`, `bySchedule`), `talk` (`what`, see below), `shutdown`, and `reply` (`id`, then `result` or `error`). Closing stdin ends the engine.
+`claudePath`, `instantCommands`, `shortWay`, `screenshotWidth`, `teamRules`, `teamName`, `memoryFile`, `goesOnAlone`, `visualAnswers`, `placeFile`, `routinesFolder`), `submit` (`text`, `voice`, `frontBundle`), `stop`, `newConversation`, `prewarm`, `userTookOver`,
+`userResumed`, `providers`, `test`, `models`, `claudeStatus`, `plan` (`text`, `screen`, `goesOn`), `stopPlanning`, `told` (`from`, `text`), `teamTold` (`from`, `to`, `text`), `teamDone` (`name`, `said`), `teamWindow` (`name`, `window`), `teamLeft` (`why` or `problem`), `teamFinished` (`text`, `result`, `ok`), `route` (`id`, `text`), `goOn`, `forgetPlace`, `sleep` (`why`), `woke`, `panelClosed`, `routines`, `editRoutine` (`routine`), `removeRoutine`, `runRoutine` (`routine`, `rest`, `bySchedule`), `talk` (`what`, see below), `shutdown`, and `reply` (`id`, then `result` or `error`). Closing stdin ends the engine.
 
 Engine to app: `{"type":"event","event":…,"params":…}` with `ready`, `phase`, `activity`, `said`, `error`, `taskStarted`, `metrics`,
 `providers`, `testResult`, `models`, `claudeStatus`, `plan`, `annotate`, `clearAnnotations`, `cancelInput`, `named`, `approval`, `order`, `hints`, `place`, `panel`, `routed`, `routines`, `routineDue`, `notStarted`, `log`; and `{"type":"call","id":…,"method":…,"params":…}`,
@@ -92,6 +92,10 @@ which must always be answered:
 | `confirm` | the user's yes or no; anything but `approved: true` is a no |
 
 `activity` and `confirm` carry their `text`, and `arabic` with the same in Arabic when the engine has words for it.
+
+A team's task has a place too. The lead's engine keeps who has finished and what was told; each agent's engine (`teamName`) keeps what
+it did in `task-<name>.json` beside it. `teamGoesOn` (`text`) asks the host to start the team again: it sends `plan` with `goesOn`, and
+`plan` comes back without asking a model, with the unfinished `members` (each with `told` and its old `window`) and the `finished` ones.
 
 `route` asks what the user's words are for before a task starts; `routed` answers with `kind`: `task`, `goOn`, `routine` (with `routine`, `name`, `rest`) or
 `handled`. `place` has the `steps` (`text`, `done`, `note`), `at`, the `task`, what to say `aloud`, and after a break `interrupted` (`connection`, `sleep`, `closed`,

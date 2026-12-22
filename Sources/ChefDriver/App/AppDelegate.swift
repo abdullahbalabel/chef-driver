@@ -382,6 +382,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let team {
             team.stop()
             self.team = nil
+            agent.teamLeft(.stopped)
             statusItem?.setBusy(false)
             overlay.hideAgentCursor()
             panel.agentPhaseChanged(.idle)
@@ -573,6 +574,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let team { // a new wish while a team works: that one starts over with it
             team.stop()
             self.team = nil
+            agent.teamLeft(.stopped)
             // Still the same breath: the words belong to the task the team was given.
             if source == .voice, Date().timeIntervalSince(teamWords.at) < 8 { (text, asTeam) = ("\(teamWords.text) \(text)", true) }
         }
@@ -589,13 +591,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var teamWords = (text: "", at: Date.distantPast)
 
     /// Splits the task between several agents; when one is enough, it goes the usual way.
-    private func startTeam(_ text: String, source: InputSource) {
-        let run = TeamRun(task: text, modelID: settings.model, settings: settings, overlay: overlay)
+    /// `after`: where the team was before a break, to go on from there.
+    func startTeam(_ text: String, source: InputSource, after: TaskPlace? = nil) {
+        guard team == nil else { return }
+        let run = TeamRun(task: text, modelID: settings.model, settings: settings, overlay: overlay, keeper: agent, after: after)
         team = run
         teamWords = (text, source == .voice ? Date() : .distantPast)
         uiFanout.agentTaskStarted(text)
         panel.agentPhaseChanged(.thinking)
-        panel.agentActivity("Putting a team together")
+        panel.agentActivity(after == nil ? "Putting a team together" : "Getting the team back together")
         statusItem?.setBusy(true)
         if CommandLine.arguments.contains("--verbose") { setvbuf(stdout, nil, _IOLBF, 0); run.onOutput = { print("[\($0)] \($1)") } }
         run.onEvent = { [weak self] event in
@@ -622,6 +626,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             switch outcome {
             case .solo: self.submitToOne(text, source: source)
             case let .finished(result):
+                self.agent.teamOver()
                 AgentOptions.memory?.finished(text, result: result)
                 self.desk.finishedByTeam(text, result)
                 self.uiFanout.agentSaid(result)
@@ -630,9 +635,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 AgentOptions.memory?.finished(text, result: "failed: \(problem)")
                 self.uiFanout.agentError(problem)
                 self.panel.agentPhaseChanged(.error(problem))
+                self.agent.teamNotPlanned(text, problem: problem)
+            case let .broken(problem, why):
+                AgentOptions.memory?.finished(text, result: "interrupted: \(problem)")
+                self.uiFanout.agentError(problem)
+                self.panel.agentPhaseChanged(.error(problem))
+                self.agent.teamLeft(why, problem: problem)
             case .stopped: self.panel.agentPhaseChanged(.idle)
             }
         }
+    }
+
+    /// The computer goes to sleep: the team keeps where it is.
+    func breakTeam(_ why: TaskPlace.Interruption) {
+        guard let team else { return }
+        team.stop()
+        self.team = nil
+        agent.teamLeft(why)
+        statusItem?.setBusy(false)
+        overlay.hideAgentCursor()
+        panel.setTeam([], planning: false)
+        panel.agentPhaseChanged(.idle)
     }
 
     private func submitToOne(_ text: String, source: InputSource) {

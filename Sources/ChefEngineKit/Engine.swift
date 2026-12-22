@@ -10,7 +10,7 @@ public final class Engine: AgentUI {
     private let perception: HostPerception
     private let executor: HostExecutor
     private(set) var settings = EngineSettings()
-    private var controller: AgentController!
+    var controller: AgentController!
     private let openTalk = OpenTalk()
     let desk = RoutineDesk()
     private var pickedUp = false
@@ -35,6 +35,7 @@ public final class Engine: AgentUI {
             guard let self else { return }
             self.desk.ended(ending, place, said, waits: self.controller.place?.interrupted != nil && self.controller.place?.interrupted != .stopped)
         }
+        controller.goOnWithTeam = { [weak self] place in self?.host.notify("teamGoesOn", ["text": place.task]) }
         desk.askValue = { [weak self] question, suggestion in
             let answer = try? await self?.host.call("askValue", ["question": question, "suggestion": suggestion])
             return RoutineDesk.answer(answer?["text"] as? String ?? "", suggestion: suggestion)
@@ -52,12 +53,12 @@ public final class Engine: AgentUI {
             perception.canvasLongEdge = settings.screenshotWidth
             controller.settingsChanged()
             desk.use(folder: settings.routinesFolder)
-            if settings.place != nil, !pickedUp { pickedUp = true; controller.pickUpPlace() }
+            if settings.place != nil, settings.worksAlone, !pickedUp { pickedUp = true; controller.pickUpPlace() }
             if !settings.routinesFolder.isEmpty, clock == nil { watchClock() }
         case "route": route(message["text"] as? String ?? "", id: JSON.int(message["id"]) ?? 0)
         case "goOn": controller.goOn()
         case "forgetPlace": controller.forgetPlace()
-        case "sleep": controller.suspend()
+        case "sleep": controller.suspend((message["why"] as? String).flatMap(TaskPlace.Interruption.init(rawValue:)) ?? .sleep)
         case "woke": controller.pickUpPlace()
         case "panelClosed": controller.panelClosed()
         case "routines": host.notify("routines", desk.all())
@@ -68,6 +69,12 @@ public final class Engine: AgentUI {
                   await desk.start(routine, rest: message["rest"] as? String ?? "", bySchedule: message["bySchedule"] as? Bool ?? false) else { host.notify("notStarted", [:]); return }
         case "submit":
             frontBundle = message["frontBundle"] as? String
+            // An agent of a team whose part was interrupted goes on with it.
+            if !settings.worksAlone, !controller.phase.isBusy, var left = settings.place?.load() {
+                left.interrupted = left.interrupted ?? .closed
+                controller.start(left.task, place: left)
+                return
+            }
             controller.submit(message["text"] as? String ?? "", source: message["voice"] as? Bool == true ? .voice : .typed)
         case "stop": controller.stop()
         case "newConversation": controller.newConversation()
@@ -81,9 +88,15 @@ public final class Engine: AgentUI {
         case "test": await test(EngineSettings(json: message))
         case "claudeStatus": await claudeStatus(path: message["claudePath"] as? String ?? "")
         case "models": await listModels(EngineSettings(json: message))
-        case "plan": await plan(message["text"] as? String ?? "", screen: JSON.rect(message["screen"]) ?? CGRect(x: 0, y: 0, width: 1920, height: 1080))
+        case "plan":
+            let screen = JSON.rect(message["screen"]) ?? CGRect(x: 0, y: 0, width: 1920, height: 1080)
+            if message["goesOn"] as? Bool == true, let left = controller.place, left.team?.isEmpty == false { goOn(left, screen: screen) } else { await plan(message["text"] as? String ?? "", screen: screen) }
+        case "teamDone": controller.teamDone(message["name"] as? String ?? "", said: message["said"] as? String ?? "")
+        case "teamTold": controller.teamTold(from: message["from"] as? String ?? "", to: message["to"] as? String, message["text"] as? String ?? "")
+        case "teamWindow": if let window = JSON.int(message["window"]) { controller.teamWorks(message["name"] as? String ?? "", in: window) }
+        case "teamLeft": controller.teamLeft((message["why"] as? String).flatMap(TaskPlace.Interruption.init(rawValue:)), problem: message["problem"] as? String ?? "")
         case "teamFinished":
-            if message["ok"] as? Bool == true { desk.finishedByTeam(message["text"] as? String ?? "", message["result"] as? String ?? "") }
+            if message["ok"] as? Bool == true { controller.teamOver(); desk.finishedByTeam(message["text"] as? String ?? "", message["result"] as? String ?? "") }
             settings.memory?.finished(message["text"] as? String ?? "", result: message["result"] as? String ?? "")
         case "stopPlanning": planner?.shutdown()
         case "told": executor.told(by: message["from"] as? String ?? "", message["text"] as? String ?? "")

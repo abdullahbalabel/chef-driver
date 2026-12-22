@@ -8,19 +8,37 @@ extension Engine {
         do {
             let reply = try await ask(TeamPlan.plannerPrompt.replacingOccurrences(of: "one Mac", with: "one Windows PC"), settings.memory?.withNotes(task) ?? task)
             guard let plan = TeamPlan.parse(reply, goal: task) else { return host.notify("plan", ["solo": true]) }
-            let script = TeamScript(plan: plan, startsAt: 0, screen: screen)
-            func place(_ index: Int) -> [Double] { [Double(script.seat(index).x), Double(script.seat(index).y)] }
-            host.notify("plan", [
-                "lead": place(-1), "length": script.endsAt,
-                "members": plan.members.enumerated().map { index, member in
-                    ["name": member.name, "app": member.app, "job": member.job, "seat": place(index),
-                     "rules": plan.rules(for: member.name, windowIsReady: true).replacingOccurrences(of: "on this Mac", with: "on this PC")] as [String: Any]
-                },
-                "turns": script.turns.map { ["speaker": $0.speaker, "start": $0.start, "length": $0.length, "text": $0.text] as [String: Any] },
-            ])
+            controller.teamBegan(plan)
+            tell(plan, screen: screen) { plan.rules(for: $0, windowIsReady: true) }
         } catch {
             host.notify("plan", ["error": error.localizedDescription])
+            controller.teamNotPlanned(task, problem: error.localizedDescription)
         }
+    }
+
+    /// After a break: the same plan again, for the parts that aren't finished. No model is asked.
+    func goOn(_ left: TaskPlace, screen: CGRect) {
+        tell(left.restOfTeam, screen: screen, after: left) { left.teamRules(for: $0) }
+    }
+
+    private func tell(_ plan: TeamPlan, screen: CGRect, after left: TaskPlace? = nil, rules: (String) -> String) {
+        let script = TeamScript(plan: plan, startsAt: 0, screen: screen)
+        func place(_ index: Int) -> [Double] { [Double(script.seat(index).x), Double(script.seat(index).y)] }
+        var params: [String: Any] = [
+            "lead": place(-1), "length": script.endsAt,
+            "members": plan.members.enumerated().map { index, member in
+                var one: [String: Any] = ["name": member.name, "app": member.app, "job": member.job, "seat": place(index),
+                                          "rules": rules(member.name).replacingOccurrences(of: "on this Mac", with: "on this PC")]
+                if let part = left?.team?.first(where: { $0.member.name == member.name }) {
+                    one["told"] = part.told.map { ["from": $0.from, "text": $0.text] }
+                    if let window = part.window { one["window"] = window }
+                }
+                return one
+            },
+            "turns": script.turns.map { ["speaker": $0.speaker, "start": $0.start, "length": $0.length, "text": $0.text] as [String: Any] },
+        ]
+        if let left { params["finished"] = (left.team ?? []).compactMap { part in part.said.map { ["name": part.member.name, "job": part.member.job, "said": $0] } } }
+        host.notify("plan", params)
     }
 
     /// One question to the selected model, without the screen.

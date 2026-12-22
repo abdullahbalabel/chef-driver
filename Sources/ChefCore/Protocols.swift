@@ -62,6 +62,8 @@ public struct AgentSettings: Sendable, Equatable {
     public var goesOnAlone = false
     /// Answers may come as a panel (`show`).
     public var visualAnswers = true
+    /// One agent of a team: when he is interrupted his place is always kept, and the lead decides when the team goes on.
+    public var isInTeam = false
 
     public init(model: String = "haiku", effort: String = "low", maxStepsPerTask: Int = 40,
                 screenshotPolicy: ScreenshotPolicy = .auto, customInstructions: String = "",

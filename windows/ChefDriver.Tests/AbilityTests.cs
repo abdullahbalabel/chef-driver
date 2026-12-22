@@ -43,6 +43,66 @@ public sealed class AbilityTests : IDisposable
         Assert.False(File.Exists(Path.Combine(folder, "task.json")));
     }
 
+    /// The lead forgets nothing when it dies: who had finished with what, and what they told each other.
+    [Fact]
+    public async Task ATeamGoesOnWithWhatIsLeft()
+    {
+        var screen = new JsonArray(0, 0, 1600, 900);
+        using (var rig = new Rig(more: Own()))
+        {
+            rig.Model.Replies.Enqueue("member | Basil | Microsoft Edge | Find the price and tell Pepper. | On it.\nmember | Pepper | Excel | Hear Basil and write it down. | I wait.\nlead | Go.");
+            rig.Send("plan", new() { ["text"] = "as a team, find a price and put it in Excel", ["screen"] = screen.DeepClone() });
+            await rig.Next("plan");
+            rig.Send("teamTold", new() { ["from"] = "Basil", ["to"] = "Pepper", ["text"] = "It is 45." });
+            rig.Send("teamWindow", new() { ["name"] = "Pepper", ["window"] = 991 });
+            rig.Send("teamDone", new() { ["name"] = "Basil", ["said"] = "The price is 45." });
+            for (var i = 0; i < 300 && !(File.Exists(Path.Combine(folder, "task.json")) && File.ReadAllText(Path.Combine(folder, "task.json")).Contains("The price is 45.")); i++) await Task.Delay(20);
+        }
+        using var next = new Rig(more: Own());
+        var place = await next.Next("place");
+        Assert.Equal(("closed", 1), ((string?)place["interrupted"], (int)place["at"]!));
+        next.Send("route", new() { ["id"] = 7, ["text"] = "كمّل" });
+        Assert.Equal("goOn", (string?)(await next.Next("routed"))["kind"]);
+        next.Send("goOn");
+        var task = (string)(await next.Next("teamGoesOn"))["text"]!;
+        next.Send("plan", new() { ["text"] = task, ["goesOn"] = true, ["screen"] = screen.DeepClone() });
+        var plan = await next.Next("plan");
+        var member = Assert.Single(plan["members"]!.AsArray())!;
+        Assert.Equal(("Pepper", 991, "It is 45."), ((string)member["name"]!, (int)member["window"]!, (string)member["told"]![0]!["text"]!));
+        Assert.Contains("[finished: “The price is 45.”]", (string)member["rules"]!);
+        Assert.Equal("Basil", (string?)Assert.Single(plan["finished"]!.AsArray())!["name"]);
+        Assert.Empty(next.Model.Requests.Where(r => r.path.Contains("chat"))); // the plan is known, so no model is asked
+        next.Send("teamFinished", new() { ["ok"] = true, ["text"] = task, ["result"] = "ok" });
+        for (var i = 0; i < 100 && File.Exists(Path.Combine(folder, "task.json")); i++) await Task.Delay(20);
+        Assert.False(File.Exists(Path.Combine(folder, "task.json")));
+    }
+
+    /// One agent of a team: its engine is stopped in the middle, and the next one knows what was done.
+    [Fact]
+    public async Task AnAgentOfATeamGoesOnWithItsPart()
+    {
+        var member = Own();
+        (member["teamRules"], member["teamName"]) = ("You are Pepper.", "Pepper");
+        var own = Path.Combine(folder, "task-pepper.json");
+        using (var rig = new Rig(more: member))
+        {
+            rig.Model.Replies.Enqueue("click #1\nwait 9000\ndone\n");
+            rig.Submit("write the price down");
+            for (var i = 0; i < 300 && !File.Exists(own); i++) await Task.Delay(20);
+            rig.Send("sleep", new() { ["why"] = "limit" });
+            Assert.Equal("limit", (string?)(await rig.Next("place", 1))["interrupted"]);
+        }
+        using var next = new Rig(more: member);
+        await Task.Delay(300);
+        Assert.DoesNotContain(next.Events, e => e.name == "place"); // it waits for the lead
+        next.Model.Replies.Enqueue("done\n");
+        await next.Run("write the price down");
+        var asked = next.Model.Requests.Last(r => r.body.Contains("write the price down")).body;
+        Assert.Contains("You have worked on this task before", asked);
+        Assert.Contains("Click", asked);
+        Assert.False(File.Exists(own));
+    }
+
     [Fact]
     public async Task ARoutineIsSavedAskedForAndRecorded()
     {

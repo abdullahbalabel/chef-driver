@@ -136,8 +136,9 @@ public struct TeamPlan: Codable, Equatable, Sendable {
     }
 
     /// What `name` gets on top of the usual instructions: who else works, and how to talk to them. `windowIsReady`: a
-    /// window of its own was opened before it begins.
-    public func rules(for name: String, windowIsReady: Bool) -> String {
+    /// window of its own was opened before it begins. `afterBreak`: the team goes on after an interruption, and these
+    /// agents had finished with these results.
+    public func rules(for name: String, windowIsReady: Bool, afterBreak finished: [String: String]? = nil) -> String {
         guard let me = members.first(where: { $0.name == name }) else { return "" }
         let others = members.filter { $0.name != name }
         let example = others.first?.name ?? "Pepper"
@@ -145,13 +146,15 @@ public struct TeamPlan: Codable, Equatable, Sendable {
         # Your team
         You are \(name). You and your teammates work at the same time on this Mac, each in one app. Yours is \(me.app): every command runs there, so never open or use another app.
         The user asked the whole team: "\(goal)". You do only your own part.
-        \(others.map { "- \($0.name) works in \($0.app): \($0.job)" }.joined(separator: "\n"))
+        \(others.map { "- \($0.name) works in \($0.app): \($0.job)" + (finished?[$0.name].map { " [finished: “\($0)”]" } ?? "") }.joined(separator: "\n"))
 
         Two more commands:
         tell \(example) "text"    send a teammate a result or a question; short and exact. `tell all "text"` for everyone
         hear \(example)           wait here until \(example) tells you something; write `look` on the next line to read it
 
-        \(windowIsReady
+        \(finished != nil
+            ? "- The team was interrupted and goes on now. Your window from before is used again when it is still there; <screen> shows what you have. If something you did isn't in it, look for the file you saved, or do that again; never do anything twice. Never open another window for the same work.\n- What teammates told you before the break is told to you again. `hear` on one who has finished answers at once."
+            : windowIsReady
             ? "- A window of \(me.app) was opened for you and is ready: <screen> shows it. Work in it and never open another window. If there is none, `open \"\(me.app)\"` once."
             : "- Begin with one new window or document of your app, so nothing the user has open is changed, unless your part is about what is already open. Then stay in it; never open a second one.")\(Self.isBrowser(me.app) ? " Another page goes in a new tab of the same window." : "")
         - Tell a teammate a result the moment you see it, before anything else. Never guess a value a teammate is getting: `hear` it.
@@ -178,6 +181,8 @@ public struct TeamScript: Codable, Equatable, Sendable {
     /// The part of the screen the team shares, in Quartz points.
     public var screen: CGRect
     public var turns: [Turn]
+    /// The team goes on after a break: what was there then.
+    public var after: TaskPlace?
     /// When everybody nods and flies to work.
     public var endsAt: Double { startsAt + (turns.last.map { $0.start + $0.length } ?? 0) + 0.35 }
 

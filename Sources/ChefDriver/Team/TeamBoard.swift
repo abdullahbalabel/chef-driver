@@ -18,6 +18,8 @@ struct TeamNote: Codable {
     var to: String
     var text: String
     var approved: Bool?
+    /// With `done`: it isn't finished, because of this (`TaskPlace.Interruption`), but it can go on later.
+    var left: String?
 }
 
 /// Where a team's agents, separate processes, leave each other messages: a private folder with the script and one

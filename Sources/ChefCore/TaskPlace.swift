@@ -54,6 +54,8 @@ public struct TaskPlace: Codable, Equatable, Sendable {
     /// The routine this run belongs to, and its name.
     public var routine: String?
     public var routineName: String?
+    /// Set when a team works on it: who does what. Empty while it isn't planned yet.
+    public var team: [TeamPart]?
 
     public init(task: String, at date: Date = Date()) { (self.task, started, touched) = (task, date, date) }
 
@@ -145,7 +147,7 @@ public struct TaskPlace: Codable, Equatable, Sendable {
 
     // MARK: For the user
 
-    private static func isArabic(_ text: String) -> Bool { text.unicodeScalars.first { $0.properties.isAlphabetic }.map { (0x0590...0x08FF).contains($0.value) } ?? false }
+    static func isArabic(_ text: String) -> Bool { text.unicodeScalars.first { $0.properties.isAlphabetic }.map { (0x0590...0x08FF).contains($0.value) } ?? false }
 
     /// The plan in one breath, to be read out.
     public var planAloud: String {
@@ -184,7 +186,7 @@ public struct TaskPlaceFile: Sendable {
 
     /// A task with a password or a card number in it is never written down.
     public func save(_ place: TaskPlace) {
-        guard !AgentMemory.looksSecret(place.task) else { return }
+        guard !AgentMemory.looksSecret(place.task), place.team?.contains(where: { AgentMemory.looksSecret($0.member.job) }) != true else { return }
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         guard let data = try? encoder.encode(place) else { return }
@@ -195,5 +197,8 @@ public struct TaskPlaceFile: Sendable {
         #endif
     }
 
-    public func clear() { try? FileManager.default.removeItem(at: file) }
+    public func clear() {
+        try? FileManager.default.removeItem(at: file)
+        clearParts()
+    }
 }

@@ -75,7 +75,7 @@ enum CalmWords {
     private static let arabic: [String: String] = [
         "Chef": "شيف", "Say “Hey Chef”": "قول «يا شيف»", "Ask me anything": "اطلب مني أي حاجة", "I'm listening": "سامعك", "Tell me what you need": "قول لي عايز إيه",
         "I stopped to listen": "وقفت أسمعك", "Say “go on”, or change anything": "قول «كمّل»، أو عدّل أي حاجة", "Starting…": "ببدأ", "Thinking…": "بفكّر", "Working…": "شغال",
-        "Paused while you use the mouse": "مستني لحد ما تخلّص", "Putting a team together": "بجمّع الفريق", "Continue": "كمّل", "Cancel": "لأ، استنى", "Try Again": "جرّب تاني", "Settings…": "الإعدادات",
+        "Paused while you use the mouse": "مستني لحد ما تخلّص", "Putting a team together": "بجمّع الفريق", "Getting the team back together": "برجّع الفريق يكمّل", "Continue": "كمّل", "Cancel": "لأ، استنى", "Try Again": "جرّب تاني", "Settings…": "الإعدادات",
         "Done": "خلصت", "Stopped": "وقفت", "is done": "خلّص", "didn't finish": "ما خلّصش", "Couldn't finish": "ما عرفتش أكمّل", "Something needs attention": "فيه حاجة محتاجاك",
         "Or say “yes”": "أو قول «أيوه»", "To approve by voice, say this word:": "عشان توافق بصوتك، قول الكلمة دي:", "That wasn't the word. Click Continue or Cancel.": "مش هي الكلمة. دوس على الزرار بنفسك.",
         "That wasn't the word. Say:": "مش هي الكلمة. قول:", "Add to the task…": "زوّد على المهمة", "What should I do?": "أعمل لك إيه؟", "Stop": "وقّف", "Stop listening": "بطّل تسمع", "Talk to Chef": "كلّم شيف",

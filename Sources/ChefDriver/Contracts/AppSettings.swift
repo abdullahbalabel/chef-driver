@@ -286,7 +286,7 @@ final class AppSettings: ObservableObject {
                                   claudePath: claudePath, instantCommands: instantCommands,
                                   headStart: instantCommands && TargetApp.query == nil)
         let alone = AgentOptions.worksAlone
-        (agent.goesOnAlone, agent.visualAnswers) = (AgentOptions.goesOnAlone || !alone, AgentOptions.visualAnswers && alone)
+        (agent.goesOnAlone, agent.visualAnswers, agent.isInTeam) = (AgentOptions.goesOnAlone || !alone, AgentOptions.visualAnswers && alone, !alone)
         return agent
     }
 

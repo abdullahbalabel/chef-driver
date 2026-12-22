@@ -22,7 +22,7 @@ internal static class BarWords
         ["Thinking…"] = "بفكّر",
         ["Working…"] = "شغال",
         ["Paused while you use the PC"] = "مستني لحد ما تخلّص",
-        ["Putting a team together"] = "بجمّع الفريق",
+        ["Putting a team together"] = "بجمّع الفريق", ["Getting the team back together"] = "برجّع الفريق يكمّل",
         ["Continue"] = "كمّل",
         ["Cancel"] = "لأ، استنى",
         ["Try Again"] = "جرّب تاني",

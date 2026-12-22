@@ -17,6 +17,14 @@ final class TeamLink {
     private var inbox: [TeamNote] = []
     private var lastTold: [String: String] = [:]
     private var finished: [String: String] = [:]
+    /// Teammates whose part was interrupted.
+    private var broken: [String: TaskPlace.Interruption] = [:]
+    /// What this agent waits for comes only after the break: he keeps his place and stops too.
+    var onBreak: (TaskPlace.Interruption) -> Void = { _ in }
+    /// Everybody, also those who had finished before a break.
+    private var names: [String] { script.after?.team?.map(\.member.name) ?? script.plan.members.map(\.name) }
+    /// Where he keeps what he did; nil when the lead keeps nothing either.
+    var placeFile: TaskPlaceFile? { CommandLine.arguments.contains("--keeps-place") ? AgentOptions.placeFile.part(name) : nil }
     private var answers: [String: Bool] = [:]
     private var reader: Timer?
 
@@ -60,7 +68,9 @@ final class TeamLink {
                 inbox.append(note)
                 lastTold[note.from] = note.text
                 receive(note)
-            case .done: finished[note.from] = note.text
+            case .done:
+                finished[note.from] = note.text
+                broken[note.from] = note.left.flatMap(TaskPlace.Interruption.init(rawValue:))
             case .answer where note.to == name: answers[note.id] = note.approved ?? false
             default: break
             }
@@ -71,7 +81,7 @@ final class TeamLink {
     private func teammate(_ raw: String) -> String? {
         let key = raw.trimmingCharacters(in: CharacterSet(charactersIn: "@:,\"' ")).lowercased()
         if ["all", "everyone", "team"].contains(key) { return TeamBoard.everyone }
-        return script.plan.members.map(\.name).first { $0 != name && $0.lowercased() == key }
+        return names.first { $0 != name && $0.lowercased() == key }
     }
 
     /// Nobody talks over the agreement on screen.
@@ -83,8 +93,9 @@ final class TeamLink {
     /// nil when sent, else what is wrong.
     func tell(_ raw: String, _ text: String) -> String? {
         guard let to = teammate(raw) else {
-            return "there is no teammate called \(raw). Yours: " + script.plan.members.map(\.name).filter { $0 != name }.joined(separator: ", ")
+            return "there is no teammate called \(raw). Yours: " + names.filter { $0 != name }.joined(separator: ", ")
         }
+        if script.after != nil, finished[to] != nil, broken[to] == nil { return "\(to) has finished and doesn't need it" }
         board.post(TeamNote(kind: .tell, from: name, to: to, text: text))
         let others = to == TeamBoard.everyone ? script.plan.members.map(\.name).filter { $0 != name } : [to]
         let places = others.compactMap(place(of:))
@@ -101,10 +112,14 @@ final class TeamLink {
         defer { overlay?.look(at: nil, for: 0) }
         for _ in 0..<900 {
             if inbox.contains(where: { from == nil || $0.from == from }) { return nil }
+            if let why = from.map({ broken[$0] }) ?? (finished.count >= names.count - 1 ? broken.values.first : nil) {
+                onBreak(why)
+                return "the team was interrupted"
+            }
             if let from, let last = finished[from] {
                 return "\(from) has finished and won't say more. \(lastTold[from].map { "It told you: “\($0)”" } ?? "Its result: “\(last)”")"
             }
-            if finished.count >= script.plan.members.count - 1 { return "your teammates have all finished; nobody will say more" }
+            if finished.count >= names.count - 1 { return "your teammates have all finished; nobody will say more" }
             try await Task.sleep(for: .milliseconds(80))
         }
         return "\(from ?? "nobody") said anything for a long time; ask, or go on without it"
@@ -128,7 +143,9 @@ final class TeamLink {
     }
 
     /// `refused`: the user didn't approve a step, so it stopped there.
-    func finish(_ result: String, refused: Bool) {
+    /// `left`: it was interrupted before its part was done.
+    func finish(_ result: String, refused: Bool, left: TaskPlace.Interruption? = nil) {
+        if let left, !refused { return board.post(TeamNote(kind: .done, from: name, to: TeamBoard.everyone, text: result, left: left.rawValue)) }
         board.post(TeamNote(kind: .done, from: name, to: TeamBoard.everyone,
                             text: refused ? "stopped, because you didn't approve that step" : result, approved: refused ? false : nil))
     }

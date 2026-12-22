@@ -159,7 +159,7 @@ enum TaskRunner {
         agentSettings.headStart = TargetApp.query == nil
         if let team {
             let own = agentSettings.customInstructions
-            agentSettings.customInstructions = (own.isEmpty ? "" : own + "\n\n") + team.script.plan.rules(for: team.name, windowIsReady: TargetApp.resolve() == nil)
+            agentSettings.customInstructions = (own.isEmpty ? "" : own + "\n\n") + (team.script.after?.teamRules(for: team.name) ?? team.script.plan.rules(for: team.name, windowIsReady: TargetApp.resolve() == nil))
             await team.openApp()
         }
         let frozen = agentSettings
@@ -194,6 +194,10 @@ enum TaskRunner {
         let proxy = PrintingExecutorProxy(inner: executor)
         let agent = AgentController(session: session, perception: perception, executor: proxy, ui: ui,
                                     settings: { frozen })
+        if let team {
+            agent.placeFile = { team.placeFile }
+            team.onBreak = { [weak agent] in agent?.suspend($0) }
+        }
 
         // The kill switch: this run clicks and types into other apps, so Ctrl-C in the terminal may not
         // reach it. Stopping (not pausing) is the safe choice when nobody is watching the panel.
@@ -210,7 +214,7 @@ enum TaskRunner {
             if team != nil { agent.userTookOver() } else { stopByUser("mouse or keyboard input") }
         }
         activity.onUserIdle = { if team != nil { agent.userResumed() } }
-        defer { team?.finish(ui.lastSaid, refused: ui.declined > 0); activity.stop(); overlay?.setWorking(false); overlay?.hideAgentCursor(); CFRunLoopRunInMode(.defaultMode, 1.0, false) }
+        defer { team?.finish(ui.lastError.isEmpty ? ui.lastSaid : ui.lastError, refused: ui.declined > 0, left: ui.left); activity.stop(); overlay?.setWorking(false); overlay?.hideAgentCursor(); CFRunLoopRunInMode(.defaultMode, 1.0, false) }
 
         var wasBusy = false
         agent.onPhaseChange = { phase in
@@ -226,7 +230,10 @@ enum TaskRunner {
         print("task: \(instruction)")
         let start = DispatchTime.now()
         proxy.start = start
-        agent.submit(instruction, source: .typed)
+        if let team, team.script.after != nil, var left = team.placeFile?.load() { // his part was interrupted: on with it
+            left.interrupted = left.interrupted ?? .closed
+            agent.start(left.task, place: left)
+        } else { agent.submit(instruction, source: .typed) }
         let deadline = start.uptimeNanoseconds + UInt64(team == nil ? timeoutSeconds : 420) * 1_000_000_000
         while DispatchTime.now().uptimeNanoseconds < deadline {
             try? await Task.sleep(nanoseconds: 100_000_000)
@@ -235,7 +242,7 @@ enum TaskRunner {
         }
         let seconds = Double(DispatchTime.now().uptimeNanoseconds - start.uptimeNanoseconds) / 1e9
         if agent.phase.isBusy {
-            agent.stop()
+            if team == nil { agent.stop() } else { agent.suspend(.limit) }
             print(String(format: "timed out after %.0f s; stopped the agent", seconds))
             return 3
         }
@@ -321,7 +328,9 @@ private final class TaskRunnerUI: AgentUI {
     private(set) var declined = 0
     var overlay: OverlayPresenting?
     var team: TeamLink?
-    private(set) var lastSaid = ""
+    private(set) var lastSaid = "", lastError = ""
+    /// Why he stopped before the end.
+    private(set) var left: TaskPlace.Interruption?
 
     func agentPhaseChanged(_ phase: AgentPhase) {}
     func agentActivity(_ text: String?) {}
@@ -330,7 +339,7 @@ private final class TaskRunnerUI: AgentUI {
         lastSaid = text
         overlay?.showAgentReply(text)
     }
-    func agentError(_ text: String) { print("          error: \(text)") }
+    func agentError(_ text: String) { lastError = text; print("          error: \(text)") }
     func agentConfirm(_ question: String) async -> Bool {
         if let team {
             let approved = await team.ask(question)
@@ -355,6 +364,7 @@ private final class TaskRunnerUI: AgentUI {
     }
     func agentTaskStarted(_ instruction: String) {}
     func agentPlace(_ place: TaskPlace?, aloud: String, goesOn: Bool) {
+        left = place?.interrupted
         guard let place else { return }
         print("          steps: " + place.steps.map { ($0.done ? "[x] " : "[ ] ") + $0.text }.joined(separator: " | ") + (place.interrupted.map { " (interrupted: \($0.rawValue))" } ?? ""))
     }
@@ -382,7 +392,7 @@ enum TeamCommand {
         switch outcome {
         case .finished: return 0
         case .solo: return 6
-        case .failed, .stopped: return 1
+        case .failed, .stopped, .broken: return 1
         }
     }
 }

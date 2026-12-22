@@ -511,7 +511,7 @@ public final class AgentController: ActionExecutorDelegate {
         (left.interrupted, left.touched) = (why, Date())
         place = left
         placeFile()?.save(left)
-        let alone = why == .connection && settings().goesOnAlone && comebacks < Self.maxComebacks
+        let alone = why == .connection && settings().goesOnAlone && !settings().isInTeam && comebacks < Self.maxComebacks
         ui.agentPlace(left, aloud: "", goesOn: alone)
         if alone { comeBackLater() }
     }
@@ -534,10 +534,61 @@ public final class AgentController: ActionExecutorDelegate {
     /// Goes on with the interrupted task from where it was left, after a look at the screen as it is now.
     @discardableResult
     public func goOn() -> Bool {
-        guard canGoOn, let left = place else { return false }
+        guard canGoOn, var left = place else { return false }
+        if left.team != nil, let goOnWithTeam {
+            comeback?.cancel()
+            place?.interrupted = nil
+            savePlace()
+            ui.agentPlace(nil, aloud: "", goesOn: false)
+            goOnWithTeam(left)
+            return true
+        }
+        left.team = nil // no teams here: he does the rest alone
         startTask(left.task, allowInstant: false, from: left)
         return true
     }
+
+    // A team's task. The app runs the team; where it is, asking, and going on are the same as for one agent.
+
+    /// Starts the team again, for the parts that aren't finished. The app sets it.
+    public var goOnWithTeam: ((TaskPlace) -> Void)?
+
+    public func teamBegan(_ plan: TeamPlan) {
+        comeback?.cancel()
+        (comebacks, shelved) = (0, nil)
+        placeFile()?.clear()
+        place = TaskPlace(task: plan.goal, team: plan.members)
+        savePlace()
+    }
+
+    /// The planner couldn't be reached: nothing is lost, but he comes back to it when he goes on alone.
+    public func teamNotPlanned(_ task: String, problem: String) {
+        guard !phase.isBusy else { return }
+        let again = place?.team?.isEmpty == true && place?.task == task
+        guard Self.passes(problem), again || settings().goesOnAlone else { return again ? leavePlace(nil) : () }
+        if !again {
+            (comebacks, shelved) = (0, nil)
+            placeFile()?.clear()
+            place = TaskPlace(task: task, team: [])
+        }
+        place?.since = ["nothing yet"]
+        leavePlace(.connection)
+    }
+
+    /// `said`: the result of this part.
+    public func teamDone(_ name: String, said: String) { place?.partDone(name, said: said); comebacks = 0; if place?.team != nil { savePlace() } }
+    public func teamTold(from: String, to: String?, _ text: String) { place?.told(from: from, to: to, text); if place?.team != nil { savePlace() } }
+    public func teamWorks(_ name: String, in window: Int) { place?.works(name, in: window); if place?.team != nil { savePlace() } }
+
+    /// The team stopped before everything was done. nil: `problem` tells what kind of break it was.
+    public func teamLeft(_ why: TaskPlace.Interruption?, problem: String = "") {
+        guard !phase.isBusy, let now = place, now.team != nil, now.interrupted == nil else { return }
+        let why = why ?? (Self.passes(problem) ? .connection : .failed)
+        leavePlace(why == .stopped && now.finished == 0 ? nil : why)
+    }
+
+    /// All parts are finished.
+    public func teamOver() { if !phase.isBusy, place?.team != nil { leavePlace(nil) } }
 
     /// The user doesn't want the interrupted task any more.
     public func forgetPlace() {
@@ -565,7 +616,7 @@ public final class AgentController: ActionExecutorDelegate {
     /// What was left when Chef Driver closed or the computer slept: shown, and gone on with when that is wanted.
     /// Something old is always asked about first.
     public func pickUpPlace(now: Date = Date()) {
-        guard !phase.isBusy else { return }
+        guard !phase.isBusy, place?.team == nil || place?.interrupted != nil else { return } // else a team is at work
         if place == nil { place = placeFile()?.load(now: now) }
         guard var left = place, left.isWorthKeeping, left.interrupted != .stopped else { return }
         left.interrupted = left.interrupted ?? .closed
@@ -1414,7 +1465,7 @@ public final class AgentController: ActionExecutorDelegate {
         guard stepCount < current.maxStepsPerTask else {
             ui.agentSaid("I paused after \(stepCount) steps. Say \"keep going\" to continue.")
             // "keep going" should still hear what the last batch did.
-            leavePlace(place?.steps.isEmpty == false ? .limit : nil)
+            leavePlace(place?.steps.isEmpty == false || settings().isInTeam ? .limit : nil)
             finishTask(.gaveUp, keepFeedback: true)
             lastTaskHitStepLimit = true
             return
@@ -1603,7 +1654,7 @@ public final class AgentController: ActionExecutorDelegate {
         if why == .connection, settings().goesOnAlone, place?.isWorthKeeping == false { place?.since = ["nothing yet"] }
         let ended = place
         defer { if let ended { onEnded?(.failed, ended, message) } }
-        let left = why == .failed && place?.steps.isEmpty != false ? nil : why
+        let left = why == .failed && place?.steps.isEmpty != false && !settings().isInTeam ? nil : why
         keepTask(result: "failed: \(message)")
         generation += 1
         cancelLook()

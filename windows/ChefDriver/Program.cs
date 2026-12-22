@@ -282,6 +282,7 @@ internal sealed class ChefApp : Application
             case "activity": if (text.Length > 0 && held == 0) panel.Status(text, (string?)p["arabic"]); break;
             case "taskStarted": chefWorked = true; firstAction = null; panel.Steps(null); break;
             case "plan": team?.Planned(p); break;
+            case "teamGoesOn": if (team is null) StartTeam(text, false, goesOn: true); break;
             case "metrics": firstAction ??= (int?)p["firstActionMs"]; break;
             case "said": if (outside) sentReply = text; panel.Say(text); if (settings.SpeakReplies) speaker.Value.Say(text); break;
             case "error": if (outside) sentError = text; if (busy) panel.Say(text); else panel.Finish(PanelState.Trouble, "Couldn't finish", text); break;
@@ -359,7 +360,7 @@ internal sealed class ChefApp : Application
     private (string text, long at) teamWords;
 
     /// Splits the task between several agents; when one is enough, it goes the usual way.
-    private async void StartTeam(string text, bool spoken)
+    private async void StartTeam(string text, bool spoken, bool goesOn = false)
     {
         if (EngineClient.FindEngine() is null) return;
         teamWords = (text, spoken ? Environment.TickCount64 : -60000);
@@ -368,16 +369,19 @@ internal sealed class ChefApp : Application
         panel.Asked(text);
         sending = false;
         SetBusy(true);
-        panel.Status("Putting a team together");
+        panel.Status(goesOn ? "Getting the team back together" : "Putting a team together");
         panel.Feel(Mood.Thinking);
         var (outcome, result) = (ChefDriver.Team.Outcome.Failed, "");
-        try { (outcome, result) = await mine.Run(text); }
+        try { (outcome, result) = await mine.Run(text, goesOn); }
         catch (Exception e) { Log("team", e.ToString()); result = "The team stopped: " + e.Message; }
         if (team != mine) return;
         team = null;
         Log("team", $"{outcome}: {result}");
+        // Some parts aren't finished, but they can go on: for the user that is a break, not only a failure.
+        var broken = outcome == ChefDriver.Team.Outcome.Broken;
+        if (broken) outcome = ChefDriver.Team.Outcome.Failed;
         if (!outside) { } else if (outcome == ChefDriver.Team.Outcome.Failed) sentError = result; else if (result.Length > 0) sentReply = result;
-        if (outcome != ChefDriver.Team.Outcome.Solo) engine.Send("teamFinished", new() { ["ok"] = outcome == ChefDriver.Team.Outcome.Finished, ["text"] = text, ["result"] = outcome == ChefDriver.Team.Outcome.Stopped ? "stopped by the user" : result });
+        if (outcome != ChefDriver.Team.Outcome.Solo) engine.Send("teamFinished", new() { ["ok"] = outcome == ChefDriver.Team.Outcome.Finished, ["text"] = text, ["result"] = outcome == ChefDriver.Team.Outcome.Stopped ? "stopped by the user" : result.Length > 0 ? result : "interrupted" });
         if (outcome == ChefDriver.Team.Outcome.Solo) { panel.Unask(); busy = false; panel.Busy(false); SubmitToOne(text, spoken); return; }
         chefWorked = outcome == ChefDriver.Team.Outcome.Finished;
         if (outcome == ChefDriver.Team.Outcome.Stopped) stopped = true;
@@ -385,6 +389,7 @@ internal sealed class ChefApp : Application
         if (outcome == ChefDriver.Team.Outcome.Failed) trouble = result;
         SetBusy(false);
         if (outcome == ChefDriver.Team.Outcome.Failed) { Feel(Mood.Sorry); panel.Finish(PanelState.Trouble, "Couldn't finish", result); trouble = ""; }
+        if (broken) engine.Send("teamLeft", new() { ["why"] = mine.Why.Length > 0 ? mine.Why : null, ["problem"] = result });
         if (task is not null) _ = FinishTask(outcome == ChefDriver.Team.Outcome.Finished ? 0 : 1);
     }
 
@@ -456,7 +461,7 @@ internal sealed class ChefApp : Application
     /// Sleep ends the work in a clean way; awake and unlocked again, he goes on or asks.
     private void OnPower(object sender, Microsoft.Win32.PowerModeChangedEventArgs e)
     {
-        if (e.Mode == Microsoft.Win32.PowerModes.Suspend) engine.Send("sleep");
+        if (e.Mode == Microsoft.Win32.PowerModes.Suspend) { team?.Break("sleep"); engine.Send("sleep"); }
         else if (e.Mode == Microsoft.Win32.PowerModes.Resume) _ = Dispatcher.InvokeAsync(async () =>
         {
             await Task.Delay(6000); // the network comes back later than the screen

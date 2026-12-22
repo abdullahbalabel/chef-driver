@@ -14,6 +14,8 @@ internal sealed class FakeModel : IDisposable
     public readonly ConcurrentQueue<string> Replies = new();
     public readonly ConcurrentQueue<(string path, string? authorization, string body)> Requests = new();
     public string? RedirectTo;
+    /// Answers by what is asked, for several agents at once; null: the server is gone.
+    public Func<string, string?>? ReplyTo;
     public string Url { get; }
 
     public FakeModel()
@@ -40,7 +42,8 @@ internal sealed class FakeModel : IDisposable
             }
             if (c.Request.HttpMethod == "HEAD") { c.Response.Close(); continue; } // the engine opens the connection early
             c.Response.ContentType = "text/event-stream";
-            var text = Replies.TryDequeue(out var reply) ? reply : "done\n";
+            var text = ReplyTo is not null ? ReplyTo(body) : Replies.TryDequeue(out var reply) ? reply : "done\n";
+            if (text is null) { c.Response.StatusCode = 503; c.Response.Close(); continue; }
             foreach (var chunk in text.Chunk(7))
             {
                 var delta = new JsonObject { ["choices"] = new JsonArray(new JsonObject { ["index"] = 0, ["delta"] = new JsonObject { ["content"] = new string(chunk) } }) };
