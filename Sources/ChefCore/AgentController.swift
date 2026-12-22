@@ -160,6 +160,29 @@ public final class AgentController: ActionExecutorDelegate {
     private var taskInWords: String?
     private var lastSaid = ""
 
+    // MARK: A longer task
+
+    /// Where he is in the task that runs, or in one that was interrupted.
+    public private(set) var place: TaskPlace?
+    /// Where that is kept; nil keeps it in memory only. The app sets it.
+    public var placeFile: @MainActor () -> TaskPlaceFile? = { nil }
+    /// The first message of the running task tells where it was left.
+    private var picksUp = false
+    /// Waits to go on alone after the connection was lost.
+    private var comeback: Task<Void, Never>?
+    private var comebacks = 0
+    static let comebackWaits: [Double] = [8, 20, 60, 120, 300]
+    static let maxComebacks = 20
+    /// How long a wait of one second is. Tests make it short.
+    var comebackSecond: Double = 1
+    static let planQuestion = "Start with this plan?"
+
+    /// Everything the model could read in this conversation, for the numbers of a panel.
+    private var facts = KnownFacts()
+    /// The answer that is open on the screen; the app says when the user closed it.
+    public private(set) var panel: AnswerPanel?
+    public func panelClosed() { panel = nil }
+
     static let takeoverFeedback = "The user took over the mouse and keyboard: your commands that hadn't run yet were dropped, "
         + "and the screen may have changed. Check it before you continue."
 
@@ -204,7 +227,9 @@ public final class AgentController: ActionExecutorDelegate {
     public func submit(_ instruction: String, source: InputSource) {
         let text = instruction.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
+        if !phase.isBusy, canGoOn, SpokenOrder.of(SpokenWords.of(text), asked: false) == .goOn, goOn() { return }
         if phase.isBusy {
+            place?.task += "; " + text
             taskInWords = taskInWords.map { "\($0); \(text)" }
             steerInterrupts = heldByVoice || source == .voice && phase == .confirming
             steerGoesOn = source == .voice && lastVoiceAt.map { Date().timeIntervalSince($0) < Self.sameBreath } ?? false
@@ -217,6 +242,8 @@ public final class AgentController: ActionExecutorDelegate {
     }
 
     public func stop() {
+        comeback?.cancel()
+        if phase.isBusy { leavePlace(place.map { $0.finished > 0 } == true ? .stopped : nil) }
         keepTask(result: "stopped by the user")
         generation += 1
         cancelLook()
@@ -355,6 +382,8 @@ public final class AgentController: ActionExecutorDelegate {
     // MARK: ActionExecutorDelegate
 
     public func executorWillPerform(_ action: Action, description: String) {
+        if place?.interrupted == nil { place?.did(action) }
+        if action.touchesUI || action.isDirect { savePlace() }
         ui.agentActivity(description)
     }
 
@@ -384,7 +413,16 @@ public final class AgentController: ActionExecutorDelegate {
             return false
         }
         phase = restored
+        if place?.interrupted == nil { place?.approved.append(AgentMemory.tidy(message)); savePlace() }
         return true
+    }
+
+    public func executorDidFinishStep(_ number: Int, note: String) {
+        guard place?.finish(number, note: note) == true, let place else { return }
+        (stepCount, comebacks) = (0, 0)
+        reachedStep = true
+        savePlace()
+        ui.agentPlace(place, aloud: place.stepAloud, goesOn: false)
     }
 
     public func executorDidSay(_ text: String) {
@@ -436,7 +474,129 @@ public final class AgentController: ActionExecutorDelegate {
         }
     }
 
-    private func startTask(_ instruction: String, allowInstant: Bool = true) {
+    // MARK: Going on after a break
+
+    private var reachedStep = false
+
+    private func savePlace() {
+        guard var now = place, now.isWorthKeeping, let file = placeFile() else { return }
+        now.touched = Date()
+        place?.touched = now.touched
+        file.save(now)
+    }
+
+    /// The task ended: keeps where he was, when it can go on from there, or forgets it.
+    private func leavePlace(_ why: TaskPlace.Interruption?) {
+        guard let why, var left = place, left.isWorthKeeping else {
+            if place != nil { place = nil; placeFile()?.clear(); ui.agentPlace(nil, aloud: "", goesOn: false) }
+            return
+        }
+        (left.interrupted, left.touched) = (why, Date())
+        place = left
+        placeFile()?.save(left)
+        let alone = why == .connection && settings().goesOnAlone && comebacks < Self.maxComebacks
+        ui.agentPlace(left, aloud: "", goesOn: alone)
+        if alone { comeBackLater() }
+    }
+
+    /// Tries again after a while, and after a longer one the next time.
+    private func comeBackLater() {
+        let seconds = Self.comebackWaits[min(comebacks, Self.comebackWaits.count - 1)] * comebackSecond
+        comebacks += 1
+        comeback?.cancel()
+        comeback = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(seconds))
+            guard !Task.isCancelled else { return }
+            self?.goOn()
+        }
+    }
+
+    /// A task was interrupted and waits.
+    public var canGoOn: Bool { !phase.isBusy && place?.interrupted != nil }
+
+    /// Goes on with the interrupted task from where it was left, after a look at the screen as it is now.
+    @discardableResult
+    public func goOn() -> Bool {
+        guard canGoOn, let left = place else { return false }
+        startTask(left.task, allowInstant: false, from: left)
+        return true
+    }
+
+    /// The user doesn't want the interrupted task any more.
+    public func forgetPlace() {
+        comeback?.cancel()
+        guard !phase.isBusy else { return }
+        leavePlace(nil)
+    }
+
+    /// The computer is about to sleep: stops in a clean way.
+    public func suspend() {
+        guard phase.isBusy else { return }
+        let left = place
+        let asked = unsentTaskInstruction
+        stop()
+        guard var left = left ?? asked.map({ TaskPlace(task: $0) }) else { return }
+        if !left.isWorthKeeping { left.since = ["nothing yet"] }
+        place = left
+        leavePlace(.sleep)
+    }
+
+    /// What was left when Chef Driver closed or the computer slept: shown, and gone on with when that is wanted.
+    /// Something old is always asked about first.
+    public func pickUpPlace(now: Date = Date()) {
+        guard !phase.isBusy else { return }
+        if place == nil { place = placeFile()?.load(now: now) }
+        guard var left = place, left.isWorthKeeping, left.interrupted != .stopped else { return }
+        left.interrupted = left.interrupted ?? .closed
+        place = left
+        let alone = settings().goesOnAlone && [.closed, .sleep, .connection].contains(left.interrupted) && now.timeIntervalSince(left.touched) < 2 * 3600
+        ui.agentPlace(left, aloud: "", goesOn: alone)
+        if alone { goOn() }
+    }
+
+    /// A long conversation makes every step slower and dearer: after a finished step it can start afresh, because all
+    /// that matters is in the place. False when it goes on as it is.
+    private func renewConversation() -> Bool {
+        guard reachedStep, contextTokens > Self.maxConversationTokens, outstandingTurns == 0, let now = place, now.current < now.steps.count else { return false }
+        reachedStep = false
+        do { try session.restart(config: nil) } catch { return false }
+        resetConversation()
+        launchSettings = settings()
+        resetProgressTracking()
+        place?.interrupted = nil
+        (unsentTaskInstruction, picksUp) = (now.task, true)
+        let gen = generation
+        lookTask = Task { [weak self] in await self?.observeAndSend(.task, wantScreenshot: false, generation: gen) }
+        return true
+    }
+
+    /// The plan is on the screen: goes on once the user agrees. Anything else they say changes it (`submit`).
+    private func askAboutPlan(generation gen: Int) {
+        phase = .confirming
+        Task { [weak self] in
+            guard let self else { return }
+            let approved = await self.ui.agentConfirm(Self.planQuestion)
+            guard gen == self.generation else { return }
+            guard approved else {
+                self.leavePlace(nil)
+                self.stop()
+                self.ui.agentSaid("Okay, I stopped there.")
+                return
+            }
+            self.phase = .thinking
+            self.lookTask = Task { [weak self] in
+                await self?.observeAndSend(.continuation(extraFeedback: ["the user agreed to the plan: start with step 1"]), wantScreenshot: false, generation: gen)
+            }
+        }
+    }
+
+    /// Starts a task whose steps are known already (a routine).
+    public func start(_ instruction: String, place: TaskPlace) {
+        guard !phase.isBusy else { return }
+        startTask(instruction, allowInstant: false, from: place)
+    }
+
+    private func startTask(_ instruction: String, allowInstant: Bool = true, from left: TaskPlace? = nil) {
         if allowInstant, settings().instantCommands,
            let actions = InstantCommands.actions(for: instruction, frontmostBundleID: frontmostBundleID(),
                                                  frontIsSelf: frontmostIsSelf(), lastScroll: lastInstantScroll) {
@@ -444,6 +604,11 @@ public final class AgentController: ActionExecutorDelegate {
             return
         }
         lastInstantScroll = nil // "again" after a model task is not about the old scroll.
+        comeback?.cancel()
+        if left == nil { comebacks = 0; if place != nil { placeFile()?.clear() } }
+        picksUp = left?.interrupted != nil
+        place = left ?? TaskPlace(task: instruction)
+        reachedStep = false
         generation += 1
         cancelLook()
         let gen = generation
@@ -458,6 +623,7 @@ public final class AgentController: ActionExecutorDelegate {
         unsentTaskInstruction = instruction
         (taskInWords, lastSaid) = (instruction, "")
         ui.agentTaskStarted(instruction)
+        if let left, !left.steps.isEmpty { var shown = left; shown.interrupted = nil; ui.agentPlace(shown, aloud: "", goesOn: false) }
 
         phase = session.isRunning ? .thinking : .starting
         do {
@@ -478,7 +644,7 @@ public final class AgentController: ActionExecutorDelegate {
             session.interrupt()
         }
         lookTask = Task { [weak self] in
-            await self?.openFirstApp(for: instruction, generation: gen)
+            if left == nil { await self?.openFirstApp(for: instruction, generation: gen) }
             await self?.observeAndSend(.task, wantScreenshot: false, generation: gen)
         }
     }
@@ -820,13 +986,14 @@ public final class AgentController: ActionExecutorDelegate {
             guard let instruction = unsentTaskInstruction else { return }
             lastScreenFingerprint = ScreenFingerprint.of(observation)
             let screen = screenText(observation, feedback: executor.takeFeedback(), forceFull: true)
-            text = TurnMessage.task(instruction, observation: memoryIsKnown ? screen : [screen, memory()?.block()].compactMap { $0 }.joined(separator: "\n\n"))
+            let block = picksUp ? place.map { var now = $0; now.interrupted = now.interrupted ?? .renewed; return now.block() } : nil
+            text = TurnMessage.task(instruction, observation: [screen, memoryIsKnown ? nil : memory()?.block(), panel?.forModel, block].compactMap { $0 }.joined(separator: "\n\n"))
             memoryIsKnown = true
         case .steer:
             guard let instruction = pendingSteer else { return }
             lastScreenFingerprint = ScreenFingerprint.of(observation)
             let screen = screenText(observation, feedback: executor.takeFeedback(), forceFull: true)
-            text = TurnMessage.steer(instruction, observation: screen, goesOn: steerGoesOn, interrupts: steerInterrupts)
+            text = TurnMessage.steer(instruction, observation: [screen, panel?.forModel].compactMap { $0 }.joined(separator: "\n\n"), goesOn: steerGoesOn, interrupts: steerInterrupts)
         case let .continuation(extraFeedback):
             // A step failed or was refused: the model may have misread the screen, so it gets the whole list.
             let stepFailed = drainedFailure != nil
@@ -860,12 +1027,17 @@ public final class AgentController: ActionExecutorDelegate {
             fail(with: error)
             return
         }
+        facts.add(text)
+        if observation.screenshotJPEG != nil { facts.sawPicture = true }
         var gateScreen = observation
         gateScreen.screenshotJPEG = nil
         screenForGate = gateScreen
 
         switch outgoing {
-        case .task: unsentTaskInstruction = nil
+        case .task:
+            unsentTaskInstruction = nil
+            picksUp = false
+            place?.interrupted = nil // from here on he works on it again
         case .steer: pendingSteer = nil
         case .continuation, .formatReminder: break
         }
@@ -930,6 +1102,8 @@ public final class AgentController: ActionExecutorDelegate {
         /// `done` or `look` ended the batch: later lines are not run (`look` means "show me first").
         var closedBy: String?
         var ignoredAfterEnd = 0
+        /// He told the plan, and the user is to agree first.
+        var asksAboutPlan = false
         /// Something was asked for (`file read`…) whose answer comes with the next screen.
         var awaitsContent = false
         /// A line was refused before it ran (a missing id, an unterminated quote, an invalid line after
@@ -1074,6 +1248,29 @@ public final class AgentController: ActionExecutorDelegate {
         case let .forget(text):
             if memory()?.forget(text) == true { ui.agentActivity(action.shortDescription) }
             return
+        case let .plan(steps):
+            let isFirst = place?.finished == 0
+            place?.plan(steps)
+            savePlace()
+            guard let place else { return }
+            ui.agentPlace(place, aloud: isFirst ? place.planAloud : "", goesOn: false)
+            if isFirst, !settings().goesOnAlone, place.routine == nil {
+                turn.asksAboutPlan = true
+                turn.closedBy = "the plan"
+            } else { turn.sawLook = turn.sawLook || !turn.sawUIAction }
+            return
+        case let .show(json):
+            do {
+                guard settings().visualAnswers else { throw AnswerPanel.Problem(message: "the user turned panels off; answer with say") }
+                let next = try AnswerPanel.read(json, known: facts)
+                panel = next
+                ui.agentPanel(next)
+            } catch {
+                let problem = (error as? AnswerPanel.Problem)?.message ?? error.localizedDescription
+                turn.invalid.append("the panel was not shown: \(problem)")
+                halt(command: "show", error: problem)
+            }
+            return
         default: break
         }
         if case .direct(let job) = action {
@@ -1167,6 +1364,7 @@ public final class AgentController: ActionExecutorDelegate {
             consecutiveFailedTurns = 0
             lastFailure = nil
         }
+        if finished.asksAboutPlan, failure == nil { askAboutPlan(generation: gen); return }
         if finished.sawDone, failure == nil {
             if finished.sawUIAction,
                DoneCheck.needsCheck(lastUIAction: finished.uiActions.last, openedApp: finished.doneCheckApp,
@@ -1191,9 +1389,10 @@ public final class AgentController: ActionExecutorDelegate {
         let current = settings()
         guard stepCount < current.maxStepsPerTask else {
             ui.agentSaid("I paused after \(stepCount) steps. Say \"keep going\" to continue.")
-            lastTaskHitStepLimit = true
             // "keep going" should still hear what the last batch did.
+            leavePlace(place?.steps.isEmpty == false ? .limit : nil)
             finishTask(keepFeedback: true)
+            lastTaskHitStepLimit = true
             return
         }
         guard inventedScreens < 3 else {
@@ -1201,6 +1400,8 @@ public final class AgentController: ActionExecutorDelegate {
             finishTask()
             return
         }
+        if failure == nil, !onlyInvalid, renewConversation() { return }
+        reachedStep = false
         stepCount += 1
         let outgoing: Outgoing
         if onlyInvalid {
@@ -1319,6 +1520,7 @@ public final class AgentController: ActionExecutorDelegate {
     /// reach an unrelated next task's first screen, unless `keepFeedback` (the step-limit pause, where
     /// "keep going" continues the same work).
     private func finishTask(keepFeedback: Bool = false) {
+        if place?.interrupted == nil { leavePlace(nil) }
         keepTask()
         if !keepFeedback { _ = executor.takeFeedback() }
         executor.isPaused = false
@@ -1363,7 +1565,17 @@ public final class AgentController: ActionExecutorDelegate {
         endTaskWithError(message)
     }
 
+    /// An error that passes: the connection, a busy server, a process that died.
+    static func passes(_ message: String) -> Bool {
+        message.range(of: #"(?i)offline|internet|connection|connect to|couldn.t (reach|find)|didn.t respond|network|timed? ?out|overloaded|rate limit|temporarily|server error|took too long|closed the|stopped unexpectedly|usage limit|limit reached|\b(429|50[0234]|529)\b|econn|enotfound|fetch failed"#, options: .regularExpression) != nil
+            && message.range(of: #"(?i)api key|sign in|signed in|base url isn.t valid|\(404\)"#, options: .regularExpression) == nil
+    }
+
     private func endTaskWithError(_ message: String) {
+        let why: TaskPlace.Interruption = Self.passes(message) ? .connection : .failed
+        // A lost connection right at the start loses nothing, but he should still come back to it by himself.
+        if why == .connection, settings().goesOnAlone, place?.isWorthKeeping == false { place?.since = ["nothing yet"] }
+        let left = why == .failed && place?.steps.isEmpty != false ? nil : why
         keepTask(result: "failed: \(message)")
         generation += 1
         cancelLook()
@@ -1377,6 +1589,7 @@ public final class AgentController: ActionExecutorDelegate {
         ui.agentError(message)
         phase = .error(message)
         ui.agentActivity(nil)
+        leavePlace(left)
     }
 
     private func sessionTerminated(_ stderrTail: String?) {
@@ -1396,6 +1609,7 @@ public final class AgentController: ActionExecutorDelegate {
     /// do this while no task is mid-flight (it is ending, or a new one is starting).
     private func resetConversation() {
         screenLists.reset()
+        facts = KnownFacts()
         memoryIsKnown = false
         nextScreenInFull = false
         conversationTurns = 0

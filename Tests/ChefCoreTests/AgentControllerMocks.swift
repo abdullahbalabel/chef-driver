@@ -191,6 +191,8 @@ final class MockExecutor: ActionExecuting {
                 }
             case let .say(text):
                 delegate?.executorDidSay(text)
+            case let .finished(number, note):
+                delegate?.executorDidFinishStep(number, note: note)
             default:
                 if action.touchesUI, let message = failNext {
                     failNext = nil
@@ -228,6 +230,10 @@ final class MockUI: AgentUI {
     private(set) var tasks: [String] = []
     private(set) var questions: [String] = []
     var confirmAnswer = true
+    private(set) var places: [(place: TaskPlace?, aloud: String, goesOn: Bool)] = []
+    private(set) var panels: [AnswerPanel?] = []
+    func agentPlace(_ place: TaskPlace?, aloud: String, goesOn: Bool) { places.append((place, aloud, goesOn)) }
+    func agentPanel(_ panel: AnswerPanel?) { panels.append(panel) }
 
     func agentPhaseChanged(_ phase: AgentPhase) { phases.append(phase) }
     func agentActivity(_ text: String?) { activities.append(text) }

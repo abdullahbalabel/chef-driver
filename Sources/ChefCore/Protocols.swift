@@ -58,6 +58,10 @@ public struct AgentSettings: Sendable, Equatable {
     /// Open the app a task starts with ("open Calculator and…") before the first look, so the model's first
     /// turn already sees it (see `InstantCommands.headStart`).
     public var headStart: Bool
+    /// A longer task: true goes on alone after telling the plan and after an interruption, false asks first.
+    public var goesOnAlone = false
+    /// Answers may come as a panel (`show`).
+    public var visualAnswers = true
 
     public init(model: String = "haiku", effort: String = "low", maxStepsPerTask: Int = 40,
                 screenshotPolicy: ScreenshotPolicy = .auto, customInstructions: String = "",
@@ -201,6 +205,12 @@ public protocol ActionExecutorDelegate: AnyObject {
     func executorNeedsConfirmation(_ message: String) async -> Bool
     /// For `say`.
     func executorDidSay(_ text: String)
+    /// For `finished`: everything before it in the batch ran.
+    func executorDidFinishStep(_ number: Int, note: String)
+}
+
+extension ActionExecutorDelegate {
+    public func executorDidFinishStep(_ number: Int, note: String) {}
 }
 
 /// The user-facing surface the agent loop reports to (the command panel).
@@ -216,6 +226,16 @@ public protocol AgentUI: AnyObject {
     func agentMetrics(_ metrics: TurnMetrics)
     /// A new task started (the panel may clear old messages).
     func agentTaskStarted(_ instruction: String)
+    /// Where he is in a longer task, whenever that changes; nil when there is nothing to show. `aloud`: a sentence worth
+    /// saying. `goesOn`: it was interrupted, and he picks it up by himself in a moment.
+    func agentPlace(_ place: TaskPlace?, aloud: String, goesOn: Bool)
+    /// An answer to look at, or nil to take it away.
+    func agentPanel(_ panel: AnswerPanel?)
+}
+
+extension AgentUI {
+    public func agentPlace(_ place: TaskPlace?, aloud: String, goesOn: Bool) {}
+    public func agentPanel(_ panel: AnswerPanel?) {}
 }
 
 /// The model backend: a long-lived `claude -p --input-format stream-json` process.

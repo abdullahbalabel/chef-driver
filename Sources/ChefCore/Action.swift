@@ -122,6 +122,12 @@ public enum Action: Equatable, Sendable {
     /// Keep something for later tasks, or drop it again (see `AgentMemory`). Handled by the agent loop.
     case remember(String)
     case forget(String)
+    /// The steps of a longer task, told to the user before the work begins (see `TaskPlace`).
+    case plan([String])
+    /// Step N is finished, and what came of it. Runs in order with the others, so it only counts once they worked.
+    case finished(Int, String)
+    /// A small panel with an answer: a chart, table, cards, steps or a drawing, as JSON (see `AnswerPanel`).
+    case show(String)
     /// Work on files or in Excel without the mouse (see `DirectWork`).
     case direct(DirectJob)
     /// Pause and ask the user to approve before running the following actions.
@@ -141,7 +147,7 @@ public enum Action: Equatable, Sendable {
     public var touchesUI: Bool {
         switch self {
         case .click, .move, .drag, .scroll, .type, .set, .key, .open: return true
-        case .wait, .look, .say, .annotate, .clearAnnotations, .tell, .hear, .remember, .forget, .direct, .confirm, .done: return false
+        case .wait, .look, .say, .annotate, .clearAnnotations, .tell, .hear, .remember, .forget, .plan, .finished, .show, .direct, .confirm, .done: return false
         }
     }
 
@@ -175,6 +181,9 @@ public enum Action: Equatable, Sendable {
         case let .hear(name): return "Wait for \(name ?? "a teammate")"
         case let .remember(s): return "Remember: \(s.truncatedForDisplay(48))"
         case let .forget(s): return "Forget: \(s.truncatedForDisplay(48))"
+        case let .plan(steps): return "Plan \(steps.count) steps"
+        case let .finished(number, _): return "Finish step \(number)"
+        case .show: return "Show the answer"
         case let .direct(job): return job.shortDescription
         case let .confirm(s): return "Confirm: \(s.truncatedForDisplay(60))"
         case .done: return "Done"

@@ -107,7 +107,7 @@ public enum SpokenOrder: Equatable, Sendable {
     private static let waitWords: Set<String> = ["استني", "استنه", "استنا", "استن", "استنعي", "لحظه", "ثانيه", "دقيقه", "انتظر", "wait", "hold", "on", "pause", "second", "moment", "a", "one"]
     private static let goOnWords: Set<String> = ["كمل", "كملي", "استمر", "تابع", "continue", "resume", "go", "on", "carry", "ahead", "keep", "going"]
     private static let yesWords: Set<String> = ["ايوه", "ايوا", "ايو", "اه", "نعم", "تمام", "ماشي", "موافق", "اوكي", "اوكيه", "اكيد", "ابعت", "ابعته", "ابعتها", "اعمل", "اعملها", "نفذ", "كمل", "صح",
-                                                "yes", "yeah", "yep", "ok", "okay", "sure", "approve", "approved", "send", "do", "go", "ahead", "continue", "confirm", "confirmed"]
+                                                "ابدا", "ابدء", "ابدي", "يلا", "start", "begin", "yes", "yeah", "yep", "ok", "okay", "sure", "approve", "approved", "send", "do", "go", "ahead", "continue", "confirm", "confirmed"]
     private static let noWords: Set<String> = ["لا", "لاء", "لاا", "بلاش", "متعملش", "ماتعملش", "متبعتش", "ماتبعتش", "ارفض", "مش", "موافق", "no", "nope", "dont", "do", "not", "never", "cancel", "stop", "وقف", "الغي", "الغاء"]
     /// A "no" even when more follows ("لا، غير العنوان الأول").
     static let refusals: Set<String> = ["لا", "لاء", "بلاش", "مش", "متعملش", "ماتعملش", "متبعتش", "ماتبعتش", "no", "nope", "dont", "not", "never", "cancel", "stop", "وقف", "الغي", "استني", "wait"]
@@ -165,7 +165,7 @@ public struct VoiceApproval: Equatable, Sendable {
     private static let riskyStems = ["pay", "buy", "purchas", "checkout", "transfer", "money", "delet", "eras", "remov", "discard", "trash", "empty", "uninstall", "overwrit", "replac", "undone", "permanent", "password", "passcode"]
     private static let riskyRoots = ["دفع", "شراء", "شتري", "تحويل", "فلوس", "حذف", "مسح", "ازاله", "مهملات", "نهائي", "استبدال", "ريال", "جنيه", "دولار", "درهم", "باسورد", "السر", "تشغيل"]
     private static let riskyWords: Set<String> = ["order", "orders", "bin", "run", "format", "sar", "usd", "egp", "eur", "aed", "طلب", "الطلب"]
-    private static let harmless: Set<String> = ["send", "sends", "reply", "post", "publish", "submit", "submits", "open", "close", "save", "share", "ارسال", "ارسل", "ابعت", "تبعت", "يبعت", "ابعته", "ابعتها", "رد", "نشر", "انشر", "افتح", "اقفل", "حفظ", "احفظ", "مشاركه"]
+    private static let harmless: Set<String> = ["start", "ابدا", "send", "sends", "reply", "post", "publish", "submit", "submits", "open", "close", "save", "share", "ارسال", "ارسل", "ابعت", "تبعت", "يبعت", "ابعته", "ابعتها", "رد", "نشر", "انشر", "افتح", "اقفل", "حفظ", "احفظ", "مشاركه"]
 
     /// Whether a plain "yes" is not enough. When in doubt it isn't.
     public static func needsWord(_ question: String) -> Bool {

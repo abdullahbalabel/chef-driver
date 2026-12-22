@@ -274,7 +274,10 @@ public final class HostExecutor: ActionExecuting {
                 addFeedback(result)
             } catch let failure as DirectFailure { throw Failure.failed(failure.message) }
 
-        case .look, .done, .remember, .forget: // the agent loop did it
+        case let .finished(number, note):
+            delegate?.executorDidFinishStep(number, note: note)
+
+        case .look, .done, .remember, .forget, .plan, .show: // the agent loop did it
             return
         }
     }

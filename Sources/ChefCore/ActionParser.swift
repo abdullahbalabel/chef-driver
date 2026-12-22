@@ -152,6 +152,16 @@ public enum ActionParser {
             guard let text = cursor.restAsSpeech(), !text.isEmpty else { return nil }
             return .action(.forget(text))
 
+        case "plan" where args.first?.quoted == true:
+            if args.contains(where: \.unterminated) { return .invalid(line: line, reason: "unterminated quote in the plan") }
+            let steps = args.filter(\.quoted).map(\.text).filter { !$0.isEmpty }
+            return steps.count < 2 ? .invalid(line: line, reason: "a plan has two steps or more: plan \"…\" \"…\"") : .action(.plan(steps))
+        case "finished" where args.first.flatMap { Int($0.text) } != nil:
+            return .action(.finished(Int(args[0].text) ?? 0, args.dropFirst().map(\.text).joined(separator: " ")))
+        case "show" where line.contains("{"):
+            guard let start = line.firstIndex(of: "{") else { return nil }
+            return .action(.show(String(line[start...])))
+
         case "file" where args.count >= 2 && !args[0].quoted && args[1].quoted, "excel" where args.count >= 2 && !args[0].quoted && args[1].quoted:
             return parseDirect(command, args, line: line)
 

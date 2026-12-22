@@ -448,7 +448,8 @@ final class ActionExecutor: ActionExecuting {
             try await team.untilAgreed()
             if let problem = team.tell(name, text) { throw ExecutorError.failed(problem) }
 
-        case .remember, .forget: break // the agent loop did it
+        case let .finished(number, note): delegate?.executorDidFinishStep(number, note: note)
+        case .remember, .forget, .plan, .show: break // the agent loop did it
 
         case .direct(let job):
             announce(action, action.shortDescription)
@@ -1341,6 +1342,9 @@ private extension Action {
         case .clearAnnotations: return "clear"
         case .tell: return "tell"
         case .hear: return "hear"
+        case .plan: return "plan"
+        case .finished: return "finished"
+        case .show: return "show"
         case .remember: return "remember"
         case .forget: return "forget"
         case .direct: return "direct"

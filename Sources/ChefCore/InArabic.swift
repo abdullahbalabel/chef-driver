@@ -35,11 +35,11 @@ public enum InArabic {
         (#"Tell (.+?): (.*)"#, "بقول لـ $1: $2"), (#"Wait for a teammate"#, "مستني زميلي"), (#"Wait for (.+)"#, "مستني $1"), (#"Remember: (.*)"#, "بحفظ: $1"), (#"Forget: (.*)"#, "بنسى: $1"),
         (#"Look into (“.+”)"#, "ببص في $1"), (#"Search (“.+”) for (“.+”)"#, "بدوّر في $1 على $2"), (#"Read (“.+”) in Excel"#, "بقرا $1 في الإكسيل"), (#"Fill in (“.+”) in Excel"#, "بملا $1 في الإكسيل"),
         (#"Read (“.+”)"#, "بقرا $1"), (#"Write (“.+”)"#, "بكتب الملف $1"), (#"Add to (“.+”)"#, "بزوّد على $1"), (#"Copy (“.+”) to (“.+”)"#, "بنسخ $1 في $2"), (#"Move (“.+”) to (“.+”)"#, "بنقل $1 إلى $2"),
-        (#"Make the folder (“.+”)"#, "بعمل فولدر $1"), (#"Delete (“[^”]+”)"#, "بحذف $1"),
+        (#"Make the folder (“.+”)"#, "بعمل فولدر $1"), (#"Delete (“[^”]+”)"#, "بحذف $1"), (#"Plan \d+ steps"#, "بحط الخطة"), (#"Finish step (\d+)"#, "خلصت خطوة $1"), (#"Show the answer"#, "بجهّز لك الإجابة"),
     ])
 
     private static let questions = compiled([
-        (#"Continue\?"#, "أكمّل؟"),
+        (#"Continue\?"#, "أكمّل؟"), (#"Start with this plan\?"#, "أبدأ بالخطة دي؟"),
         (#"Delete (“[^”]+”) from (.+)\? It goes to the (?:Recycle Bin|Trash)\."#, "أحذف $1 من $2؟ هيروح سلة المهملات."),
         (#"Delete the folder (“[^”]+”) with (\d+) items from (.+)\? It goes to the (?:Recycle Bin|Trash)\."#, "أحذف فولدر $1 وجواه $2 عناصر من $3؟ هيروح سلة المهملات."),
         (#"Replace what is in (“.+”) \((.+)\)\?"#, "أستبدل اللي جوه $1 ($2)؟"),
