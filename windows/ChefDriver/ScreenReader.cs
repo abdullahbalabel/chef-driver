@@ -450,6 +450,8 @@ internal sealed class ScreenReader
         o["inWebArea"] = page;
         // A window or bare pane that holds the focus hides what is really being typed into.
         var opaque = type is 50032 or 50033 or 50025 or 50026 or 0 && Get<bool>(focused, IsPassword) != true && focused.GetCurrentPattern(10014) is null && focused.GetCurrentPattern(10002) is null;
+        // Excel's grid and sheet tabs tell nothing about themselves; its password boxes are ordinary fields that do.
+        if (opaque && Get<int>(focused, ProcessId) is { } owner and not 0 && Apps.OfProcess(owner).Bundle == "win.excel") opaque = false;
         if (!opaque) o["secure"] = Get<bool>(focused, IsPassword) == true;
         if (element is { } id && byId.TryGetValue(id, out var target))
         {
