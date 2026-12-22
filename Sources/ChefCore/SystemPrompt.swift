@@ -155,14 +155,34 @@ public enum TurnMessage {
         "\(observation)\n\n<user>\(instruction)</user>"
     }
 
-    /// A new instruction that arrives while the agent is mid-task.
+    /// The user says something while the agent is mid-task: a change, or only a question.
     /// `goesOn`: the user was still talking when the work began, so the words belong to the task.
-    /// `interrupts`: they stopped him by voice to change the plan.
-    public static func steer(_ instruction: String, observation: String, goesOn: Bool = false, interrupts: Bool = false) -> String {
-        "\(observation)\n\n" + (goesOn ? "The user was still talking and goes on (this adds to the task or corrects it; keep what is done and continue):"
-            : interrupts ? "The user stopped you to change the plan. Keep what is already done, change the rest as they say, and go on from where you are; start over only if they ask for that. Their words:"
-            : "New instruction while you were working (follow it):")
-            + "\n<user>\(instruction)</user>"
+    /// `interrupts`: he stopped to listen to them.
+    /// `place`: where he is in the task. `planWaits`: the user was asked about his plan and said this instead of yes or no.
+    public static func steer(_ instruction: String, observation: String, goesOn: Bool = false, interrupts: Bool = false, place: String? = nil, planWaits: Bool = false) -> String {
+        let words = "\n<user>\(instruction)</user>"
+        if planWaits {
+            return """
+            \(observation)
+
+            Your plan is on the screen and the user hasn't agreed to it yet. They said the words below instead. Nothing runs before they agree, so write no other command than these:
+            - They want something different: write `plan` once more with all the steps as they should be now, their wish included.
+            - They ask something, or the words make no sense here (speech is sometimes heard wrong): `aside "…"`, one short sentence in their language, and no plan.
+            - They clearly want the whole task dropped: `say "…"` and `done`.
+            The app then asks them again whether to start. Don't say that you begin. Their words:
+            """ + words
+        }
+        return """
+        \(observation)
+
+        \(goesOn ? "The user was still talking and goes on: most likely this adds to the task or corrects it."
+            : interrupts ? "The user spoke to you while you work, so you stood still to listen." : "New instruction while you were working, or only a question.")
+        Keep what is already done\(place.map { ": \($0)" } ?? ""). Commands of your last reply that aren't in the results didn't run. What the words are for:
+        - A change or an addition: follow it, and go on from where you are; start over only if they ask for that.
+        - A question, small talk, or words that make no sense here (speech is sometimes heard wrong): the task stays as it is. The first line is then `aside "…"`, one short sentence in their language that answers, or says that you go on; the lines after it are your next commands for the task, in this same reply. Don't stop, don't ask what they meant, and write no new plan. Never use `aside` for something they want done differently.
+        - Only when they clearly want the task dropped: `say "…"` and `done`.
+        Their words:
+        """ + words
     }
 
     /// Automatic follow-up after a batch of commands ran.

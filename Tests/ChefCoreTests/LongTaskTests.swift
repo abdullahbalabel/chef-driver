@@ -223,6 +223,153 @@ final class LongTaskTests: XCTestCase {
         await waitUntil { file.load()?.steps.first?.text == "x" }
     }
 
+    // MARK: Words while he works
+
+    /// He is at step 2 of 3 and the user says something.
+    private func atStepTwo(_ words: String, source: InputSource = .voice) async {
+        await begin()
+        session.reply(Self.plan, "click #1\n", "finished 1 \"6 invoices\"\n", "look\n")
+        await waitUntil { session.sent.count == 2 }
+        controller.hold()
+        session.push(.result(.interrupted))
+        controller.submit(words, source: source)
+        await waitUntil("his words go out") { session.sent.count == 3 }
+    }
+
+    func testAQuestionWhileHeWorksChangesNothing() async {
+        await atStepTwo("وصلت لفين؟")
+        XCTAssertFalse(session.sentTexts[2].contains("to change the plan"), "nobody said that")
+        XCTAssertTrue(session.sentTexts[2].contains("step 2 of 3"))
+        // He answers and leaves it at that, as models do.
+        session.reply("say \"خلصت الأولى، ودلوقتي في الجدول.\"\n", "done\n")
+        await waitUntil("he is told to go on") { session.sent.count == 4 || controller.phase == .idle }
+        XCTAssertTrue(controller.phase.isBusy)
+        XCTAssertTrue(session.sentTexts.last!.contains("the task isn't finished"))
+        XCTAssertEqual(file.load()?.finished, 1, "his place is still there")
+        XCTAssertEqual(file.load()?.task, "collect the invoices and write the mail", "a question is no part of the task")
+        session.reply("click #2\n", "finished 2 \"ok\"\n", "finished 3 \"ok\"\n")
+        await waitUntil { session.sent.count == 5 }
+        session.reply("done")
+        await waitUntil { controller.phase == .idle }
+        XCTAssertNil(file.load())
+        XCTAssertFalse(controller.canGoOn)
+    }
+
+    func testAnAsideIsSaidAndTheWorkGoesOnInTheSameReply() async {
+        await atStepTwo("ساكم دلوات") // "what time is it", heard wrong
+        XCTAssertTrue(controller.place?.task.contains("ساكم") == true, "it could be a wish until he has understood it")
+        session.reply("aside \"الساعة 8.\"\n", "click #2\n")
+        await waitUntil { session.sent.count == 4 }
+        XCTAssertEqual(ui.said, ["الساعة 8."])
+        XCTAssertTrue(executor.performed.contains { $0.shortDescription == "Click #2" })
+        XCTAssertEqual(file.load()?.task, "collect the invoices and write the mail")
+        XCTAssertEqual(ui.places.last?.place?.steps.count, 3)
+    }
+
+    func testNoNewPlanForAQuestion() async {
+        await atStepTwo("الساعة كام دلوقتي؟")
+        session.reply("say \"8.\"\n", "plan \"Begin again\" \"Do it all\"\n")
+        await waitUntil { session.sent.count == 4 }
+        XCTAssertEqual(controller.place?.steps.map(\.text), ["Get the invoices", "Put them in a table", "Write the mail"])
+    }
+
+    func testAChangeIsKeptWithTheTask() async {
+        await atStepTwo("خليهم أقل من 3000")
+        session.reply("say \"ماشي.\"\n", "plan \"Table of those under 3000\" \"Write the mail\"\n", "click #2\n")
+        await waitUntil { session.sent.count == 4 }
+        XCTAssertEqual(file.load()?.task, "collect the invoices and write the mail; خليهم أقل من 3000")
+        XCTAssertEqual(controller.place?.steps.map(\.text), ["Get the invoices", "Table of those under 3000", "Write the mail"])
+        XCTAssertEqual(controller.place?.finished, 1)
+    }
+
+    func testAQuestionRightAfterAChangeDoesNotCostTheChange() async {
+        await atStepTwo("خليهم أقل من 3000")
+        controller.submit("وصلت لفين؟", source: .voice) // before he answered
+        session.push(.result(.interrupted))
+        await waitUntil { session.sent.count == 4 }
+        session.reply("aside \"في الجدول.\"\n", "plan \"Table of those under 3000\" \"Write the mail\"\n")
+        await waitUntil { session.sent.count == 5 }
+        XCTAssertEqual(file.load()?.task, "collect the invoices and write the mail; خليهم أقل من 3000")
+        XCTAssertEqual(controller.place?.steps[1].text, "Table of those under 3000")
+    }
+
+    func testLettingItGoStillEndsIt() async {
+        await atStepTwo("خلاص سيبك منها")
+        session.reply("say \"تمام، وقفت.\"\n", "done\n")
+        await waitUntil { controller.phase == .idle }
+        XCTAssertEqual(session.sent.count, 3)
+        XCTAssertNil(file.load())
+        XCTAssertFalse(controller.canGoOn)
+    }
+
+    func testWhenHeInsistsOnEndingItGoOnBringsItBack() async {
+        await atStepTwo("ساكم دلوات")
+        session.reply("say \"تقصد أقف؟\"\n", "done\n")
+        await waitUntil { session.sent.count == 4 }
+        session.reply("done\n")
+        await waitUntil { controller.phase == .idle }
+        XCTAssertTrue(controller.canGoOn)
+        XCTAssertEqual(file.load()?.finished, 1)
+    }
+
+    // MARK: Words instead of a yes
+
+    /// The plan is on the screen, and the user says `words` when he is asked; after that `then` is the answer.
+    private func insteadOfAYes(_ words: String, then: Bool = true) async {
+        settings.goesOnAlone = false
+        ui.answers = [{ [unowned self] in self.controller.submit(words, source: .voice); return false }]
+        ui.confirmAnswer = then
+        await begin()
+        session.reply(Self.plan)
+        await waitUntil("his words go out") { session.sent.count == 2 }
+    }
+
+    func testAQuestionAboutThePlanIsNoYes() async {
+        await insteadOfAYes("وصلت لفين؟")
+        XCTAssertTrue(session.sentTexts[1].contains("hasn't agreed"))
+        // The model takes it for a go, as the real one does.
+        session.reply("say \"لسه في الأول.\"\n", "click #1\n", "file list \"Desktop\"\n")
+        await waitUntil { ui.questions.count == 2 }
+        XCTAssertFalse(executor.enqueued.contains { $0.touchesUI || $0.isDirect }, "nothing runs before the yes")
+        await waitUntil { session.sent.count == 3 }
+        XCTAssertEqual(ui.questions, ["Start with this plan?", "Start with this plan?"])
+        XCTAssertTrue(session.sentTexts[2].contains("agreed to the plan"))
+        session.reply("click #1\n")
+        await waitUntil { session.sent.count == 4 }
+        XCTAssertTrue(executor.performed.contains { $0.touchesUI })
+    }
+
+    func testAChangedPlanIsShownAndAskedAboutAgain() async {
+        await insteadOfAYes("وخليها بالإنجليزي", then: false)
+        session.reply("plan \"Get the invoices\" \"Put them in a table in English\" \"Write the mail\"\n", "click #1\n")
+        await waitUntil { controller.phase == .idle }
+        XCTAssertEqual(ui.questions.count, 2)
+        XCTAssertTrue(ui.places.contains { $0.place?.steps.count == 3 && $0.place?.steps[1].text == "Put them in a table in English" && !$0.aloud.isEmpty }, "he reads the new one")
+        XCTAssertFalse(executor.enqueued.contains { $0.touchesUI }, "a no after it is still a no")
+        XCTAssertNil(file.load())
+    }
+
+    func testDroppingItAtThePlanEndsIt() async {
+        await insteadOfAYes("خلاص سيبك منها")
+        session.reply("say \"تمام.\"\n", "done\n")
+        await waitUntil { controller.phase == .idle }
+        XCTAssertEqual(ui.questions.count, 1)
+        XCTAssertFalse(controller.canGoOn)
+    }
+
+    func testTheMouseBetweenThePlanAndTheQuestionIsNoYes() async {
+        settings.goesOnAlone = false
+        ui.confirmAnswer = false
+        await begin()
+        session.push(.messageStart, .textDelta(Self.plan))
+        controller.userTookOver() // before he could ask
+        session.push(.result(.interrupted))
+        controller.userResumed()
+        await waitUntil { controller.phase == .idle || session.sent.count > 1 }
+        XCTAssertEqual(ui.questions, ["Start with this plan?"])
+        XCTAssertEqual(session.sent.count, 1)
+    }
+
     func testANewPlanKeepsWhatIsFinished() {
         var place = TaskPlace(task: "t")
         place.plan(["a", "b", "c"])

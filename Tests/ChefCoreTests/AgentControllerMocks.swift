@@ -230,6 +230,8 @@ final class MockUI: AgentUI {
     private(set) var tasks: [String] = []
     private(set) var questions: [String] = []
     var confirmAnswer = true
+    /// What happens at the first questions, one each; after them `confirmAnswer`.
+    var answers: [() -> Bool] = []
     private(set) var places: [(place: TaskPlace?, aloud: String, goesOn: Bool)] = []
     private(set) var panels: [AnswerPanel?] = []
     func agentPlace(_ place: TaskPlace?, aloud: String, goesOn: Bool) { places.append((place, aloud, goesOn)) }
@@ -241,7 +243,7 @@ final class MockUI: AgentUI {
     func agentError(_ text: String) { errors.append(text) }
     func agentConfirm(_ question: String) async -> Bool {
         questions.append(question)
-        return confirmAnswer
+        return answers.isEmpty ? confirmAnswer : answers.removeFirst()()
     }
     func agentMetrics(_ metrics: TurnMetrics) { self.metrics.append(metrics) }
     func agentTaskStarted(_ instruction: String) { tasks.append(instruction) }

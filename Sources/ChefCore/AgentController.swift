@@ -153,6 +153,15 @@ public final class AgentController: ActionExecutorDelegate {
     private var steerGoesOn = false
     /// The change came by voice while he worked: the plan changes, what is done stays done.
     private var steerInterrupts = false
+    /// The task as it was before the last words that came while he worked: they are taken out again when they turn out to be
+    /// no part of it. nil when they never went in, or can't be told apart from others.
+    private var beforeWords: (task: String?, words: String?, said: String)?
+    /// Those words, with the ones before them that he hasn't got to yet, until he is at work again.
+    private var steerWords: String?
+    /// He was told once already that answering those words didn't end the task.
+    private var toldToGoOn = false
+    /// His plan is on the screen and the user hasn't agreed to it: until then nothing runs, whatever the model writes.
+    private var planWaits = false
     static let sameBreath: TimeInterval = 8
     /// The model has read the memory in this conversation.
     private var memoryIsKnown = false
@@ -235,16 +244,31 @@ public final class AgentController: ActionExecutorDelegate {
         guard !text.isEmpty else { return }
         if !phase.isBusy, canGoOn, SpokenOrder.of(SpokenWords.of(text), asked: false) == .goOn, goOn() { return }
         if phase.isBusy {
-            place?.task += "; " + text
-            taskInWords = taskInWords.map { "\($0); \(text)" }
+            beforeWords = pendingSteer == nil ? (place?.task, taskInWords, text) : nil
+            steerWords = steerWords.map { "\($0); \(text)" } ?? text
+            if !SideTalk.isAside(text) { addToTask(text) }
             steerInterrupts = heldByVoice || source == .voice && phase == .confirming
-            steerGoesOn = source == .voice && lastVoiceAt.map { Date().timeIntervalSince($0) < Self.sameBreath } ?? false
+            steerGoesOn = source == .voice && !planWaits && !SideTalk.isAside(text) && lastVoiceAt.map { Date().timeIntervalSince($0) < Self.sameBreath } ?? false
             lastVoiceAt = source == .voice ? Date() : nil
             steer(text)
         } else {
             lastVoiceAt = source == .voice ? Date() : nil
             startTask(text)
         }
+    }
+
+    /// Words that came while he worked belong to the task from now on, also after a break.
+    private func addToTask(_ text: String) {
+        place?.task += "; " + text
+        taskInWords = taskInWords.map { "\($0); \(text)" }
+    }
+
+    /// They only asked something, or made no sense: they are no part of the task.
+    private func takeOutOfTask() {
+        guard let before = beforeWords else { return }
+        if let task = before.task { place?.task = task }
+        taskInWords = before.words
+        savePlace()
     }
 
     public func stop() {
@@ -262,6 +286,7 @@ public final class AgentController: ActionExecutorDelegate {
         heldByVoice = false
         batchFailure = nil
         clearSteer()
+        planWaits = false
         unsentTaskInstruction = nil
         taskAwaitsCLI = false
         phaseBeforeConfirm = nil
@@ -354,6 +379,8 @@ public final class AgentController: ActionExecutorDelegate {
             outgoing = .task
         } else if pendingSteer != nil {
             outgoing = .steer
+        } else if planWaits {
+            return askAboutPlan(generation: gen)
         } else {
             outgoing = .continuation(extraFeedback: [spoke ? Self.heldFeedback : Self.takeoverFeedback])
         }
@@ -655,6 +682,7 @@ public final class AgentController: ActionExecutorDelegate {
                 self.ui.agentSaid("Okay, I stopped there.")
                 return
             }
+            self.planWaits = false
             self.phase = .thinking
             self.lookTask = Task { [weak self] in
                 await self?.observeAndSend(.continuation(extraFeedback: ["the user agreed to the plan: start with step 1"]), wantScreenshot: false, generation: gen)
@@ -684,6 +712,7 @@ public final class AgentController: ActionExecutorDelegate {
         picksUp = left?.interrupted != nil
         place = left ?? TaskPlace(task: instruction)
         reachedStep = false
+        planWaits = false
         generation += 1
         cancelLook()
         let gen = generation
@@ -861,11 +890,13 @@ public final class AgentController: ActionExecutorDelegate {
         stepCount = 0
         formatRetries = 0
         inventedScreens = 0
+        toldToGoOn = false
         resetProgressTracking()
 
         if let unsent = unsentTaskInstruction {
             // The task's first message hasn't gone out yet (still observing): fold the new words into it.
             unsentTaskInstruction = "\(unsent); \(instruction)"
+            (steerWords, beforeWords) = (nil, nil)
             if taskAwaitsCLI {
                 phase = .starting // It goes out once the CLI is found.
             } else {
@@ -919,6 +950,7 @@ public final class AgentController: ActionExecutorDelegate {
 
     private func clearSteer() {
         pendingSteer = nil
+        (steerWords, beforeWords, toldToGoOn) = (nil, nil, false)
         steerAwaitsInterruptedResult = false
         steerTimeoutTask?.cancel()
         steerTimeoutTask = nil
@@ -1068,7 +1100,8 @@ public final class AgentController: ActionExecutorDelegate {
             guard let instruction = pendingSteer else { return }
             lastScreenFingerprint = ScreenFingerprint.of(observation)
             let screen = screenText(observation, feedback: executor.takeFeedback(), forceFull: true)
-            text = TurnMessage.steer(instruction, observation: [screen, panel?.forModel].compactMap { $0 }.joined(separator: "\n\n"), goesOn: steerGoesOn, interrupts: steerInterrupts)
+            text = TurnMessage.steer(instruction, observation: [screen, panel?.forModel].compactMap { $0 }.joined(separator: "\n\n"), goesOn: steerGoesOn, interrupts: steerInterrupts,
+                                     place: place?.soFar, planWaits: planWaits)
         case let .continuation(extraFeedback):
             // A step failed or was refused: the model may have misread the screen, so it gets the whole list.
             let stepFailed = drainedFailure != nil
@@ -1118,6 +1151,7 @@ public final class AgentController: ActionExecutorDelegate {
         }
         parser.reset()
         turn = TurnState(sentAt: ContinuousClock.now, perceptionMs: perceptionMs, settleMs: settleMs)
+        if case .steer = outgoing { turn.answersWords = steerWords }
         batchFailure = nil // `takeFeedback()` above also ended the executor's dropping.
         outstandingTurns += 1
         conversationTurns += 1
@@ -1177,8 +1211,12 @@ public final class AgentController: ActionExecutorDelegate {
         /// `done` or `look` ended the batch: later lines are not run (`look` means "show me first").
         var closedBy: String?
         var ignoredAfterEnd = 0
-        /// He told the plan, and the user is to agree first.
-        var asksAboutPlan = false
+        /// What the user said while he worked, when this turn answers it.
+        var answersWords: String?
+        /// He said that those words change nothing about the task.
+        var isAside = false
+        /// He put something on the screen for the user.
+        var showed = false
         /// Something was asked for (`file read`…) whose answer comes with the next screen.
         var awaitsContent = false
         /// A line was refused before it ran (a missing id, an unterminated quote, an invalid line after
@@ -1272,7 +1310,7 @@ public final class AgentController: ActionExecutorDelegate {
             case let .action(action):
                 if turn.halted {
                     turn.notRun.append(action.shortDescription)
-                } else if batchFailure == nil, let problem = ElementTargetCheck.problem(for: action, in: screenForGate) {
+                } else if batchFailure == nil, !planWaits, let problem = ElementTargetCheck.problem(for: action, in: screenForGate) {
                     turn.hadValidOutput = true // A command, just not one that can run: no format reminder.
                     turn.invalid.append("could not run '\(action.shortDescription)': \(problem)")
                     halt(command: action.shortDescription, error: problem)
@@ -1284,6 +1322,11 @@ public final class AgentController: ActionExecutorDelegate {
                         turn.closedBy = "hear"
                     }
                 }
+            case let .prose(text) where SideTalk.answer(in: text) != nil:
+                guard let answer = SideTalk.answer(in: text) else { continue }
+                turn.isAside = true
+                if turn.answersWords != nil { takeOutOfTask() }
+                if turn.halted { turn.notRun.append(answer.truncatedForDisplay(40)) } else { enqueue(.say(answer)) }
             case let .prose(text):
                 if turn.halted {
                     turn.notRun.append(text.truncatedForDisplay(40))
@@ -1310,6 +1353,12 @@ public final class AgentController: ActionExecutorDelegate {
 
     private func enqueue(_ action: Action) {
         turn.hadValidOutput = true
+        if planWaits {
+            switch action {
+            case .say, .plan, .show, .remember, .forget: break
+            default: turn.ignoredAfterEnd += 1; return // nothing before the yes
+            }
+        }
         if batchFailure != nil {
             // A command failed: the executor drops this one and reports it with the rest of the batch.
             executor.enqueue(action)
@@ -1324,21 +1373,30 @@ public final class AgentController: ActionExecutorDelegate {
             if memory()?.forget(text) == true { ui.agentActivity(action.shortDescription) }
             return
         case let .plan(steps):
-            let isFirst = place?.finished == 0
-            place?.plan(steps)
-            savePlace()
-            guard let place else { return }
-            ui.agentPlace(place, aloud: isFirst ? place.planAloud : "", goesOn: false)
-            if isFirst, !settings().goesOnAlone, place.routine == nil {
-                turn.asksAboutPlan = true
-                turn.closedBy = "the plan"
-            } else { turn.sawLook = turn.sawLook || !turn.sawUIAction }
+            guard var next = place else { return }
+            let old = next.steps
+            next.plan(steps)
+            let changes = next.steps.map(\.text) != old.map(\.text)
+            // "How far are you?" is no reason for another plan, and neither is the same one again.
+            if old.isEmpty || changes && !(turn.answersWords.map(SideTalk.isAside) ?? false) {
+                // A new plan after all: then the words were more than a question.
+                if turn.isAside, let said = beforeWords?.said, !SideTalk.isAside(said) { beforeWords = nil; addToTask(said) }
+                let isFirst = next.finished == 0
+                next.task = place?.task ?? next.task
+                place = next
+                savePlace()
+                guard let place else { return }
+                ui.agentPlace(place, aloud: isFirst ? place.planAloud : "", goesOn: false)
+                if isFirst, !settings().goesOnAlone, place.routine == nil { planWaits = true }
+            }
+            if planWaits { turn.closedBy = "the plan" } else { turn.sawLook = turn.sawLook || !turn.sawUIAction }
             return
         case let .show(json):
             do {
                 guard settings().visualAnswers else { throw AnswerPanel.Problem(message: "the user turned panels off; answer with say") }
                 let next = try AnswerPanel.read(json, known: facts)
                 panel = next
+                turn.showed = true
                 ui.agentPanel(next)
             } catch {
                 let problem = (error as? AnswerPanel.Problem)?.message ?? error.localizedDescription
@@ -1439,7 +1497,30 @@ public final class AgentController: ActionExecutorDelegate {
             consecutiveFailedTurns = 0
             lastFailure = nil
         }
-        if finished.asksAboutPlan, failure == nil { askAboutPlan(generation: gen); return }
+        if planWaits {
+            if finished.sawDone, finished.answersWords.map(SideTalk.dropsTask) ?? false { return finishTask(.stopped) }
+            // Whatever he answered: only the user's yes starts it.
+            batchFailure = nil
+            (steerWords, beforeWords, toldToGoOn) = (nil, nil, false)
+            return askAboutPlan(generation: gen)
+        }
+        if failure == nil, answeredOnly(finished) {
+            guard !(steerWords.map(SideTalk.dropsTask) ?? false) else { return finishTask(.stopped) }
+            guard toldToGoOn else {
+                toldToGoOn = true
+                stepCount += 1
+                let note = "you answered the user, and the task isn't finished\(place?.whereItIs.map { ": \($0)" } ?? ""). Go on with it from there, and don't say the answer again. "
+                    + "Only if they asked you to drop the task, or everything they wanted is really done, reply with done alone"
+                lookTask = Task { [weak self] in await self?.observeAndSend(.continuation(extraFeedback: [note]), wantScreenshot: false, generation: gen) }
+                return
+            }
+            // He insists. With steps still open the task isn't lost: "go on" brings it back.
+            if place.map({ !$0.steps.isEmpty && $0.current < $0.steps.count }) ?? false {
+                leavePlace(.stopped)
+                return finishTask(.stopped)
+            }
+        }
+        if finished.sawUIAction || finished.sawLook { (steerWords, beforeWords, toldToGoOn) = (nil, nil, false) }
         if finished.sawDone, failure == nil {
             if finished.sawUIAction,
                DoneCheck.needsCheck(lastUIAction: finished.uiActions.last, openedApp: finished.doneCheckApp,
@@ -1507,6 +1588,17 @@ public final class AgentController: ActionExecutorDelegate {
             guard let self, gen == self.generation else { return }
             await self.observeAndSend(outgoing, wantScreenshot: finished.wantScreenshot, generation: gen, settle: settle)
         }
+    }
+
+    /// The user said something while he worked, and all he did about it was to answer, or to end the task there.
+    private func answeredOnly(_ finished: TurnState) -> Bool {
+        guard steerWords != nil || finished.isAside else { return false }
+        let hasSteps = place?.steps.isEmpty == false
+        if hasSteps, let place, place.current == place.steps.count { return false }
+        let ends = finished.sawDone || !finished.sawUIAction && !finished.sawLook && finished.invalid.isEmpty
+        guard ends, finished.isAside || !finished.sawUIAction && !finished.sawLook else { return false }
+        // Without steps nobody can tell whether the answer was all that was wanted, unless he says that it wasn't.
+        return hasSteps || finished.isAside || !finished.showed && !steerGoesOn && (finished.answersWords.map(SideTalk.isAside) ?? false)
     }
 
     static func announcesWork(_ text: String) -> Bool {
@@ -1602,6 +1694,8 @@ public final class AgentController: ActionExecutorDelegate {
         if !keepFeedback { _ = executor.takeFeedback() }
         executor.isPaused = false
         heldByVoice = false
+        planWaits = false
+        clearSteer()
         phase = .idle
         ui.agentActivity(nil)
     }
@@ -1662,6 +1756,7 @@ public final class AgentController: ActionExecutorDelegate {
         _ = executor.takeFeedback()
         executor.isPaused = false
         clearSteer()
+        planWaits = false
         unsentTaskInstruction = nil
         taskAwaitsCLI = false
         phaseBeforeConfirm = nil

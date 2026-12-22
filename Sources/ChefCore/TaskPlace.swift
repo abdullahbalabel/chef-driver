@@ -98,6 +98,15 @@ public struct TaskPlace: Codable, Equatable, Sendable {
 
     // MARK: For the model
 
+    /// "step 2 of 4, “Put them in a table”"; nil without a plan, or when all of it is finished.
+    var whereItIs: String? { steps.indices.contains(current) ? "you are at step \(current + 1) of \(steps.count), “\(steps[current].text)”" : nil }
+
+    /// The same with what ran in that step, for when he is interrupted in the middle of it.
+    var soFar: String? {
+        let parts = [whereItIs, since.isEmpty ? nil : "since then these ran: " + since.map(AgentMemory.tidy).joined(separator: "; ")].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: "; ")
+    }
+
     /// Told to the model with every task when long tasks are on.
     public static let rules = """
     # Long tasks
