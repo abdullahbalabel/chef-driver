@@ -6,6 +6,11 @@ All notable changes to Chef Driver are listed here. The format follows [Keep a C
 
 ### Added
 
+- Teams: a task that can be split goes to two to four agents, each in its own app. They agree on the plan on screen, pass each other results as cards, and take turns with the keyboard. The button in the bar, "as a team" in the request, or Settings > Agents turns it on. New commands `tell` and `hear`, and `--team` for the command line.
+- Chef as a furry 3D character with six moods and a mouth that moves when he talks. His fur bends with the motion.
+- A new six-step setup and a redesigned Settings window.
+- Windows preview: the same brain with a native Windows app. See [docs/WINDOWS.md](docs/WINDOWS.md).
+- Head start: the first app a task names opens before the model's first look. Built-in notes for Word, Excel and Finder.
 - A fresh README with the Chef Driver story, an animated banner (`assets/banner.svg`), the feature list and a call to contribute.
 
 - Change lists: in the same window, a screen lists only the elements that changed since the last full list the model saw (`changed:`, `added:`, `removed: #ids`), instead of every element again. Element ids now stay the same from look to look while an element stays on screen. The full list still goes out for a new task or instruction, another window, after a failed or refused step, every 8 screens, when the change list would be more than 60% of the full list, and whenever the model might no longer see the earlier full list.
@@ -61,6 +66,10 @@ All notable changes to Chef Driver are listed here. The format follows [Keep a C
 
 ### Fixed
 
+- Moving a file to the Trash asks one question instead of two, and names the file that is really selected.
+- A step you decline is reported as declined, and Chef no longer looks proud afterwards.
+- English text typed into Word while an Arabic keyboard is active is no longer laid out from right to left.
+- Arabic text in speech bubbles reads from the right.
 - The command bar cut its conversation, error messages included, down to a one-pixel sliver. Errors now show in full, with Try Again and Settings… buttons.
 - Invisible characters (zero-width spaces, direction marks) in on-screen labels could hide a Send or Delete button from the risk gate. They are now removed.
 - An approved `confirm` with unrelated text could cover a risky click that followed it (for example a `confirm "Open settings?"` before a click on "Delete account").

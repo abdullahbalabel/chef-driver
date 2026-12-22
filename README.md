@@ -10,8 +10,13 @@
 <p align="center">
   <a href="LICENSE"><img alt="MIT licence" src="https://img.shields.io/badge/licence-MIT-9be7a5?style=for-the-badge"></a>
   <img alt="macOS 14+" src="https://img.shields.io/badge/macOS-14%2B-cfe8ff?style=for-the-badge">
+  <a href="docs/WINDOWS.md"><img alt="Windows preview" src="https://img.shields.io/badge/Windows-preview-d9ccff?style=for-the-badge"></a>
   <img alt="Free and open source" src="https://img.shields.io/badge/price-free%20forever-ffd6e0?style=for-the-badge">
   <img alt="Pull requests welcome" src="https://img.shields.io/badge/PRs-welcome-fff0b8?style=for-the-badge">
+</p>
+
+<p align="center">
+  <a href="https://youtu.be/TFFV3L1XfR4"><b>Watch the video</b></a> · <a href="#quick-start">Quick start</a> · <a href="#a-team-of-agents">Teams</a> · <a href="#meet-chef">Meet Chef</a>
 </p>
 
 ## Why this exists
@@ -24,7 +29,8 @@ So the community built the free version. **Chef Driver is a free, open-source al
 
 - **Any task, any app.** Type it or say it: "Open Safari and find the cheapest flight", "Write a project brief in Word", "Draw me a house, a sun and some clouds". Chef Driver clicks, types and scrolls while you watch.
 - **As many agents as your screen can hold.** Every task is its own agent with its own colour and name. They split the screen into columns and work side by side. Add a task, add an agent.
-- **Your mouse stays yours.** Agents work with their own little pointer in the background. Keep working while they do.
+- **Teams that talk to each other.** Give one bigger task to a team: the agents split it, agree on the plan on screen, and hand each other what they find. See [A team of agents](#a-team-of-agents).
+- **Your mouse stays yours.** Agents work with their own little pointer in the background. Keep working while they do. Browsers, Office typing and Save windows borrow the real pointer or keyboard for a moment.
 - **You see everything.** A glow around the window they are working in, a speech bubble with their progress and their final answer, and a red Stop button always in reach.
 - **Pick your brain.** Fastest, Balanced or Smartest in one menu, or bring your own: Claude, DeepSeek, Kimi, MiniMax, OpenRouter, Gemini, Groq, OpenAI, OpenCode's free models, or fully offline with Ollama and LM Studio.
 - **Safe by default.** Before anything hard to undo (sending, posting, paying, deleting) it stops and asks you to approve the exact step.
@@ -46,6 +52,26 @@ Chef Driver was inspired by OpenAI's Skydive and covers the same ground: voice o
 
 There is no Chef Driver server and no Chef Driver account. Your instructions and what Chef Driver reads from the screen go straight from your Mac to the provider you picked, or nowhere at all if you run a local model.
 
+## Meet Chef
+
+<p align="center">
+  <img src="assets/faces.jpg" alt="Chef, a furry green character, with six expressions: happy, thinking, focused, asking, proud and sorry" width="620">
+</p>
+
+Chef is a furry 3D character drawn live on your Mac. His fur bends and settles as he moves, and his face tells you what is going on without reading a word:
+
+| Face | When |
+| --- | --- |
+| Happy | He is free and waiting for you. |
+| Thinking | The model is deciding the next step. |
+| Focused | He is clicking or typing. |
+| Asking | He needs your approval. |
+| Proud | The task is finished. |
+| Sorry | Something went wrong and the task stopped. |
+| Talking | He is passing something to a teammate. |
+
+Every other agent is the same character in its own colour.
+
 ## Come build it with us
 
 This is a community project and it gets better with every hand. **Stars, issues and pull requests are all welcome**: code, ideas, bug reports, docs, translations and new model providers.
@@ -55,10 +81,13 @@ This is a community project and it gets better with every hand. **Stars, issues 
 - Want to change something? Read [CONTRIBUTING.md](CONTRIBUTING.md), then send a pull request. Small ones are great.
 - Looking for a first task? Try a new provider preset ([docs/PROVIDERS.md](docs/PROVIDERS.md)), an app tip in `AppNotes.json`, or a docs fix.
 
+- [Meet Chef](#meet-chef)
+- [On Windows (preview)](#on-windows-preview)
 - [Using it](#using-it)
 - [Quick start](#quick-start)
 - [Choose your AI](#choose-your-ai)
 - [Latency](#latency)
+- [A team of agents](#a-team-of-agents)
 - [The action language](#the-action-language)
 - [Settings](#settings)
 - [Privacy](#privacy)
@@ -71,7 +100,7 @@ This is a community project and it gets better with every hand. **Stars, issues 
 
 ## On Windows (preview)
 
-The same brain now runs on Windows, with its own native app: the icon, typed tasks, and a question before anything risky. Voice and several agents are still Mac only. How to build and test it: [docs/WINDOWS.md](docs/WINDOWS.md).
+The same brain now runs on Windows, with its own native app: the icon, typed tasks, and a question before anything risky. Voice, teams, and the new setup and settings are Mac only for now. How to build and test it: [docs/WINDOWS.md](docs/WINDOWS.md).
 
 ## Using it
 
@@ -115,8 +144,8 @@ At rest there is just a small, fluffy green Chef icon on your screen, with no ba
 ### Build and open
 
 ```sh
-git clone https://github.com/abdullahbalabel/chef-driver.git Chef Driver
-cd Chef Driver
+git clone https://github.com/abdullahbalabel/chef-driver.git
+cd chef-driver
 scripts/build_app.sh            # builds and signs build/ChefDriver.app
 open build/ChefDriver.app
 ```
@@ -134,7 +163,11 @@ Chef Driver has no Dock icon. It lives in the menu bar; use the shortcut or the 
 
 ### Grant permissions
 
-The first launch opens a short setup window. macOS asks for each permission the first time Chef Driver needs it, and you can review them later in System Settings > Privacy & Security.
+<p align="center">
+  <img src="assets/setup.jpg" alt="The six setup steps: hello, pick a model, Screen Recording, Accessibility, voice, ready" width="760">
+</p>
+
+The first launch opens a six-step setup where Chef walks you through picking a model and granting each permission, and shows you which switch to turn on. You can skip a step and come back to it later. macOS asks for each permission the first time Chef Driver needs it, and you can review them later in System Settings > Privacy & Security.
 
 | Permission | Required | Why |
 | --- | --- | --- |
@@ -201,7 +234,9 @@ Turn on the three-people button in the bar, or start with "as a team", and a tas
 
 > As a team: find the heights of two towers on Wikipedia in Safari, put them in an Excel table and write one sentence comparing them in TextEdit.
 
-Chef splits the task and calls the others together. They agree on the plan on screen, fly to their part of it, and pass each other what they find as little cards you can see. They take turns with the keyboard, a fraction of a second each, so nobody types into somebody else's window. Risky steps still ask you. When one agent is enough, one does it.
+Chef splits the task and calls the others together. They agree on the plan on screen, fly to their part of it, and pass each other what they find as little cards you can see. They take turns with the keyboard, a fraction of a second each, so nobody types into somebody else's window. When one agent is enough, one does it.
+
+Risky steps still ask you, one clear question at a time. Moving a file to the Trash, for example, asks once and names the file that is really selected. If you say no, only that agent stops: its teammates finish their own part, and the summary says which step you didn't approve.
 
 ## The action language
 
@@ -235,6 +270,12 @@ This is what the model writes. Every line is one command, and each line runs as 
 Drawings accept a color name or hex value at the end: `circle #4 "here" red`.
 
 ## Settings
+
+<p align="center">
+  <img src="assets/settings-agents.jpg" alt="The Agents page in Settings" width="620">
+</p>
+
+Settings has six pages: General, Behavior, Agents, Voice, Connections and Permissions. Changes are saved as you go.
 
 - **AI provider**: Claude Code or one of the API and local providers above, with its API key, model, base URL (for custom and local servers), **Refresh models** and **Test connection**. Test connection sends one tiny request and reports the time to the first token, or the same error a real task would show. To remove a saved key, click **Remove key** next to "Saved in your Keychain".
 - **Image input** (API providers): Automatic sends screenshots unless the model is marked text-only; On always sends them, even to a model marked text-only; Off never does.
@@ -361,6 +402,7 @@ Sources/
                        transcription bench).
     Contracts/         Shared protocols, settings and coordinate helpers.
     Perception/        Accessibility tree reader and ScreenCaptureKit screenshots.
+    Team/              Teams: the lead, the shared notes, taking turns with the keyboard.
     Actuation/         Mouse and keyboard events, app launching, confirmations.
     UI/                Command bar (CommandPanel*), on-screen drawings, the menu-bar item,
                        settings and onboarding windows.
@@ -368,6 +410,8 @@ Sources/
                        SFSpeechRecognizer engines, VoiceModelStore for Cohere Transcribe),
                        spoken replies, global shortcut, permissions, detection of your own
                        mouse and keyboard use.
+  ChefEngineKit/, ChefEngine/   The same brain as a separate process, used by the Windows app.
+windows/               The Windows app (C#, WPF), its tests and build script.
 Tests/ChefCoreTests/
   Fixtures/fake-claude.py   A scripted stand-in for the Claude Code CLI.
 Tests/ChefDriverUITests/         Command bar logic (anchors, states, timing, Escape, waveform)
@@ -379,6 +423,7 @@ scripts/
 docs/
   PROVIDERS.md         Provider setup, endpoints and adding a new provider.
   ARCHITECTURE.md      How the agent loop works and why it is fast.
+  WINDOWS.md           Building, testing and using the Windows preview.
 ```
 
 ## Development
@@ -394,7 +439,7 @@ The tests run the HTTP backends against an in-process stub server (a `URLProtoco
 
 ### Debug modes
 
-The app binary accepts a few flags for testing without the UI. Run them with `swift run ChefDriver <flags>` or with the built binary at `build/ChefDriver.app/Contents/MacOS/Chef Driver`. Modes that read the screen need the Accessibility permission for whatever runs them (your terminal, when you use `swift run`).
+The app binary accepts a few flags for testing without the UI. Run them with `swift run ChefDriver <flags>` or with the built binary at `build/ChefDriver.app/Contents/MacOS/ChefDriver`. Modes that read the screen need the Accessibility permission for whatever runs them (your terminal, when you use `swift run`).
 
 The debug modes use the keys saved in the Keychain. An environment variable `GLIDE_<PRESET>_API_KEY` overrides the saved key for that process: `GLIDE_DEEPSEEK_API_KEY`, `GLIDE_KIMI_API_KEY`, `GLIDE_OPENROUTER_API_KEY` and so on, where `<PRESET>` is the provider id in capitals with `-` replaced by `_` (so `custom-openai` becomes `GLIDE_CUSTOM_OPENAI_API_KEY`). The variable is read, never stored. The app reads it in every mode, not only the debug ones: if the app is launched with it set (for example through `launchctl setenv`), it replaces the Keychain key and Settings says so.
 
@@ -492,10 +537,9 @@ Screen capture calls (`SCShareableContent`, `SCStream.startCapture`, `SCScreensh
 
 What an agent says (progress notes while it works, or its reply to the user) shows in a capsule under its cursor, in the agent's colour. It moves with the cursor, fades after a few seconds (longer for longer text) and keeps the cursor on screen while it can be read. `ChefDriver --demo-speech "text" [--agent-name N]` shows one for 9 seconds without a model.
 
-## Settings tabs and options
+## Agent options
 
-Settings has six tabs (General, Behavior, Agents, Voice, Connections, Permissions); every switch has a plain explanation.
-The Agents tab holds: share the screen between agents (halves/quarters), work in the background, speech bubbles, and agents that pop in and out like a bubble where they work. They are stored in
+The Agents page in Settings holds: work as a team, share the screen between agents (halves or quarters), work in the background, speech bubbles, and how agents appear and leave. They are stored in
 the app's preferences (`AgentOptions`), so `--run-task` runs follow them too.
 
 ## Connector for other apps (OpenBot, any MCP harness)
