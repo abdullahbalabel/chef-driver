@@ -63,8 +63,36 @@ internal sealed class Desktop
         own = window;
         ownPid = Native.Pid(window);
         shared = App is not null && others.Contains(window);
-        if (Place is { } place && Native.GetWindow(window, 4) == 0) Apps.Put(window, place);
+        // A window the user had open stays where it is.
+        if (Place is { } place && !shared && Native.GetWindow(window, 4) == 0) Apps.Put(window, place);
+        if (App is not null && !shared) Opened(window);
         Working(window);
+    }
+
+    // The windows this agent of a team opened, with the title each had while it was empty, and those it did something in.
+    private readonly Dictionary<nint, string> opened = [];
+    private readonly HashSet<nint> used = [];
+
+    private async void Opened(nint window)
+    {
+        if (!opened.TryAdd(window, "")) return;
+        await Task.Delay(1500); // "Untitled" becomes "New Tab"
+        opened[window] = Native.Text(window);
+    }
+
+    private void Used() { if (own != 0) used.Add(own); }
+
+    /// Which of the windows an agent opened are still as empty as they came: not used, not changed by the user since, and not there before.
+    internal static IEnumerable<nint> Empty(IReadOnlyDictionary<nint, string> opened, IReadOnlySet<nint> used, IReadOnlySet<nint> before, Func<nint, string> titleNow) =>
+        opened.Where(w => !used.Contains(w.Key) && !before.Contains(w.Key) && w.Value.Length > 0 && titleNow(w.Key) == w.Value).Select(w => w.Key);
+
+    /// Closes the windows it opened and never needed. Everything else stays: the result is in there, or it is the user's.
+    public int CloseEmpty()
+    {
+        var windows = Empty(opened, used, others, h => Native.IsWindow(h) && Native.IsWindowVisible(h) ? Native.Text(h) : "").ToList();
+        foreach (var window in windows) Native.PostMessage(window, 0x10, 0, 0);
+        opened.Clear();
+        return windows.Count;
     }
 
     /// A task starts: what the person has in front now is what it is about.
@@ -72,6 +100,8 @@ internal sealed class Desktop
     {
         (own, ownPid) = (0, 0);
         others = Apps.Windows().ToHashSet();
+        opened.Clear();
+        used.Clear();
         if (App is null) Own(Target());
         working = true;
         if (App is not null) Working(own);
@@ -133,6 +163,8 @@ internal sealed class Desktop
     public async Task<JsonObject> Handle(string method, JsonObject p)
     {
         if (!steps.Contains(method)) return await Carry(method, p);
+        // Asking for another window isn't work in this one.
+        if (method is "click" or "drag" or "type" || method == "press" && !p["keys"]!.AsArray().All(k => (string?)k!["key"] == "n" && Strings(k["modifiers"]).Contains("control"))) Used();
         try { return await Carry(method, p); }
         finally { actedAt = Environment.TickCount64; stage.GiveBackSoon(() => own != 0 && ScreenReader.HasMenu(own)); }
     }
@@ -212,7 +244,7 @@ internal sealed class Desktop
             case "frontApp":
             {
                 var app = Apps.Of(Target());
-                return new() { ["app"] = app.Name, ["bundle"] = app.Bundle, ["pid"] = app.Pid };
+                return new() { ["app"] = app.Name, ["bundle"] = app.Bundle, ["pid"] = app.Pid, ["fresh"] = opened.ContainsKey(own) && !used.Contains(own) };
             }
             case "open": return await Open((string)p["kind"]!, (string)p["target"]!, cancel);
             case "confirm": return new() { ["approved"] = await Confirm((string)p["text"]!, (string?)p["arabic"]) };
@@ -307,18 +339,19 @@ internal sealed class Desktop
         if (App is not null && kind == "app" && Apps.Match(target, [App]) < 0 && Apps.Match(App, [target]) < 0) throw new InvalidOperationException($"you work in {App} only; a teammate does the rest");
         actedAt = Environment.TickCount64;
         if (working && Background) await stage.Take(0, false, cancel);
-        var opened = App is not null && kind == "app" && own == 0 ? await Apps.OpenNew(target, cancel) : kind switch
+        var result = App is not null && kind == "app" && own == 0 ? await Apps.OpenNew(target, cancel) : kind switch
         {
-            "url" => await Apps.OpenUrl(target, cancel),
+            "url" => await Apps.OpenLink(target, working && Background ? own : Target(), App, cancel),
             "path" => await Apps.OpenPath(target, cancel),
             _ => await Apps.OpenApp(target, cancel),
         };
-        var o = new JsonObject { ["message"] = opened.Message, ["front"] = opened.Front };
-        if (opened.App is { } app)
+        var o = new JsonObject { ["message"] = result.Message, ["front"] = result.Front };
+        if (result.App is { } app)
         {
             o["pid"] = app.Pid;
             o["app"] = app.Name;
-            if (working && Background && opened.Window != 0 && (App is null || Apps.Is(opened.Window, App) || kind != "app")) Own(opened.Window);
+            // An agent of a team stays in its own app, whatever a link or a file opened.
+            if (working && Background && result.Window != 0 && (App is null || Apps.Is(result.Window, App))) { Own(result.Window); if (kind != "app") Used(); }
         }
         return o;
     }

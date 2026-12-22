@@ -68,6 +68,15 @@ final class TeamRun {
         let board: TeamBoard
         do { board = try TeamBoard.create(script) } catch { return .failed("I couldn't start the team: \(error.localizedDescription)") }
         defer { board.remove() }
+        // An app that was opened for an agent who never touched it is an empty window: it goes again. Everything else
+        // stays, because the result is in there, and what the user had open is never touched.
+        let began = Date(), alreadyOpen = Set(plan.members.filter { TargetApp.resolve($0.app) != nil }.map(\.name))
+        defer {
+            for member in plan.members where !alreadyOpen.contains(member.name) && !board.wasUsed(member.name) {
+                guard let app = TargetApp.resolve(member.app), let launched = app.launchDate, launched >= began, launched < began.addingTimeInterval(20), !app.isActive else { continue }
+                app.terminate()
+            }
+        }
         crew = plan.members.reduce(into: []) { $0.append(CalmTeammate(name: $1.name, hue: AgentSkin.hue(for: $1.name, taken: $0.map(\.hue)), job: $1.job, doing: $1.app)) }
         for (i, member) in plan.members.enumerated() {
             onEvent("\(member.name) · \(member.app): \(member.job)")

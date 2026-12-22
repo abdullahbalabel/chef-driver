@@ -54,6 +54,7 @@ internal static partial class Native
     [DllImport("user32.dll")] public static extern bool SetWindowDisplayAffinity(nint h, uint a);
     [DllImport("user32.dll")] public static extern bool RegisterHotKey(nint h, int id, uint mods, uint vk);
     [DllImport("user32.dll")] public static extern bool UnregisterHotKey(nint h, int id);
+    [DllImport("user32.dll", EntryPoint = "PostMessageW")] public static extern bool PostMessage(nint h, uint msg, nint w, nint l);
     [DllImport("user32.dll")] public static extern nint SendMessageTimeout(nint h, uint msg, nint w, nint l, uint flags, uint ms, out nint result);
     [DllImport("user32.dll")] public static extern nint GetDlgItem(nint h, int id);
     [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(nint h, int a, out int v, int size);

@@ -1,0 +1,46 @@
+# Requests for a team (+) and requests that only have a team in them (-). Read by the Swift and the C# tests.
++ As a team, compare two phones and write the table in Excel
++ write the report and the slides as a team
++ Do it as a team: prices in the browser, table in Excel
++ do this with your team
++ Team: make the invoice table and the mail
++ use several agents for this
++ let two agents work on it
++ I want the agents together on this
++ work as a team on my report
++ اشتغلوا فريق واعملوا جدول
++ اشتغلوا كفريق على التقرير
++ اعمل التقرير والعرض كفريق
++ اعملوها كفريق، الجدول في إكسل والرسالة في الإيميل
++ جهّز الجدول والرسالة بالفريق
++ بالفريق، جهّز الجدول والرسالة
++ اعملها كلها بالفريق
++ اعملها فريق
++ شغّل الفريق على المهمة دي
++ استخدم فريق وكلاء للمهمة
++ فريق: اعمل الجدول والعرض
++ نفّذها بكذا وكيل
++ استخدم أكتر من وكيل
++ خلي الوكلاء مع بعض يخلصوها
+- open the Teams app
+- send the file to the sales team
+- ابعت الملف لفريق المبيعات
+- نتيجة فريق الأهلي النهارده
+- مين كسب في ماتش فريق الزمالك؟
+- اعمل اجتماع مع الفريق بكرة الساعة 3
+- اتصل بالفريق
+- رحّب بالفريق الجديد في رسالة قصيرة
+- اكتب رسالة ترحيب بالفريق الجديد
+- اكتب بوست عن إننا اشتغلنا كفريق السنة دي
+- دوّر لي على شقة في المدينة لأسبوع
+- عايز أسماء فريق العمل من الملف
+- كلّم كذا وكيل عقارات في الرياض
+- find an agent for flats in Medina
+- set up a meeting with two agents about the flat
+- let two agents know that I am late
+- write a post about how we worked as a team this year
+- We won as a team, put that in the mail
+- what is the best team in the league?
+- schedule a meeting with your team lead
+- invite the design team to lunch
+- افتح تيمز

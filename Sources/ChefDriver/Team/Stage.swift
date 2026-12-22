@@ -31,6 +31,7 @@ enum Stage {
             while flock(file, LOCK_EX | LOCK_NB) != 0 { try await Task.sleep(for: .milliseconds(12)) }
             mine = true
         }
+        if !hasActed { TeamLink.shared?.markUsed() }
         hasActed = true
         guard let app = TargetApp.resolve() else { return }
         for attempt in 0..<40 {

@@ -70,6 +70,7 @@ extension AppDelegate {
 
     func runRoutine(_ routine: Routine, rest: String = "", bySchedule: Bool = false) {
         guard !agent.phase.isBusy, team == nil else { return panel.agentError("I'm still busy with another task.") }
+        if !bySchedule { _ = TeamWish.shared.take() }
         Task { [weak self] in _ = await self?.desk.start(routine, rest: rest, bySchedule: bySchedule) }
     }
 

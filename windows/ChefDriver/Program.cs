@@ -434,6 +434,7 @@ internal sealed class ChefApp : Application
     {
         if (busy || team is not null) { panel.Finish(PanelState.Trouble, "Something needs attention", "I'm still busy with another task."); return; }
         outside = sending;
+        if (!bySchedule) settings.TakeTeamNext();
         (preparing, stopped) = (true, false);
         overlay.ClearDrawings();
         overlay.Pace = Overlay.PaceOf(settings.MouseSpeed);
@@ -480,6 +481,7 @@ internal sealed class ChefApp : Application
     {
         if (Desktop.Locked()) { panel.Finish(PanelState.Trouble, "Something needs attention", "This PC is locked. Unlock it, then ask me again."); if (task is not null) Quit(4); return; }
         outside = sending;
+        var asTeam = false;
         if (team is not null)
         {
             // A new wish while a team works: start over with it. In the same breath it belongs to the team's task.
@@ -487,11 +489,12 @@ internal sealed class ChefApp : Application
             team = null;
             busy = false;
             panel.Busy(false);
-            if (spoken && Environment.TickCount64 - teamWords.at < 8000) text = $"{teamWords.text} {text}";
+            if (spoken && Environment.TickCount64 - teamWords.at < 8000) (text, asTeam) = ($"{teamWords.text} {text}", true);
         }
         overlay.ClearDrawings();
         overlay.Pace = Overlay.PaceOf(settings.MouseSpeed);
-        if (!busy && (settings.TeamMode || ChefDriver.Team.IsWanted(text))) StartTeam(text, spoken); else SubmitToOne(text, spoken);
+        // One agent, unless a team was asked for: in words, with the button (for one task), or once and for all in Settings.
+        if (!busy && (settings.TakeTeamNext() || asTeam || settings.SplitsByItself || ChefDriver.Team.IsWanted(text))) StartTeam(text, spoken); else SubmitToOne(text, spoken);
     }
 
     private void SubmitToOne(string text, bool spoken)

@@ -87,7 +87,7 @@ internal static class Apps
     {
         ["edge"] = "microsoft edge", ["chrome"] = "google chrome", ["vscode"] = "visual studio code", ["vs code"] = "visual studio code",
         ["windows terminal"] = "terminal", ["powershell"] = "windows powershell", ["cmd"] = "command prompt", ["system settings"] = "settings",
-        ["teams"] = "microsoft teams", ["browser"] = "microsoft edge", ["calc"] = "calculator", ["microsoft word"] = "word",
+        ["teams"] = "microsoft teams", ["calc"] = "calculator", ["microsoft word"] = "word",
         ["microsoft excel"] = "excel", ["microsoft powerpoint"] = "powerpoint",
     };
 
@@ -140,7 +140,15 @@ internal static class Apps
         return string.Join(' ', text.Split([' ', '\t', '-', '_'], StringSplitOptions.RemoveEmptyEntries));
     }
 
-    public readonly record struct Opened(string Message, Info? App, bool Front, nint Window = 0);
+    /// `New`: the window wasn't there before.
+    public readonly record struct Opened(string Message, Info? App, bool Front, nint Window = 0, bool New = false);
+
+    private static readonly HashSet<string> browsers = new(StringComparer.OrdinalIgnoreCase) { "edge", "chrome", "firefox", "brave", "safari", "opera", "arc", "vivaldi", "chromium", "duckduckgo", "browser", "متصفح", "المتصفح" };
+    /// Any web browser, by the names people and models use. The same names as `TeamPlan.isBrowser`.
+    public static bool IsBrowser(string app) => System.Text.RegularExpressions.Regex.Split(app, @"[^\p{L}\p{Nd}]+").Any(browsers.Contains);
+    private static bool IsAnyBrowser(string name) => name.Trim().ToLowerInvariant() is "browser" or "web browser" or "the browser" or "متصفح" or "المتصفح";
+    /// A browser's ordinary window.
+    private static bool IsBrowserWindow(nint window) => Of(window).Bundle is "win.msedge" or "win.chrome" or "win.firefox" or "win.brave" or "win.opera" or "win.arc" or "win.vivaldi" or "win.chromium" && !IsWebApp(window);
 
     /// A web app in a window of its own (no address bar): not what "open Edge" means.
     private static bool IsWebApp(nint window)
@@ -155,6 +163,16 @@ internal static class Apps
         if (folders.TryGetValue(name, out var folder))
             return await Launch(new ProcessStartInfo("explorer.exe", folder) { UseShellExecute = false }, name, "win.explorer", cancel);
         if (aliases.TryGetValue(name, out var alias)) name = alias;
+
+        if (IsAnyBrowser(name))
+        {
+            if (Windows().FirstOrDefault(IsBrowserWindow) is not 0 and var open)
+            {
+                Activate(open);
+                return new Opened($"switched to {Of(open).Name}, the browser that is open", Of(open), await WaitFor(() => Native.GetForegroundWindow() == open, 1000, cancel), open);
+            }
+            name = DefaultBrowser() switch { "win.chrome" => "google chrome", "win.firefox" => "firefox", "win.brave" => "brave", _ => "microsoft edge" };
+        }
 
         // Already open: bring its front window forward.
         var windows = Windows();
@@ -209,6 +227,38 @@ internal static class Apps
         Native.SetWindowPos(window, 0, place.Left - (seen.Left - full.Left), place.Top - (seen.Top - full.Top), place.Width + full.Width - seen.Width, place.Height + full.Height - seen.Height, Native.SWP_NOACTIVATE | 4);
     }
 
+    /// A web page in the browser that is there already, as a new tab: the one in `own`, or (without `agent`) the one the
+    /// user used last. An agent of a team never leaves his own browser. Only when none is open Windows chooses one.
+    public static async Task<Opened> OpenLink(string url, nint own, string? agent, CancellationToken cancel)
+    {
+        if (!url.StartsWith("http", StringComparison.OrdinalIgnoreCase)) return await OpenUrl(url, cancel);
+        if (agent is not null && !IsBrowser(agent)) throw new InvalidOperationException($"you work in {agent} only; a teammate does the web");
+        var window = own != 0 && IsBrowserWindow(own) ? own : agent is null ? Windows().FirstOrDefault(IsBrowserWindow) : 0;
+        if (window == 0)
+        {
+            if (agent is null) return await OpenUrl(url, cancel);
+            var name = aliases.GetValueOrDefault(agent.Trim(), agent.Trim());
+            if (!newWindow.TryGetValue(name, out var how)) return await OpenApp(agent, cancel);
+            return await Launch(new ProcessStartInfo(how.exe) { UseShellExecute = true, ArgumentList = { how.arguments.Split(' ')[0], url } }, url, null, cancel, isApp: h => Is(h, name));
+        }
+        var app = Of(window);
+        string exe;
+        try { using var process = Process.GetProcessById(app.Pid); exe = process.MainModule!.FileName; }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception) { return agent is null ? await OpenUrl(url, cancel) : throw new InvalidOperationException($"couldn't open the link in {app.Name}"); }
+        // A browser adds the tab to the window that was used last: make that this one.
+        Activate(window);
+        await WaitFor(() => Native.GetForegroundWindow() == window, 600, cancel);
+        var before = Windows().ToHashSet();
+        var title = Native.Text(window);
+        Start(new ProcessStartInfo(exe) { UseShellExecute = false, ArgumentList = { url } });
+        nint other = 0;
+        await WaitFor(() => Native.Text(window) != title || (other = Windows().FirstOrDefault(h => !before.Contains(h) && Of(h).Bundle == app.Bundle)) != 0, 2500, cancel);
+        if (other != 0 && Native.Text(window) == title) window = other;
+        Activate(window);
+        await Task.Delay(250, cancel); // first paint
+        return new Opened($"opened {url} in a tab of {app.Name}", app, Native.GetForegroundWindow() == window, window, window == other);
+    }
+
     public static Task<Opened> OpenUrl(string url, CancellationToken cancel) =>
         Launch(new ProcessStartInfo(url) { UseShellExecute = true }, url, null, cancel, url.StartsWith("http", StringComparison.OrdinalIgnoreCase) ? DefaultBrowser() : null);
 
@@ -233,6 +283,9 @@ internal static class Apps
                       Directory.Exists(full) ? "win.explorer" : null, cancel);
     }
 
+    /// Starts a program. Tests give a browser a folder of its own here, so the user's is never touched.
+    internal static Action<ProcessStartInfo> Start { get; set; } = info => { using (Process.Start(info)) { } };
+
     /// Starts something and waits for a new or different front window.
     private static async Task<Opened> Launch(ProcessStartInfo info, string name, string? bundle, CancellationToken cancel, string? tabOf = null, Func<nint, bool>? isApp = null)
     {
@@ -240,7 +293,7 @@ internal static class Apps
         // With `isApp` only a window that wasn't there before counts.
         bool Fits(nint h) => isApp is null ? bundle is null || Of(h).Bundle == bundle : !before.Contains(h) && isApp(h);
         var frontBefore = Native.GetForegroundWindow();
-        using (Process.Start(info)) { }
+        Start(info);
         nint window = 0;
         var clock = Stopwatch.StartNew();
         await WaitFor(() =>
@@ -259,7 +312,7 @@ internal static class Apps
         if (window == 0) return new Opened($"started {name}; its window hasn't appeared yet", null, true);
         await Task.Delay(250, cancel); // first paint
         var app = Of(window);
-        return new Opened($"opened {name}" + (app.Name == name ? "" : $" ({app.Name})"), app, Native.GetForegroundWindow() == window, window);
+        return new Opened($"opened {name}" + (app.Name == name ? "" : $" ({app.Name})"), app, Native.GetForegroundWindow() == window, window, !before.Contains(window));
     }
 
     private static async Task<bool> WaitFor(Func<bool> condition, int timeoutMs, CancellationToken cancel)

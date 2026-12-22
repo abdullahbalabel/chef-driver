@@ -481,6 +481,25 @@ final class AppLauncher {
         return FrontBrowser(name: app.localizedName ?? "browser", pid: app.processIdentifier, bundleURL: app.bundleURL)
     }
 
+    /// The browser a web page belongs in: this agent's own, else the one in front, else the one the user used last. nil
+    /// when none is open. Throws for an agent of a team whose app isn't a browser.
+    static func browserForPage() throws -> (browser: FrontBrowser, isFront: Bool)? {
+        func made(_ app: NSRunningApplication) -> FrontBrowser { FrontBrowser(name: app.localizedName ?? "browser", pid: app.processIdentifier, bundleURL: app.bundleURL) }
+        func isBrowser(_ app: NSRunningApplication) -> Bool { app.bundleIdentifier.map(KnownApps.browserBundleIDs.contains) ?? false }
+        let front = frontmostBrowserWithWindow()
+        if let own = TargetApp.query?.trimmingCharacters(in: .whitespaces), !own.isEmpty {
+            guard let app = TargetApp.resolve() else { return nil }
+            guard isBrowser(app) else { throw AppLauncherError.openFailed("a web page", reason: "you work in \(own) only; a teammate does the web") }
+            return (made(app), front?.pid == app.processIdentifier)
+        }
+        if let front { return (front, true) }
+        let open = NSWorkspace.shared.runningApplications.filter { !$0.isTerminated && $0.activationPolicy == .regular && isBrowser($0) }
+        let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+        // Front to back, so the first one was used last.
+        let order = windows.filter { $0[kCGWindowLayer as String] as? Int == 0 }.compactMap { $0[kCGWindowOwnerPID as String] as? pid_t }
+        return (order.lazy.compactMap { pid in open.first { $0.processIdentifier == pid } }.first ?? open.first).map { (made($0), false) }
+    }
+
     // MARK: - Classification
 
     /// Lowercased, diacritic-insensitive, ".app" stripped, separators (- _ .) as single spaces.

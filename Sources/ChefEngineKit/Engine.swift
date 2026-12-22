@@ -254,7 +254,7 @@ public final class Engine: AgentUI {
     public func agentActivity(_ text: String?) { host.notify("activity", Self.both(text ?? "")) }
     public func agentSaid(_ text: String) { host.notify("said", ["text": text]) }
     public func agentError(_ text: String) { host.notify("error", ["text": text]) }
-    public func agentTaskStarted(_ instruction: String) { host.notify("taskStarted", ["text": instruction]) }
+    public func agentTaskStarted(_ instruction: String) { executor.taskStarted(); host.notify("taskStarted", ["text": instruction]) }
 
     /// The sentence, and its Arabic when it is one of the app's own.
     private static func both(_ text: String) -> [String: Any] {

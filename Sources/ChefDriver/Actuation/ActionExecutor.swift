@@ -147,6 +147,10 @@ final class ActionExecutor: ActionExecuting {
         }
     }
 
+    /// Whether the browser's tab in front is one he opened in this task. The user's own page never makes room for his.
+    private var tabIsOwn = false
+    func taskStarted() { tabIsOwn = false }
+
     func cancelAll() {
         generation &+= 1
         queue.removeAll()
@@ -364,6 +368,7 @@ final class ActionExecutor: ActionExecuting {
 
         case .key(let combos):
             announce(action, "Press " + combos.map(\.displayName).joined(separator: " "))
+            if combos.contains(where: { $0.modifiers == [.command] && ["t", "n"].contains($0.key) }) { tabIsOwn = true }
             let unknown = input.unknownKeys(in: combos)
             guard unknown.isEmpty else {
                 throw ExecutorError.failed("unknown key " + unknown.map { "\"\($0)\"" }.joined(separator: ", "))
@@ -401,19 +406,21 @@ final class ActionExecutor: ActionExecuting {
         case .open(let target):
             announce(action, "Open \(target.truncatedForDisplay(48))")
             // While keys are held for another app, no keys: the page opens through the launcher.
-            if let url = AppLauncher.webURL(for: target), activeKeyboardHold() == nil,
-               let browser = AppLauncher.frontmostBrowserWithWindow() {
-                // Same tab, like typing in the address bar: "open YouTube" then "play a video"
-                // must not leave the user with two YouTube tabs.
-                if try await openInCurrentTab(url, in: browser) {
-                    addFeedback("opened \(url.absoluteString.truncatedForDisplay(80)) in the current \(browser.name) tab")
+            let page = AppLauncher.webURL(for: target)
+            var place: (browser: AppLauncher.FrontBrowser, isFront: Bool)?
+            if page != nil { do { place = try AppLauncher.browserForPage() } catch { throw ExecutorError.failed(error.localizedDescription) } }
+            if let url = page, let (browser, isFront) = place {
+                // The user's page stays: the first one goes in a new tab. After that the same tab, like typing in the
+                // address bar: "open YouTube" then "play a video" must not leave the user with two YouTube tabs.
+                if isFront, activeKeyboardHold() == nil, try await openInTab(url, in: browser) {
+                    addFeedback("opened \(url.absoluteString.truncatedForDisplay(80)) in a tab of \(browser.name), which was open")
                     break
                 }
                 let result = try await launcherResult {
                     try await self.launcher.openWebPage(url, in: browser)
                 }
-                adoptOpenResult(result, note: "the address bar didn't take focus, so it opened in a new tab",
-                                generation: gen)
+                adoptOpenResult(result, note: "in a new tab", generation: gen)
+                tabIsOwn = true
                 break
             }
             let result = try await launcherResult {
@@ -422,6 +429,7 @@ final class ActionExecutor: ActionExecuting {
                 }
             }
             adoptOpenResult(result, note: nil, generation: gen)
+            tabIsOwn = page != nil
 
         case .wait(let milliseconds):
             announce(action, action.shortDescription)
@@ -788,10 +796,10 @@ final class ActionExecutor: ActionExecuting {
     /// Loads `url` in the frontmost browser's current tab: ⌘L, then the address and Return, but
     /// only once the focus is in the browser's address bar and not in a field of the page. False
     /// when it never got there (nothing was typed).
-    private func openInCurrentTab(_ url: URL, in browser: AppLauncher.FrontBrowser) async throws -> Bool {
+    private func openInTab(_ url: URL, in browser: AppLauncher.FrontBrowser) async throws -> Bool {
         await prepareKeyboard()
         try Task.checkCancellation()
-        await input.press([KeyCombo(modifiers: [.command], key: "l")])
+        await input.press([KeyCombo(modifiers: [.command], key: tabIsOwn || TeamLink.openedItsApp ? "l" : "t")])
         await settle(Self.keySettle)
         let deadline = ContinuousClock.now + Self.focusLandTimeout
         while true {
@@ -804,6 +812,7 @@ final class ActionExecutor: ActionExecuting {
         await input.type(url.absoluteString)
         await input.press([KeyCombo(key: "return")])
         await settle(Self.keySettle)
+        tabIsOwn = true
         return true
     }
 

@@ -1,4 +1,5 @@
 import ChefCore
+import Combine
 import Foundation
 
 /// The on/off choices for how agents look and behave on screen, plus the connector for other apps.
@@ -21,7 +22,8 @@ enum AgentOptions {
         static let playfulBar = "barPlayful"
         static let windowGlow = "agentsWindowGlow"
         static let followScreen = "barFollowScreen"
-        static let teamMode = "teamMode"
+        /// A new name: the old "teamMode" was easily left on and split every task.
+        static let splitsByItself = "teamSplitsByItself"
         static let memory = "keepsMemory"
         static let startEarly = "voiceStartEarly"
         static let alwaysListen = "voiceAlwaysListen"
@@ -61,8 +63,8 @@ enum AgentOptions {
     /// The bar moves to the screen the pointer is on.
     static var followScreen: Bool { flag(Key.followScreen) }
 
-    /// New tasks go to several agents at once, when they can be split.
-    static var teamMode: Bool { flag(Key.teamMode, default: false) }
+    /// Chef may split a task between several agents without being asked.
+    static var splitsByItself: Bool { flag(Key.splitsByItself, default: false) }
 
     /// What he remembers, the task he is at and the routines. Tests use a folder of their own.
     static let folder = ProcessInfo.processInfo.environment["CHEF_DATA_DIR"].map { URL(fileURLWithPath: $0, isDirectory: true) }
@@ -104,4 +106,13 @@ enum AgentOptions {
         let port = store.integer(forKey: Key.connectorPort)
         return (1024...65535).contains(port) ? port : defaultConnectorPort
     }
+}
+
+/// The team button: for the next task only, and never saved.
+@MainActor
+final class TeamWish: ObservableObject {
+    static let shared = TeamWish()
+    @Published var isNext = false
+    /// A task begins: the button goes off again.
+    func take() -> Bool { defer { if isNext { isNext = false } }; return isNext }
 }

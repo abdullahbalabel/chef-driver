@@ -63,5 +63,8 @@ final class TeamBoard {
         return whole.split(separator: 0x0A).compactMap { try? JSONDecoder().decode(TeamNote.self, from: Data($0)) }
     }
 
+    func markUsed(_ name: String) { FileManager.default.createFile(atPath: folder.appendingPathComponent("used-\(name)").path, contents: nil) }
+    func wasUsed(_ name: String) -> Bool { FileManager.default.fileExists(atPath: folder.appendingPathComponent("used-\(name)").path) }
+
     func remove() { try? FileManager.default.removeItem(at: folder) }
 }

@@ -447,8 +447,8 @@ internal sealed class CalmBar : Front
         {
             if (team is not null)
             {
-                crew = Sign("\uE716", T("Work as a team"), () => { settings.TeamMode = !settings.TeamMode; settings.Save(); team(settings.TeamMode); Lay(); }, out var sign);
-                teamRefresh = () => sign.Foreground = settings.TeamMode ? tone.Accent : tone.Soft;
+                crew = Sign("\uE716", T("Work as a team"), () => { settings.TeamNext = !settings.TeamNext; team(settings.TeamNext); Lay(); }, out var sign);
+                teamRefresh = () => sign.Foreground = settings.TeamNext ? tone.Accent : tone.Soft;
             }
             model = Sign("\uE9E9", T("Model") + ": " + now.Model, () => ShowModels(model!, System.Windows.Controls.Primitives.PlacementMode.Top), out _);
         }

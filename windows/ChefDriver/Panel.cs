@@ -108,7 +108,7 @@ internal sealed class Panel : Front
         };
         input.PreviewKeyDown += OnKey;
         teamFace = new Border { CornerRadius = new(10), Padding = new(6, 3, 6, 4), Child = new TextBlock { Text = "\uE716", FontFamily = Glow.Icons, FontSize = 13, Foreground = Look.Brush(orange) } };
-        teamButton = Glow.Click(teamFace, "Work as a team", () => { if (team is null) return; settings.TeamMode = !settings.TeamMode; settings.Save(); team(settings.TeamMode); Lay(); });
+        teamButton = Glow.Click(teamFace, "Work as a team", () => { if (team is null) return; settings.TeamNext = !settings.TeamNext; team(settings.TeamNext); Lay(); });
         teamButton.ToolTip = "Work as a team: several agents share the task";
         model = Glow.Click(new StackPanel { Orientation = Orientation.Horizontal, Margin = new(7, 4, 7, 4), Children = { modelText, new TextBlock { Text = "\uE70D", FontFamily = Glow.Icons, FontSize = 7.5, Opacity = 0.55, Margin = new(5, 1, 0, 0), VerticalAlignment = VerticalAlignment.Center } } }, "Model", () => ShowModels(model!));
         var micGlyph = new TextBlock { Text = "\uE720", FontFamily = Glow.Icons, FontSize = 15, Opacity = 0.75, Margin = new(5, 3, 5, 3) };
@@ -413,7 +413,7 @@ internal sealed class Panel : Front
         See(stop, busy);
         placeholder.Text = preparing.Length > 0 ? preparing : listening ? "Listening…" : AsksValue ? "Write the answer…" : AsksAboutPlan ? "Or change the plan…" : state == PanelState.Asking ? "Or tell Chef what to do instead…" : busy ? "Add to the task…" : "What should I do?";
         See(teamButton, idle && team is not null && !listening);
-        teamFace.Background = Look.Brush(settings.TeamMode ? orange : Look.Ink, settings.TeamMode ? 0.28 : 0.06);
+        teamFace.Background = Look.Brush(settings.TeamNext ? orange : Look.Ink, settings.TeamNext ? 0.28 : 0.06);
         See(model, idle && !listening);
         See(mic, talk is not null);
         See(waves, listening);

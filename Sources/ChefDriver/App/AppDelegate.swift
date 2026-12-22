@@ -569,14 +569,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// and is needed to start, waits for that first so the task doesn't fail with "not found".
     private func submitToAgent(_ text: String, source: InputSource) {
         if routed(text, source: source) { return }
-        var text = text
+        var text = text, asTeam = false
         if let team { // a new wish while a team works: that one starts over with it
             team.stop()
             self.team = nil
             // Still the same breath: the words belong to the task the team was given.
-            if source == .voice, Date().timeIntervalSince(teamWords.at) < 8 { text = "\(teamWords.text) \(text)" }
+            if source == .voice, Date().timeIntervalSince(teamWords.at) < 8 { (text, asTeam) = ("\(teamWords.text) \(text)", true) }
         }
-        if !agent.phase.isBusy, AgentOptions.teamMode || TeamPlan.isWanted(text),
+        // One agent, unless a team was asked for: in words, with the button (for one task), or once and for all in Settings.
+        if !agent.phase.isBusy, TeamWish.shared.take() || asTeam || AgentOptions.splitsByItself || TeamPlan.isWanted(text),
            InstantCommands.actions(for: text, frontmostBundleID: nil) == nil {
             startTeam(text, source: source)
             return
@@ -723,6 +724,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func taskStarted() {
+        executor.taskStarted()
         annotationFadeTask?.cancel()
         overlay.clearAnnotations()
     }

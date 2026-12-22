@@ -8,7 +8,9 @@ import ChefCore
 enum TargetApp {
     nonisolated(unsafe) static var query: String?
 
-    static func resolve() -> NSRunningApplication? {
+    static func resolve() -> NSRunningApplication? { resolve(query) }
+
+    static func resolve(_ query: String?) -> NSRunningApplication? {
         guard let query = query?.trimmingCharacters(in: .whitespaces), !query.isEmpty else { return nil }
         let apps = NSWorkspace.shared.runningApplications.filter { !$0.isTerminated && $0.activationPolicy == .regular }
         return apps.first { $0.bundleIdentifier?.caseInsensitiveCompare(query) == .orderedSame }

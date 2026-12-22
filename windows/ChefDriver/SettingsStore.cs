@@ -33,7 +33,12 @@ internal sealed class SettingsStore
     /// instant, fast, balanced or deliberate.
     public string MouseSpeed { get; set; } = "balanced";
     public string Shortcut { get; set; } = Shortcuts.All[0].name;
-    public bool TeamMode { get; set; }
+    /// Chef may split a task between several agents without being asked. (A new name: the old switch was easily left on.)
+    public bool SplitsByItself { get; set; }
+    /// The team button: for the next task only, so it is never saved.
+    [System.Text.Json.Serialization.JsonIgnore] public bool TeamNext { get; set; }
+    /// A task begins: whether the button was pressed for it. It goes off again.
+    public bool TakeTeamNext() { var was = TeamNext; TeamNext = false; return was; }
     /// Agents of a team get columns of the screen.
     public bool SplitScreen { get; set; } = true;
     /// The agent borrows the mouse and keyboard only for moments.

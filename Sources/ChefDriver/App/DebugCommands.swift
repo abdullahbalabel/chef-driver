@@ -159,7 +159,7 @@ enum TaskRunner {
         agentSettings.headStart = TargetApp.query == nil
         if let team {
             let own = agentSettings.customInstructions
-            agentSettings.customInstructions = (own.isEmpty ? "" : own + "\n\n") + team.script.plan.rules(for: team.name)
+            agentSettings.customInstructions = (own.isEmpty ? "" : own + "\n\n") + team.script.plan.rules(for: team.name, windowIsReady: TargetApp.resolve() == nil)
             await team.openApp()
         }
         let frozen = agentSettings

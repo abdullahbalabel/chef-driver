@@ -36,9 +36,16 @@ final class TeamLink {
         }
     }
 
+    /// The app wasn't running, so its window is this agent's own.
+    private(set) static var openedItsApp = false
+
+    /// It works in its app from now on: the lead won't close it at the end.
+    func markUsed() { board.markUsed(name) }
+
     /// Opens this agent's app behind the others while they talk, so it is ready when the work starts.
     func openApp() async {
         guard TargetApp.resolve() == nil else { return }
+        Self.openedItsApp = true
         await AppLauncher().openQuietly(member.app)
         for _ in 0..<40 where TargetApp.resolve()?.isFinishedLaunching != true { try? await Task.sleep(for: .milliseconds(100)) }
     }

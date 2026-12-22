@@ -14,7 +14,7 @@ extension Engine {
                 "lead": place(-1), "length": script.endsAt,
                 "members": plan.members.enumerated().map { index, member in
                     ["name": member.name, "app": member.app, "job": member.job, "seat": place(index),
-                     "rules": plan.rules(for: member.name).replacingOccurrences(of: "on this Mac", with: "on this PC")] as [String: Any]
+                     "rules": plan.rules(for: member.name, windowIsReady: true).replacingOccurrences(of: "on this Mac", with: "on this PC")] as [String: Any]
                 },
                 "turns": script.turns.map { ["speaker": $0.speaker, "start": $0.start, "length": $0.length, "text": $0.text] as [String: Any] },
             ])

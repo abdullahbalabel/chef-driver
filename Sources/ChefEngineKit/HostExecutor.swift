@@ -229,6 +229,7 @@ public final class HostExecutor: ActionExecuting {
             }
             try await ensureKeyboardTarget()
             try await pressCheckingLiveTargets(combos, gen)
+            if combos.contains(where: { $0.modifiers == [.control] && ["t", "n"].contains($0.key) }) { tabIsOwn = true }
 
         case .open(let target):
             announce(action, "Open \(target.truncated(48))")
@@ -601,7 +602,7 @@ public final class HostExecutor: ActionExecuting {
         let target = OpenTarget.parse(raw)
         if let question = target.question { try await requireExactApproval(question, gen) }
         if case .web(let url) = target, keyboardHold == nil, try await openInCurrentTab(url) {
-            addFeedback("opened \(url.absoluteString.truncated(80)) in the current tab")
+            addFeedback("opened \(url.absoluteString.truncated(80)) in the browser that was open")
             return
         }
         let params: [String: Any]
@@ -612,6 +613,7 @@ public final class HostExecutor: ActionExecuting {
         case .app(let name): params = ["kind": "app", "target": name]
         }
         let answer = try await call("open", params)
+        if case .web = target { tabIsOwn = true } else { tabIsOwn = false }
         var message = answer["message"] as? String ?? "opened \(raw.truncated(60))"
         openedAppPID = JSON.int(answer["pid"]).map { Int32(truncatingIfNeeded: $0) }
         if answer["front"] as? Bool == false, let pid = openedAppPID {
@@ -624,12 +626,16 @@ public final class HostExecutor: ActionExecuting {
         addFeedback(message)
     }
 
-    /// Loads `url` in the front browser's current tab. False (nothing typed) unless the address bar took the focus.
+    /// Whether the browser's tab in front is one he opened in this task. The user's own page never makes room for his.
+    private var tabIsOwn = false
+    public func taskStarted() { tabIsOwn = false }
+
+    /// Loads `url` in the front browser: in his own tab, or in a new one. False (nothing typed) unless the address bar took the focus.
     private func openInCurrentTab(_ url: URL) async throws -> Bool {
         let front = try await call("frontApp")
         guard let bundle = front["bundle"] as? String, KnownApps.browserBundleIDs.contains(bundle),
               let pid = JSON.int(front["pid"]).map({ Int32(truncatingIfNeeded: $0) }) else { return false }
-        try await press([KeyCombo(modifiers: [.control], key: "l")])
+        try await press([KeyCombo(modifiers: [.control], key: tabIsOwn || front["fresh"] as? Bool == true ? "l" : "t")])
         let deadline = ContinuousClock.now + .milliseconds(400)
         while true {
             let field = try await focusedField()
@@ -641,6 +647,7 @@ public final class HostExecutor: ActionExecuting {
         try await typeText(url.absoluteString)
         // Delete drops the browser's inline completion, which would change the address.
         try await press([KeyCombo(key: "forwarddelete"), KeyCombo(key: "return")])
+        tabIsOwn = true
         return true
     }
 

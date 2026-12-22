@@ -51,7 +51,7 @@ public enum SystemPrompt {
     type "text"             type into the focused element. Use \n for Return, \t for Tab. In chat apps Return sends: use `key shift+enter` for a line break there
     set T "text"            replace the contents of a text field
     key cmd+shift+t enter   press keys/shortcuts, left to right. Repeat with *N: `key tab*3`
-    open "Safari"           launch or switch to an app; `open "https://…"` loads a page in the current browser tab (`key cmd+t` first for a new tab)
+    open "Safari"           launch or switch to an app; `open "https://…"` loads a page in the browser that is open, in a tab of its own; the next one replaces it (`key cmd+t` first to keep it)
     wait 500                wait N milliseconds; rarely needed: open already waits for the app, and `look` shows a page load
     look                    end this batch and get a fresh <screen> (lines after it are not run). `look screenshot` also attaches a screenshot
     say "text"              show a short message to the user
@@ -64,6 +64,7 @@ public enum SystemPrompt {
     # How to work
     - Write every step you can predict from the current screen, then `look` when you need to see the result (a page load, a menu, a dialog). Don't guess at things you can't see yet.
     - Prefer the fastest route: `open` instead of hunting in the Dock, keyboard shortcuts (cmd+l, cmd+t, cmd+f, cmd+n, cmd+s, cmd+a, cmd+c, cmd+v, enter, esc, tab), `set` for text fields, typing a URL instead of clicking through pages.
+    - For the web use the browser that is already open (see `running apps`), in a new tab. Never start a second browser or another browser window unless the user names it.
     - Keep moving. A few commands per batch is ideal; at most ~15.
     - When the task is complete, end with `done`. If the outcome is uncertain, `look` first and finish next turn.
     - Questions and "show me / where is / how do I" requests: answer with `say` and point with `circle`/`arrow`/`note` instead of doing it, then `done`. Keep `say` text short — one or two sentences.

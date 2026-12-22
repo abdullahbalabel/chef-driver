@@ -46,9 +46,40 @@ internal sealed class Team
     public Team(SettingsStore settings, EngineClient lead, Overlay chef, Action<bool> passThrough, Action<string> step, Func<string, string?, Task<bool>> confirm, Action<string, string> log) =>
         (this.settings, this.lead, this.chef, this.passThrough, this.step, this.confirm, this.log) = (settings, lead, chef, passThrough, step, confirm, log);
 
+    /// How people ask for several agents, and texts that only tell about a team. The same lists as `TeamPlan.asks` and
+    /// `tells`; both are tested with `Tests/team-words.txt`.
+    private static readonly System.Text.RegularExpressions.Regex[] asks = Words(
+        @"^\s*(team|فريق)\s*[:،,]",
+        @"^\s*as a team\b",
+        @"\bas a team\W*$",
+        @"\b(do|make|handle|split|solve|finish|work on) (it|this|that|them) (as|with) (a|your|the) team\b",
+        @"\bwork as a team\b",
+        @"\b(use|start|run) (a team of|several|multiple|two|three|a few|more) agents\b",
+        @"\b(let|have|get) (a team of|several|multiple|two|three|a few) agents (work|do|split|handle)\b",
+        @"\bagents (work )?(together|in parallel)\b",
+        @"(?<!\p{L})(اشتغلوا|اشتغل|اعملوها|اعملها|اعملوا|خلصوها|خلصها|نفذوها|نفذها|خليكم|خلوها)( (كلها|كله|ده|دي|سوا|مع بعض))? (ك|ب|بال)?فريق(?!\p{L})",
+        @"(?<!\p{L})كفريق(?!\p{L})",
+        @"^\s*بالفريق(?!\p{L})",
+        @"(?<!\p{L})بالفريق\W*$",
+        @"(?<!\p{L})(شغل|استخدم|هات) (الفريق|فريق (من )?(ال)?وكلاء)(?!\p{L})",
+        @"(?<!\p{L})(ب|شغل |استخدم |خلي |هات )(كذا|اكتر من) وكيل(?!\p{L})",
+        @"(?<!\p{L})الوكلاء( يشتغلوا)? مع بعض(?!\p{L})");
+    private static readonly System.Text.RegularExpressions.Regex[] tells = Words(
+        @"\b(we|they|us|our|their|he|she|how)\b.*\bas a team\b",
+        @"(?<!\p{L})(احنا|اننا|انهم|كنا|كانوا|بنشتغل|بيشتغلوا|اشتغلنا|لعبنا|لعبوا)(?!\p{L}).*كفريق",
+        @"(?<!\p{L})(اتصل|رحب|رحبوا|اهتم|اجتمع|التقي|عرف|عرفه|عرفهم|عرفني|خاص|الخاص|خاصه|الخاصه|يتعلق|تتعلق|علاقه|صوره) بالفريق");
+    private static System.Text.RegularExpressions.Regex[] Words(params string[] patterns) => [.. patterns.Select(p => new System.Text.RegularExpressions.Regex(p, System.Text.RegularExpressions.RegexOptions.CultureInvariant))];
+
+    /// Small letters, no vowel signs, one shape for each Arabic letter.
+    private static string PlainWords(string text) => string.Join(' ', string.Concat(text.ToLowerInvariant().Where(c => c is not (>= '\u064B' and <= '\u0652' or '\u0640' or '\u0670'))
+        .Select(c => c switch { 'آ' or 'أ' or 'إ' => 'ا', 'ة' => 'ه', 'ى' => 'ي', _ => c })).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+
     /// Whether the person asked for several agents. The same words as `TeamPlan.isWanted`.
-    public static bool IsWanted(string text) => new[] { "as a team", "team:", "with a team", "with your team", "several agents", "multiple agents", "agents together", "فريق", "كذا وكيل", "أكتر من وكيل", "الوكلاء مع بعض" }
-        .Any(w => text.Contains(w, StringComparison.OrdinalIgnoreCase));
+    public static bool IsWanted(string text)
+    {
+        var plain = PlainWords(text);
+        return asks.Any(p => p.IsMatch(plain)) && !tells.Any(p => p.IsMatch(plain));
+    }
 
     public void Planned(JsonObject answer) => plan.TrySetResult(answer);
 
@@ -115,6 +146,7 @@ internal sealed class Team
             await Task.Delay(stop.IsCancellationRequested ? 0 : 1600); // long enough to see how they feel about it
             foreach (var m in members)
             {
+                if (m.Desktop.CloseEmpty() is > 0 and var closed) log(m.Name, $"closed {closed} empty window(s) it had opened");
                 m.Desktop.End();
                 m.Overlay.Close();
                 _ = Task.Run(m.Engine.Dispose);

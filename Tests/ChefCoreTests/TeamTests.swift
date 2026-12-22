@@ -12,7 +12,7 @@ final class TeamTests: XCTestCase {
         let plan = try XCTUnwrap(TeamPlan.parse(reply, goal: "compare"))
         XCTAssertEqual(plan.members.map(\.name), ["Basil", "Pepper"])
         XCTAssertEqual(plan.members[1].app, "Microsoft Excel")
-        XCTAssertTrue(plan.rules(for: "Pepper").contains("Basil works in Safari"))
+        XCTAssertTrue(plan.rules(for: "Pepper", windowIsReady: true).contains("Basil works in Safari"))
     }
 
     func testOneAgentIsEnough() {
@@ -36,9 +36,37 @@ final class TeamTests: XCTestCase {
         XCTAssertEqual(ActionParser.parse(line: "hear"), .action(.hear(nil)))
     }
 
-    func testAskedForByName() {
-        XCTAssertTrue(TeamPlan.isWanted("As a team, compare two phones"))
-        XCTAssertTrue(TeamPlan.isWanted("اشتغلوا فريق واعملوا جدول"))
-        XCTAssertFalse(TeamPlan.isWanted("open the Teams app"))
+    /// The same sentences are tested in the Windows app.
+    func testAskedForByName() throws {
+        let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("team-words.txt")
+        let lines = try String(contentsOf: file, encoding: .utf8).split(whereSeparator: \.isNewline).filter { !$0.hasPrefix("#") }
+        XCTAssertGreaterThan(lines.count, 30)
+        for line in lines { XCTAssertEqual(TeamPlan.isWanted(String(line.dropFirst(2))), line.hasPrefix("+"), String(line)) }
+    }
+
+    func testAllBrowsersAreOneApp() throws {
+        for (a, b) in [("Google Chrome", "Microsoft Edge"), ("Edge", "Firefox"), ("Safari", "Brave Browser"), ("Opera GX", "Arc"), ("chrome.exe", "browser")] {
+            XCTAssertNil(TeamPlan.parse("member | Basil | \(a) | search one | a\nmember | Pepper | \(b) | search two | b", goal: "x"), "\(a) and \(b)")
+        }
+        for app in ["Search", "Archive Utility", "Word", "Operator", "Microsoft Excel"] { XCTAssertFalse(TeamPlan.isBrowser(app), app) }
+        let plan = try XCTUnwrap(TeamPlan.parse("""
+        lead | Basil and Pepper search, Mango writes what Pepper finds.
+        member | Basil | Google Chrome | Find the first price and tell Mango. | On it.
+        member | Pepper | Microsoft Edge | Find the second price and tell Mango. | Me too.
+        member | Mango | Excel | Wait for Basil and Pepper, then fill the table. | I wait for Pepper.
+        """, goal: "x"))
+        XCTAssertEqual(plan.members.map(\.name), ["Basil", "Mango"])
+        XCTAssertTrue(plan.members[0].job.contains("Find the first price") && plan.members[0].job.contains("Find the second price"))
+        XCTAssertFalse(plan.members[1].job.contains("Pepper") || plan.members[1].line.contains("Pepper") || plan.opening.contains("Pepper"), "nobody waits for someone who isn't there")
+    }
+
+    func testOneWindowForEachAgent() throws {
+        let plan = try XCTUnwrap(TeamPlan.parse(reply, goal: "compare"))
+        let ready = plan.rules(for: "Basil", windowIsReady: true)
+        XCTAssertTrue(ready.contains("never open another window") && ready.contains("new tab"))
+        XCTAssertFalse(ready.contains("new window or document"))
+        XCTAssertFalse(plan.rules(for: "Pepper", windowIsReady: true).contains("new tab"), "only for a browser")
+        XCTAssertTrue(plan.rules(for: "Basil", windowIsReady: false).contains("Begin with one new window"))
+        XCTAssertTrue(TeamPlan.plannerPrompt.contains("All web browsers count as one app"))
     }
 }
