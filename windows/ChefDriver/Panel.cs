@@ -82,7 +82,7 @@ internal sealed class Panel
     private TaskCompletionSource<bool>? pendingAnswer;
     private readonly DispatcherTimer hover = new() { Interval = TimeSpan.FromMilliseconds(200) };
     private int quiet;
-    private bool open, busy, above, listening;
+    private bool open, busy, above, listening, pointed;
 
     public Panel(SettingsStore settings)
     {
@@ -253,15 +253,16 @@ internal sealed class Panel
     {
         Native.GetWindowRect(iconHandle, out var i);
         var area = Native.WorkArea(Native.MonitorFromWindow(iconHandle, 2));
-        Native.GetWindowRect(bubbleHandle, out var b);
         var scale = VisualTreeHelper.GetDpi(bubble).DpiScaleX;
+        // The size WPF has just worked out; the window itself follows a moment later.
+        int width = (int)Math.Round(bubble.ActualWidth * scale), height = (int)Math.Round(bubble.ActualHeight * scale);
         var room = (int)(BubbleSlab.Room * scale);
         int middle = (i.Left + i.Right) / 2, gap = (int)(5 * scale);
         above = (i.Top + i.Bottom) / 2 > (area.Top + area.Bottom) / 2;
-        var x = Math.Clamp(middle - b.Width / 2, area.Left - room + 8, Math.Max(area.Left - room + 8, area.Right - b.Width + room - 8));
-        var y = above ? i.Top - b.Height + room - gap : i.Bottom - room + gap;
+        var x = Math.Clamp(middle - width / 2, area.Left - room + 8, Math.Max(area.Left - room + 8, area.Right - width + room - 8));
+        var y = above ? i.Top - height + room - gap : i.Bottom - room + gap;
         slab.Point((middle - x) / scale - BubbleSlab.Room, above);
-        Move(bubbleHandle, x, Math.Clamp(y, area.Top - room, Math.Max(area.Top - room, area.Bottom - b.Height + room)));
+        Move(bubbleHandle, x, Math.Clamp(y, area.Top - room, Math.Max(area.Top - room, area.Bottom - height + room)));
     }
 
     // Chef turns to watch the pointer; frames are drawn only while he moves.
@@ -357,6 +358,8 @@ internal sealed class Panel
         if (!open) return;
         Native.GetCursorPos(out var p);
         bool Near(nint h) => Native.GetWindowRect(h, out var r) && p.X >= r.Left && p.X <= r.Right && p.Y >= r.Top && p.Y <= r.Bottom;
+        // Pointing at an answer brings the line to go on from there.
+        if (pointed != Near(bubbleHandle)) { pointed = !pointed; Lay(); }
         if (busy || pendingAnswer is not null || bubble.IsActive || listening || input.Text.Length > 0 || Near(iconHandle) || Near(bubbleHandle)) { quiet = 0; return; }
         // A reply stays long enough to be read.
         var limit = state switch { PanelState.Done => Math.Clamp(Said.Sum(l => l.Text.Length) / 12, 5, 30), PanelState.Trouble => 20, PanelState.Stopped => 2.5, _ => 1 };
@@ -370,9 +373,9 @@ internal sealed class Panel
     /// Puts every part where the moment needs it.
     private void Lay()
     {
-        bool idle = state == PanelState.Idle, engaged = bubble.IsActive || input.Text.Length > 0 || listening;
+        bool idle = state == PanelState.Idle, engaged = bubble.IsActive || input.Text.Length > 0 || listening || pointed;
         // Once he is spoken to again, the last answer becomes part of the conversation.
-        if (engaged && state is PanelState.Done or PanelState.Stopped && bubble.IsActive) idle = true;
+        if (state is PanelState.Done or PanelState.Stopped && (bubble.IsActive || listening)) idle = true;
         void See(UIElement e, bool visible) => e.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
         var asks = idle || engaged || state == PanelState.Trouble && engaged;
         See(statusRow, !idle);
@@ -387,7 +390,7 @@ internal sealed class Panel
         See(sign, !idle && state != PanelState.Working);
         See(clockText, busy);
         See(stop, busy);
-        placeholder.Text = listening ? "Listening…" : state == PanelState.Asking ? "Or tell Chef what to do instead…" : busy ? "Add to the task…" : "What should I do?";
+        placeholder.Text = preparing.Length > 0 ? preparing : listening ? "Listening…" : state == PanelState.Asking ? "Or tell Chef what to do instead…" : busy ? "Add to the task…" : "What should I do?";
         See(teamButton, idle && team is not null && !listening);
         teamFace.Background = Look.Brush(settings.TeamMode ? orange : Look.Ink, settings.TeamMode ? 0.28 : 0.06);
         See(model, idle && !listening);
@@ -535,6 +538,10 @@ internal sealed class Panel
         Lay();
         if (on) Open(focus: false);
     }
+
+    private string preparing = "";
+    /// Why he can't listen yet ("Downloading… 42%").
+    public void Preparing(string text) { if (preparing == text) return; preparing = text; Lay(); }
 
     /// How loud the user speaks, 0 to 1.
     public void Loudness(double level) => waves.Level(level);

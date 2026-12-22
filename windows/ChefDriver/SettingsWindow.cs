@@ -256,7 +256,38 @@ internal sealed class SettingsWindow
     }
 
     private IEnumerable<FrameworkElement> Agents() { yield break; }
-    private IEnumerable<FrameworkElement> Voice() { yield break; }
+    private static readonly (string id, string name)[] languages =
+    [
+        ("auto", "Recognize it by itself"), ("ar", "Arabic"), ("en", "English"), ("fr", "French"), ("de", "German"), ("es", "Spanish"), ("it", "Italian"), ("pt", "Portuguese"), ("nl", "Dutch"),
+        ("pl", "Polish"), ("tr", "Turkish"), ("ru", "Russian"), ("ur", "Urdu"), ("hi", "Hindi"), ("ja", "Japanese"), ("ko", "Korean"), ("zh", "Chinese"),
+    ];
+
+    private IEnumerable<FrameworkElement> Voice()
+    {
+        var state = Glow.Text("", 13, opacity: 0.75);
+        state.VerticalAlignment = VerticalAlignment.Center;
+        var get = Glow.Button("Download", () => _ = Task.Run(async () => { try { await ChefDriver.VoiceModel.Get(settings.VoiceModel); } catch (Exception) { } }));
+        get.Margin = new(10, 0, 0, 0);
+        void Show()
+        {
+            var here = ChefDriver.VoiceModel.IsHere(settings.VoiceModel);
+            state.Text = ChefDriver.VoiceModel.Busy || ChefDriver.VoiceModel.State.StartsWith("Couldn't", StringComparison.Ordinal) ? ChefDriver.VoiceModel.State : here ? "Ready" : "Not downloaded yet";
+            get.Visibility = here || ChefDriver.VoiceModel.Busy ? Visibility.Collapsed : Visibility.Visible;
+        }
+        void Tell() => Window.Dispatcher.BeginInvoke(Show);
+        ChefDriver.VoiceModel.Changed += Tell;
+        state.Unloaded += (_, _) => ChefDriver.VoiceModel.Changed -= Tell;
+        Show();
+        yield return Card("Listening",
+            Glow.Row("Language", new Glow.Menu("Language", languages, settings.VoiceLanguage, v => { settings.VoiceLanguage = v; Keep(); })),
+            Glow.Row("Accuracy", Glow.Choice("Accuracy", [.. ChefDriver.VoiceModel.All.Select(k => (k.Id, k.Title))], ChefDriver.VoiceModel.Of(settings.VoiceModel).Id, v => { settings.VoiceModel = v; Keep(); Show(); })),
+            Glow.Row("Speech model", new StackPanel { Orientation = Orientation.Horizontal, Children = { state, get } }),
+            Glow.Row("Send after a pause of", Glow.Choice("Pause", [(0.5, "0.5 s"), (0.8, "0.8 s"), (1.2, "1.2 s"), (1.8, "1.8 s")], settings.VoicePause, v => { settings.VoicePause = v; Keep(); })),
+            Glow.Switch("Start while I'm still talking", "Chef begins at your first short breath, and adds the rest of what you say while he already works.", settings.StartEarly, v => { settings.StartEarly = v; Keep(); }),
+            Small("Your voice is turned into text on this PC and is never sent anywhere. The model is downloaded once."));
+        yield return Card("Answering",
+            Glow.Switch("Speak replies", "Chef reads his answers out loud, with the voices of Windows." + (Speaker.HasVoice("ar") ? "" : " For Arabic, add an Arabic voice in Windows Settings > Time & language > Speech."), settings.SpeakReplies, v => { settings.SpeakReplies = v; Keep(); }));
+    }
     private IEnumerable<FrameworkElement> Connections() { yield break; }
 
     private IEnumerable<FrameworkElement> Permissions()

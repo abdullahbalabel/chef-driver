@@ -26,6 +26,15 @@ internal sealed class SettingsStore
     public string MouseSpeed { get; set; } = "balanced";
     public string Shortcut { get; set; } = Shortcuts.All[0].name;
     public bool TeamMode { get; set; }
+    // Voice
+    public string VoiceLanguage { get; set; } = "auto";
+    /// best or light; empty takes what suits this PC.
+    public string VoiceModel { get; set; } = "";
+    /// Seconds of silence that end an instruction.
+    public double VoicePause { get; set; } = 0.8;
+    /// Begins at the first short breath, and adds the rest while it works.
+    public bool StartEarly { get; set; } = true;
+    public bool SpeakReplies { get; set; }
     /// Simple, flat movements. Also on when Windows' own animations are off.
     public bool ReduceMotion { get; set; }
     [System.Text.Json.Serialization.JsonIgnore] public bool CalmMotion => ReduceMotion || !System.Windows.SystemParameters.ClientAreaAnimation;

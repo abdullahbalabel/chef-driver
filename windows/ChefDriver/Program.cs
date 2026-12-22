@@ -18,9 +18,13 @@ internal sealed class ChefApp : Application
     private Panel panel = null!;
     private InputWatcher watcher = null!;
     private Forms.NotifyIcon? tray;
+    private Listener? listener;
+    private MicrophoneInput? microphone;
+    private readonly Lazy<Speaker> speaker = new();
+    private bool Talking => speaker.IsValueCreated && speaker.Value.Speaking;
     private SettingsWindow? settingsWindow;
     private SetupWindow? setup;
-    private readonly string? page;
+    private readonly string? page, hear;
     private HwndSource? keys;
     private List<JsonObject> providers = [];
     private bool busy, hotkeyWorks, taskRan, prewarmed;
@@ -36,16 +40,20 @@ internal sealed class ChefApp : Application
         var task = Option("--run-task");
         using var single = new Mutex(true, "Local\\ChefDriver", out var first);
         using var show = new EventWaitHandle(false, EventResetMode.AutoReset, "Local\\ChefDriver.Show");
-        if (task is null && !first) { show.Set(); return 0; } // already running: bring its bubble up
+        if (task is null && Option("--hear") is null && !first) { show.Set(); return 0; } // already running: bring its bubble up
         using var log = Option("--log") is { } path ? new StreamWriter(path) { AutoFlush = true } : null;
-        var app = new ChefApp(task, log, Option("--page"));
+        var app = new ChefApp(task, log, Option("--page"), Option("--hear"));
         if (task is null) ThreadPool.RegisterWaitForSingleObject(show, (_, _) => app.Dispatcher.BeginInvoke(() => app.panel.Open(focus: true)), null, -1, false);
+        // With CHEF_CAPTURABLE=1 (tests and recordings) a task can come from ask.txt in the settings folder.
+        using var ask = new EventWaitHandle(false, EventResetMode.AutoReset, "Local\\ChefDriver.Ask");
+        if (Environment.GetEnvironmentVariable("CHEF_CAPTURABLE") == "1")
+            ThreadPool.RegisterWaitForSingleObject(ask, (_, _) => app.Dispatcher.BeginInvoke(() => app.Submit(File.ReadAllText(Path.Combine(SettingsStore.Folder, "ask.txt")))), null, -1, false);
         return app.Run();
     }
 
-    private ChefApp(string? task, TextWriter? log, string? page)
+    private ChefApp(string? task, TextWriter? log, string? page, string? hear)
     {
-        (this.task, this.log, this.page) = (task, log, page);
+        (this.task, this.log, this.page, this.hear) = (task, log, page, hear);
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
         DispatcherUnhandledException += (_, e) => { Log("crash", e.Exception.ToString()); e.Handled = true; panel?.Finish(PanelState.Trouble, "Something went wrong", e.Exception.Message); };
     }
@@ -60,7 +68,7 @@ internal sealed class ChefApp : Application
         panel = new Panel(settings)
         {
             Submit = Submit, Stop = StopWork, NewConversation = () => engine.Send("newConversation"), OpenSettings = () => OpenSettings(), Quit = () => Quit(0), ModelChoices = ModelChoices,
-            ReturnFocus = () => desktop.FocusTarget(), Typing = () => { if (!prewarmed) { prewarmed = true; engine.Send("prewarm"); } },
+            Talk = ToggleTalk, ReturnFocus = () => desktop.FocusTarget(), Typing = () => { if (!prewarmed) { prewarmed = true; engine.Send("prewarm"); } },
         };
         desktop.ShowCursor = (x, y) => Dispatcher.InvokeAsync(() => overlay.MoveTo(x, y)).Task.Unwrap();
         desktop.ShowClick = (_, _) => Dispatcher.BeginInvoke(overlay.Click);
@@ -74,6 +82,7 @@ internal sealed class ChefApp : Application
         keys = new HwndSource(new HwndSourceParameters("Chef Driver keys") { ParentWindow = -3 });
         keys.AddHook((nint h, int message, nint w, nint l, ref bool handled) => { if (message == 0x312) { panel.Toggle(); handled = true; } return 0; });
         UseShortcut();
+        if (hear is not null) { _ = HearFile(hear).ContinueWith(t => { if (t.Exception is { } x) Log("failed", x.ToString()); }); return; }
         if (task is null) MakeTray();
         Apps.Prewarm();
         StartEngine();
@@ -176,7 +185,7 @@ internal sealed class ChefApp : Application
             case "activity": if (text.Length > 0) panel.Status(text); break;
             case "taskStarted": chefWorked = true; firstAction = null; break;
             case "metrics": firstAction ??= (int?)p["firstActionMs"]; break;
-            case "said": panel.Say(text); break;
+            case "said": panel.Say(text); if (settings.SpeakReplies) speaker.Value.Say(text); break;
             case "error": if (busy) panel.Say(text); else panel.Finish(PanelState.Trouble, "Couldn't finish", text); break;
             case "testResult" or "models" or "claudeStatus": setup?.Hear(name, p); settingsWindow?.Hear(name, p); break;
             case "annotate":
@@ -239,22 +248,99 @@ internal sealed class ChefApp : Application
         if (!busy) overlay.ClearDrawings();
     }
 
-    private void Submit(string text)
+    private void Submit(string text) => Submit(text, false);
+
+    private void Submit(string text, bool spoken)
     {
         if (Desktop.Locked()) { panel.Finish(PanelState.Trouble, "Something needs attention", "This PC is locked. Unlock it, then ask me again."); if (task is not null) Quit(4); return; }
         overlay.ClearDrawings();
         overlay.Pace = Overlay.PaceOf(settings.MouseSpeed);
         panel.Asked(text);
-        engine.Send("submit", new() { ["text"] = text, ["frontBundle"] = Apps.Of(desktop.Target()).Bundle });
+        engine.Send("submit", new() { ["text"] = text, ["voice"] = spoken, ["frontBundle"] = Apps.Of(desktop.Target()).Bundle });
     }
 
     private void StopWork()
     {
+        if (speaker.IsValueCreated) speaker.Value.Stop();
         stopped = true;
         engine.Send("stop");
         desktop.CancelInput();
         panel.Answer(false);
         overlay.ClearDrawings();
+    }
+
+    // Voice
+
+    /// The microphone stays on between instructions, until it is clicked again or nobody speaks for a while.
+    private void ToggleTalk()
+    {
+        if (listener is not null) { EndTalk(); return; }
+        if (speaker.IsValueCreated) speaker.Value.Stop();
+        void Do(Action act) => Dispatcher.BeginInvoke(act);
+        Listener ears = null!;
+        listener = ears = new Listener(settings.VoiceModel, settings.VoiceLanguage, settings.VoicePause, settings.StartEarly)
+        {
+            Words = text => Do(() => { if (listener != ears) return; lastWords = Environment.TickCount64; panel.Heard(text); }),
+            Finished = text => Do(() => { if (listener != ears) return; Log("heard", text); panel.Heard(""); Submit(text, spoken: true); }),
+            Loudness = level => Do(() => panel.Loudness(level)),
+            Failed = text => Do(() => { EndTalk(); panel.Finish(PanelState.Trouble, "I can't hear you", text); }),
+            Deaf = () => Talking,
+        };
+        try { microphone = new MicrophoneInput(piece => ears.Feed(piece)); }
+        catch (InvalidOperationException e) { EndTalk(); panel.Finish(PanelState.Trouble, "I can't hear you", Microphone.Allowed ? e.Message : "The microphone is turned off for desktop apps. Turn it on in Windows Settings > Privacy & security > Microphone."); return; }
+        lastWords = Environment.TickCount64;
+        panel.Listening(true);
+        ShowVoiceState();
+        VoiceModel.Changed += ShowVoiceState;
+        _ = EndWhenQuiet(ears);
+    }
+
+    private long lastWords;
+    private void ShowVoiceState() => Dispatcher.BeginInvoke(() => panel.Preparing(listener is not null && VoiceModel.Busy ? VoiceModel.State : ""));
+
+    private async Task EndWhenQuiet(Listener mine)
+    {
+        while (listener == mine)
+        {
+            await Task.Delay(1000);
+            if (busy || Talking || VoiceModel.Busy) lastWords = Environment.TickCount64;
+            if (listener == mine && Environment.TickCount64 - lastWords > 25000) EndTalk();
+        }
+    }
+
+    private void EndTalk()
+    {
+        VoiceModel.Changed -= ShowVoiceState;
+        microphone?.Dispose();
+        listener?.Dispose();
+        (microphone, listener) = (null, null);
+        VoiceModel.ReleaseLater();
+        panel.Preparing("");
+        panel.Heard("");
+        panel.Listening(false);
+    }
+
+    /// `--hear <file.wav>`: listens to a recording (16 kHz, one channel) as if it was the microphone. For tests.
+    private async Task HearFile(string path)
+    {
+        var bytes = await File.ReadAllBytesAsync(path);
+        var ended = new TaskCompletionSource();
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        await VoiceModel.Get(settings.VoiceModel);
+        Log("voice", $"model ready after {clock.ElapsedMilliseconds} ms");
+        using var ears = new Listener(settings.VoiceModel, settings.VoiceLanguage, settings.VoicePause, settings.StartEarly)
+        { Words = t => Log("words", $"{clock.ElapsedMilliseconds} ms {t}"), Finished = t => Log("heard", $"{clock.ElapsedMilliseconds} ms {t}"), Failed = t => { Log("failed", t); ended.TrySetResult(); } };
+        clock.Restart();
+        var sound = new float[(bytes.Length - 44) / 2 + Listener.Rate * 5 / 2];
+        for (var i = 0; i < (bytes.Length - 44) / 2; i++) sound[i] = BitConverter.ToInt16(bytes, 44 + i * 2) / 32768f;
+        for (var at = 0; at + 800 <= sound.Length; at += 800)
+        {
+            ears.Feed(sound.AsSpan(at, 800));
+            var wait = at / 16 - clock.ElapsedMilliseconds;
+            if (wait > 0) await Task.Delay((int)wait);
+        }
+        await Task.Delay(4000);
+        Quit(0);
     }
 
     // Models
@@ -319,14 +405,16 @@ internal sealed class ChefApp : Application
     private void OpenPage(string page)
     {
         var parts = page.Split(':');
+        if (parts[0] == "talk") { ToggleTalk(); return; }
         if (parts[0] == "setup") OpenSetup(parts.ElementAtOrDefault(1) ?? "Hello"); else OpenSettings(parts.ElementAtOrDefault(1));
     }
 
     private void Quit(int code)
     {
         watcher.Active = false;
+        microphone?.Dispose();
         if (tray is not null) tray.Visible = false;
-        engine.Dispose();
+        engine?.Dispose();
         Shutdown(code);
     }
 }
