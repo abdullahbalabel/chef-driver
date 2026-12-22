@@ -411,7 +411,7 @@ internal sealed class ChefApp : Application
             }
         }
         // "How far are you?" is answered from what he knows; the work isn't disturbed, not even a team's.
-        else if (task is null && (string?)(await Route(text))?["kind"] == "progress") return;
+        else if (task is null && (string?)(await Route(text))?["kind"] is "progress" or "handled") return; // also "save it as…" for when he is done
         Start(text, spoken);
     }
 

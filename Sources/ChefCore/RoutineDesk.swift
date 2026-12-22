@@ -18,12 +18,30 @@ public final class RoutineDesk {
     /// The tasks before it that had a plan: "the same way" in the last one means one of these.
     private var before: [TaskPlace] = []
     public private(set) var isPreparing = false
+    /// "Save it as…" came while he still works: the name it gets once he is done.
+    private var nameWhenDone: String?
+    /// The task it was said about is finished: save it now.
+    public var saveNow: (_ name: String) -> Void = { _ in }
+    public var say: (_ text: String) -> Void = { _ in }
 
     public func use(folder: String) { book = folder.isEmpty ? nil : RoutineBook(folder: URL(fileURLWithPath: folder)) }
 
     public var current: Routine? { run.flatMap { run in book?.routines.first { $0.id == run.routine } } }
 
-    public func finishedByTeam(_ task: String, _ result: String) { lastDone = (TaskPlace(task: task), result) }
+    public func finishedByTeam(_ task: String, _ result: String) { lastDone = (TaskPlace(task: task), result); keepNamed(.done) }
+
+    /// Keeps the task he works on under a name as soon as it is done. Returns what to tell the user.
+    public func saveWhenDone(as name: String) -> String {
+        nameWhenDone = name
+        return InArabic.isArabic(name) ? "هحفظها باسم «\(name)» أول ما أخلص." : "I'll save it as “\(name)” once I'm done."
+    }
+
+    private func keepNamed(_ ending: AgentController.Ending) {
+        guard let name = nameWhenDone else { return }
+        nameWhenDone = nil
+        if ending == .done { return saveNow(name) }
+        say(InArabic.isArabic(name) ? "المهمة ما خلصتش، فما حفظتهاش باسم «\(name)»." : "The task wasn't finished, so I didn't save it as “\(name)”.")
+    }
 
     /// Starts one. False when it can't: something else is being prepared, or the user gave no answer.
     public func start(_ routine: Routine, rest: String = "", bySchedule: Bool = false) async -> Bool {
@@ -91,6 +109,7 @@ public final class RoutineDesk {
             if let last = lastDone?.place, !last.steps.isEmpty || last.task.count > 40 { before = Array((before + [last]).suffix(3)) }
             lastDone = (place, said)
         }
+        if !waits { keepNamed(ending) }
         guard let id = place.routine else { return }
         if run?.routine != id { run = book?.runs.last { $0.routine == id && $0.ended == nil } }
         guard var run else { return }
@@ -166,6 +185,8 @@ public final class RoutineDesk {
         case task
         case closePanel, keepPanel
         case save(name: String)
+        /// The same while he still works on it.
+        case saveWhenDone(name: String)
         /// The interrupted task: on with it, or not any more.
         case goOn, leaveIt
         case run(Routine, rest: String)
@@ -173,7 +194,10 @@ public final class RoutineDesk {
 
     /// Asked before anything new starts.
     public func route(_ text: String, controller: AgentController) -> Route {
-        guard !controller.phase.isBusy else { return .task }
+        let text = ChefName.without(text)
+        guard !controller.phase.isBusy, controller.place?.team == nil || controller.place?.interrupted != nil else {
+            return book != nil ? RoutineWords.nameToSave(text).map { .saveWhenDone(name: $0) } ?? .task : .task
+        }
         if controller.panel != nil, let order = RoutineWords.panelOrder(text) { return order == .close ? .closePanel : .keepPanel }
         if book != nil, let name = RoutineWords.nameToSave(text) { return .save(name: name) }
         // "Never mind" with nothing waiting: nothing to do either.

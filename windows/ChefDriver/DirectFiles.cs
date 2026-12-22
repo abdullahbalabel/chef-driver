@@ -95,6 +95,7 @@ internal static partial class DirectFiles
         private readonly HashSet<int> dates = [];
         private readonly List<(string name, string part)> sheets = [];
         private readonly string path;
+        private readonly bool from1904;
 
         public IEnumerable<string> Sheets => sheets.Select(s => s.name);
 
@@ -110,7 +111,9 @@ internal static partial class DirectFiles
                 foreach (var style in styles.Element(sheet + "cellXfs")?.Elements() ?? []) { if ((int?)style.Attribute("numFmtId") is { } id && (id is >= 14 and <= 22 or >= 45 and <= 47 || own.Contains(id))) dates.Add(i); i++; }
             }
             var targets = Part(zip, "xl/_rels/workbook.xml.rels")?.Root?.Elements().ToDictionary(r => (string)r.Attribute("Id")!, r => (string)r.Attribute("Target")!) ?? [];
-            foreach (var s in Part(zip, "xl/workbook.xml")?.Root?.Element(sheet + "sheets")?.Elements() ?? [])
+            var workbook = Part(zip, "xl/workbook.xml")?.Root;
+            from1904 = (string?)workbook?.Element(sheet + "workbookPr")?.Attribute("date1904") is "1" or "true";
+            foreach (var s in workbook?.Element(sheet + "sheets")?.Elements() ?? [])
                 if (targets.TryGetValue((string?)s.Attribute(links + "id") ?? "", out var target)) sheets.Add(((string)s.Attribute("name")!, target.StartsWith('/') ? target[1..] : "xl/" + target));
         }
 
@@ -128,7 +131,7 @@ internal static partial class DirectFiles
                 if (kind == "s" && int.TryParse(value, out var at) && at < shared.Count) value = shared[at];
                 else if (kind == "inlineStr") value = string.Concat(cell.Descendants(sheet + "t").Select(t => t.Value));
                 else if (kind == "b") value = value == "1" ? "TRUE" : "FALSE";
-                else if (kind is null or "n" && dates.Contains((int?)cell.Attribute("s") ?? -1) && double.TryParse(value, CultureInfo.InvariantCulture, out var day) && day is > 0 and < 2_900_000) value = Show(DateTime.FromOADate(day));
+                else if (kind is null or "n" && dates.Contains((int?)cell.Attribute("s") ?? -1) && double.TryParse(value, CultureInfo.InvariantCulture, out var day) && day is > 0 and < 2_900_000) value = Show(DateTime.FromOADate(day + (from1904 ? 1462 : 0)));
                 if (value.Length > 0 && Reference((string?)cell.Attribute("r") ?? "") is { } where) cells[where] = value;
             }
             return cells;
@@ -222,13 +225,21 @@ internal static partial class DirectFiles
     }
 
     /// What goes into a cell: a number, a formula, or text that Excel must not turn into something else.
+    /// A date only as year-month-day, which means the same everywhere (the brain takes care of the others). Excel itself would
+    /// read "05/10/2026" by the region of this PC, and "1/2" or "Oct 2026" as a date too.
     internal static object Value(string text)
     {
         if (text.StartsWith('=')) return text;
+        if (IsoDate().IsMatch(text) && DateTime.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.None, out var date) && date.Year > 1900) return date;
+        if (PercentOrTime().IsMatch(text) || text.Length > 1 && text[0] == '\'' && text.Any(char.IsDigit)) return text;
         var isPlain = Regex.IsMatch(text, @"^-?(0|[1-9]\d{0,14})(\.\d+)?$");
         if (isPlain && double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var number)) return number;
-        return text.Length > 0 && ("+-@'".Contains(text[0]) || char.IsDigit(text[0]) && text.All(c => char.IsDigit(c) || c is '.' or ',')) ? "'" + text : text;
+        return text.Length > 0 && ("+-@'".Contains(text[0]) || text.Any(char.IsDigit)) ? "'" + text : text;
     }
+
+    [GeneratedRegex(@"^\d{4}-\d{2}-\d{2}([ T]\d{2}:\d{2}(:\d{2})?)?$")] private static partial Regex IsoDate();
+    [GeneratedRegex(@"^(-?\d+(\.\d+)?%|\d{1,2}:\d{2}(:\d{2})?)$")] private static partial Regex PercentOrTime();
+    private static bool IsDateFormat(string format) => Regex.IsMatch(Regex.Replace(format, "\"[^\"]*\"|\\[[^\\]]*\\]", ""), "[ymd]", RegexOptions.IgnoreCase) && format != "General";
 
     private static JsonObject WriteCells(string path, string at, string text, bool onlyCount)
     {
@@ -258,7 +269,23 @@ internal static partial class DirectFiles
         }
         var values = new object[height, width];
         for (var r = 0; r < height; r++) for (var c = 0; c < width; c++) values[r, c] = c < rows[r].Length ? Value(rows[r][c]) : "";
-        void Fill(dynamic book) => Page(book).Range[area].Formula = values;
+        void Fill(dynamic book)
+        {
+            var page = Page(book);
+            var from1904 = (bool)book.Date1904;
+            var raw = (object[,])values.Clone();
+            for (var c = 0; c < width; c++)
+                for (var r = 0; r < height; r++)
+                {
+                    if (values[r, c] is not DateTime) continue;
+                    // A run of dates in a column. One that shows dates already keeps the way it shows them.
+                    var first = r;
+                    for (; r < height && values[r, c] is DateTime date; r++) raw[r, c] = date.ToOADate() - (from1904 ? 1462 : 0);
+                    var run = page.Range[$"{Name(from.row + first, from.column + c)}:{Name(from.row + r - 1, from.column + c)}"];
+                    if (run.NumberFormat is not string format || !IsDateFormat(format)) run.NumberFormat = values.Cast<object>().OfType<DateTime>().Any(d => d.TimeOfDay != TimeSpan.Zero) ? "yyyy-mm-dd hh:mm" : "yyyy-mm-dd";
+                }
+            page.Range[area].Formula = raw;
+        }
         if (open is not null) return Busy(() => { Fill(open); return new JsonObject { ["note"] = $"filled in {area} in the workbook that is open in Excel; it is not saved yet" }; });
 
         // Not open: an Excel of its own, out of sight, that is closed again.

@@ -151,6 +151,9 @@ public enum Action: Equatable, Sendable {
         }
     }
 
+    /// Changes a file or a sheet without the mouse.
+    public var changesFiles: Bool { if case .direct(let job) = self { return !job.asksForContent } else { return false } }
+
     /// Changes or reads something outside the windows on screen.
     public var isDirect: Bool { if case .direct = self { return true } else { return false } }
 

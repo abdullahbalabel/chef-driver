@@ -90,6 +90,7 @@ public final class DirectWork {
         excel read "Documents/costs.xlsx" "Sheet1!A1:D20"     without a range: everything
         excel write "Documents/costs.xlsx" "B2" "12\\t30\\n14\\t28"    cells by \\t, rows by \\n; formulas start with =
         excel write "Documents/costs.xlsx" "Summary!A1" "Total\\t=SUM(Sheet1!B:B)"    a sheet that isn't there yet is added
+        - Dates in a sheet always as yyyy-mm-dd: they become real dates. For something like 05/10/2026 find out first which number is the day (another date there, such as 23/10/2026, or the month it is about); when nothing shows it, ask the user.
         """
 
     /// Starts a result with many lines, which goes to the model as they are (see `lines(of:)`).
@@ -214,10 +215,11 @@ public final class DirectWork {
             if let bad = ["WEBSERVICE(", "FILTERXML(", "HYPERLINK(", "CALL(", "REGISTER", "RTD(", "DDE(", "|'", "|\""].first(where: { text.uppercased().contains($0) }), text.contains("=") {
                 throw DirectFailure("formulas with \(bad.trimmingCharacters(in: CharacterSet(charactersIn: "('|\""))) aren't written, because they reach outside the sheet")
             }
+            let clear = try SheetDates.clean(text)
             guard let host else { throw DirectFailure("the app went away") }
-            let filled = try await host.writeCells(file.path, at: at, text: text, onlyCount: true).filled
+            let filled = try await host.writeCells(file.path, at: at, text: clear.text, onlyCount: true).filled
             if filled > 0 { try await ask("Replace \(filled) filled \(filled == 1 ? "cell" : "cells") from \(at) in “\(file.lastPathComponent)”?") }
-            return try await host.writeCells(file.path, at: at, text: text, onlyCount: false).note
+            return try await host.writeCells(file.path, at: at, text: clear.text, onlyCount: false).note + (clear.note.map { "; \($0)" } ?? "")
         }
     }
 

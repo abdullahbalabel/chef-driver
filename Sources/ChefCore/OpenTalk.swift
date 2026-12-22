@@ -98,6 +98,16 @@ public enum ChefName {
         return words.count > 1 && calls.contains(first) && words[1].hasPrefix("ش") && words[1].count <= 4 ? drop(2, from: text) : nil
     }
 
+    /// "شيف احفظها" from somebody he is talking with already. `latin`: "Chef, save it" too, and not "Chef recipes" as something to look for.
+    static func afterOwnName(_ text: String, latin alsoLatin: Bool) -> String? {
+        let words = SpokenWords.of(text)
+        guard words.count > 1, arabic.contains(words[0]) || alsoLatin && latin.contains(words[0]) else { return nil }
+        return drop(1, from: text)
+    }
+
+    /// What is wanted, without his name in front of it.
+    static func without(_ text: String) -> String { after(text) ?? afterOwnName(text, latin: true) ?? text }
+
     /// "…في فولدر شيف احفظها باسم": the end of the call, when it is certain already that he was called. The words after the name, when
     /// there are at least three that he isn't saying himself.
     static func afterBareName(_ text: String, whileHeSays spoken: String) -> String? {
@@ -224,7 +234,11 @@ public enum SideQuestion {
 
     /// Any question: it changes nothing about the task, so it isn't added to it.
     static func isQuestion(_ text: String) -> Bool {
-        let first = SpokenWords.of(text).drop { ["يا", "شيف", "طيب", "طب", "هو", "chef", "hey"].contains($0) }.first ?? ""
+        let words = SpokenWords.of(ChefName.without(text)).drop { ["طيب", "طب", "هو", "هي", "هما", "بس"].contains($0) }
+        // The speech model puts a question mark behind a correction, too: "رجع فواتير أكتوبر، لا، قصدي نوفمبر؟"
+        guard !SpokenOrder.isChange(Array(words)), Set(["قصدي", "قصد", "اقصد", "لا", "mean"]).isDisjoint(with: words) else { return false }
+        let first = words.first ?? ""
+        if words.count <= 5, ["كام", "ايه", "فين", "امتي", "مين", "ليه", "ازاي"].contains(words.last ?? ""), !["شوف", "قول", "اعرف", "اكتب", "هات", "دور"].contains(first) { return true }
         return text.contains("؟") || text.contains("?") || ["ايه", "ليه", "فين", "امتي", "كام", "مين", "ازاي", "هل", "الساعه", "what", "why", "where", "when", "who", "how"].contains(first)
     }
 }
@@ -488,6 +502,7 @@ public final class OpenTalk {
         if rest == nil, let chefSays, called || !Self.mentionsHim(chefSays) { rest = ChefName.afterInside(text) ?? (called ? ChefName.afterBareName(text) ?? ChefName.afterBareName(text, whileHeSays: chefSays) ?? Self.withoutEcho(text, of: chefSays) : nil) }
         if rest == nil, chefSays == nil, called || open || isAwake(at: now) { rest = ChefName.afterMisheard(text) ?? (called && ChefName.isOnlyNear(text) ? "" : nil) }
         if rest == nil, called { rest = ChefName.afterBareName(text) }
+        if rest == nil, chefSays == nil, open || isAwake(at: now) { rest = ChefName.afterOwnName(text, latin: always) }
         let named = rest != nil || called
         let words = (rest ?? text).trimmingCharacters(in: .whitespacesAndNewlines)
         if let chefSays {
@@ -516,7 +531,7 @@ public final class OpenTalk {
         }
         if always, rest == nil, !called, SpokenOrder.isToSomebodyElse(plain) { return .ignore }
         // About the work, not an answer: the question stays.
-        if SideQuestion.isProgress(plain) { awakeUntil = now + Self.afterAnswer; return .ask(words) }
+        if SideQuestion.isProgress(plain) || approval != nil && RoutineWords.nameToSave(words) != nil { awakeUntil = now + Self.afterAnswer; return .ask(words) }
         if approval != nil, SpokenOrder.letsGo(plain) || SpokenOrder.of(plain, asked: true) == .wait {
             guard SpokenOrder.of(plain, asked: true) == .wait else { approval = nil; awakeUntil = now + Self.afterAnswer; return .decline }
             (awakeUntil, waits) = (now + 30, true)

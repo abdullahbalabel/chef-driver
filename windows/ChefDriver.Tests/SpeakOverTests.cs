@@ -285,6 +285,9 @@ public class SilenceTests
     {
         var file = Path.Combine(Path.GetDirectoryName(Here())!, "..", "ChefDriver", "Program.cs");
         Assert.Single(System.Text.RegularExpressions.Regex.Matches(File.ReadAllText(file), @"speaker\.Value\.Say\("));
+        // Nor a chime when he asks something.
+        foreach (var other in Directory.GetFiles(Path.GetDirectoryName(file)!, "*.cs"))
+            foreach (var line in File.ReadLines(other).Where(l => l.Contains("SystemSounds"))) Assert.Contains("settings.SpeakReplies", line);
     }
     private static string Here([System.Runtime.CompilerServices.CallerFilePath] string file = "") => file;
 }

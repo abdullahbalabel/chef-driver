@@ -119,6 +119,16 @@ final class DirectWorkTests: XCTestCase {
         says = false
         do { _ = try await work.run(.writeCells("Documents/c.csv", at: "B2", text: "6")); XCTFail("wrote it") } catch is No {}
         XCTAssertEqual(host.written, ["B2=5"])
+        says = true
+        host.filled = 0
+        let note = try await work.run(.writeCells("Documents/c.csv", at: "A1", text: "05/10/2026\n23/10/2026"))
+        XCTAssertEqual(host.written.last, "A1=2026-10-05\n2026-10-23")
+        XCTAssertTrue(note.contains("day first"), note)
+        questions = []
+        host.filled = 3
+        await fails(.writeCells("Documents/c.csv", at: "A1", text: "05/10/2026"), "nothing was written")
+        XCTAssertEqual(host.written.count, 2)
+        XCTAssertEqual(questions, [], "refused before anybody is asked")
         await fails(.writeCells("Documents/c.csv", at: "B2", text: "=WEBSERVICE(\"http://x\")"), "outside the sheet")
     }
 

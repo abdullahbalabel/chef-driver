@@ -167,6 +167,38 @@ final class OpenTalkTests: XCTestCase {
         XCTAssertTrue(talk.expectsAnswer)
     }
 
+    /// The "يا" is lost easily: "شيف احفظها باسم…" is still only "احفظها باسم…".
+    func testHisNameWithoutItsCallIsNotPartOfTheWish() {
+        for awake in [false, true] {
+            let talk = talk()
+            if awake { talk.answered(at: now) }
+            XCTAssertEqual(talk.heard("شيف احفظها باسم فواتير الشهر", called: !awake, at: now), .ask("احفظها باسم فواتير الشهر"))
+        }
+        let talk = talk()
+        talk.answered(at: now)
+        XCTAssertEqual(talk.heard("Chef, save it as Monthly invoices", at: now), .ask("save it as Monthly invoices"))
+        XCTAssertEqual(talk.heard("الشيف قال الأكل جاهز", at: now), .ask("الشيف قال الأكل جاهز"))
+        XCTAssertEqual(self.talk().heard("شيف كويس في الرياض", at: now), .ignore, "nobody called him")
+        let clicked = OpenTalk()
+        XCTAssertEqual(clicked.heard("Chef recipes for tonight", at: now), .ask("Chef recipes for tonight"))
+        XCTAssertEqual(RoutineWords.nameToSave(ChefName.without("شيف، احفظها باسم فواتير الشهر")), "فواتير الشهر")
+    }
+
+    /// "Save it as…" while his question is open: about the work, so the question stays.
+    func testSavingLeavesTheQuestionOpen() {
+        for question in ["Start with this plan?", "Delete “old.zip”?"] {
+            let talk = atWork()
+            talk.asks(question)
+            XCTAssertEqual(talk.heard("يا شيف احفظها باسم فواتير الشهر", at: now), .ask("احفظها باسم فواتير الشهر"))
+            XCTAssertNotNil(talk.approval)
+        }
+    }
+
+    func testQuestionsOnTheSide() {
+        for yes in ["الساعة كام", "هي الساعة كام دلوقتي؟", "يا شيف مين أغلى مورد", "أغلى فاتورة بتاعة مين", "what time is it", "هو ده جاهز؟"] { XCTAssertTrue(SideQuestion.isQuestion(yes), yes) }
+        for no in ["رجع فواتير أكتوبر، لا، قصدي نوفمبر؟", "خليها بالإنجليزي؟", "شوف مين أغلى مورد", "استنى، حط الدولار في صفحة لوحدها", "رتبهم من الأغلى للأرخص"] { XCTAssertFalse(SideQuestion.isQuestion(no), no) }
+    }
+
     func testNoNoWait() {
         XCTAssertEqual(atWork().heard("لا لا استنى", at: now), .listen)
         XCTAssertEqual(atWork().heard("No, no, wait!", at: now), .listen)

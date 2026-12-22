@@ -207,9 +207,12 @@ internal abstract class Front
         (now.State, now.Status, now.StatusArabic) = (PanelState.Asking, "One question", null);
         Lay();
         Open(focus: false);
-        System.Media.SystemSounds.Asterisk.Play();
+        Chime();
         return now.PendingValue.Task;
     }
+
+    /// With spoken replies off he makes no sound at all.
+    private void Chime() { if (settings.SpeakReplies) System.Media.SystemSounds.Asterisk.Play(); }
 
     public bool AsksValue => now.PendingValue is not null;
     /// What the answer probably is.
@@ -242,7 +245,7 @@ internal abstract class Front
         (now.State, now.Status, now.StatusArabic) = (PanelState.Asking, "Needs your OK", null);
         Lay();
         Open(focus: false);
-        System.Media.SystemSounds.Asterisk.Play();
+        Chime();
         return now.Pending.Task;
     }
 

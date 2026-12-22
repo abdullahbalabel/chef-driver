@@ -232,6 +232,30 @@ final class RoutineDeskTests: XCTestCase {
         }
     }
 
+    /// "Save it as…" while he works: said at once, done when he is.
+    func testSavedOnceTheTaskIsDone() async {
+        var saved: [String] = [], said: [String] = []
+        (desk.saveNow, desk.say) = ({ saved.append($0) }, { said.append($0) })
+        controller.submit("collect the invoices of December", source: .typed)
+        await waitUntil { session.sent.count == 1 }
+        XCTAssertEqual(desk.route("شيف احفظها باسم فواتير الشهر", controller: controller), .saveWhenDone(name: "فواتير الشهر"))
+        XCTAssertEqual(desk.route("خليها بالإنجليزي", controller: controller), .task)
+        XCTAssertEqual(desk.saveWhenDone(as: "فواتير الشهر"), "هحفظها باسم «فواتير الشهر» أول ما أخلص.")
+        XCTAssertEqual(saved, [])
+        session.reply("say \"6 invoices.\"\ndone")
+        await waitUntil { controller.phase == .idle }
+        XCTAssertEqual(saved, ["فواتير الشهر"])
+        XCTAssertEqual(desk.lastDone?.place.task, "collect the invoices of December")
+        // Stopped before the end: nothing is saved, and that is said too.
+        controller.submit("collect the invoices of January", source: .typed)
+        await waitUntil { controller.phase.isBusy }
+        _ = desk.saveWhenDone(as: "Monthly")
+        controller.stop()
+        XCTAssertEqual(saved.count, 1)
+        XCTAssertEqual(said, ["The task wasn't finished, so I didn't save it as “Monthly”."])
+        XCTAssertEqual(desk.route("شيف احفظها باسم فواتير الشهر", controller: controller), .save(name: "فواتير الشهر"))
+    }
+
     func testGoOnAsItIsHeard() {
         for text in ["كمّل", "يا شيف كمّل", "شيف، كمّلت.", "go on"] { XCTAssertTrue(RoutineWords.goesOn(text), text) }
         for text in ["كم بقى", "كمّل الجدول بأسعار نوفمبر", "شيف"] { XCTAssertFalse(RoutineWords.goesOn(text), text) }

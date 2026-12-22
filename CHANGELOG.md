@@ -10,7 +10,10 @@ All notable changes to Chef Driver are listed here. The format follows [Keep a C
 - Talk to him while he works, the way people talk: a new condition or a correction in the same breath ("October, no, I mean November") changes the rest and keeps what is done, "um…" makes him wait for the rest, "no no wait" holds him, "never mind" ends it, and "how far are you?" is answered without disturbing the work. Talk in the room without his name does nothing.
 - A long sentence with breaths in it reaches him whole: he stands still while you go on, and when his plan is on the screen already, it is told again with the rest. When he hears something while a question is open and can't make sense of it, he says so on the screen.
 - Mac: a word after a long noise is no longer lost, he listens in Arabic for whoever uses Arabic with him (unless a language is chosen in Settings), and "ابدأ", "أيوه", "لا" and "كمل" are expected while he asks.
-- With spoken replies off he is silent in everything, also after a task given by voice.
+- With spoken replies off he is silent in everything, also after a task given by voice, and no chime when he asks.
+- Dates in a sheet are real dates now and never another one: "05/10/2026" used to become 10 May on some computers. They go in as year-month-day, the other dates of the column show which number is the day, and when nothing shows it, nothing is written and he asks.
+- A question in between ("what time is it?") no longer ends the task, and a changed plan is always asked about again before anything is done.
+- "Save it as…" works without the "يا" before his name, and while he still works: he saves it once he is done.
 - The short way: files, and Excel sheets on Windows, are worked on directly, and the mouse is only for the rest. New commands `file` and `excel`. A line in the bubble says what Chef is doing, or not (Settings > Behavior).
 - Buttons and warnings in Arabic (إرسال, ادفع, حذف…) are asked about like the English ones.
 - A second, calm look beside the playful one: a quiet bar above the taskbar on Windows and around the notch on the Mac, in Arabic (right to left) or English, dark or light, with agents as a ring, a coloured pointer or Chef himself. Pick it in Setup or Settings > Look and switch at any time, also while Chef works. The playful look stays as it was and is still the default.

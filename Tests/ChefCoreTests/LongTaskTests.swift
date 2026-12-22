@@ -88,6 +88,74 @@ final class LongTaskTests: XCTestCase {
         controller.stop()
     }
 
+    /// "What time is it?" in the middle: the model answers and writes `done`, and that used to be the end of the task.
+    func testAnAnswerInBetweenDoesNotEndTheTask() async {
+        for (words, reply) in [("الساعة كام؟", "say \"الساعة 7:57\"\ndone\n"), ("الساعة كام", "say \"الساعة 7:57\"\n"), ("ساكم دلوت", "say \"مش فاهم قصدك: أوقف ولا أكمل؟\"\ndone\n")] {
+            make()
+            await begin()
+            session.reply(Self.plan, "click #1\n", "finished 1 \"6 invoices\"\n", "look\n")
+            await waitUntil { session.sent.count == 2 }
+            session.push(.messageStart)
+            controller.submit(words, source: .voice)
+            session.push(.result(.interrupted))
+            await waitUntil { session.sent.count == 3 }
+            XCTAssertEqual(session.sentTexts[2].contains("changes nothing about the task"), SideQuestion.isQuestion(words), words)
+            session.reply(reply)
+            await waitUntil("the task goes on: \(words)") { session.sent.count == 4 }
+            XCTAssertTrue(session.sentTexts[3].contains("do what is left of it now"))
+            XCTAssertTrue(controller.phase.isBusy)
+            if SideQuestion.isQuestion(words) { XCTAssertFalse(controller.place?.task.contains(words) == true) }
+            session.reply("done\n") // said once more: then it is
+            await waitUntil { controller.phase == .idle }
+            XCTAssertEqual(session.sent.count, 4, "asked only once")
+        }
+    }
+
+    /// Whatever the model makes of a change to the plan: nothing is done before the yes.
+    func testAChangedPlanIsAskedAboutAgain() async {
+        settings.goesOnAlone = false
+        ui.holdsConfirm = true
+        await begin()
+        session.reply(Self.plan)
+        await waitUntil { ui.questions.count == 1 }
+        controller.submit("خليها بالإنجليزي", source: .voice)
+        ui.answerConfirm(false)
+        await waitUntil { session.sent.count == 2 }
+        session.reply("click #1\nfile write \"Desktop/a.txt\" \"x\"\n") // straight to work
+        await waitUntil("it is told off") { session.sent.count == 3 }
+        XCTAssertTrue(session.sentTexts[2].contains("hasn't agreed to the plan yet"))
+        XCTAssertFalse(executor.performed.contains { $0.touchesUI || $0.changesFiles })
+        session.reply("plan \"Get the invoices\" \"Write the mail in English\"\n")
+        await waitUntil { ui.questions.count == 2 }
+        // A question instead of an answer: it is answered, and the plan is asked about once more.
+        controller.submit("الساعة كام؟", source: .voice)
+        ui.answerConfirm(false)
+        await waitUntil { session.sent.count == 4 }
+        session.reply("say \"7:57\"\ndone\n")
+        await waitUntil { ui.questions.count == 3 }
+        XCTAssertFalse(executor.performed.contains { $0.touchesUI || $0.changesFiles })
+        ui.answerConfirm(true)
+        await waitUntil { session.sent.count == 5 }
+        XCTAssertTrue(session.sentTexts[4].contains("agreed to the plan"))
+        session.reply("click #1\nlook\n")
+        await waitUntil { executor.performed.contains { $0.touchesUI } }
+        controller.stop()
+    }
+
+    func testDatesTypedIntoASheet() async {
+        await begin()
+        session.reply("open \"Microsoft Excel\"\ntype \"Day\\n23/10/2026\\n05/10/2026\"\nlook\n")
+        await waitUntil { session.sent.count == 2 }
+        XCTAssertTrue(executor.enqueued.contains(.type("Day\n2026-10-23\n2026-10-05")), "\(executor.enqueued)")
+        session.reply("open \"Microsoft Excel\"\ntype \"05/10/2026\"\nlook\n")
+        await waitUntil { session.sent.count == 3 }
+        XCTAssertTrue(session.sentTexts[2].contains("nothing was written"))
+        session.reply("open \"Notepad\"\ntype \"05/10/2026\"\nlook\n")
+        await waitUntil { session.sent.count == 4 }
+        XCTAssertTrue(executor.enqueued.contains(.type("05/10/2026")), "only sheets")
+        controller.stop()
+    }
+
     func testAFailedCommandBeforeItLeavesTheStepOpen() async {
         await begin()
         executor.failNext = "#1 is covered"

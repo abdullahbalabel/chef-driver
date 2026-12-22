@@ -145,6 +145,23 @@ final class ConversationTests: XCTestCase {
         for hint in [VoiceAnswerHint.unclear(word: nil, plan: true), .unclear(word: nil, plan: false), .unclear(word: "تفاح", plan: false)] { XCTAssertTrue(CalmWords.of(hint.text, true).hasPrefix("سمعتك"), hint.text) }
     }
 
+    /// Spoken replies are off: no question is said aloud, not the plan's and not a routine's.
+    func testSilentWithRepliesOff() throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "chef-silence-test"))
+        defer { defaults.removePersistentDomain(forName: "chef-silence-test") }
+        let settings = AppSettings(defaults: defaults)
+        settings.speakReplies = false
+        let speaker = ReplySpeaker(settings: settings)
+        let talk = Conversation(speaker: speaker)
+        talk.microphone(on: true)
+        _ = talk.asks(OpenTalk.planQuestion)
+        XCTAssertNil(speaker.saying)
+        talk.asksForValue("فواتير أنهي شهر؟")
+        XCTAssertNil(speaker.saying)
+        XCTAssertFalse(speaker.isSpeaking)
+        talk.microphone(on: false)
+    }
+
     func testSendingStillNeedsQuiet() async {
         _ = conversation.asks("Send the email to Sam?")
         voice.saying = "Send the email to Sam?"

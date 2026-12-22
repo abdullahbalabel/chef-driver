@@ -103,6 +103,24 @@ public sealed class AbilityTests(Xunit.Abstractions.ITestOutputHelper output) : 
         Assert.False(File.Exists(own));
     }
 
+    /// "Save it as…" while he works: he says so at once, and it is saved when he is done.
+    [Fact]
+    public async Task SavedWhileHeWorks()
+    {
+        using var rig = new Rig(more: Own(alone: true));
+        rig.Model.Replies.Enqueue($"wait 1500\nfile write \"{At("december.txt")}\" \"6 invoices\"\nsay \"6 invoices.\"\ndone\n");
+        rig.Model.Replies.Enqueue("""{"task":"write the invoices of the month","steps":["write it"],"asks":[]}""");
+        await rig.Run(() =>
+        {
+            rig.Submit("write the invoices of December");
+            _ = Task.Run(async () => { await Task.Delay(500); rig.Send("route", new() { ["id"] = 5, ["text"] = "شيف احفظها باسم فواتير الشهر" }); });
+        });
+        Assert.Equal("handled", (string?)(await rig.Next("routed"))["kind"]);
+        Assert.Contains(rig.Events, e => e.name == "said" && ((string)e.p["text"]!).StartsWith("هحفظها باسم «فواتير الشهر»"));
+        var saved = await rig.Next("routines");
+        Assert.Equal("فواتير الشهر", (string?)saved["routines"]![0]!["name"]);
+    }
+
     /// "How far are you?" in the middle: answered from what he knows, and the work is neither stopped nor asked about again.
     [Fact]
     public async Task HowFarAreYouDoesNotDisturbHim()
@@ -297,6 +315,8 @@ public sealed class AbilityTests(Xunit.Abstractions.ITestOutputHelper output) : 
     [Theory]
     [InlineData("استنى، خلي الرسالة بالإنجليزي واكتب فيها كلمة urgent", "urgent")]
     [InlineData("هو أغلى مورد فيهم مين؟", "")]
+    [InlineData("الساعة كام دلوقتي", "clock")]
+    [InlineData("ساكم دلوت", "odd")]
     [InlineData("لا قصدي سمّي الرسالة letter.txt مش mail.txt", "letter")]
     public async Task Live_TalkInTheMiddleOfTheWork(string words, string wanted)
     {

@@ -157,6 +157,8 @@ public final class AgentController: ActionExecutorDelegate {
     private var planIsOpen = false
     /// The change came by voice while he worked: the plan changes, what is done stays done.
     private var steerInterrupts = false
+    /// It only asks something: the task stays as it is.
+    private var steerAsks = false
     static let sameBreath: TimeInterval = 8
     /// The model has read the memory in this conversation.
     private var memoryIsKnown = false
@@ -239,7 +241,9 @@ public final class AgentController: ActionExecutorDelegate {
         guard !text.isEmpty else { return }
         if !phase.isBusy, canGoOn, SpokenOrder.of(SpokenWords.of(text), asked: false) == .goOn, goOn() { return }
         if phase.isBusy {
-            if !SideQuestion.isQuestion(text) {
+            let asks = SideQuestion.isQuestion(text)
+            steerAsks = asks && (pendingSteer == nil || steerAsks)
+            if !asks {
                 place?.task += "; " + text
                 taskInWords = taskInWords.map { "\($0); \(text)" }
             }
@@ -1098,7 +1102,7 @@ public final class AgentController: ActionExecutorDelegate {
             guard let instruction = pendingSteer else { return }
             lastScreenFingerprint = ScreenFingerprint.of(observation)
             let screen = screenText(observation, feedback: executor.takeFeedback(), forceFull: true)
-            text = TurnMessage.steer(instruction, observation: [screen, panel?.forModel].compactMap { $0 }.joined(separator: "\n\n"), goesOn: steerGoesOn, interrupts: steerInterrupts, planIsOpen: planIsOpen)
+            text = TurnMessage.steer(instruction, observation: [screen, panel?.forModel].compactMap { $0 }.joined(separator: "\n\n"), goesOn: steerGoesOn, interrupts: steerInterrupts, asks: steerAsks, planIsOpen: planIsOpen)
         case let .continuation(extraFeedback):
             // A step failed or was refused: the model may have misread the screen, so it gets the whole list.
             let stepFailed = drainedFailure != nil
@@ -1148,6 +1152,7 @@ public final class AgentController: ActionExecutorDelegate {
         }
         parser.reset()
         turn = TurnState(sentAt: ContinuousClock.now, perceptionMs: perceptionMs, settleMs: settleMs)
+        if case .steer = outgoing { (turn.answersUser, turn.answersQuestion) = (true, steerAsks) }
         batchFailure = nil // `takeFeedback()` above also ended the executor's dropping.
         outstandingTurns += 1
         conversationTurns += 1
@@ -1207,6 +1212,8 @@ public final class AgentController: ActionExecutorDelegate {
         /// `done` or `look` ended the batch: later lines are not run (`look` means "show me first").
         var closedBy: String?
         var ignoredAfterEnd = 0
+        /// It answers something the user said while he worked; and that was only a question.
+        var answersUser = false, answersQuestion = false, said = false
         /// He told the plan, and the user is to agree first.
         var asksAboutPlan = false
         /// Something was asked for (`file read`…) whose answer comes with the next screen.
@@ -1354,7 +1361,7 @@ public final class AgentController: ActionExecutorDelegate {
             if memory()?.forget(text) == true { ui.agentActivity(action.shortDescription) }
             return
         case let .plan(steps):
-            let isFirst = place?.finished == 0
+            let isFirst = place?.finished == 0 || planIsOpen
             place?.plan(steps)
             savePlace()
             guard let place else { return }
@@ -1363,7 +1370,10 @@ public final class AgentController: ActionExecutorDelegate {
                 turn.asksAboutPlan = true
                 planIsOpen = true
                 turn.closedBy = "the plan"
-            } else { turn.sawLook = turn.sawLook || !turn.sawUIAction }
+            } else {
+                planIsOpen = false
+                turn.sawLook = turn.sawLook || !turn.sawUIAction
+            }
             return
         case let .show(json):
             do {
@@ -1379,6 +1389,18 @@ public final class AgentController: ActionExecutorDelegate {
             return
         default: break
         }
+        // The plan was changed, or something was asked in between: the user still has to agree before anything is done.
+        if planIsOpen, action.touchesUI || action.changesFiles {
+            let problem = "the user hasn't agreed to the plan yet; reply with one `plan` and nothing else"
+            turn.invalid.append("could not run '\(action.shortDescription)': \(problem)")
+            return halt(command: action.shortDescription, error: problem)
+        }
+        var action = action
+        do { action = try withClearDates(action) } catch {
+            let problem = error.localizedDescription
+            turn.invalid.append("could not run '\(action.shortDescription)': \(problem)")
+            return halt(command: action.shortDescription, error: problem)
+        }
         if case .direct(let job) = action {
             turn.sawLook = true // the model sees what came of it
             if job.asksForContent { turn.awaitsContent = true }
@@ -1387,6 +1409,7 @@ public final class AgentController: ActionExecutorDelegate {
             turn.sawUIAction = true
             turn.uiActions.append(action)
         }
+        if case .say = action { turn.said = true }
         if turn.firstActionMs == nil { turn.firstActionMs = Self.elapsedMilliseconds(since: turn.sentAt) }
         // The prompt asks for `confirm` right before anything outward-facing or destructive; when the
         // model left it out, or its confirm names something else, ask the user anyway.
@@ -1409,6 +1432,16 @@ public final class AgentController: ActionExecutorDelegate {
         }
         executor.enqueue(action)
         setWorkingPhase(.acting)
+    }
+
+    /// What is typed into a spreadsheet: every date in it so that it can't become another one (see `SheetDates`).
+    private func withClearDates(_ action: Action) throws -> Action {
+        guard SheetDates.isSheet(app: screenForGate?.bundleID, opened: turn.openedApp) else { return action }
+        switch action {
+        case .type(let text): return .type(try SheetDates.clean(text).text)
+        case let .set(target, text): return .set(target, try SheetDates.clean(text).text)
+        default: return action
+        }
     }
 
     private func handleResult(_ result: TurnResult) {
@@ -1471,6 +1504,17 @@ public final class AgentController: ActionExecutorDelegate {
             lastFailure = nil
         }
         if finished.asksAboutPlan, failure == nil { askAboutPlan(generation: gen); return }
+        let onlyTalked = !finished.sawUIAction && !finished.sawLook && finished.invalid.isEmpty
+        // The question about the plan was put aside for something else: it comes again.
+        if planIsOpen, failure == nil, onlyTalked, place?.steps.isEmpty == false { askAboutPlan(generation: gen); return }
+        // He answered something said in between, and would stop there. The task isn't finished by that, unless he says so once more.
+        if finished.answersUser, failure == nil, onlyTalked && finished.said || finished.answersQuestion && finished.sawDone, place.map({ $0.steps.isEmpty || $0.current < $0.steps.count }) ?? true {
+            stepCount += 1
+            let task = (taskInWords ?? place?.task).map { " (“\($0.truncatedForDisplay(300))”)" } ?? ""
+            let feedback = "the user has your answer. The task itself\(task) goes on: do what is left of it now. Only if it is finished already, or the user wants it stopped or replaced, reply with done alone"
+            lookTask = Task { [weak self] in await self?.observeAndSend(.continuation(extraFeedback: [feedback]), wantScreenshot: false, generation: gen) }
+            return
+        }
         if finished.sawDone, failure == nil {
             if finished.sawUIAction,
                DoneCheck.needsCheck(lastUIAction: finished.uiActions.last, openedApp: finished.doneCheckApp,

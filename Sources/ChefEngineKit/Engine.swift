@@ -40,6 +40,8 @@ public final class Engine: AgentUI {
             let answer = try? await self?.host.call("askValue", ["question": question, "suggestion": suggestion])
             return RoutineDesk.answer(answer?["text"] as? String ?? "", suggestion: suggestion)
         }
+        desk.saveNow = { [weak self] in self?.save(as: $0) }
+        desk.say = { [weak self] in self?.agentSaid($0) }
         desk.begin = { [weak self] task, place in self?.controller.start(task, place: place) }
         desk.changed = { [weak self] in guard let self else { return }; self.host.notify("routines", self.desk.all()) }
     }
@@ -121,12 +123,18 @@ public final class Engine: AgentUI {
         case .leaveIt: controller.forgetPlace(); answer("handled")
         case .goOn: answer("goOn")
         case let .run(routine, rest): answer("routine", ["routine": routine.id, "name": routine.name, "rest": rest])
-        case .save(let name):
+        case .save(let name): answer("handled"); save(as: name)
+        case .saveWhenDone(let name):
+            agentSaid(desk.saveWhenDone(as: name))
+            controller.release()
             answer("handled")
-            Task { [weak self] in
-                guard let self else { return }
-                self.agentSaid(await self.desk.save(as: name) { try await self.ask($0, $1) })
-            }
+        }
+    }
+
+    private func save(as name: String) {
+        Task { [weak self] in
+            guard let self else { return }
+            self.agentSaid(await self.desk.save(as: name) { try await self.ask($0, $1) })
         }
     }
 

@@ -15,6 +15,8 @@ extension AppDelegate {
             self.panel.offerToKeep(ending == .done && self.panel.wasRealWork)
         }
         agent.goOnWithTeam = { [weak self] place in self?.startTeam(place.task, source: .typed, after: place) }
+        desk.saveNow = { [weak self] in self?.save(as: $0) }
+        desk.say = { [weak self] in self?.uiFanout.agentSaid($0) }
         desk.begin = { [weak self] task, place in self?.agent.start(task, place: place) }
         desk.askValue = { [weak self] question, guess in await self?.askValue(question, guess: guess) }
         panel.onGoOn = { [weak self] in self?.agent.goOn() }
@@ -52,22 +54,28 @@ extension AppDelegate {
     func routed(_ text: String, source: InputSource) -> Bool {
         if panel.asksValue { panel.giveValue(text); return true }
         panel.answer.stay()
+        let what = desk.route(text, controller: agent)
+        if case .saveWhenDone(let name) = what { uiFanout.agentSaid(desk.saveWhenDone(as: name)); agent.release(); return true }
         guard team == nil else { return false }
-        switch desk.route(text, controller: agent) {
+        switch what {
         case .task: return false
         case .closePanel: panel.answer.close()
         case .keepPanel: panel.answer.keep()
         case .goOn: agent.goOn()
         case .leaveIt: agent.forgetPlace()
         case let .run(routine, rest): runRoutine(routine, rest: rest)
-        case .save(let name):
-            Task { [weak self] in
-                guard let self else { return }
-                let run = TeamRun(task: "", modelID: self.settings.model, settings: self.settings, overlay: self.overlay)
-                self.uiFanout.agentSaid(await self.desk.save(as: name) { try await run.ask($0, $1) })
-            }
+        case .save(let name): save(as: name)
+        case .saveWhenDone: break
         }
         return true
+    }
+
+    private func save(as name: String) {
+        Task { [weak self] in
+            guard let self else { return }
+            let run = TeamRun(task: "", modelID: self.settings.model, settings: self.settings, overlay: self.overlay)
+            self.uiFanout.agentSaid(await self.desk.save(as: name) { try await run.ask($0, $1) })
+        }
     }
 
     func runRoutine(_ routine: Routine, rest: String = "", bySchedule: Bool = false) {

@@ -98,7 +98,7 @@ it did in `task-<name>.json` beside it. `teamGoesOn` (`text`) asks the host to s
 `plan` comes back without asking a model, with the unfinished `members` (each with `told` and its old `window`) and the `finished` ones.
 
 `route` asks what the user's words are for before a task starts; `routed` answers with `kind`: `task`, `goOn`, `routine` (with `routine`, `name`, `rest`),
-`progress` or `handled`. While he or a team works it is asked only for `progress`: "how far are you?" is answered with the event `progress` (`text`), without a turn of the model. `place` has the `steps` (`text`, `done`, `note`), `at`, the `task`, what to say `aloud`, and after a break `interrupted` (`connection`, `sleep`, `closed`,
+`progress` or `handled`. While he or a team works it is asked only for `progress`, and for "save it as…" (`handled`; it is saved at the end): "how far are you?" is answered with the event `progress` (`text`), without a turn of the model. `place` has the `steps` (`text`, `done`, `note`), `at`, the `task`, what to say `aloud`, and after a break `interrupted` (`connection`, `sleep`, `closed`,
 `limit`, `failed`, `stopped`) and `goesOn`; without steps there is nothing to show. `panel` carries the checked data of an answer in `panel`, or `close` or `keep`. `routineDue`
 comes again until the app starts it.
 

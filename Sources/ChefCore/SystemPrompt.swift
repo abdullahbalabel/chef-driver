@@ -158,9 +158,11 @@ public enum TurnMessage {
     /// A new instruction that arrives while the agent is mid-task.
     /// `goesOn`: the user was still talking when the work began, so the words belong to the task.
     /// `interrupts`: they stopped him by voice to change the plan.
+    /// `asks`: it is only a question.
     /// `planIsOpen`: the plan was told and is still waiting for a yes.
-    public static func steer(_ instruction: String, observation: String, goesOn: Bool = false, interrupts: Bool = false, planIsOpen: Bool = false) -> String {
-        "\(observation)\n\n" + (goesOn ? "The user was still talking and goes on (this adds to the task or corrects it; keep what is done and continue):"
+    public static func steer(_ instruction: String, observation: String, goesOn: Bool = false, interrupts: Bool = false, asks: Bool = false, planIsOpen: Bool = false) -> String {
+        "\(observation)\n\n" + (asks ? "The user asks something while you work. It changes nothing about the task: answer it with `say` in one short sentence, then go on with the task in the same reply, from where you are. `done` only once the task itself is finished. Their words:"
+            : goesOn ? "The user was still talking and goes on (this adds to the task or corrects it; keep what is done and continue):"
             : (interrupts ? "The user stopped you to change the plan." : "New instruction while you were working.")
             + " Keep what is already done. A change or a condition: apply it to the rest, correct what it makes wrong, and go on from where you are; never do a finished step again. A question on the side: answer it with `say` in one short sentence, then go on with the task in the same reply; `done` only once the task itself is finished. Something else instead: do that. Start over only if they ask for it. Their words:")
             + (planIsOpen ? "\nThe user hasn't agreed to your plan yet. Reply with one `plan` for all of it, with these words in it, and wait (a question on the side: answer it with `say` first)." : "")

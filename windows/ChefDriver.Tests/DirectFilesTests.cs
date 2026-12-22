@@ -40,7 +40,14 @@ public sealed class DirectFilesTests : IDisposable
         Assert.Equal(0, (int)(await Do("writeCells", Cells("ملخص!A1", "x", true)))["filled"]!);
         await Do("writeCells", Cells("ملخص!A1", "Total\t=SUM(March!B2:B3)"));
         Assert.Equal(2, (int)(await Do("writeCells", Cells("ملخص!A1", "a\tb", true)))["filled"]!);
-        await Do("writeCells", Cells("March!D2", "2026-12-22\n+not a formula"));
+        await Do("writeCells", Cells("March!D2", "2026-12-22\n+not a formula\n05/10/2026\n1/2\nOct 2026\n5%"));
+        // A real date, whatever the region of this PC; what isn't clearly one stays what was written.
+        var written = (string)(await Do("readCells", new() { ["path"] = file, ["range"] = "March!D2:D7" }))["text"]!;
+        foreach (var cell in new[] { "2026-12-22", "+not a formula", "05/10/2026", "1/2", "Oct 2026", "0.05" }) Assert.Contains("\t" + cell + "\r\n", written + "\r\n");
+        await Do("writeCells", Cells("Dates!A1", "Day\n2026-10-05\n2026-10-23 14:30\n2026-05-10"));
+        await Do("writeCells", Cells("Dates!B2", "=A2+1\n=YEAR(A3)&\"-\"&MONTH(A3)&\"-\"&DAY(A3)\n=ISNUMBER(A4)"));
+        written = (string)(await Do("readCells", new() { ["path"] = file, ["range"] = "Dates!A1:B4" }))["text"]!;
+        foreach (var cell in new[] { "2026-10-05", "2026-10-23 14:30\t2026-10-23", "2026-05-10\tTRUE" }) Assert.Contains(cell, written);
         Assert.Contains("2026-12-22", (string)(await Do("readCells", new() { ["path"] = file, ["range"] = "" }))["text"]!);
         await Assert.ThrowsAsync<InvalidOperationException>(() => Do("readCells", new() { ["path"] = file, ["range"] = "Nope!A1" }));
         for (var i = 0; i < 40 && Process.GetProcessesByName("EXCEL").Length > before; i++) await Task.Delay(250);
@@ -66,6 +73,9 @@ public sealed class DirectFilesTests : IDisposable
         Assert.Equal("'1234567890123456", DirectFiles.Value("1234567890123456"));
         Assert.Equal("'+966 5", DirectFiles.Value("+966 5"));
         Assert.Equal("=A1", DirectFiles.Value("=A1"));
+        Assert.Equal(new DateTime(2026, 10, 5), DirectFiles.Value("2026-10-05"));
+        foreach (var text in new[] { "05/10/2026", "5-10", "1/2", "Oct 2026", "2026-13-05", "INV-1005" }) Assert.Equal("'" + text, DirectFiles.Value(text));
+        foreach (var text in new[] { "'05/10/2026", "5%", "14:30", "قلم" }) Assert.Equal(text, DirectFiles.Value(text));
         Assert.Equal((28, 28), DirectFiles.Reference("AB28"));
         Assert.Null(DirectFiles.Reference("ABCD1"));
     }
