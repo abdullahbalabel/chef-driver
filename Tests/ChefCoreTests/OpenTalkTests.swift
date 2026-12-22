@@ -14,7 +14,7 @@ final class OpenTalkTests: XCTestCase {
     // MARK: The name
 
     func testHisNameInTheSpellingsSpeechModelsGive() {
-        for text in ["يا شيف", "يشيف", "يَا شِيف!", "ياشيف استنى", "يا شيف، افتح الإكسل", "إيه شيف؟", "Hey Chef", "Hey, Chef. Open my calendar", "هاي شف", "Hej Sjef!", "شيف", "إشيف وقف"] {
+        for text in ["يا شيف", "يشيف", "يَا شِيف!", "ياشيف استنى", "يا شيف، افتح الإكسل", "إيه شيف؟", "Hey Chef", "Hey, Chef. Open my calendar", "هاي شف", "Hej Sjef!", "شيف", "إشيف وقف", "يشف كامل", "هشف", "Yeah, sheaf".replacingOccurrences(of: "sheaf", with: "shef")] {
             XCTAssertTrue(ChefName.called(text), text)
         }
     }
@@ -103,7 +103,7 @@ final class OpenTalkTests: XCTestCase {
         let talk = talk()
         let word = try XCTUnwrap(talk.asks("Delete “old.zip”?").word)
         let others = VoiceApproval.words.filter { $0.arabic != word.arabic }
-        for (i, other) in others.prefix(6).enumerated() { XCTAssertEqual(talk.heard(other.arabic, at: now), .tryAgain(clickOnly: i >= 3), other.arabic) }
+        for (i, other) in others.prefix(6).enumerated() { XCTAssertEqual(talk.heard(other.arabic, at: now), .tryAgain(clickOnly: i >= 2), other.arabic) }
         XCTAssertEqual(talk.heard(word.english, at: now), .tryAgain(clickOnly: true), "only a click counts now")
         XCTAssertEqual(talk.heard("لا", at: now), .decline)
     }
@@ -116,7 +116,7 @@ final class OpenTalkTests: XCTestCase {
             XCTAssertNotEqual(word, last)
             last = word
         }
-        for _ in 0..<60 { XCTAssertNotEqual(VoiceApproval(question: "Delete “moon” and book?").word?.english, "moon") }
+        for _ in 0..<60 { XCTAssertNotEqual(VoiceApproval(question: "Delete “apple” and book?").word?.english, "apple") }
     }
 
     func testNoTwoWordsAreTakenForEachOther() {

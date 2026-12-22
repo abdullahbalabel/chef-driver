@@ -123,13 +123,17 @@ internal sealed partial class Listener : IDisposable
 {
     public const int Rate = 16000;
 
-    public Action<string> Words { get; init; } = _ => { };
+    public Action<string> Heard { get; init; } = _ => { };
     /// A finished instruction, and whether it began with his name.
     public Action<string, bool> Finished { get; init; } = (_, _) => { };
     /// True while only his name counts: then the first moment of each thing said is looked at, and the rest is dropped unheard.
     public Func<bool> Asleep { get; init; } = () => false;
     /// Whether words are his name. Asked for the first moment of what is said while he sleeps, or for the last two seconds while he speaks himself.
     public Func<string, Task<bool>> IsName { get; init; } = _ => Task.FromResult(false);
+    /// What to expect while he waits for his name, and in something short: in Arabic and in English. The speech model guesses
+    /// badly at single words when it knows neither the language nor the topic.
+    public Func<(string arabic, string english)> NameHint { get; init; } = () => ("", "");
+    public Func<(string arabic, string english)> ShortHint { get; init; } = () => ("", "");
     /// He was called.
     public Action Called { get; init; } = () => { };
     public Action<double> Loudness { get; init; } = _ => { };
@@ -240,13 +244,27 @@ internal sealed partial class Listener : IDisposable
             slow = Whisper.net.LibraryLoader.RuntimeOptions.LoadedLibrary is Whisper.net.LibraryLoader.RuntimeLibrary.Cpu or Whisper.net.LibraryLoader.RuntimeLibrary.CpuNoAvx;
             await using var quick = slow ? builder.WithAudioContextSize(640).Build() : null;
             // Short looks for his name, first in the language it is most likely called in. One is enough without a graphics card.
-            var names = new List<WhisperProcessor>();
-            foreach (var tongue in (language is "en" ? new[] { "en", "ar" } : ["ar", "en"]).Take(slow ? 1 : 2))
-                names.Add(factory.CreateBuilder().WithLanguage(tongue).WithThreads(Math.Clamp(Environment.ProcessorCount / 2, 2, 8)).WithNoContext().WithAudioContextSize(640).Build());
+            var tongues = (language is "en" ? new[] { "en", "ar" } : ["ar", "en"]).Take(slow ? 1 : 2).ToArray();
+            await using var looks = new Looks(factory);
+            // The language of what was said last; the best guess for a single word that comes next.
+            var tongue = language is "ar" or "en" ? language : null;
             async Task<bool> Named(float[] start)
             {
-                foreach (var look in names) if (await Read(look, start) is { Length: > 0 } words && await IsName(words)) return true;
+                var (arabic, english) = NameHint();
+                foreach (var t in tongues)
+                {
+                    if (await Read(looks.For(t, t == "ar" ? arabic : english, 640), start) is not { Length: > 0 } words || !await IsName(words)) continue;
+                    if (language == "auto") tongue = t == "ar" && words.TrimStart().FirstOrDefault() is 'ي' or 'إ' or 'أ' ? "ar" : "en";
+                    return true;
+                }
                 return false;
+            }
+            // Something short is read in the language spoken last, with what is likely now in mind.
+            async Task<string> Words(float[] piece)
+            {
+                var (arabic, english) = ShortHint();
+                if (language is "auto" or "ar" or "en" && piece.Length < Rate * 5 / 2 && arabic.Length > 0 && (tongue ?? "ar") is var t) return await Read(looks.For(t, t == "ar" ? arabic : english, slow ? 640 : 0), piece);
+                return await Read(quick is not null && piece.Length < Rate * 11 ? quick : processor, piece);
             }
             var text = "";
             var heardTo = 0;
@@ -296,8 +314,8 @@ internal sealed partial class Listener : IDisposable
                 if (piece is not null)
                 {
                     heardTo = end;
-                    var now = await Read(quick is not null && piece.Length < Rate * 11 ? quick : processor, piece);
-                    if (now != text) { text = now; Words(text); }
+                    var now = await Words(piece);
+                    if (now != text) { text = now; Heard(text); }
                     continue;
                 }
                 if (end < 0) continue;
@@ -315,11 +333,29 @@ internal sealed partial class Listener : IDisposable
                 if (text.Length == 0 && !byName) continue;
                 var said = text;
                 text = "";
+                if (language == "auto" && said.Count(c => c == ' ') >= 2) tongue = Speaker.LanguageOf(said) == "ar" ? "ar" : said.Any(char.IsAsciiLetter) ? "en" : tongue;
                 Finished(said, byName);
             }
         }
         catch (OperationCanceledException) { }
         catch (Exception e) { Failed(e.Message); }
+    }
+
+    /// Readers for short pieces, made when they are needed: one per language, for what it is told to expect.
+    private sealed class Looks(WhisperFactory factory) : IAsyncDisposable
+    {
+        private readonly Dictionary<(string tongue, int context), (string hint, WhisperProcessor reader)> made = [];
+        public WhisperProcessor For(string tongue, string hint, int context)
+        {
+            if (made.TryGetValue((tongue, context), out var known)) { if (known.hint == hint) return known.reader; known.reader.Dispose(); }
+            var builder = factory.CreateBuilder().WithLanguage(tongue).WithThreads(Math.Clamp(Environment.ProcessorCount / 2, 2, 8)).WithNoContext();
+            if (hint.Length > 0) builder = builder.WithPrompt(hint);
+            if (context > 0) builder = builder.WithAudioContextSize(context);
+            var reader = builder.Build();
+            made[(tongue, context)] = (hint, reader);
+            return reader;
+        }
+        public async ValueTask DisposeAsync() { foreach (var (_, reader) in made.Values) await reader.DisposeAsync(); }
     }
 
     private async Task<string> Read(WhisperProcessor processor, float[] piece)
@@ -424,6 +460,38 @@ internal sealed class MicrophoneInput : IDisposable
         waveInClose(device);
         Marshal.FreeHGlobal(memory);
     }
+}
+
+/// Plays recordings as if they were said into a microphone: whenever next.wav (16 kHz, one channel) is put into the folder it
+/// is heard once, at its own pace, with silence before and after. For tests of the whole app.
+internal sealed class TapeInput : IDisposable
+{
+    private volatile bool ended;
+    public TapeInput(string folder, MicrophoneInput.Piece hear) => new Thread(() =>
+    {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        float[] sound = [];
+        for (long at = 0, played = 0; !ended; at++)
+        {
+            var next = Path.Combine(folder, "next.wav");
+            if (played >= sound.Length && File.Exists(next))
+                try
+                {
+                    var bytes = File.ReadAllBytes(next);
+                    File.Delete(next);
+                    sound = new float[(bytes.Length - 44) / 2];
+                    for (var i = 0; i < sound.Length; i++) sound[i] = BitConverter.ToInt16(bytes, 44 + i * 2) / 32768f;
+                    played = 0;
+                }
+                catch (IOException) { }
+            var piece = new float[800];
+            for (var i = 0; i < 800 && played < sound.Length; i++) piece[i] = sound[played++];
+            hear(piece);
+            var wait = (at + 1) * 50 - clock.ElapsedMilliseconds;
+            if (wait > 0) Thread.Sleep((int)wait);
+        }
+    }) { IsBackground = true, Name = "tape" }.Start();
+    public void Dispose() => ended = true;
 }
 
 /// Reads Chef's answers aloud with the voices of Windows.

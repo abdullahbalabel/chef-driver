@@ -66,7 +66,10 @@ public final class Engine: AgentUI {
     private func talk(_ message: [String: Any]) {
         let text = message["text"] as? String ?? ""
         switch message["what"] as? String {
-        case "mode": openTalk.always = message["always"] as? Bool ?? false
+        case "mode":
+            openTalk.always = message["always"] as? Bool ?? false
+            host.notify("hints", ["name": [ChefName.hint(arabic: true), ChefName.hint(arabic: false)], "orders": [SpokenOrder.hint(arabic: true), SpokenOrder.hint(arabic: false)],
+                                  "words": [VoiceApproval.hint(arabic: true), VoiceApproval.hint(arabic: false)]])
         case "busy": openTalk.busy = message["busy"] as? Bool ?? false
         // The first second of something said while he sleeps: is it his name?
         case "head":

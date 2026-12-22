@@ -19,7 +19,9 @@ internal sealed class ChefApp : Application
     private InputWatcher watcher = null!;
     private Forms.NotifyIcon? tray;
     private Listener? listener;
-    private MicrophoneInput? microphone;
+    private IDisposable? microphone;
+    /// `--ears <folder>` (tests): the sound of next.wav in it, instead of a microphone.
+    private string? tape { get; init; }
     private readonly Lazy<Speaker> speaker = new();
     private bool Talking => speaker.IsValueCreated && speaker.Value.Speaking;
     private bool Speaking => speaker.IsValueCreated && speaker.Value.Busy;
@@ -42,9 +44,9 @@ internal sealed class ChefApp : Application
         var task = Option("--run-task");
         using var single = new Mutex(true, "Local\\ChefDriver", out var first);
         using var show = new EventWaitHandle(false, EventResetMode.AutoReset, "Local\\ChefDriver.Show");
-        if (task is null && Option("--hear") is null && Option("--wake-bench") is null && !first) { show.Set(); return 0; } // already running: bring its bubble up
+        if (task is null && Option("--hear") is null && Option("--wake-bench") is null && Option("--ears") is null && !first) { show.Set(); return 0; } // already running: bring its bubble up
         using var log = Option("--log") is { } path ? new StreamWriter(path) { AutoFlush = true } : null;
-        var app = new ChefApp(task, log, Option("--page"), Option("--hear"), Option("--wake-bench"));
+        var app = new ChefApp(task, log, Option("--page"), Option("--hear"), Option("--wake-bench")) { tape = Option("--ears") };
         if (task is null) ThreadPool.RegisterWaitForSingleObject(show, (_, _) => app.Dispatcher.BeginInvoke(() => app.panel.Open(focus: true)), null, -1, false);
         // With CHEF_CAPTURABLE=1 (tests and recordings) a task can come from ask.txt in the settings folder.
         using var ask = new EventWaitHandle(false, EventResetMode.AutoReset, "Local\\ChefDriver.Ask");
@@ -213,7 +215,7 @@ internal sealed class ChefApp : Application
     private void OnEvent(string name, JsonObject p)
     {
         var text = (string?)p["text"] ?? "";
-        if (name is not ("providers" or "models" or "named" or "order" or "approval")) Log(name, p.ToJsonString());
+        if (name is not ("providers" or "models" or "named" or "order" or "approval" or "hints")) Log(name, p.ToJsonString());
         switch (name)
         {
             case "providers":
@@ -250,7 +252,7 @@ internal sealed class ChefApp : Application
                     p["points"]?.AsArray().Select(v => v!.AsArray().Select(n => (double)n!).ToArray()).ToList() ?? [], (string?)p["label"], (string?)p["color"]);
                 break;
             case "clearAnnotations": overlay.ClearDrawings(); break;
-            case "named" or "order" or "approval": OnTalk(name, p); break;
+            case "named" or "order" or "approval" or "hints": OnTalk(name, p); break;
             case "cancelInput": desktop.CancelInput(); panel.Answer(false); break;
         }
     }
@@ -410,7 +412,7 @@ internal sealed class ChefApp : Application
         Listener ears = null!;
         listener = ears = new Listener(settings.VoiceModel, settings.VoiceLanguage, settings.VoicePause, settings.StartEarly)
         {
-            Words = text => Do(() =>
+            Heard = text => Do(() =>
             {
                 if (listener != ears) return;
                 lastWords = Environment.TickCount64;
@@ -423,6 +425,9 @@ internal sealed class ChefApp : Application
             Failed = text => Do(() => { if (listener != ears) return; EndTalk(); panel.Finish(PanelState.Trouble, "I can't hear you", text); }),
             Asleep = () => settings.AlwaysListen && !awake,
             IsName = IsName,
+            NameHint = () => Hint("name"),
+            // A question is open, or he works: then a single word is likely.
+            ShortHint = () => panel.IsAsking ? Hint("words") : busy ? Hint("orders") : ("", ""),
             Called = () => Do(() => { if (listener == ears) OnCalled(); }),
             Speaking = () => Talking,
         };
@@ -438,7 +443,7 @@ internal sealed class ChefApp : Application
     private bool OpenMicrophone()
     {
         var ears = listener!;
-        try { microphone = new MicrophoneInput(piece => ears.Feed(piece)); return true; }
+        try { microphone = tape is null ? new MicrophoneInput(piece => ears.Feed(piece)) : new TapeInput(tape, piece => ears.Feed(piece)); return true; }
         catch (InvalidOperationException e)
         {
             EndTalk();
@@ -466,6 +471,9 @@ internal sealed class ChefApp : Application
         catch (TimeoutException) { return false; }
         finally { names.TryRemove(id, out _); }
     }
+
+    private volatile JsonObject? hints;
+    private (string, string) Hint(string kind) => hints?[kind] is JsonArray both ? ((string)both[0]!, (string)both[1]!) : ("", "");
 
     private void Wake(bool on)
     {
@@ -499,7 +507,8 @@ internal sealed class ChefApp : Application
     private void OnTalk(string name, JsonObject p)
     {
         if (name == "named") { if (names.TryGetValue((int)p["id"]!, out var wait)) wait.TrySetResult((bool?)p["called"] == true); return; }
-        if (name == "approval") { if ((int?)p["id"] == askings) panel.Word((string?)p["arabic"], (string?)p["english"]); return; }
+        if (name == "hints") { hints = p; return; }
+        if (name == "approval") { if (tape is not null) Log("approval", p.ToJsonString()); if ((int?)p["id"] == askings) panel.Word((string?)p["arabic"], (string?)p["english"]); return; }
         var order = (string?)p["order"];
         var text = (string?)p["text"] ?? "";
         // What isn't for him is not kept, not even in a log.
@@ -592,7 +601,7 @@ internal sealed class ChefApp : Application
         await VoiceModel.Get(settings.VoiceModel);
         Log("voice", $"model ready after {clock.ElapsedMilliseconds} ms");
         using var ears = new Listener(settings.VoiceModel, settings.VoiceLanguage, settings.VoicePause, settings.StartEarly)
-        { Words = t => Log("words", $"{clock.ElapsedMilliseconds} ms {t}"), Finished = (t, _) => Log("heard", $"{clock.ElapsedMilliseconds} ms {t}"), Failed = t => { Log("failed", t); ended.TrySetResult(); } };
+        { Heard = t => Log("words", $"{clock.ElapsedMilliseconds} ms {t}"), Finished = (t, _) => Log("heard", $"{clock.ElapsedMilliseconds} ms {t}"), Failed = t => { Log("failed", t); ended.TrySetResult(); } };
         clock.Restart();
         var sound = new float[(bytes.Length - 44) / 2 + Listener.Rate * 5 / 2];
         for (var i = 0; i < (bytes.Length - 44) / 2; i++) sound[i] = BitConverter.ToInt16(bytes, 44 + i * 2) / 32768f;
@@ -619,7 +628,7 @@ internal sealed class ChefApp : Application
             string first = "", said = "";
             using (var ears = new Listener(settings.VoiceModel, settings.VoiceLanguage, settings.VoicePause, false)
             {
-                Asleep = () => true, IsName = async words => { first += (first.Length > 0 ? " | " : "") + words; return await IsName(words); }, Called = () => calls++, Finished = (text, _) => said += text + " ", Failed = text => Log("failed", text),
+                Asleep = () => true, IsName = async words => { first += (first.Length > 0 ? " | " : "") + words; return await IsName(words); }, NameHint = () => Hint("name"), Called = () => calls++, Finished = (text, _) => said += text + " ", Failed = text => Log("failed", text),
             })
             {
                 var bytes = await File.ReadAllBytesAsync(file);

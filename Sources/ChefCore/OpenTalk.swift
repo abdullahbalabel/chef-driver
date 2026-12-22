@@ -29,21 +29,24 @@ enum SpokenWords {
 public enum ChefName {
     private static let arabic: Set<String> = ["شيف", "شف", "شيفا", "شيفه", "شيفي", "شييف"]
     private static let latin: Set<String> = ["chef", "shef", "sheff", "schef", "shif", "shiff", "schiff", "sjef"]
-    private static let calls: Set<String> = ["يا", "ي", "يه", "ايه", "هي", "هاي", "هيه", "يش", "hey", "hi", "hei", "hej", "ya"]
+    private static let calls: Set<String> = ["يا", "ي", "يه", "ايه", "اي", "هي", "هاي", "هيه", "يش", "hey", "hi", "hei", "hej", "ya", "yeah"]
     /// The call and the name heard as one word.
     private static let joined: Set<String> = Set(arabic.flatMap { ["ي" + $0, "يا" + $0] })
-        .union(["اشيف", "هشف", "هشيف", "هيشف", "هيشيف", "هايشف", "هايشيف", "yashif", "yeshif", "yashef", "yachef", "heychef", "heyshif", "heyshef"])
+        .union(["اشيف", "اشف", "تشيف", "تشف", "مشيف", "بيشف", "بيشيف", "ايشف", "ايشيف", "هشف", "هشيف", "هيشف", "هيشيف", "هايشف", "هايشيف", "حيشف", "تحيشف",
+                "yashif", "yashifa", "yassif", "yeshif", "yashef", "yachef", "aishif", "ashif", "heychef", "heyshif", "heyshef"])
     /// Too close to other words to count unless nothing else was said.
     private static let alone: Set<String> = ["شيف", "chef"]
 
     /// How many words the name takes at the start; 0 when he wasn't called.
     static func length(in words: [String]) -> Int {
         guard let first = words.first else { return 0 }
-        if first == "يشف" && words.count > 1 && words[1] != "شوف" && !SpokenOrder.isOrder(Array(words.dropFirst())) { return 0 } // "يشف" is a word too
         if joined.contains(first) { return 1 }
         if words.count > 1, calls.contains(first), arabic.contains(words[1]) || latin.contains(words[1]) { return 2 }
         return words.count == 1 && alone.contains(first) ? 1 : 0
     }
+
+    /// What the speech model is told to expect while he waits for his name.
+    public static func hint(arabic: Bool) -> String { arabic ? "يا شيف" : "Hey Chef." }
 
     public static func called(_ text: String) -> Bool { length(in: SpokenWords.of(text)) > 0 }
 
@@ -76,7 +79,7 @@ public enum SpokenOrder: Equatable, Sendable {
     case stop, wait, goOn, yes, no
 
     private static let fillers: Set<String> = ["يا", "شيف", "chef", "please", "لو", "سمحت", "من", "فضلك", "طيب", "بقي", "الان", "دلوقتي", "now", "hey", "just", "it", "كده", "ده", "دي"]
-    private static let stopWords: Set<String> = ["وقف", "اقف", "قف", "وقفه", "كفايه", "كفايا", "الغي", "الغيه", "الغاء", "stop", "cancel", "abort", "بطل"]
+    private static let stopWords: Set<String> = ["وقف", "اقف", "قف", "وقفه", "كفايه", "كفايا", "وف", "واف", "الغي", "الغيه", "الغاء", "stop", "cancel", "abort", "بطل"]
     private static let waitWords: Set<String> = ["استني", "استنه", "استنا", "استن", "لحظه", "ثانيه", "دقيقه", "انتظر", "wait", "hold", "on", "pause", "second", "moment", "a", "one"]
     private static let goOnWords: Set<String> = ["كمل", "كملي", "استمر", "تابع", "continue", "resume", "go", "on", "carry", "ahead", "keep", "going"]
     private static let yesWords: Set<String> = ["ايوه", "ايوا", "ايو", "اه", "نعم", "تمام", "ماشي", "موافق", "اوكي", "اوكيه", "اكيد", "ابعت", "ابعته", "ابعتها", "اعمل", "اعملها", "نفذ", "كمل", "صح",
@@ -85,7 +88,8 @@ public enum SpokenOrder: Equatable, Sendable {
     /// A "no" even when more follows ("لا، غير العنوان الأول").
     static let refusals: Set<String> = ["لا", "لاء", "بلاش", "مش", "متعملش", "ماتعملش", "متبعتش", "ماتبعتش", "no", "nope", "dont", "not", "never", "cancel", "stop", "وقف", "الغي", "استني", "wait"]
 
-    static func isOrder(_ words: [String]) -> Bool { of(words, asked: false) != nil }
+    /// Said alone these are too short for a speech model to be sure of, so it is told to expect them.
+    public static func hint(arabic: Bool) -> String { arabic ? "أيوه، لا، استنى، كمل، وقف" : "Yes. No. Wait. Go on. Stop." }
 
     /// `asked`: Chef waits for a yes or no, so "كمل" and "go ahead" are a yes.
     static func of(_ all: [String], asked: Bool) -> SpokenOrder? {
@@ -111,7 +115,7 @@ public struct VoiceApproval: Equatable, Sendable {
     public private(set) var misses = 0
 
     /// After so many wrong tries only a click counts, so nobody can go through the words.
-    static let maxMisses = 4
+    static let maxMisses = 3
 
     public static func == (a: Self, b: Self) -> Bool { a.word?.arabic == b.word?.arabic && a.misses == b.misses }
 
@@ -122,14 +126,18 @@ public struct VoiceApproval: Equatable, Sendable {
         word = choices.randomElement() ?? Self.words[0]
     }
 
-    /// Easy to say, hard to mix up, and not a teammate's name.
+    /// Easy to say, hard to mix up, not a teammate's name, and heard right in our tests with several voices.
     static let words: [(arabic: String, english: String)] = [
-        ("قمر", "moon"), ("برتقال", "orange"), ("مدرسة", "school"), ("جزيرة", "island"), ("عصفور", "bird"), ("مفتاح", "key"), ("كتاب", "book"), ("طيارة", "airplane"),
-        ("جبل", "mountain"), ("بحر", "sea"), ("شمس", "sun"), ("قطر", "train"), ("ساعة", "clock"), ("وردة", "flower"), ("شجرة", "tree"), ("كرسي", "chair"),
-        ("حصان", "horse"), ("تفاح", "apple"), ("بطيخ", "melon"), ("سمك", "fish"), ("قلم", "pencil"), ("جمل", "camel"), ("نجمة", "star"), ("مركب", "boat"),
+        ("برتقال", "orange"), ("مفتاح", "key"), ("مدرسة", "school"), ("تفاح", "apple"), ("شوكولاتة", "chocolate"), ("بطاطس", "potato"), ("طماطم", "tomato"), ("ليمون", "lemon"), ("فراولة", "strawberry"),
+        ("تمساح", "crocodile"), ("فراشة", "butterfly"), ("تليفون", "telephone"), ("فانوس", "lantern"), ("بالونة", "balloon"), ("شمسية", "umbrella"), ("سفينة", "ship"), ("بطريق", "penguin"),
     ]
 
     /// Beginnings of English words, and roots anywhere in an Arabic one ("هدفع", "الحذف").
+    /// What the speech model is told to expect while he asks: all the words, never which one is right.
+    public static func hint(arabic: Bool) -> String {
+        words.map { arabic ? $0.arabic : $0.english }.joined(separator: arabic ? "، " : ", ") + (arabic ? "، " : ". ") + SpokenOrder.hint(arabic: arabic)
+    }
+
     private static let riskyStems = ["pay", "buy", "purchas", "checkout", "transfer", "money", "delet", "eras", "remov", "discard", "trash", "empty", "uninstall", "overwrit", "replac", "undone", "permanent", "password", "passcode"]
     private static let riskyRoots = ["دفع", "شراء", "شتري", "تحويل", "فلوس", "حذف", "مسح", "ازاله", "مهملات", "نهائي", "استبدال", "ريال", "جنيه", "دولار", "درهم", "باسورد", "السر", "تشغيل"]
     private static let riskyWords: Set<String> = ["order", "orders", "bin", "run", "format", "sar", "usd", "egp", "eur", "aed", "طلب", "الطلب"]
@@ -171,6 +179,7 @@ public struct VoiceApproval: Equatable, Sendable {
         let others = words.filter { said in !wanted.contains { Self.same(said, $0) } }
         if found, SpokenOrder.refusals.isDisjoint(with: words), others.isEmpty || SpokenOrder.of(others, asked: true) == .yes || SpokenOrder.of(others, asked: true) == nil && others.count <= 1 { return .yes }
         if words.count > 4, !found { return .instead }
+        if SpokenOrder.of(words, asked: true) == .yes { return .wrongWord } // a plain yes is no guess at the word
         misses += 1
         return misses >= Self.maxMisses ? .clickOnly : .wrongWord
     }
