@@ -53,6 +53,7 @@ like on the Mac.
   [the guide](GUIDE.md#open-conversation).
 - **The short way.** Files, Office documents and Excel sheets without the mouse. Deleting means the Recycle Bin, on fixed drives only.
   Excel files are changed by Excel itself, out of sight; a workbook you have open is changed in front of you and not saved.
+- **Longer tasks, routines and answers in a panel.** See [the guide](GUIDE.md#longer-tasks). The files are in `%APPDATA%\Chef Driver`.
 - **Memory.** "Remember that my reports go in Excel." Notes and the last tasks are in `%APPDATA%\Chef Driver\memory.json`; Settings >
   Behavior shows, removes or turns them off. Text that looks like a password, code or card number is not kept.
 - **Other apps.** Settings > Connections opens a door on 127.0.0.1 that needs a secret token: the same addresses as on the Mac, and
@@ -68,11 +69,11 @@ Not there yet: apps that run as administrator, and working behind the lock scree
 One JSON object per line, UTF-8. Coordinates are physical pixels of the desktop.
 
 App to engine: `configure` (`provider`, `model`, `baseURL`, `apiKey`, `effort`, `maxSteps`, `screenshots`, `customInstructions`,
-`claudePath`, `instantCommands`, `shortWay`, `screenshotWidth`, `teamRules`, `memoryFile`), `submit` (`text`, `voice`, `frontBundle`), `stop`, `newConversation`, `prewarm`, `userTookOver`,
-`userResumed`, `providers`, `test`, `models`, `claudeStatus`, `plan` (`text`, `screen`), `stopPlanning`, `told` (`from`, `text`), `teamFinished` (`text`, `result`), `talk` (`what`, see below), `shutdown`, and `reply` (`id`, then `result` or `error`). Closing stdin ends the engine.
+`claudePath`, `instantCommands`, `shortWay`, `screenshotWidth`, `teamRules`, `memoryFile`, `goesOnAlone`, `visualAnswers`, `placeFile`, `routinesFolder`), `submit` (`text`, `voice`, `frontBundle`), `stop`, `newConversation`, `prewarm`, `userTookOver`,
+`userResumed`, `providers`, `test`, `models`, `claudeStatus`, `plan` (`text`, `screen`), `stopPlanning`, `told` (`from`, `text`), `teamFinished` (`text`, `result`, `ok`), `route` (`id`, `text`), `goOn`, `forgetPlace`, `sleep`, `woke`, `panelClosed`, `routines`, `editRoutine` (`routine`), `removeRoutine`, `runRoutine` (`routine`, `rest`, `bySchedule`), `talk` (`what`, see below), `shutdown`, and `reply` (`id`, then `result` or `error`). Closing stdin ends the engine.
 
 Engine to app: `{"type":"event","event":…,"params":…}` with `ready`, `phase`, `activity`, `said`, `error`, `taskStarted`, `metrics`,
-`providers`, `testResult`, `models`, `claudeStatus`, `plan`, `annotate`, `clearAnnotations`, `cancelInput`, `named`, `approval`, `order`, `hints`, `log`; and `{"type":"call","id":…,"method":…,"params":…}`,
+`providers`, `testResult`, `models`, `claudeStatus`, `plan`, `annotate`, `clearAnnotations`, `cancelInput`, `named`, `approval`, `order`, `hints`, `place`, `panel`, `routed`, `routines`, `routineDue`, `notStarted`, `log`; and `{"type":"call","id":…,"method":…,"params":…}`,
 which must always be answered:
 
 | Method | Asks for |
@@ -86,9 +87,15 @@ which must always be answered:
 | `tell`, `hear` | pass a teammate something, or wait for one; answers with `problem` or `note` when that can't be |
 | `trash`, `documentText` | put a file in the Recycle Bin; the text of a docx, xlsx or pptx file |
 | `readCells`, `writeCells` | cells of an Excel workbook, by tabs and lines; `onlyCount` tells how many filled cells would be replaced |
+| `askValue` | one value for a routine (`question`, `suggestion`); answered with `text`, or nothing when the user doesn't want to |
 | `confirm` | the user's yes or no; anything but `approved: true` is a no |
 
 `activity` and `confirm` carry their `text`, and `arabic` with the same in Arabic when the engine has words for it.
+
+`route` asks what the user's words are for before a task starts; `routed` answers with `kind`: `task`, `goOn`, `routine` (with `routine`, `name`, `rest`) or
+`handled`. `place` has the `steps` (`text`, `done`, `note`), `at`, the `task`, what to say `aloud`, and after a break `interrupted` (`connection`, `sleep`, `closed`,
+`limit`, `failed`, `stopped`) and `goesOn`; without steps there is nothing to show. `panel` carries the checked data of an answer in `panel`, or `close` or `keep`. `routineDue`
+comes again until the app starts it.
 
 Controls use the Mac's accessibility role names (`AXButton`, `AXTextField`, …) because the shared rules are written with them.
 
@@ -98,7 +105,7 @@ The app turns speech into text; the engine decides what the text means. App to e
 
 | `what` | Says |
 | --- | --- |
-| `mode` (`always`) | whether he waits for his name; answered with `hints`, the words the speech model should expect (`name`, `orders`, `words`, each in Arabic and English) |
+| `mode` (`always`) | whether he waits for his name; answered with `hints`, the words the speech model should expect (`name`, `orders`, `words`, `start`, `break`, each in Arabic and English) |
 | `head` (`id`, `text`, `chefSays`) | the first moments of something said while he waits; answered with `named` (`id`, `called`, and `near` when a second look is worth it) |
 | `called`, `quiet`, `sleep` | called by a click; done speaking, so the user may go on; back to waiting |
 | `heard` (`text`, `called`, `open`, `chefSays`) | a finished phrase; answered with `order` |

@@ -267,8 +267,8 @@ public enum RoutineWords {
     public enum PanelOrder: Equatable, Sendable { case close, save }
     public static func panelOrder(_ text: String) -> PanelOrder? {
         let words = SpokenWords.of(text)
-        if [["اقفلها"], ["اقفل"], ["اقفل", "اللوحه"], ["شيلها"], ["شيل", "اللوحه"], ["خلاص", "اقفلها"], ["close", "it"], ["close", "the", "panel"], ["hide", "it"]].contains(words) { return .close }
-        if [["احفظها"], ["احفظ", "اللوحه"], ["سيبها", "قدامي"], ["save", "it"], ["save", "the", "panel"], ["keep", "it"]].contains(words) { return .save }
+        if [["اقفلها"], ["اقفله"], ["اقفل"], ["شيله"], ["اقفل", "اللوحه"], ["شيلها"], ["شيل", "اللوحه"], ["خلاص", "اقفلها"], ["close", "it"], ["close", "the", "panel"], ["hide", "it"]].contains(words) { return .close }
+        if [["احفظها"], ["احفظه"], ["احفظ", "اللوحه"], ["سيبها", "قدامي"], ["save", "it"], ["save", "the", "panel"], ["keep", "it"]].contains(words) { return .save }
         return nil
     }
 }

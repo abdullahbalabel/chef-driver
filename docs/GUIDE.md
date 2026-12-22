@@ -69,6 +69,29 @@ He finds his name by turning the first two seconds of a phrase into text on your
 
 Settings > Behavior > "Take the short way" (on by default) lets Chef work on files, and on Windows also in Excel sheets, directly instead of clicking through windows. He uses the mouse for the rest. "Say what he is doing" shows each step as a line in the bubble; he asks before sending, paying or deleting with it on or off.
 
+### Longer tasks
+
+A task with several stages begins with a short plan: Chef shows the steps, and by default asks whether to start. Say "start" (ابدأ), or say what to change. The bar then shows the step he is at ("2 of 4").
+
+After each step he writes down where he is. When the connection is lost, the computer sleeps or Chef Driver closes, he stops and tells you at which step. "Go on" (كمّل) continues from there, "leave it" (سيبها) drops it. Before he goes on he looks at the screen, and what you approved in the unfinished step is checked first, so nothing is sent or paid twice. A small task in between doesn't lose the waiting one.
+
+Settings > Behavior > Longer tasks: "Ask me first" (the default) or "Go on alone", which starts plans without asking and tries again by itself after a lost connection. Something older than two hours is always asked about, and after three days it is forgotten. Sending, paying and deleting ask you either way. A task done by a team can't be picked up again yet.
+
+### Routines
+
+After a task that went well, say "save it as Monthly invoices" (احفظها باسم فواتير الشهر). "Hey Chef, monthly invoices" does it again and asks only about what is different each time, such as the month; "yes" takes his suggestion.
+
+Settings > Routines has a card for each one: its name and steps, an on/off switch, when it runs (only when you ask, daily, weekly or monthly), what it may do without asking, and its records: when it ran, what came of each step, and what was approved.
+
+- **Schedule.** Chef Driver has to be open and the screen unlocked. A time that passed is made up for within 12 hours, otherwise the records say it was missed.
+- **Sending and paying.** "Stop and ask me" is the default. "Go ahead within limits" needs the people who may receive something and the highest amount, with its currency. The app itself checks both on the screen, not the model. Anything else, or something it can't read there, stops and asks. Deleting and passwords always ask.
+
+### Answers to look at
+
+When an answer is easier to see than to hear, Chef shows a panel next to his words: a chart, a table, cards, steps or a simple drawing. Ask him to change it ("make it a table") and the same panel changes. "Close it" (اقفلها) or three minutes without a word take it away; "save it" (احفظها) keeps it there and as a picture in Pictures > Chef.
+
+The model only sends data; the app draws it. Each number has to be in something Chef has read in this conversation, or the app works it out itself, and the panel names the source. A number read from a screenshot can't be checked, so the panel says so. Turn panels off in Settings > Behavior.
+
 ### Keyboard shortcuts
 
 | Keys | Where | What it does |
@@ -191,6 +214,9 @@ This is what the model writes. Every line is one command, and each line runs as 
 | `forget` | `forget "Reports go in Excel"` | Drop a note. |
 | `file` | `file list "Downloads"`, `file find "invoice" "Documents"`, `file read "Documents/plan.docx"`, `file write "Desktop/notes.txt" "…"`, `file add`, `file copy "from" "to"`, `file move`, `file folder "Desktop/March"`, `file trash "Downloads/old.zip"` | Work on files without a window (with the short way on). |
 | `excel` | `excel read "costs.xlsx" "Sheet1!A1:D20"`, `excel write "costs.xlsx" "B2" "12\t30"` | Read and fill cells (Windows only). |
+| `plan` | `plan "Get the invoices" "Put them in a table"` | The steps of a longer task. |
+| `finished` | `finished 1 "6 invoices"` | A step is done, and what came of it. |
+| `show` | `show {"title":"…","parts":[…],"sources":[…]}` | Show an answer in the panel. |
 | `confirm` | `confirm "Send the email to Sam?"` | Wait for you to approve before the next command runs. |
 | `done` | `done` | The task is finished. |
 
@@ -202,7 +228,7 @@ Drawings accept a color name or hex value at the end: `circle #4 "here" red`.
   <img src="../assets/settings-agents.jpg" alt="The Agents page in Settings" width="620">
 </p>
 
-Settings has seven pages: General, Look, Behavior, Agents, Voice, Connections and Permissions. Changes are saved as you go.
+Settings has eight pages: General, Look, Behavior, Routines, Agents, Voice, Connections and Permissions. Changes are saved as you go.
 
 - **AI provider**: Claude Code or one of the API and local providers above, with its API key, model, base URL (for custom and local servers), **Refresh models** and **Test connection**. Test connection sends one tiny request and reports the time to the first token, or the same error a real task would show. To remove a saved key, click **Remove key** next to "Saved in your Keychain".
 - **Image input** (API providers): Automatic sends screenshots unless the model is marked text-only; On always sends them, even to a model marked text-only; Off never does.
@@ -218,6 +244,8 @@ Settings has seven pages: General, Look, Behavior, Agents, Voice, Connections an
 - **Voice accuracy**: Best (Cohere Transcribe on your Mac, the default) or Apple only. With Best, the voice model's state shows below: "Downloading voice model… 42%", "Preparing…" (the first load compiles the model for the Neural Engine, about 15 seconds on an M5 and longer on older Macs, also after each update of Chef Driver), "Ready", or an error with Retry. The model covers English, French, German, Spanish, Italian, Portuguese, Dutch, Polish, Greek, Arabic, Japanese, Chinese, Korean and Vietnamese; for other languages Apple's text is sent. If you have used voice before (the microphone is allowed), Chef Driver prepares the model in the background at launch; otherwise the first time you talk.
 - **Listen**: only after a click, or always for "Hey Chef". See [Open conversation](#open-conversation).
 - **Take the short way**, **Say what he is doing**: see [The short way](#the-short-way).
+- **Longer tasks**, **Tell me by voice how far he is**, **Show answers in a panel**: see [Longer tasks](#longer-tasks) and [Answers to look at](#answers-to-look-at).
+- **Routines**: see [Routines](#routines).
 - **Start while I'm still talking**: a short breath is enough for Chef to begin; what you say next is added to the task. On by default.
 - **Speak replies**: read the model's messages aloud.
 - **Shortcut**: ⌃⌥Space, ⌃Space, ⌥Space or ⇧⌘Space.
@@ -278,6 +306,8 @@ Chef Driver has no server. What it sends, and where, depends only on the provide
 **Listening for his name.** With "Always, for “Hey Chef”" the microphone stays open. What is said before his name is held in memory for a moment, looked at on your computer only, and dropped: it is not written down, not logged and not sent. Only what follows his name becomes a task. The microphone closes while the computer is locked.
 
 **API keys** are stored in the macOS login Keychain (service `app.chefdriver.mac`, one item per provider), are never synced to iCloud, and are never logged or written to disk by Chef Driver. A key is sent only in requests to its own provider: the preset's fixed host, or, for custom and local providers, the base URL saved in Settings (so changing that URL sends the saved key to the new server). The debug modes' `--base-url` flag is the exception: it sends that provider's key (from the Keychain or the environment) to the URL you pass, so only use it with servers you trust.
+
+**Longer tasks and routines** are small files on your computer: the task he is at (`task.json`, deleted when it is done), the routines and their last 200 runs (`routines.json`, `routine-runs.json`). They hold the task, the steps and results in words, never what was typed, and nothing that looks like a password. They go to your model only with the task they belong to.
 
 **On disk** Chef Driver stores its settings in UserDefaults, keys in the Keychain and the voice model's files in `~/Library/Application Support/ChefDriver/Models` (delete the folder to remove them; they download again when needed). With memory on, your notes and your last 20 tasks with their results are in `memory.json` (see [Memory](#memory)). It keeps no recordings and no screenshots. Usage counts toward your Claude plan or your provider's bill.
 

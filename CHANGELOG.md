@@ -10,7 +10,10 @@ All notable changes to Chef Driver are listed here. The format follows [Keep a C
 - The short way: files, and Excel sheets on Windows, are worked on directly, and the mouse is only for the rest. New commands `file` and `excel`. A line in the bubble says what Chef is doing, or not (Settings > Behavior).
 - Buttons and warnings in Arabic (إرسال, ادفع, حذف…) are asked about like the English ones.
 - A second, calm look beside the playful one: a quiet bar above the taskbar on Windows and around the notch on the Mac, in Arabic (right to left) or English, dark or light, with agents as a ring, a coloured pointer or Chef himself. Pick it in Setup or Settings > Look and switch at any time, also while Chef works. The playful look stays as it was and is still the default.
-- On the Mac these four build and pass the unit tests, but have not been tried in the running app yet.
+- Longer tasks: Chef tells you the steps, shows which one he is at, and after a lost connection, sleep or a restart goes on from the same step instead of starting over. He asks first, or goes on alone (Settings > Behavior). New commands `plan` and `finished`.
+- Routines: "save it as Monthly invoices" (احفظها باسم فواتير الشهر) keeps a task, and its name does it again, by voice or on a schedule. He asks only about what changed. Settings > Routines has their steps, times, limits for sending and paying, and records.
+- Answers in a panel: charts, tables, cards, steps and drawings, with checked numbers and their source. New command `show`.
+- On the Mac these seven build and pass the unit tests, but have not been tried in the running app yet.
 - Windows: `build.ps1 -Trial` makes a copy to try beside the installed app.
 - Memory between tasks: "remember that…" keeps a note, and the last tasks with their results are there for "the same again". It is a small file on your computer; Settings > Behavior shows it, removes single notes, empties it or turns it off. Passwords, codes and card numbers are not kept. New commands `remember` and `forget`.
 - Start while you are still talking: a short breath is enough for Chef to begin, and what you say next is added to the task (Settings > Voice).
