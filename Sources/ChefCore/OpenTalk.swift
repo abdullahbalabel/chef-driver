@@ -257,7 +257,7 @@ public final class OpenTalk {
 
     /// The first moment of something said while he sleeps, or while he speaks himself (`chefSays`): is it his name?
     public func hears(_ start: String, chefSays: String? = nil, at now: Date = Date()) -> Bool {
-        let called = chefSays.map { ChefName.isInside(start) && !Self.mentionsHim($0) } ?? ChefName.called(start)
+        let called = chefSays.map { ChefName.isInside(start) && !Self.mentionsHim($0) } ?? (ChefName.called(start) && SpokenWords.of(start) != ["chef"]) // what the model makes of any talk about a chef
         if called { awakeUntil = now + Self.afterName }
         return called
     }

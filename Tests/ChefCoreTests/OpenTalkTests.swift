@@ -193,4 +193,12 @@ final class OpenTalkTests: XCTestCase {
         for far in ["Tisadil", "Come al portugal", "This is the same", "perfume and manzine", "يا شيف", ""] { XCTAssertFalse(ChefName.isNear(far), far) }
         XCTAssertFalse(ChefName.called("Pay shift, stop!"))
     }
+
+    func testABareChefDoesNotWakeHim() {
+        var talk = OpenTalk()
+        talk.always = true
+        XCTAssertFalse(talk.hears("Chef."))
+        XCTAssertTrue(talk.hears("Hey, Chef."))
+        XCTAssertTrue(talk.hears("يا شيف"))
+    }
 }
