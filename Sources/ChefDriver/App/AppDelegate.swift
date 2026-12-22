@@ -924,6 +924,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             defer { self.earsStart = false }
             do {
                 try await self.speech.start()
+                guard self.speech.isListening else { return } // turned off again in the meantime
                 self.earsFailed = 0
                 self.conversation.microphone(on: true)
                 self.agent.prewarm()
@@ -931,7 +932,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             } catch {
                 self.conversation.microphone(on: false)
                 self.earsFell()
-                self.panel.agentError(error.localizedDescription)
+                // Once: when it doesn't work by itself (no permission, say) he goes on trying without a word.
+                if self.earsFailed == 1 || !AgentOptions.alwaysListen { self.panel.agentError(error.localizedDescription) }
             }
         }
     }
@@ -945,8 +947,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.agent.userTookOver()
         }
         activity.onUserIdle = { [weak self] in
-            guard let self, self.agent.phase == .paused else { return }
-            self.agent.userResumed()
+            self?.agent.userResumed() // also while a question is open: after the click on Continue he waits for the hands
         }
         activity.onDoubleEscape = { [weak self] in
             guard let self, self.agent.phase.isBusy || self.team != nil else { return }

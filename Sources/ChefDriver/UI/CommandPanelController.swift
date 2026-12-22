@@ -789,6 +789,12 @@ final class CommandPanelController: PanelPresenting {
         }
         if confirmContinuation != nil {
             guard text.isEmpty else {
+                // "Wait" leaves the question open, and "go on" agrees to a plan; to anything else it takes a click.
+                if let order = SpokenOrder.written(text), order == .wait || order == .goOn {
+                    model.input = ""
+                    if order == .goOn, model.asksAboutPlan { resolveConfirmation(true) } else { delegate?.panelSubmitted(text) }
+                    return
+                }
                 // Typed words answer the card as a steer, never as a yes: decline it, then send them.
                 model.input = ""
                 resolveConfirmation(false, restoreFocus: false)

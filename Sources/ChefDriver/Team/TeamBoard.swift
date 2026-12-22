@@ -69,15 +69,12 @@ final class TeamBoard {
 
     /// Only one agent gets a window: whoever asks first.
     func claim(window: UInt32) -> Bool {
-        let fd = open(folder.appendingPathComponent("window-\(window)").path, O_WRONLY | O_CREAT | O_EXCL, 0o600)
-        guard fd >= 0 else { return false }
-        close(fd)
-        return true
+        claim("window-\(window)")
     }
 
-    /// The one window the user had open in a program that a team may use. Asked again after a window turned out to be taken, it is still his.
-    func claim(usersWindowOf pid: Int32) -> Bool {
-        let place = folder.appendingPathComponent("users-\(pid)")
+    /// Whoever has it already asks for nothing new.
+    private func claim(_ name: String) -> Bool {
+        let place = folder.appendingPathComponent(name)
         if (try? String(contentsOf: place, encoding: .utf8)) == "\(getpid())" { return true }
         let fd = open(place.path, O_WRONLY | O_CREAT | O_EXCL, 0o600)
         guard fd >= 0 else { return false }
@@ -85,6 +82,11 @@ final class TeamBoard {
         _ = write(fd, me, me.count)
         close(fd)
         return true
+    }
+
+    /// The one window the user had open in a program that a team may use. Asked again after a window turned out to be taken, it is still his.
+    func claim(usersWindowOf pid: Int32) -> Bool {
+        claim("users-\(pid)")
     }
 
     // Windows that agents opened, also for the teams after this one. The numbers start again with the computer.

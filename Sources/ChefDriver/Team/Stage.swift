@@ -23,6 +23,8 @@ enum Stage {
         givingBack?.cancel()
         let early = opensAt - Date().timeIntervalSince1970
         if early > 0 { try await Task.sleep(for: .seconds(early)) }
+        // Still the same turn: a document or a question that its last step opened is its own.
+        if mine, let app = TargetApp.resolve() { OwnWindow.noteFocus(in: app) }
         if !mine {
             if file < 0 {
                 let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]

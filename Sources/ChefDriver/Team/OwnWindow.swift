@@ -13,10 +13,11 @@ enum OwnWindow {
         let window = lock.withLock { held }
         return window.flatMap { isThere($0) ? $0 : nil }
     }
-    /// It was opened for this agent: nothing of the user's is in it.
+    /// It was asked for with ⌘N for this agent: nothing of the user's is in it. A program that wasn't running may have brought
+    /// the user's last pages back, so its first window doesn't count.
     private(set) static var opened = false
-    /// With ⌘N, in a program that ran already.
-    private static var wasAskedFor = false
+    /// What it was called while it was still empty.
+    private static var emptyTitle: String?
     private static var board: TeamBoard?
     /// A question or panel of the program that was in front when the agent let go: it stays in front.
     private static var dialog: AXUIElement?
@@ -26,18 +27,17 @@ enum OwnWindow {
         self.board = board
         // A program that has just started shows its first window after a moment.
         for _ in 0..<(launched ? 40 : 1) {
-            if takeOpen(app) {
-                opened = launched
-                if launched, let id = element.flatMap(number) { board.made(window: id) }
-                return
-            }
+            if takeOpen(app) { return }
             if launched { try? await Task.sleep(for: .milliseconds(100)) }
         }
         let before = open(app)
         guard pressNew(app) else { return }
         for _ in 0..<50 {
             try? await Task.sleep(for: .milliseconds(100))
-            if takeOpen(app, before: before) { (opened, wasAskedFor) = (true, true); return }
+            guard takeOpen(app, before: before) else { continue }
+            opened = true
+            Task { try? await Task.sleep(for: .milliseconds(1500)); emptyTitle = title } // "Untitled" becomes "New Tab"
+            return
         }
     }
 
@@ -67,7 +67,11 @@ enum OwnWindow {
     static func raise(in app: NSRunningApplication) async throws {
         guard let board else { return }
         if element == nil { await find(in: app, on: board, launched: false) } // it was closed
-        guard let window = element else { return }
+        guard let window = element else {
+            // Alone in its program it works in whatever window there is; with a teammate in there it could be that one's.
+            if sharesProgram { throw OwnWindowError.notInFront }
+            return
+        }
         let program = AXUIElementCreateApplication(app.processIdentifier)
         func isFront() -> Bool {
             guard let front = focused(program) else { return false }
@@ -97,9 +101,27 @@ enum OwnWindow {
         if take(front) { board?.made(window: id) }
     }
 
+    /// Whether a teammate works in the same program.
+    private static var sharesProgram: Bool {
+        guard let me = TeamLink.shared else { return false }
+        return me.script.plan.members.contains { $0.name != me.name && $0.app.caseInsensitiveCompare(me.member.app) == .orderedSame }
+    }
+
+    /// After ⌘N: the new window comes after a moment. What is typed next belongs in there, not in the user's document.
+    static func waitForNew() async {
+        guard board != nil, let own = element, let app = TargetApp.resolve() else { return }
+        let program = AXUIElementCreateApplication(app.processIdentifier)
+        for _ in 0..<40 {
+            if let front = focused(program), !CFEqual(front, own) { return }
+            do { try await Task.sleep(for: .milliseconds(50)) } catch { return }
+        }
+    }
+
+    private static var title: String? { element.flatMap { value($0, kAXTitleAttribute) as? String } }
+
     /// It never did anything: a window that was opened for it goes again.
     static func closeUnused() {
-        guard wasAskedFor, let window = element, let button = value(window, kAXCloseButtonAttribute), CFGetTypeID(button) == AXUIElementGetTypeID() else { return }
+        guard opened, let emptyTitle, title == emptyTitle, let window = element, let button = value(window, kAXCloseButtonAttribute), CFGetTypeID(button) == AXUIElementGetTypeID() else { return }
         AXUIElementPerformAction(button as! AXUIElement, kAXPressAction as CFString)
     }
 
@@ -112,7 +134,8 @@ enum OwnWindow {
 
     /// Whether `element` is in this agent's window; true when that can't be known.
     nonisolated static func contains(_ inner: AXUIElement) -> Bool {
-        guard let own = element, let window = value(inner, kAXWindowAttribute), CFGetTypeID(window) == AXUIElementGetTypeID() else { return true }
+        guard let own = element, let window = value(inner, kAXWindowAttribute), CFGetTypeID(window) == AXUIElementGetTypeID(),
+              value(window as! AXUIElement, kAXRoleAttribute) as? String == kAXWindowRole else { return true } // a sheet of it
         return CFEqual(window, own)
     }
 
@@ -121,7 +144,8 @@ enum OwnWindow {
         guard let bar = value(AXUIElementCreateApplication(app.processIdentifier), kAXMenuBarAttribute), CFGetTypeID(bar) == AXUIElementGetTypeID() else { return false }
         for title in children(bar as! AXUIElement).dropFirst() {
             for item in children(title).flatMap(children) where value(item, kAXMenuItemCmdCharAttribute) as? String == "N" && value(item, kAXMenuItemCmdModifiersAttribute) as? Int ?? 0 == 0 {
-                return AXUIElementPerformAction(item, kAXPressAction as CFString) == .success
+                // It was pressed also when the app only takes long to say so.
+                return [.success, .cannotComplete].contains(AXUIElementPerformAction(item, kAXPressAction as CFString))
             }
         }
         return false
@@ -133,7 +157,11 @@ enum OwnWindow {
     }
     private static func isOrdinary(_ window: AXUIElement) -> Bool { value(window, kAXSubroleAttribute) as? String == kAXStandardWindowSubrole }
     private static func isMinimized(_ window: AXUIElement) -> Bool { value(window, kAXMinimizedAttribute) as? Bool ?? false }
-    nonisolated private static func isThere(_ window: AXUIElement) -> Bool { value(window, kAXRoleAttribute) != nil }
+    /// An app that is busy for a moment still has its window.
+    nonisolated private static func isThere(_ window: AXUIElement) -> Bool {
+        var ref: CFTypeRef?
+        return AXUIElementCopyAttributeValue(window, kAXRoleAttribute as CFString, &ref) != .invalidUIElement
+    }
     private static func children(_ element: AXUIElement) -> [AXUIElement] { value(element, kAXChildrenAttribute) as? [AXUIElement] ?? [] }
     nonisolated private static func value(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
         var ref: CFTypeRef?

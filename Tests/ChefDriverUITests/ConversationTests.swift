@@ -145,7 +145,9 @@ final class ConversationTests: XCTestCase {
         let board = try TeamBoard.create(TeamScript(plan: TeamPlan(goal: "", opening: "", members: []), startsAt: 0, screen: .zero))
         defer { board.remove() }
         XCTAssertTrue(board.claim(window: 7))
-        XCTAssertFalse(TeamBoard(folder: board.folder).claim(window: 7), "a teammate has it")
+        XCTAssertTrue(board.claim(window: 7), "its own, asked again")
+        try "99999".write(to: board.folder.appendingPathComponent("window-9"), atomically: true, encoding: .utf8)
+        XCTAssertFalse(board.claim(window: 9), "a teammate has it")
         XCTAssertTrue(TeamBoard(folder: board.folder).claim(window: 8))
         XCTAssertTrue(board.claim(usersWindowOf: 1))
         XCTAssertTrue(board.claim(usersWindowOf: 1), "still his")
