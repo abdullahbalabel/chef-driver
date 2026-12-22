@@ -60,7 +60,10 @@ private struct RoutineCard: View {
     @ObservedObject var store: RoutineStore
     let routine: Routine
     @Binding var isOpen: Bool
-    @State private var name = "", time = "", who = "", most = ""
+    @State private var name = ""
+    @State private var time = ""
+    @State private var who = ""
+    @State private var most = ""
     @State private var asksToDelete = false
 
     private var runs: [RoutineRun] { store.runs.filter { $0.routine == routine.id } }
