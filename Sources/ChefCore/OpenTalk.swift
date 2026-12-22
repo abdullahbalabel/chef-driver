@@ -58,10 +58,15 @@ public enum ChefName {
     }
 
     /// His name somewhere in it: while he speaks, his own words come before it.
-    static func isInside(_ text: String) -> Bool {
-        let words = SpokenWords.of(text)
-        return words.indices.contains { i in length(in: Array(words[i...])) > (i > 0 && words.count - i == 1 && alone.contains(words[i]) ? 1 : 0) }
+    static func isInside(_ text: String) -> Bool { end(in: SpokenWords.of(text)) != nil }
+
+    /// How many words there are up to the end of his name, the first time it is said.
+    private static func end(in words: [String]) -> Int? {
+        words.indices.first { i in length(in: Array(words[i...])) > (i > 0 && words.count - i == 1 && alone.contains(words[i]) ? 1 : 0) }.map { $0 + length(in: Array(words[$0...])) }
     }
+
+    /// What was said after the name, whatever came before it.
+    static func afterInside(_ text: String) -> String? { end(in: SpokenWords.of(text)).map { drop($0, from: text) } }
 
     /// What was said after the name; nil when he wasn't called.
     public static func after(_ text: String) -> String? {
@@ -75,6 +80,34 @@ public enum ChefName {
         let words = SpokenWords.of(text)
         if words.count > 1, calls.contains(words[0]) || words[0] == "yes", ["chief", "chiefs", "cheff", "sheaf", "jeff"].contains(words[1]) { return drop(2, from: text) }
         return nil
+    }
+
+    /// The same when it is certain that he was called, and only the "يا" got lost: "شيف احفظها".
+    static func afterBareName(_ text: String) -> String? {
+        let words = SpokenWords.of(text)
+        guard let first = words.first else { return nil }
+        if arabic.contains(first) || latin.contains(first) { return drop(1, from: text) }
+        // "يا شيخ", "يا شير"
+        return words.count > 1 && calls.contains(first) && words[1].hasPrefix("ش") && words[1].count <= 4 ? drop(2, from: text) : nil
+    }
+
+    /// "…في فولدر شيف احفظها باسم": while he speaks, only the end of the call may get through. The words after the name, when
+    /// there are at least three that he isn't saying himself.
+    static func afterBareName(_ text: String, whileHeSays spoken: String) -> String? {
+        let words = SpokenWords.of(text), his = Set(SpokenWords.of(spoken))
+        guard let at = words.firstIndex(where: { arabic.contains($0) || latin.contains($0) }), words[(at + 1)...].filter({ !his.contains($0) }).count >= 3 || at == 0 && words.count > 2 && !his.contains(words[1]) && !his.contains(words[2]) else { return nil }
+        return drop(at + 1, from: text)
+    }
+
+    /// His name is the last thing in it, so what is wanted comes after this.
+    public static func isAtEnd(_ text: String) -> Bool { afterInside(text) == "" }
+
+    /// The last thing heard may be the first half of his name: "والتقرير يشي…".
+    public static func isBeginning(_ text: String) -> Bool {
+        let words = SpokenWords.of(text)
+        guard let last = words.last else { return false }
+        if !Set(["يشي", "يشير", "ياشي", "شيء", "شي"]).isDisjoint(with: words.suffix(4)) { return true }
+        return ["يش", "هاي", "hey"].contains(last) || last == "يا" || words.count > 1 && words[words.count - 2] == "يا" && last.hasPrefix("ش") && last.count <= 3
     }
 
     /// Nothing but something close to "Hey Chef" ("Haysef.", "Pay shift.").
@@ -215,7 +248,7 @@ public struct VoiceApproval: Equatable, Sendable {
     }
 
     /// The same word, with "ال" or one wrong letter in a longer word forgiven.
-    private static func same(_ said: String, _ wanted: String) -> Bool {
+    static func same(_ said: String, _ wanted: String) -> Bool {
         let said = said.hasPrefix("ال") && said.count > 4 ? String(said.dropFirst(2)) : said
         if said == wanted { return true }
         guard wanted.count >= 5, abs(said.count - wanted.count) <= 1 else { return false }
@@ -263,6 +296,11 @@ public final class OpenTalk {
     /// He was told to wait, so he waits longer than for a name alone.
     public private(set) var waits = false
     private var lastWord: String?
+    /// The question is whether his plan is right. Nothing risky happens by a yes, so it may come while he is still reading it out.
+    private var asksAboutPlan = false
+    public static let planQuestion = "Start with this plan?"
+    /// The same question as he says it: without any word that would count as an answer when the microphone hears it.
+    public static func planQuestionAloud(arabic: Bool) -> String { arabic ? "تحب أمشي كده؟" : "Is that all right?" }
 
     /// How long he goes on listening without his name: after an answer, and in the same breath while he works.
     static let afterAnswer: TimeInterval = 8, sameBreath: TimeInterval = 4, afterName: TimeInterval = 8
@@ -280,7 +318,7 @@ public final class OpenTalk {
 
     /// The first moment of something said while he sleeps, or while he speaks himself (`chefSays`): is it his name?
     public func hears(_ start: String, chefSays: String? = nil, at now: Date = Date()) -> Bool {
-        let called = chefSays.map { ChefName.isInside(start) && !Self.mentionsHim($0) } ?? (ChefName.called(start) && SpokenWords.of(start) != ["chef"]) // what the model makes of any talk about a chef
+        let called = chefSays.map { (ChefName.isInside(start) || ChefName.afterBareName(start, whileHeSays: $0) != nil) && !Self.mentionsHim($0) } ?? (ChefName.called(start) && SpokenWords.of(start) != ["chef"]) // what the model makes of any talk about a chef
         if called { awakeUntil = now + Self.afterName }
         return called
     }
@@ -296,6 +334,7 @@ public final class OpenTalk {
         let next = VoiceApproval(question: question, previous: lastWord)
         lastWord = next.word?.arabic ?? lastWord
         approval = next
+        asksAboutPlan = question == Self.planQuestion
         return next
     }
 
@@ -306,21 +345,74 @@ public final class OpenTalk {
         awakeUntil = max(awakeUntil, now + Self.sameBreath)
     }
 
+    private static let clearYes: Set<String> = ["ايوه", "ايوا", "نعم", "تمام", "ماشي", "موافق", "اوكي", "ابدا", "ابدء", "ابدي", "يلا", "start", "begin", "yes", "yeah", "yep", "ok", "okay"]
+    /// He reads "4" as a word.
+    private static let numbers: [String: [String]] = ["1": ["واحد", "واحده", "one"], "2": ["اتنين", "اثنين", "خطوتين", "two"], "3": ["تلاته", "تلات", "ثلاث", "ثلاثه", "three"], "4": ["اربعه", "اربع", "four"], "5": ["خمسه", "خمس", "five"],
+                                                      "6": ["سته", "ست", "six"], "7": ["سبعه", "سبع", "seven"], "8": ["تمانيه", "تمن", "ثمانيه", "ثماني", "eight"], "9": ["تسعه", "تسع", "nine"], "10": ["عشره", "عشر", "ten"], "11": ["حداشر"], "12": ["اتناشر"]]
+    private static let clearNo: Set<String> = ["لا", "لاء", "لاا", "بلاش", "وقف", "no", "nope", "stop", "cancel"]
+
+    /// A short, clear yes or no to his plan in the middle of his own words (`chefSays`), which the microphone hears too: true,
+    /// false, or nil. A word he says himself is never an answer, and neither is one that comes with others.
+    public func answers(_ text: String, chefSays: String) -> Bool? {
+        guard asksAboutPlan, approval != nil else { return nil }
+        let said = SpokenWords.of(chefSays), words = SpokenWords.of(text)
+        let his = Set(said + said.flatMap { Self.numbers[$0] ?? [] })
+        func isAnswer(_ word: String) -> Bool { !his.contains(word) && (Self.clearYes.contains(word) || Self.clearNo.contains(word)) }
+        // His own words come back a letter or two off, or cut in two; an answer has to be heard exactly.
+        func isHis(_ word: String) -> Bool {
+            his.contains(word) || !isAnswer(word) && his.contains { known in
+                let short = min(word.count, known.count)
+                return short >= 3 && (known.hasPrefix(word) || word.hasPrefix(known)) || short >= 4 && (known.hasSuffix(word) || VoiceApproval.distance(Array(word), Array(known)) <= (short >= 5 ? 2 : 1))
+            }
+        }
+        guard let at = words.firstIndex(where: isAnswer) else { return nil }
+        var left = words.filter { !isHis($0) }
+        // Some of his may be beyond recognition, when it is clear that he is in there. Never the word right after the answer:
+        // "ابدأ بالتقرير" is more than a yes.
+        if words.count - left.count >= 1 {
+            let before = words[..<at].filter { !isHis($0) }
+            let next = at + 1 < words.count ? words[at + 1] : nil
+            let after = words.dropFirst(at + 2).filter { !isHis($0) && !isAnswer($0) }
+            guard next.map({ isAnswer($0) || his.contains($0) || !"بل".contains($0.first!) && isHis($0) || SpokenOrder.of([$0], asked: true) != nil }) ?? true, before.count <= 1, after.count <= 2 else { return nil }
+            left.removeAll { before.contains($0) || after.contains($0) }
+        }
+        guard left.count <= 4 else { return nil }
+        switch SpokenOrder.of(left, asked: true) {
+        case .yes? where left.contains(where: Self.clearYes.contains): return true
+        case .no? where left.contains(where: Self.clearNo.contains): return false
+        default: return nil
+        }
+    }
+
     /// `called`: the name was already heard at the start of these words, even if the final text spells it differently.
     /// `open`: he was awake when these words began.
-    /// `chefSays`: what Chef is saying aloud right now, or said until a moment ago; nil when he is quiet.
+    /// `chefSays`: what Chef is saying aloud right now, or was when these words began; nil when he was quiet.
     public func heard(_ text: String, called: Bool = false, open: Bool = false, chefSays: String? = nil, at now: Date = Date()) -> Order {
         waits = false
         var rest = ChefName.after(text)
+        if let chefSays, let yes = answers(text, chefSays: chefSays) {
+            approval = nil
+            awakeUntil = now + (yes ? Self.sameBreath : Self.afterAnswer)
+            return yes ? .approve : .decline
+        }
+        // The end of his own sentence may come before the name.
+        if rest == nil, let chefSays, called || !Self.mentionsHim(chefSays) { rest = ChefName.afterInside(text) ?? (called ? ChefName.afterBareName(text) ?? ChefName.afterBareName(text, whileHeSays: chefSays) ?? Self.withoutEcho(text, of: chefSays) : nil) }
         if rest == nil, chefSays == nil, called || open || isAwake(at: now) { rest = ChefName.afterMisheard(text) ?? (called && ChefName.isOnlyNear(text) ? "" : nil) }
+        if rest == nil, called { rest = ChefName.afterBareName(text) }
         let named = rest != nil || called
         let words = (rest ?? text).trimmingCharacters(in: .whitespacesAndNewlines)
         if let chefSays {
             // The microphone hears him too. Only his name gets through, and never when he said it himself.
             // A yes that comes out of the loudspeaker is never a yes.
-            guard rest != nil, !Self.isEcho(text, of: chefSays) else { return .ignore }
+            guard rest != nil, called || !Self.isEcho(text, of: chefSays) else { return .ignore }
             awakeUntil = now + Self.afterName
-            if approval != nil { return .listen }
+            if var question = approval, !asksAboutPlan {
+                switch question.answer(words) {
+                case .no: break
+                case .instead where !words.isEmpty: break
+                default: return .listen
+                }
+            }
         }
         guard named || open || isAwake(at: now) else { return .ignore }
         let plain = SpokenWords.of(words)
@@ -359,11 +451,17 @@ public final class OpenTalk {
         return SpokenOrder.of(Array(words[(name + 1)...]), asked: false)
     }
 
+    /// Without the words at the start that he said himself.
+    private static func withoutEcho(_ heard: String, of spoken: String) -> String {
+        let known = Set(SpokenWords.of(spoken))
+        return ChefName.drop(SpokenWords.of(heard).prefix(while: known.contains).count, from: heard)
+    }
+
     /// Whether what was heard is Chef's own voice: most of its words are among those he is saying.
     static func isEcho(_ heard: String, of spoken: String) -> Bool {
         let words = SpokenWords.of(heard)
         guard !words.isEmpty else { return true }
-        if ChefName.length(in: words) > 0, !mentionsHim(spoken) { return false }
+        if ChefName.isInside(heard), !mentionsHim(spoken) { return false }
         let known = Set(SpokenWords.of(spoken))
         return Double(words.filter(known.contains).count) / Double(words.count) >= 0.6
     }

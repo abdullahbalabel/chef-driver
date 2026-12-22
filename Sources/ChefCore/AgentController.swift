@@ -181,7 +181,7 @@ public final class AgentController: ActionExecutorDelegate {
     /// How a task ended, with where he was in it and the last thing he said (or what went wrong).
     public enum Ending: Sendable { case done, gaveUp, stopped, failed }
     public var onEnded: ((Ending, TaskPlace, String) -> Void)?
-    public static let planQuestion = "Start with this plan?"
+    public static let planQuestion = OpenTalk.planQuestion
 
     /// Everything the model could read in this conversation, for the numbers of a panel.
     private var facts = KnownFacts()

@@ -782,6 +782,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.panel.agentError(message)
         }
         conversation.isBusy = { [weak self] in self?.agent.phase.isBusy == true || self?.team != nil }
+        conversation.planIsArabic = { [weak self] in (self?.agent.place?.steps.first?.text).map(CalmWords.isArabic) ?? false }
         conversation.onLiveWords = { [weak self] in self?.panel.setLiveTranscript($0) }
         conversation.onAsk = { [weak self] text in
             self?.panel.voiceCommitted(text)

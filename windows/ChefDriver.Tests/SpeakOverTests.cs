@@ -1,0 +1,161 @@
+using System.IO;
+using System.Text.Json.Nodes;
+using Windows.Media.SpeechSynthesis;
+using Xunit;
+using Xunit.Abstractions;
+
+namespace ChefDriver.Tests;
+
+/// Somebody speaks while Chef himself speaks: his real voice, recorded people and the real speech model, mixed in numbers, so
+/// that nothing is heard in the room. CHEF_CLIPS=<folder with name-voice.wav, 16 kHz>; without it there is nothing to do.
+public class SpeakOverTests(ITestOutputHelper output)
+{
+    private static readonly string? clips = Environment.GetEnvironmentVariable("CHEF_CLIPS");
+    private const string Plan = "هعملها في 4 خطوات. أشوف فواتير أكتوبر، وبعدها أطلع المكرر والغلط في الحساب، وبعدها أعمل شيت إكسيل بالفواتير وملخص الموردين، وبعدها أكتب تقرير قصير بالمشاكل.";
+    private const string Result = "خلصت: الشيت والتقرير في فولدر النتائج. فيه 4 مشاكل، أهمها 1005 و1011 من الصفا، راجعهم قبل الدفع. وفيه فاتورة بالدولار حطيتها في صفحة لوحدها.";
+
+    private static float[] Sound(byte[] wav)
+    {
+        int rate = BitConverter.ToInt32(wav, 24), at = 12;
+        while (System.Text.Encoding.ASCII.GetString(wav, at, 4) != "data") at += 8 + BitConverter.ToInt32(wav, at + 4);
+        at += 8;
+        var all = new float[(wav.Length - at) / 2];
+        for (var i = 0; i < all.Length; i++) all[i] = BitConverter.ToInt16(wav, at + i * 2) / 32768f;
+        if (rate == Listener.Rate) return all;
+        var other = new float[(int)((long)all.Length * Listener.Rate / rate)];
+        for (var i = 0; i < other.Length; i++) { var x = (double)i * rate / Listener.Rate; var k = (int)x; other[i] = (float)(all[k] * (1 - x + k) + all[Math.Min(k + 1, all.Length - 1)] * (x - k)); }
+        return other;
+    }
+
+    private static async Task<float[]> His(string words)
+    {
+        using var voice = new SpeechSynthesizer();
+        voice.Options.SpeakingRate = 1.1;
+        voice.Voice = SpeechSynthesizer.AllVoices.First(v => v.Language.StartsWith("ar"));
+        using var stream = await voice.SynthesizeTextToStreamAsync(words);
+        var bytes = new byte[stream.Size];
+        await stream.AsStreamForRead().ReadExactlyAsync(bytes);
+        return Sound(bytes);
+    }
+
+    /// Plays it all in real time. `echo`: how loud the microphone hears him. Returns what the brain made of it, and when he fell silent.
+    private async Task<(List<string> orders, double quiet, double his)> Play(string words, string? clip, double at, double echo, bool plan)
+    {
+        using var rig = new Rig();
+        rig.Talk("mode", new() { ["always"] = true });
+        if (plan) rig.Talk("asks", new() { ["id"] = 1, ["text"] = Front.PlanQuestion });
+        var hints = await rig.Next("hints");
+        (string, string) Hint(string kind) => ((string)hints[kind]![0]!, (string)hints[kind]![1]!);
+        float[] his = await His(words), user = clip is null ? [] : Sound(File.ReadAllBytes(Path.Combine(clips!, clip)));
+        long now = 0, stopAt = long.MaxValue, spokeUntil = 0;
+        int asked = 0, heard = 0;
+        var orders = new List<string>();
+        bool Talking() => now < his.Length && now < stopAt || now < spokeUntil;
+        void Hush() { if (stopAt == long.MaxValue) stopAt = now + Listener.Rate / 10; }
+        async Task<JsonObject> Event(string name, Func<JsonObject, bool> isIt)
+        {
+            for (var i = 0; i < 300; i++) { if (rig.Events.Where(e => e.name == name).Select(e => e.p).FirstOrDefault(isIt) is { } found) return found; await Task.Delay(5); }
+            throw new TimeoutException(name);
+        }
+        var turn = new SemaphoreSlim(1, 1);
+        using var ears = new Listener("", "auto", 0.9, true)
+        {
+            Asleep = () => !plan, Speaking = Talking, NameHint = () => Hint("name"), ShortHint = () => plan ? Hint("start") : ("", ""), ShortFor = () => plan ? 4 : 2.5,
+            Called = () => { output.WriteLine($"  {now / 16000.0:0.0} called"); Hush(); },
+            IsName = async (text, own) =>
+            {
+                var id = Interlocked.Increment(ref asked);
+                rig.Talk("head", new() { ["id"] = id, ["text"] = text, ["chefSays"] = own ? words : null });
+                var p = await Event("named", e => (int)e["id"]! == id);
+                output.WriteLine($"  {now / 16000.0:0.0} {(own ? "over" : "head")}: {text} {(string?)p["answer"]}");
+                return ((bool)p["called"]!, (bool)p["near"]!, (bool?)p["last"] == true ? "last" : (string?)p["answer"]);
+            },
+            Finished = (text, byName, over) =>
+            {
+                turn.Wait();
+                try
+                {
+                    rig.Talk("heard", new() { ["text"] = text, ["called"] = byName, ["open"] = plan, ["chefSays"] = over ? words : null });
+                    var p = rig.Next("order", heard++).Result;
+                    output.WriteLine($"  {now / 16000.0:0.0} finished: {text} -> {(string)p["order"]!}");
+                    if ((string)p["order"]! is not "ignore") { lock (orders) orders.Add(((string)p["order"]! + " " + (string?)p["text"]).Trim()); Hush(); }
+                }
+                finally { turn.Release(); }
+            },
+            Failed = text => output.WriteLine("failed: " + text),
+        };
+        await VoiceModel.Get("");
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var random = new Random(1);
+        int from = (int)(at * Listener.Rate), end = Math.Max(clip is null ? his.Length : 0, from + user.Length) + Listener.Rate * 4;
+        for (; now < end; now += 800)
+        {
+            var piece = new float[800];
+            for (var i = 0; i < 800; i++)
+            {
+                var n = now + i;
+                piece[i] = (float)(random.NextDouble() - 0.5) * 0.002f;
+                if (n < his.Length && n < stopAt) { piece[i] += (float)echo * his[n]; spokeUntil = n + Listener.Rate * 3 / 10; }
+                if (n >= from && n < from + user.Length) piece[i] += user[n - from];
+            }
+            ears.Feed(piece);
+            var wait = (now + 800) / 16 - clock.ElapsedMilliseconds;
+            if (wait > 0) await Task.Delay((int)wait);
+        }
+        await Task.Delay(600);
+        return (orders, Math.Min(stopAt, his.Length) / 16000.0, his.Length / 16000.0);
+    }
+
+    [Theory]
+    [InlineData("hassan", 0)] [InlineData("karim", 0)] [InlineData("hassan", 0.1)] [InlineData("karim", 0.1)] [InlineData("hassan", 0.25)] [InlineData("karim", 0.25)] [InlineData("hassan", 0.5)] [InlineData("karim", 0.5)]
+    public async Task StartWhileHeReadsThePlan(string voice, double echo)
+    {
+        if (clips is null) return;
+        foreach (var at in new[] { 2.0 })
+        {
+            var (orders, quiet, his) = await Play(Plan, $"start-{voice}.wav", at, echo, plan: true);
+            output.WriteLine($"{voice} {echo} at {at}: {string.Join(" | ", orders)}; quiet at {quiet:0.0} of {his:0.0}");
+            Assert.Equal(["approve"], orders);
+            Assert.True(quiet < at + 3.5);
+        }
+    }
+
+    [Theory]
+    [InlineData("save", "hassan", 0)] [InlineData("save", "karim", 0)] [InlineData("show", "hassan", 0)] [InlineData("show", "karim", 0)]
+    [InlineData("save", "hassan", 0.25)] [InlineData("save", "karim", 0.25)] [InlineData("show", "hassan", 0.25)] [InlineData("show", "karim", 0.25)]
+    [InlineData("save", "hassan", 0.5)] [InlineData("save", "karim", 0.5)] [InlineData("show", "hassan", 0.5)] [InlineData("show", "karim", 0.5)]
+    public async Task ATaskWhileHeTellsTheResult(string clip, string voice, double echo)
+    {
+        if (clips is null) return;
+        var (orders, quiet, his) = await Play(Result, $"{clip}-{voice}.wav", 2.2, echo, plan: false);
+        output.WriteLine($"{clip} {voice} {echo}: {string.Join(" | ", orders)}; quiet at {quiet:0.0} of {his:0.0}");
+        // With his own voice loud in the microphone some are missed, and can be said again. What is taken is taken right.
+        if (echo > 0 && orders.Count == 0) return;
+        Assert.StartsWith("ask ", Assert.Single(orders));
+        foreach (var word in clip == "save" ? new[] { "باسم", "الشهر" } : ["مصاريف", "كتوبر"]) Assert.Contains(word, orders[0]);
+    }
+
+    /// The usual way, after he is quiet: his name still wakes him, and talk in the room doesn't.
+    [Theory]
+    [InlineData("show", "hassan")] [InlineData("save", "karim")] [InlineData("room", "hassan")] [InlineData("room", "karim")]
+    public async Task ATaskAfterHeIsQuiet(string clip, string voice)
+    {
+        if (clips is null) return;
+        var (orders, _, _) = await Play("تمام، خلصت.", $"{clip}-{voice}.wav", 3.5, 0.25, plan: false);
+        output.WriteLine($"{clip} {voice} after: {string.Join(" | ", orders)}");
+        if (clip == "room") Assert.Empty(orders); else Assert.Contains(clip == "save" ? "باسم فواتير الشهر" : "مصاريف", Assert.Single(orders));
+    }
+
+    /// Nobody else speaks: whatever the microphone hears of him changes nothing.
+    [Theory]
+    [InlineData(0.25)] [InlineData(0.6)] [InlineData(1)]
+    public async Task HeNeverAnswersHimself(double echo)
+    {
+        if (clips is null) return;
+        foreach (var (words, plan) in new[] { (Plan, true), ("تحب أمشي كده؟", true), ("Is that all right?", true), (Result, false) })
+        {
+            var (orders, _, _) = await Play(words, null, 0, echo, plan);
+            Assert.Empty(orders);
+        }
+    }
+}

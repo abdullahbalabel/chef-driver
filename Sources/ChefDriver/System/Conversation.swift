@@ -20,8 +20,9 @@ final class Conversation {
     var onHearing: (Hearing) -> Void = { _ in }
     var onLiveWords: (String?) -> Void = { _ in }
     var isBusy: () -> Bool = { false }
+    var planIsArabic: () -> Bool = { false }
 
-    private let speaker: ReplySpeaker
+    private let speaker: Voice
     private var clock: Task<Void, Never>?
     private var microphoneIsOn = false
     private var hearing = Hearing.off
@@ -30,15 +31,21 @@ final class Conversation {
     private var lastAsked = Date.distantPast
     /// These words began with his name, or while he was awake.
     private var called = false, open = false
+    /// What he was saying himself while these words came in: the microphone heard him too, so some of them are his.
+    private var over: String?
+    /// Somebody answered him in the middle of it: what else is in these words was his.
+    private var isAnswered = false
+    /// A yes or no to the plan he is still reading out, and since when. "لا" may still become "لازم".
+    private var maybe: (yes: Bool, text: String, since: Date)?
 
-    init(speaker: ReplySpeaker) { self.speaker = speaker }
+    init(speaker: Voice) { self.speaker = speaker }
 
     var isAwake: Bool { talk.isAwake() || Date() < awakeUntil }
 
     func microphone(on: Bool) {
         microphoneIsOn = on
         talk.always = AgentOptions.alwaysListen
-        (called, open) = (false, false)
+        (called, open, over, maybe, isAnswered) = (false, false, nil, nil, false)
         clock?.cancel()
         if on {
             clock = Task { [weak self] in
@@ -62,9 +69,16 @@ final class Conversation {
 
     /// The words so far of what is being said.
     func partial(_ text: String) {
-        guard !text.isEmpty else { (called, open) = (false, false); onLiveWords(nil); return }
-        if let saying = speaker.saying {
-            if talk.hears(text, chefSays: saying) { speaker.stop(); wasCalled() }
+        guard !text.isEmpty else { (called, open, over, maybe, isAnswered) = (false, false, nil, nil, false); onLiveWords(nil); return }
+        guard !isAnswered else { return }
+        over = speaker.saying ?? over
+        if !called, let saying = over {
+            if let yes = talk.answers(text, chefSays: saying) {
+                if maybe?.yes != yes { maybe = (yes, text, Date()) }
+            } else {
+                maybe = nil
+                if talk.hears(text, chefSays: saying) { called = true; wasCalled() }
+            }
             return
         }
         if isAwake { open = true }
@@ -76,8 +90,12 @@ final class Conversation {
     }
 
     func finished(_ text: String) {
-        let order = talk.heard(text, called: called, open: open, chefSays: speaker.saying)
-        (called, open) = (false, false)
+        if isAnswered { isAnswered = false } else { finished(text, during: speaker.saying ?? over) }
+    }
+
+    private func finished(_ text: String, during saying: String?) {
+        let order = talk.heard(text, called: called, open: open, chefSays: saying)
+        (called, open, over, maybe) = (false, false, nil, nil)
         onLiveWords(nil)
         awakeUntil = Date() + talk.awakeFor()
         switch order {
@@ -90,8 +108,8 @@ final class Conversation {
         case .stop:
             heldUntil = nil
             onStop()
-        case .approve: onAnswer(true)
-        case .decline: onAnswer(false)
+        case .approve: speaker.stop(); onAnswer(true)
+        case .decline: speaker.stop(); onAnswer(false)
         case .tryAgain(let clickOnly): onWrongWord(clickOnly)
         }
         show()
@@ -102,7 +120,8 @@ final class Conversation {
         let approval = talk.asks(question)
         show()
         guard microphoneIsOn else { return nil }
-        speaker.speak(question) // never the word
+        // Never the word. The plan's question is said without anything that could be taken for its answer.
+        speaker.speak(question == OpenTalk.planQuestion ? OpenTalk.planQuestionAloud(arabic: planIsArabic()) : question, afterwards: question == OpenTalk.planQuestion)
         return approval
     }
 
@@ -111,7 +130,7 @@ final class Conversation {
     /// He needs one value: the user can say it without his name.
     func asksForValue(_ question: String) {
         guard microphoneIsOn else { return }
-        speaker.speak(question)
+        speaker.speak(question, afterwards: false)
         _ = talk.hears("hey chef")
         awakeUntil = Date() + 30
         show()
@@ -152,6 +171,7 @@ final class Conversation {
 
     private func tick() {
         if let heldUntil, Date() > heldUntil, !called, !open { release() }
+        if let maybe, Date().timeIntervalSince(maybe.since) > 0.6, let saying = over { finished(maybe.text, during: saying); isAnswered = true }
         show()
     }
 

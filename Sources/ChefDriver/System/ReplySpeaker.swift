@@ -1,13 +1,22 @@
 import AVFoundation
 import Combine
 
+/// Chef's voice, as the conversation needs it.
+@MainActor
+protocol Voice: AnyObject {
+    /// What he says now, or said until a moment ago (the microphone still hears it); nil when he is quiet.
+    var saying: String? { get }
+    func speak(_ text: String, afterwards: Bool)
+    func stop()
+}
+
 /// Reads the agent's replies aloud when "Speak replies" is on.
 ///
 /// Uses the best installed (non-novelty) voice for the voice locale, or the system language
 /// when none is set. Honors the user's Spoken Content / VoiceOver voice and rate when an
 /// assistive technology is active.
 @MainActor
-final class ReplySpeaker {
+final class ReplySpeaker: Voice {
     private let settings: AppSettings
     private let synthesizer = AVSpeechSynthesizer()
     private var cachedVoice: (language: String, voice: AVSpeechSynthesisVoice?)?
@@ -40,19 +49,20 @@ final class ReplySpeaker {
     private var lastWords = ""
     private var spokeAt: TimeInterval = -10
 
-    /// Speaks `text`, cutting off anything still being spoken. Does nothing when replies are muted.
-    func speak(_ text: String) {
+    /// Speaks `text`, cutting off anything still being spoken, or after it. Does nothing when replies are muted.
+    func speak(_ text: String, afterwards: Bool = false) {
         guard settings.speakReplies else { return }
         let spoken = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !spoken.isEmpty else { return }
 
-        stop()
+        let waits = afterwards && synthesizer.isSpeaking
+        if !waits { stop() }
         let utterance = AVSpeechUtterance(string: spoken)
         utterance.voice = voice(for: speechLanguage)
         // A touch quicker than the default: replies are short status lines.
         utterance.rate = min(AVSpeechUtteranceMaximumSpeechRate, AVSpeechUtteranceDefaultSpeechRate * 1.1)
         utterance.prefersAssistiveTechnologySettings = true
-        (lastWords, spokeAt) = (spoken, ProcessInfo.processInfo.systemUptime)
+        (lastWords, spokeAt) = (waits ? lastWords + " " + spoken : spoken, ProcessInfo.processInfo.systemUptime)
         synthesizer.speak(utterance)
     }
 

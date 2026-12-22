@@ -46,6 +46,42 @@ final class RoutineTests: XCTestCase {
 
     // MARK: Making one
 
+    /// From the demo: "save it" after a side question kept "check them the same way as October's".
+    @MainActor func testASideQuestionIsNotWhatIsSaved() async {
+        let desk = RoutineDesk()
+        desk.use(folder: folder.path)
+        var work = TaskPlace(task: "راجع فواتير شهر أكتوبر كلها وشوف المكرر واعمل شيت إكسيل")
+        work.plan(["أقرا كل فواتير أكتوبر", "أعمل الشيت"])
+        desk.ended(.done, work, "خلصت", waits: false)
+        desk.ended(.done, TaskPlace(task: "فواتير الشهر."), "تقصد نوفمبر؟ أراجعها بنفس الطريقة.", waits: false)
+        var asked = ""
+        _ = await desk.save(as: "فواتير الشهر") { asked = $1; return #"{"task":"راجع فواتير شهر {month} وشوف المكرر واعمل شيت","steps":["أقرا الفواتير","أعمل الشيت"],"asks":[{"name":"month","question":"أنهي شهر؟","last":"أكتوبر"}]}"# }
+        XCTAssertTrue(asked.contains("The user asked: راجع فواتير شهر أكتوبر"), asked)
+        XCTAssertEqual(book.routines.first?.task, "راجع فواتير شهر {month} وشوف المكرر واعمل شيت")
+    }
+
+    @MainActor func testARoutineStandsAlone() async {
+        let desk = RoutineDesk()
+        desk.use(folder: folder.path)
+        var first = TaskPlace(task: "راجع فواتير شهر أكتوبر كلها وشوف المكرر واعمل شيت إكسيل")
+        first.plan(["أقرا كل فواتير أكتوبر", "أطلع المكرر", "أعمل الشيت"])
+        desk.ended(.done, first, "خلصت", waits: false)
+        var second = TaskPlace(task: "ونوفمبر بنفس الطريقة")
+        second.since = ["Read “a.xlsx”"]
+        desk.ended(.done, second, "تمام", waits: false)
+        var questions: [String] = [], prompts: [String] = []
+        let leaning = #"{"task":"راجع فواتير {month} بنفس طريقة أكتوبر","steps":["راجعها بنفس الطريقة"],"asks":[{"name":"month","question":"أنهي شهر؟","last":"نوفمبر"}]}"#
+        let whole = #"{"task":"راجع فواتير شهر {month} وشوف المكرر واعمل شيت","steps":["أقرا الفواتير","أطلع المكرر","أعمل الشيت"],"asks":[{"name":"month","question":"أنهي شهر؟","last":"نوفمبر"}]}"#
+        _ = await desk.save(as: "فواتير الشهر") { prompts.append($0); questions.append($1); return prompts.count == 1 ? leaning : whole }
+        XCTAssertTrue(questions[0].contains("Earlier the user asked: راجع فواتير شهر أكتوبر") && questions[0].contains("- أطلع المكرر"), questions[0])
+        XCTAssertEqual(prompts.count, 2)
+        XCTAssertEqual(book.routines.first?.steps.count, 3)
+        let said = await desk.save(as: "تاني") { _, _ in leaning }
+        XCTAssertTrue(said.contains("المهمة كاملة"), said)
+        XCTAssertEqual(book.routines.count, 1, "better none than one that means nothing alone")
+        for fine in ["اعمل نسخة من الملف في نفس الفولدر", "Put both in the same sheet", "ابعتها لنفس الشخص"] { XCTAssertFalse(RoutineMaker.leansOnBefore(fine), fine) }
+    }
+
     func testMakesARoutineFromTheAnswer() {
         var done = TaskPlace(task: "هات فواتير ديسمبر")
         done.plan(["أفتح الإيميل", "أجمعها"])

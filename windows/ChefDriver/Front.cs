@@ -162,6 +162,7 @@ internal abstract class Front
     // A longer task
 
     public const string PlanQuestion = "Start with this plan?";
+    public bool PlanIsArabic => now.Steps is { Steps: [var first, ..] } && Speaker.LanguageOf(first.Text) == "ar";
     /// He asks whether his plan is right.
     public bool AsksAboutPlan => IsAsking && now.Question == PlanQuestion && now.Steps is not null;
     /// He told the plan and goes on by himself; it can be read for a moment.

@@ -176,6 +176,69 @@ final class OpenTalkTests: XCTestCase {
         XCTAssertEqual(talk.heard("يا شيف افتح الملف", chefSays: "لقيت تلات نتايج", at: now), .ask("افتح الملف"))
     }
 
+    /// From the demo of 22 December: "ابدأ" while he was still reading the plan out was lost without a sign.
+    func testAPlanIsAnsweredWhileHeStillReadsItOut() {
+        let plan = "هعملها في 4 خطوات. أشوف فواتير أكتوبر، وبعدها أعمل شيت إكسيل، وبعدها أبعت الملخص."
+        for (said, order) in [("ابدأ.", OpenTalk.Order.approve), ("أيوه", .approve), ("تمام ابدأ", .approve), ("فواتير أكتوبر ابدأ وبعدها أعمل", .approve), ("okay, start", .approve), ("ابدأ اشوفو فواتير اكتوب", .approve), ("تعملها ابدأ", .approve), ("تعملها في أربعة خطوات ابدأ أشوفوا فوطير", .approve), ("تعملها في أردو ابدأ", .approve), ("تعملها في أربع خطوات ابدأ أشوفوا فوطير أكتب", .approve), ("اعملها في أربعة خطوات ابدأ اشوفو فرحة", .approve), ("خطوات لازم ابدأ من الأول", .ignore), ("ابدأ بالإكسيل", .ignore), ("خطوات ابدأ بالتقرير الأول", .ignore), ("لا", .decline), ("شيت إكسيل بلاش", .decline),
+                              // His own words, or not an answer.
+                              ("أبعت", .ignore), ("وبعدها أبعت الملخص", .ignore), ("أشوف فواتير أكتوبر", .ignore), ("لازم حد يكلم محمود النهارده", .ignore), ("تمام يا محمود هات الشاي", .ignore), ("", .ignore)] {
+            let talk = talk()
+            talk.asks("Start with this plan?")
+            XCTAssertEqual(talk.heard(said, chefSays: plan, at: now), order, said)
+            XCTAssertEqual(talk.approval == nil, order != .ignore, said)
+        }
+        // How he asks aloud has nothing in it that would count as an answer.
+        for arabic in [true, false] {
+            let talk = talk()
+            talk.asks("Start with this plan?")
+            let aloud = OpenTalk.planQuestionAloud(arabic: arabic)
+            XCTAssertNil(talk.answers(aloud, chefSays: ""), aloud)
+            XCTAssertEqual(talk.heard("ابدأ", chefSays: aloud, at: now), .approve)
+        }
+    }
+
+    func testOnlyAPlanIsAnsweredLikeThat() {
+        for question in ["Send the email to Sam?", "Delete “old.zip”?", "Pay 300 SAR?"] {
+            let talk = talk()
+            let word = talk.asks(question).word
+            for said in ["أيوه", "ابدأ", "yes", word?.arabic ?? "تمام", "يا شيف أيوه", "يا شيف \(word?.arabic ?? "تمام")"] {
+                XCTAssertNotEqual(talk.heard(said, chefSays: "لقيت الملف", at: now), .approve, "\(question) \(said)")
+                XCTAssertNotNil(talk.approval)
+            }
+            XCTAssertNil(talk.answers("أيوه", chefSays: "لقيت الملف"))
+        }
+        let talk = talk()
+        XCTAssertNil(talk.answers("ابدأ", chefSays: "لقيت الملف"), "no question is open")
+    }
+
+    /// "Hey Chef, <task>" while he speaks: all of it counts, whatever of his own words is in front.
+    func testAWholeSentenceInTheMiddleOfHisWords() {
+        let says = "خلصت: الشيت والتقرير في فولدر النتائج. فيه 4 مشاكل، راجعهم قبل الدفع."
+        for said in ["يا شيف احفظها باسم فواتير الشهر", "والتقرير في فولدر يا شيف احفظها باسم فواتير الشهر", "فيه 4 مشاكل يشيف، احفظها باسم فواتير الشهر"] {
+            XCTAssertEqual(talk().heard(said, called: true, chefSays: says, at: now), .ask("احفظها باسم فواتير الشهر"), said)
+            XCTAssertEqual(talk().heard(said, chefSays: says, at: now), .ask("احفظها باسم فواتير الشهر"), said)
+        }
+        // The first look heard his name, the final text doesn't.
+        XCTAssertEqual(talk().heard("في فولدر النتائج وريني مصاريف أكتوبر", called: true, chefSays: says, at: now), .ask("وريني مصاريف أكتوبر"))
+        XCTAssertEqual(talk().heard("شيف احفظها باسم فواتير الشهر", called: true, chefSays: says, at: now), .ask("احفظها باسم فواتير الشهر"))
+        XCTAssertEqual(talk().heard("شيف احفظها باسم فواتير الشهر", called: true, at: now), .ask("احفظها باسم فواتير الشهر"))
+        XCTAssertEqual(talk().heard("يا شيخ وريني مصاريف أكتوبر", called: true, chefSays: says, at: now), .ask("وريني مصاريف أكتوبر"))
+        XCTAssertTrue(talk().hears("شيف احفظها باسم فواتير الشهر", chefSays: says, at: now))
+        XCTAssertFalse(talk().hears("فولدر النتائج شيف فيه 4 مشاكل راجعهم", chefSays: says, at: now))
+        XCTAssertEqual(talk().heard("في فولدر شيف احفظها باسم فواتير الشهر", called: true, chefSays: says, at: now), .ask("احفظها باسم فواتير الشهر"))
+        for half in ["والتقرير يشي", "في فولدر يا شي", "يشير"] { XCTAssertTrue(ChefName.isBeginning(half), half) }
+        for no in ["والتقرير في فولدر", "أشوف", ""] { XCTAssertFalse(ChefName.isBeginning(no), no) }
+        XCTAssertEqual(talk().heard("فولدر النتائج يا شيف", called: true, chefSays: says, at: now), .listen)
+        XCTAssertEqual(talk().heard("يا شيف وريني ملف الشيف", called: true, chefSays: says, at: now), .ask("وريني ملف الشيف"))
+        // A change to the plan, and a task instead of an answer.
+        let planned = talk()
+        planned.asks("Start with this plan?")
+        XCTAssertEqual(planned.heard("أكتوبر يا شيف استنى حط الدولار في صفحة لوحدها", called: true, chefSays: "أشوف فواتير أكتوبر", at: now), .ask("استنى حط الدولار في صفحة لوحدها"))
+        let asked = talk()
+        asked.asks("Send the email to Sam?")
+        XCTAssertEqual(asked.heard("يا شيف لا", called: true, chefSays: says, at: now), .decline)
+    }
+
     func testAnOrderCountsAlsoWhenHisNameWasHeardWrong() {
         var talk = OpenTalk()
         talk.always = true

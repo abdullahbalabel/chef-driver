@@ -15,6 +15,8 @@ public final class RoutineDesk {
     public private(set) var run: RoutineRun?
     /// The last task that went well, for "save it as…".
     public private(set) var lastDone: (place: TaskPlace, said: String)?
+    /// The tasks before it that had a plan: "the same way" in the last one means one of these.
+    private var before: [TaskPlace] = []
     public private(set) var isPreparing = false
 
     public func use(folder: String) { book = folder.isEmpty ? nil : RoutineBook(folder: URL(fileURLWithPath: folder)) }
@@ -84,7 +86,11 @@ public final class RoutineDesk {
 
     /// `waits`: it was interrupted and can go on, so the record stays open.
     public func ended(_ ending: AgentController.Ending, _ place: TaskPlace, _ said: String, waits: Bool) {
-        if ending == .done { lastDone = (place, said) }
+        // A question he only answered isn't what "save it" means when real work came before it.
+        if ending == .done, place.isWorthKeeping || lastDone == nil {
+            if let last = lastDone?.place, !last.steps.isEmpty || last.task.count > 40 { before = Array((before + [last]).suffix(3)) }
+            lastDone = (place, said)
+        }
         guard let id = place.routine else { return }
         if run?.routine != id { run = book?.runs.last { $0.routine == id && $0.ended == nil } }
         guard var run else { return }
@@ -104,8 +110,12 @@ public final class RoutineDesk {
         let arabic = InArabic.isArabic(name)
         guard let book, let done = lastDone else { return arabic ? "مفيش مهمة خلصت لسه أحفظها." : "There is no finished task to save yet." }
         guard !AgentMemory.looksSecret(done.place.task) else { return arabic ? "المهمة دي فيها حاجة سرية، فمش هحفظها." : "This task has something secret in it, so I won't keep it." }
-        let reply = try? await ask(RoutineMaker.prompt, RoutineMaker.question(done.place, said: done.said))
-        var routine = RoutineMaker.make(name: name, from: done.place, reply: reply)
+        let question = RoutineMaker.question(done.place, said: done.said, before: before)
+        func leans(_ routine: Routine) -> Bool { ([routine.task] + routine.steps).contains(where: RoutineMaker.leansOnBefore) }
+        var routine = RoutineMaker.make(name: name, from: done.place, reply: try? await ask(RoutineMaker.prompt, question))
+        // It would mean nothing in a new conversation: asked once more, and then not kept at all.
+        if leans(routine) { routine = RoutineMaker.make(name: name, from: done.place, reply: try? await ask(RoutineMaker.prompt + "\nYour last try pointed at another task (“the same way…”). Write out what is to be done instead.", question)) }
+        guard !leans(routine) else { return arabic ? "المهمة دي معتمدة على اللي قبلها، فلو حفظتها كده مش هتشتغل لوحدها. قول لي المهمة كاملة مرة واحدة وأحفظها." : "This task leans on the one before it, so it wouldn't work alone. Tell me the whole task once, and I'll save it." }
         let twin = book.routines.first { SpokenWords.of($0.name) == SpokenWords.of(name) }
         // The same name again is a new version of it. What was approved in advance was for the old one.
         if let twin { (routine.id, routine.schedule, routine.created) = (twin.id, twin.schedule, twin.created) }
