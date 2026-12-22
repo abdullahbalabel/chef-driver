@@ -261,6 +261,12 @@ public enum RoutineWords {
         return !wantsDate || isDate(answer)
     }
 
+    /// The waiting task shall go on: "كمّل", also as it is often heard ("شيف، كمّلت").
+    public static func goesOn(_ text: String) -> Bool {
+        let words = SpokenWords.of(text).filter { !["شيف", "chef"].contains($0) }
+        return SpokenOrder.of(words, asked: false) == .goOn || [["كملت"], ["كملها"], ["اكمل"], ["تكمل"], ["كمله"], ["كملي"]].contains(words)
+    }
+
     /// The last task is asked to be let go: "سيبها".
     public static func leavesIt(_ text: String) -> Bool { [["سيبها"], ["سيبه"], ["خلاص", "سيبها"], ["انساها"], ["الغيها"], ["leave", "it"], ["forget", "it"], ["drop", "it"]].contains(SpokenWords.of(text)) }
 

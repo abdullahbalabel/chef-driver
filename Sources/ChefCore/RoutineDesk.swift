@@ -168,7 +168,7 @@ public final class RoutineDesk {
         if book != nil, let name = RoutineWords.nameToSave(text) { return .save(name: name) }
         if controller.canGoOn {
             if RoutineWords.leavesIt(text) { return .leaveIt }
-            if SpokenOrder.of(SpokenWords.of(text), asked: false) == .goOn { return .goOn }
+            if RoutineWords.goesOn(text) { return .goOn }
         }
         return RoutineWords.match(text, in: book?.routines ?? []).map { .run($0.routine, rest: $0.rest) } ?? .task
     }

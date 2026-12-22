@@ -196,6 +196,11 @@ final class RoutineDeskTests: XCTestCase {
         }
     }
 
+    func testGoOnAsItIsHeard() {
+        for text in ["كمّل", "يا شيف كمّل", "شيف، كمّلت.", "go on"] { XCTAssertTrue(RoutineWords.goesOn(text), text) }
+        for text in ["كم بقى", "كمّل الجدول بأسعار نوفمبر", "شيف"] { XCTAssertFalse(RoutineWords.goesOn(text), text) }
+    }
+
     func testNoAnswerStartsNothingAndARunThatWaitsStaysOpen() async {
         let routine = Routine(name: "a b", task: "do {x}", steps: ["one", "two"], asks: [.init(name: "x", question: "What?", last: "")])
         desk.book!.save(routine)
