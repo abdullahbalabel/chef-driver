@@ -68,17 +68,20 @@ internal sealed class ChefApp : Application
         panel = new Panel(settings)
         {
             Submit = Submit, Stop = StopWork, NewConversation = () => engine.Send("newConversation"), OpenSettings = () => OpenSettings(), Quit = () => Quit(0), ModelChoices = ModelChoices,
-            Talk = ToggleTalk, ReturnFocus = () => desktop.FocusTarget(), Typing = () => { if (!prewarmed) { prewarmed = true; engine.Send("prewarm"); } },
+            Talk = ToggleTalk, Team = _ => { }, ReturnFocus = () => desktop.FocusTarget(), Typing = () => { if (!prewarmed) { prewarmed = true; engine.Send("prewarm"); } },
         };
         desktop.ShowCursor = (x, y) => Dispatcher.InvokeAsync(() => overlay.MoveTo(x, y)).Task.Unwrap();
         desktop.ShowClick = (_, _) => Dispatcher.BeginInvoke(overlay.Click);
         desktop.PassThrough = panel.PassThrough;
+        desktop.Working = window => Dispatcher.BeginInvoke(() => { if (settings.WindowGlow || window == 0) overlay.Frame(window); });
         desktop.Confirm = text => { Log("confirm", text); return Dispatcher.InvokeAsync(() => panel.Ask(text)).Task.Unwrap(); };
         watcher = new InputWatcher
         {
-            TookOver = () => { if (!settings.PauseOnUserInput) return; Log("user", "took over"); engine.Send("userTookOver"); }, Idle = () => { if (!settings.PauseOnUserInput) return; Log("user", "idle"); engine.Send("userResumed"); },
+            TookOver = () => { if (!settings.PauseOnUserInput || settings.Background || team is not null) return; Log("user", "took over"); engine.Send("userTookOver"); }, Idle = () => { if (!settings.PauseOnUserInput || settings.Background || team is not null) return; Log("user", "idle"); engine.Send("userResumed"); },
             DoubleEscape = () => Dispatcher.BeginInvoke(StopWork),
         };
+        Stage.Untouched = () => watcher.Untouched;
+        Stage.Log = text => Log("stage", text);
         keys = new HwndSource(new HwndSourceParameters("Chef Driver keys") { ParentWindow = -3 });
         keys.AddHook((nint h, int message, nint w, nint l, ref bool handled) => { if (message == 0x312) { panel.Toggle(); handled = true; } return 0; });
         UseShortcut();
@@ -184,6 +187,7 @@ internal sealed class ChefApp : Application
             }
             case "activity": if (text.Length > 0) panel.Status(text); break;
             case "taskStarted": chefWorked = true; firstAction = null; break;
+            case "plan": team?.Planned(p); break;
             case "metrics": firstAction ??= (int?)p["firstActionMs"]; break;
             case "said": panel.Say(text); if (settings.SpeakReplies) speaker.Value.Say(text); break;
             case "error": if (busy) panel.Say(text); else panel.Finish(PanelState.Trouble, "Couldn't finish", text); break;
@@ -226,6 +230,7 @@ internal sealed class ChefApp : Application
         if (busy == now) return;
         busy = now;
         watcher.Active = now;
+        if (!now) desktop.End();
         panel.Busy(now);
         if (now) stopped = false;
         else
@@ -248,13 +253,48 @@ internal sealed class ChefApp : Application
         if (!busy) overlay.ClearDrawings();
     }
 
+    private Team? team;
+
+    /// Splits the task between several agents; when one is enough, it goes the usual way.
+    private async void StartTeam(string text, bool spoken)
+    {
+        if (EngineClient.FindEngine() is null) return;
+        var mine = team = new Team(settings, engine, overlay, panel.PassThrough, step => { if (team is not null) panel.Status(step); },
+            async question => { Feel(Mood.Asking); try { return await panel.Ask(question); } finally { Feel(Mood.Focused); } }, (who, what) => Log(who, what));
+        panel.Asked(text);
+        SetBusy(true);
+        panel.Status("Putting a team together");
+        panel.Feel(Mood.Thinking);
+        var (outcome, result) = (ChefDriver.Team.Outcome.Failed, "");
+        try { (outcome, result) = await mine.Run(text); }
+        catch (Exception e) { Log("team", e.ToString()); result = "The team stopped: " + e.Message; }
+        if (team != mine) return;
+        team = null;
+        Log("team", $"{outcome}: {result}");
+        if (outcome == ChefDriver.Team.Outcome.Solo) { panel.Unask(); busy = false; panel.Busy(false); SubmitToOne(text, spoken); return; }
+        chefWorked = outcome == ChefDriver.Team.Outcome.Finished;
+        if (outcome == ChefDriver.Team.Outcome.Stopped) stopped = true;
+        if (result.Length > 0 && outcome == ChefDriver.Team.Outcome.Finished) { panel.Say(result); if (settings.SpeakReplies) speaker.Value.Say(result); }
+        if (outcome == ChefDriver.Team.Outcome.Failed) trouble = result;
+        SetBusy(false);
+        if (outcome == ChefDriver.Team.Outcome.Failed) { Feel(Mood.Sorry); panel.Finish(PanelState.Trouble, "Couldn't finish", result); trouble = ""; }
+        if (task is not null) _ = FinishTask(outcome == ChefDriver.Team.Outcome.Finished ? 0 : 1);
+    }
+
     private void Submit(string text) => Submit(text, false);
 
     private void Submit(string text, bool spoken)
     {
         if (Desktop.Locked()) { panel.Finish(PanelState.Trouble, "Something needs attention", "This PC is locked. Unlock it, then ask me again."); if (task is not null) Quit(4); return; }
+        if (team is not null) { team.Stop(); team = null; busy = false; panel.Busy(false); } // a new wish while a team works: start over with it
         overlay.ClearDrawings();
         overlay.Pace = Overlay.PaceOf(settings.MouseSpeed);
+        if (!busy && (settings.TeamMode || ChefDriver.Team.IsWanted(text))) StartTeam(text, spoken); else SubmitToOne(text, spoken);
+    }
+
+    private void SubmitToOne(string text, bool spoken)
+    {
+        if (!busy) { desktop.Background = settings.Background; desktop.Begin(); }
         panel.Asked(text);
         engine.Send("submit", new() { ["text"] = text, ["voice"] = spoken, ["frontBundle"] = Apps.Of(desktop.Target()).Bundle });
     }
@@ -263,6 +303,7 @@ internal sealed class ChefApp : Application
     {
         if (speaker.IsValueCreated) speaker.Value.Stop();
         stopped = true;
+        team?.Stop();
         engine.Send("stop");
         desktop.CancelInput();
         panel.Answer(false);

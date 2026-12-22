@@ -255,7 +255,17 @@ internal sealed class SettingsWindow
             Glow.Switch("Calmer movements", "Chef moves in simple lines, and nothing sways or bounces. Applies after a restart of Chef Driver.", settings.ReduceMotion, v => { settings.ReduceMotion = v; Keep(); }));
     }
 
-    private IEnumerable<FrameworkElement> Agents() { yield break; }
+    private IEnumerable<FrameworkElement> Agents()
+    {
+        yield return Card("Working together",
+            Glow.Switch("Work as a team", "A task that can be split goes to several agents at once, each in its own app. They agree on the plan on screen and pass each other what they find. The three-people button in the bubble does the same.", settings.TeamMode, v => { settings.TeamMode = v; Keep(); }),
+            Glow.Switch("Share the screen between agents", "When several agents work at the same time, each one gets its own part of the screen, so they never get in each other's way.", settings.SplitScreen, v => { settings.SplitScreen = v; Keep(); }),
+            Glow.Switch("Work in the background", "Chef works in his own window and borrows your mouse and keyboard only for a moment, when your hands are still. You can go on in another app. Turn it off and any move you make pauses him.", settings.Background, v => { settings.Background = v; Keep(); }),
+            Small("These take effect for the next task."));
+        yield return Card("How agents look",
+            Glow.Switch("Speech bubbles", "A small bubble under the agent says what it answers you, in the agent's own colour.", settings.SpeechBubbles, v => { settings.SpeechBubbles = v; Keep(); }),
+            Glow.Switch("Glow around the window an agent controls", "A thin, bright frame in the agent's colour around the window it is working in.", settings.WindowGlow, v => { settings.WindowGlow = v; Keep(); }));
+    }
     private static readonly (string id, string name)[] languages =
     [
         ("auto", "Recognize it by itself"), ("ar", "Arabic"), ("en", "English"), ("fr", "French"), ("de", "German"), ("es", "Spanish"), ("it", "Italian"), ("pt", "Portuguese"), ("nl", "Dutch"),

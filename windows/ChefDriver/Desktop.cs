@@ -9,6 +9,25 @@ internal sealed class Desktop
     private readonly Native.WinEventProc foregroundChanged; // kept alive for the hook
     private nint lastFront;
     private CancellationTokenSource input = new();
+    private readonly Stage stage = new();
+    private nint own;
+    private int ownPid;
+    private bool shared; // it was already there when the task began
+    private HashSet<nint> others = [];
+    private bool working;
+    private long actedAt;
+
+    /// Works in its own window and borrows the keyboard and pointer only for moments, so the person can go on.
+    public bool Background { get; set; }
+    /// The one app this agent may use (agents of a team).
+    public string? App { get; init; }
+    /// Its part of the screen, in pixels; its windows are put there.
+    public Native.RECT? Place { get; init; }
+    /// Asks a teammate, and waits for one.
+    public Func<string, string, Task<string?>> Tell { get; set; } = (_, _) => Task.FromResult<string?>("there are no teammates here");
+    public Func<string?, CancellationToken, Task<string?>> Hear { get; set; } = (_, _) => Task.FromResult<string?>("there are no teammates here");
+    /// The window being worked in changed (0: none).
+    public Action<nint> Working { get; set; } = _ => { };
 
     /// Shows the agent's cursor going to a point; completes when it arrives.
     public Func<int, int, Task> ShowCursor { get; set; } = (_, _) => Task.CompletedTask;
@@ -25,11 +44,48 @@ internal sealed class Desktop
         Remember(Native.GetForegroundWindow());
     }
 
-    private void Remember(nint h) { if (h != 0 && Native.Pid(h) != Environment.ProcessId) lastFront = Native.GetAncestor(h, Native.GA_ROOT); }
+    private void Remember(nint h)
+    {
+        if (h == 0 || Native.Pid(h) == Environment.ProcessId) return;
+        lastFront = Native.GetAncestor(h, Native.GA_ROOT);
+        if (!working || !Background || lastFront == own || Apps.IsShell(lastFront) || Stage.Returned(lastFront)) return;
+        // Its own dialogs and new windows, and what its last step opened; not where the person went.
+        var acted = Environment.TickCount64 - actedAt < 1500;
+        if (App is not null ? acted && Apps.Is(lastFront, App) : own != 0 && acted && (Native.Pid(lastFront) == Native.Pid(own) || Stage.Untouched() > 1500)) Own(lastFront);
+    }
+
+    private void Own(nint window)
+    {
+        if (window == 0 || own == window) return;
+        own = window;
+        ownPid = Native.Pid(window);
+        shared = App is not null && others.Contains(window);
+        if (Place is { } place && Native.GetWindow(window, 4) == 0) Apps.Put(window, place);
+        Working(window);
+    }
+
+    /// A task starts: what the person has in front now is what it is about.
+    public void Begin()
+    {
+        (own, ownPid) = (0, 0);
+        others = Apps.Windows().ToHashSet();
+        if (App is null) Own(Target());
+        working = true;
+        if (App is not null) Working(own);
+    }
+
+    public void End() { working = false; stage.GiveBack(); own = 0; Working(0); }
 
     /// The window the user is working in: the front one, or the one before it while this app's own bubble has the focus.
     public nint Target()
     {
+        if (working && Background)
+        {
+            if (own != 0 && Native.IsWindow(own) && Native.IsWindowVisible(own) && !Native.IsIconic(own)) return own;
+            // Closed, or a start screen that made room for the real window: the program's next one, front to back.
+            if (own != 0 && ownPid != 0 && Apps.Windows().FirstOrDefault(h => Native.Pid(h) == ownPid && !Native.IsIconic(h) && (shared || App is null || !others.Contains(h))) is var next && next != 0) { Own(next); return next; }
+            if (App is not null) { own = 0; return 0; }
+        }
         var front = Native.GetForegroundWindow();
         if (front != 0 && Native.Pid(front) != Environment.ProcessId) { Remember(front); return lastFront; }
         if (lastFront != 0 && Native.IsWindow(lastFront) && Native.IsWindowVisible(lastFront) && !Native.IsIconic(lastFront)) return lastFront;
@@ -37,6 +93,16 @@ internal sealed class Desktop
     }
 
     /// Gives the keyboard back to the window being worked on.
+    private async Task<nint> Front(bool pointer, CancellationToken cancel)
+    {
+        actedAt = Environment.TickCount64;
+        if (!working || !Background) return FocusTarget();
+        var target = Target();
+        if (target == 0) throw new InvalidOperationException(App is null ? "no window to work in" : $"{App} isn't open yet; use open \"{App}\" first");
+        await stage.Take(target, pointer, cancel);
+        return Target();
+    }
+
     public nint FocusTarget()
     {
         var target = Target();
@@ -59,7 +125,16 @@ internal sealed class Desktop
     private static Native.RECT DisplayOf(Native.RECT frame) =>
         Native.MonitorRect(Native.MonitorFromPoint(new() { X = (frame.Left + frame.Right) / 2, Y = (frame.Top + frame.Bottom) / 2 }, 2));
 
+    private static readonly HashSet<string> steps = ["click", "move", "drag", "scroll", "type", "press", "focusedField", "focusElement", "keyTarget", "open"];
+
     public async Task<JsonObject> Handle(string method, JsonObject p)
+    {
+        if (!steps.Contains(method)) return await Carry(method, p);
+        try { return await Carry(method, p); }
+        finally { actedAt = Environment.TickCount64; stage.GiveBackSoon(() => own != 0 && ScreenReader.HasMenu(own)); }
+    }
+
+    private async Task<JsonObject> Carry(string method, JsonObject p)
     {
         var cancel = input.Token;
         // Behind the lock screen, keys would land in the PIN field.
@@ -68,18 +143,27 @@ internal sealed class Desktop
         int? Element() => p["element"] is { } e ? (int)e : null;
         switch (method)
         {
-            case "observe": return await Observe((bool?)p["screenshot"] ?? false, (int?)p["longEdge"] ?? 1280);
-            case "resolve": return await reader.Resolve((int)p["element"]!, DisplayOf);
+            case "observe": return await Observe((bool?)p["screenshot"] ?? false, (int?)p["longEdge"] ?? 1280, cancel);
+            case "resolve":
+            {
+                var answer = await reader.Resolve((int)p["element"]!, DisplayOf);
+                // Another app's window over ours is no obstacle: ours comes to the front before the pointer is used.
+                if (working && Background && (bool?)answer["coveredByOther"] == true) answer.Remove("coveredBy");
+                return answer;
+            }
+            case "tell": return await Tell((string)p["to"]!, (string)p["text"]!) is { } problem ? new() { ["problem"] = problem } : new();
+            case "hear": stage.GiveBack(); return await Hear((string?)p["from"], cancel) is { } note ? new() { ["note"] = note } : new();
             case "click": return await Click(Int("x"), Int("y"), Element(), (string?)p["button"] ?? "left", (int?)p["count"] ?? 1, Strings(p["modifiers"]), (bool?)p["pointer"] ?? false, cancel);
             case "move":
                 await ShowCursor(Int("x"), Int("y"));
+                if (working && Background) await Front(true, cancel);
                 InputSender.MoveTo(Int("x"), Int("y"));
                 return new();
             case "drag":
             {
                 var from = Point(p["from"]); var to = Point(p["to"]);
                 await ShowCursor(from.x, from.y);
-                FocusTarget();
+                await Front(true, cancel);
                 PassThrough(true);
                 try { await InputSender.Drag(from.x, from.y, to.x, to.y, cancel); } finally { PassThrough(false); }
                 await ShowCursor(to.x, to.y);
@@ -92,6 +176,7 @@ internal sealed class Desktop
                 else if (Native.GetWindowRect(Target(), out var r)) (x, y) = ((r.Left + r.Right) / 2, (r.Top + r.Bottom) / 2);
                 else throw new InvalidOperationException("no window to scroll");
                 await ShowCursor(x, y);
+                if (working && Background) await Front(true, cancel);
                 PassThrough(true);
                 try
                 {
@@ -101,20 +186,20 @@ internal sealed class Desktop
                 finally { PassThrough(false); }
                 return new();
             }
-            case "type": FocusTarget(); await InputSender.Type((string)p["text"]!, cancel); return new();
+            case "type": await Front(false, cancel); await InputSender.Type((string)p["text"]!, cancel); return new();
             case "press":
-                FocusTarget();
+                await Front(false, cancel);
                 foreach (var key in p["keys"]!.AsArray()) await InputSender.Press(Strings(key!["modifiers"]), (string)key["key"]!, (int?)key["repeat"] ?? 1, cancel);
                 return new();
-            case "focusedField": FocusTarget(); return await FocusedField(Element(), cancel);
+            case "focusedField": await Front(false, cancel); return await FocusedField(Element(), cancel);
             case "focusElement":
-                FocusTarget();
+                await Front(false, cancel);
                 await reader.Focus((int)p["element"]!);
                 await Task.Delay(30, cancel);
                 return await FocusedField(Element(), cancel);
             case "keyTarget":
             {
-                var target = FocusTarget();
+                var target = await Front(false, cancel);
                 var answer = await reader.KeyTarget(target);
                 var app = Apps.Of(target);
                 (answer["app"], answer["bundle"]) = (app.Name, app.Bundle);
@@ -147,17 +232,33 @@ internal sealed class Desktop
     private static string[] Strings(JsonNode? node) => node is JsonArray a ? a.Select(v => (string)v!).ToArray() : [];
     private static (int x, int y) Point(JsonNode? node) => ((int)Math.Round((double)node![0]!), (int)Math.Round((double)node[1]!));
 
-    private async Task<JsonObject> Observe(bool screenshot, int longEdge)
+    private async Task<JsonObject> Observe(bool screenshot, int longEdge, CancellationToken cancel)
     {
         var window = Target();
         var display = Native.MonitorRect(window == 0 ? Native.MonitorFromPoint(default, 1) : Native.MonitorFromWindow(window, 2));
-        var picture = screenshot ? Task.Run(() => ScreenCapture.Jpeg(display, longEdge)) : Task.FromResult<byte[]?>(null);
+        // Behind the person's windows: only its own window, as if nothing lay over it.
+        List<nint>? only = null;
+        if (screenshot && working && Background && window != 0)
+        {
+            List<nint> pieces = [];
+            var cover = ScreenCapture.CoverOf(window, pieces);
+            if (cover == ScreenCapture.Cover.All && Native.Class(window).StartsWith("Chrome_WidgetWin"))
+            {
+                // Browsers stop drawing a page nobody can see: show it for a moment.
+                await stage.Take(window, false, cancel);
+                await Task.Delay(150, cancel);
+                stage.GiveBackSoon(() => false);
+            }
+            else if (cover != ScreenCapture.Cover.None) only = pieces;
+        }
+        var picture = screenshot ? Task.Run(() => ScreenCapture.Jpeg(display, longEdge, only)) : Task.FromResult<byte[]?>(null);
         Native.GetCursorPos(out var cursor);
         var running = Task.Run(Apps.Running);
         var o = new JsonObject
         {
             ["display"] = new JsonArray(display.Left, display.Top, display.Width, display.Height), ["cursor"] = new JsonArray(cursor.X, cursor.Y),
         };
+        if (window == 0 && App is not null) (o["app"], o["title"], o["elements"], o["accessible"]) = (App, "(not open yet)", new JsonArray(), true);
         if (window != 0)
         {
             var app = Apps.Of(window);
@@ -184,6 +285,12 @@ internal sealed class Desktop
         ShowClick(x, y);
         if (element is { } id && !pointer && button == "left" && count == 1 && modifiers.Length == 0 && await reader.Invoke(id)) return new() { ["how"] = "direct" };
         cancel.ThrowIfCancellationRequested();
+        if (working && Background)
+        {
+            await Front(true, cancel);
+            var there = Native.GetAncestor(Native.WindowFromPoint(new() { X = x, Y = y }), Native.GA_ROOT);
+            if (there != 0 && Native.Pid(there) != Environment.ProcessId && Native.Pid(there) != Native.Pid(own) && !Apps.SameApp(there, own)) throw new InvalidOperationException($"{Apps.Of(there).Name} is on top of that point");
+        }
         PassThrough(true);
         try { await InputSender.Click(x, y, button, count, modifiers.Select(InputSender.Modifier).ToList(), cancel); }
         finally { PassThrough(false); }
@@ -191,16 +298,24 @@ internal sealed class Desktop
         return new() { ["how"] = "pointer" };
     }
 
-    private static async Task<JsonObject> Open(string kind, string target, CancellationToken cancel)
+    private async Task<JsonObject> Open(string kind, string target, CancellationToken cancel)
     {
-        var opened = kind switch
+        if (App is not null && kind == "app" && Apps.Match(target, [App]) < 0 && Apps.Match(App, [target]) < 0) throw new InvalidOperationException($"you work in {App} only; a teammate does the rest");
+        actedAt = Environment.TickCount64;
+        if (working && Background) await stage.Take(0, false, cancel);
+        var opened = App is not null && kind == "app" && own == 0 ? await Apps.OpenNew(target, cancel) : kind switch
         {
             "url" => await Apps.OpenUrl(target, cancel),
             "path" => await Apps.OpenPath(target, cancel),
             _ => await Apps.OpenApp(target, cancel),
         };
         var o = new JsonObject { ["message"] = opened.Message, ["front"] = opened.Front };
-        if (opened.App is { } app) { o["pid"] = app.Pid; o["app"] = app.Name; }
+        if (opened.App is { } app)
+        {
+            o["pid"] = app.Pid;
+            o["app"] = app.Name;
+            if (working && Background && opened.Window != 0 && (App is null || Apps.Is(opened.Window, App) || kind != "app")) Own(opened.Window);
+        }
         return o;
     }
 }

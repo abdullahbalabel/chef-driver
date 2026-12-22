@@ -40,6 +40,7 @@ internal static partial class Native
     [DllImport("user32.dll")] public static extern bool GetWindowRect(nint h, out RECT r);
     [DllImport("user32.dll")] public static extern nint GetAncestor(nint h, uint flags);
     [DllImport("user32.dll")] public static extern nint GetWindow(nint h, uint cmd);
+    [DllImport("user32.dll")] public static extern bool PrintWindow(nint h, nint dc, uint flags);
     [DllImport("user32.dll")] public static extern nint WindowFromPoint(POINT p);
     [DllImport("user32.dll")] public static extern nint MonitorFromWindow(nint h, uint flags);
     [DllImport("user32.dll")] public static extern nint MonitorFromPoint(POINT p, uint flags);
@@ -56,6 +57,8 @@ internal static partial class Native
     [DllImport("user32.dll")] public static extern nint SendMessageTimeout(nint h, uint msg, nint w, nint l, uint flags, uint ms, out nint result);
     [DllImport("user32.dll")] public static extern nint GetDlgItem(nint h, int id);
     [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(nint h, int a, out int v, int size);
+    [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(nint h, int a, out RECT v, int size);
+    [DllImport("user32.dll")] public static extern bool IsZoomed(nint h);
     public delegate void WinEventProc(nint hook, uint ev, nint h, int obj, int child, uint thread, uint time);
     [DllImport("user32.dll")] public static extern nint SetWinEventHook(uint min, uint max, nint mod, WinEventProc cb, uint pid, uint tid, uint flags);
     public delegate nint HookProc(int code, nint w, nint l);
@@ -77,7 +80,7 @@ internal static partial class Native
     public static string Class(nint h) { var s = new StringBuilder(256); GetClassName(h, s, s.Capacity); return s.ToString(); }
     public static int Pid(nint h) { GetWindowThreadProcessId(h, out var pid); return (int)pid; }
     /// Hidden by the system although "visible" (suspended Store apps, other virtual desktops).
-    public static bool IsCloaked(nint h) => DwmGetWindowAttribute(h, 14, out var v, 4) == 0 && v != 0;
+    public static bool IsCloaked(nint h) => DwmGetWindowAttribute(h, 14, out int v, 4) == 0 && v != 0;
 
     public static RECT MonitorRect(nint monitor)
     {

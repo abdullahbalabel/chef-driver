@@ -21,6 +21,8 @@ public final class HostExecutor: ActionExecuting {
     private var pauseWaiters: [CheckedContinuation<Void, Never>] = []
     private var feedback: [String] = []
     private var batchDrop = BatchDrop()
+    /// What teammates said since the last look, for the next `<screen>`.
+    private var inbox: [String] = []
 
     /// The last approved `confirm`, for the next command that touches the UI only.
     private var approvedConfirm: (text: String, at: TimeInterval)?
@@ -76,8 +78,11 @@ public final class HostExecutor: ActionExecuting {
         resumeDrainWaiters()
     }
 
+    public func told(by name: String, _ text: String) { inbox.append("\(name) told you: “\(text)”") }
+
     public func takeFeedback() -> [String] {
-        var items = feedback
+        var items = feedback + inbox
+        inbox.removeAll()
         if let note = batchDrop.takeNote() { items.append(note) }
         feedback.removeAll()
         keyboardHold = nil
@@ -242,8 +247,13 @@ public final class HostExecutor: ActionExecuting {
             announce(action, action.shortDescription)
             host.notify("clearAnnotations", [:])
 
-        case .tell, .hear: // teams run on the Mac only
-            throw Failure.failed("there are no teammates here")
+        case let .tell(name, text):
+            announce(action, action.shortDescription)
+            if let problem = try await call("tell", ["to": name, "text": text])["problem"] as? String { throw Failure.failed(problem) }
+
+        case .hear(let name):
+            announce(action, action.shortDescription)
+            if let note = try await call("hear", name.map { ["from": $0] } ?? [:])["note"] as? String { addFeedback(note) }
 
         case .confirm(let message):
             announce(action, action.shortDescription)

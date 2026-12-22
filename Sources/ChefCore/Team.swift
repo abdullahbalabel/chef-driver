@@ -35,9 +35,9 @@ public struct TeamPlan: Codable, Equatable, Sendable {
     You lead a small team of agents that operate one Mac together. Split the user's task into parts that run AT THE SAME TIME, each in a different app. Use 2 to 4 agents, no more than the task needs, named in this order: Basil, Pepper, Mango, Olive.
 
     Reply with these lines only, no other text:
-    lead | <one short sentence you say to the team>
     member | Basil | <app name> | <job> | <short sentence Basil says to agree>
     member | Pepper | <app name> | <job> | <short sentence Pepper says to agree>
+    lead | <one short sentence you say to the team, with the same names for the same work>
 
     Rules:
     - Never give two agents the same app. Agents can only work in their own app.

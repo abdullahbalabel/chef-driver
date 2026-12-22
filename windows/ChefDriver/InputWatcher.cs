@@ -35,6 +35,10 @@ internal sealed class InputWatcher
         thread = ready.Task.Result;
     }
 
+    /// Milliseconds since the person last touched the mouse or keyboard, as far as this has been listening.
+    public long Untouched => Volatile.Read(ref touchedAt) is var at && at == 0 ? long.MaxValue : Environment.TickCount64 - at;
+    private long touchedAt;
+
     public bool Active
     {
         get => active;
@@ -69,6 +73,7 @@ internal sealed class InputWatcher
             var info = Marshal.PtrToStructure<KeyInfo>(l);
             if ((info.flags & 0x10) == 0) // not injected
             {
+                Volatile.Write(ref touchedAt, Environment.TickCount64);
                 var now = clock.ElapsedMilliseconds;
                 if (info.vk == 0x1B)
                 {
@@ -88,6 +93,7 @@ internal sealed class InputWatcher
             var info = Marshal.PtrToStructure<MouseInfo>(l);
             if ((info.flags & 1) == 0)
             {
+                Volatile.Write(ref touchedAt, Environment.TickCount64);
                 var now = clock.ElapsedMilliseconds;
                 if (w == 0x200)
                 {

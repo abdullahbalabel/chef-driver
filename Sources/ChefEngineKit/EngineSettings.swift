@@ -15,6 +15,8 @@ public struct EngineSettings: Equatable, Sendable {
     public var customInstructions = ""
     public var claudePath = ""
     public var instantCommands = true
+    /// Set for an agent of a team: who else works, and how to talk to them (`TeamPlan.rules`).
+    public var teamRules = ""
     /// The longer edge of what the model sees, in pixels.
     public var screenshotWidth = 1280
 
@@ -31,8 +33,11 @@ public struct EngineSettings: Equatable, Sendable {
         customInstructions = json["customInstructions"] as? String ?? ""
         claudePath = json["claudePath"] as? String ?? ""
         instantCommands = json["instantCommands"] as? Bool ?? true
+        teamRules = json["teamRules"] as? String ?? ""
         screenshotWidth = min(max(JSON.int(json["screenshotWidth"]) ?? screenshotWidth, 640), 2048)
     }
+
+    private var allInstructions: String { [customInstructions, teamRules].filter { !$0.isEmpty }.joined(separator: "\n\n") }
 
     public var preset: ModelPreset? { provider == "claude" ? nil : ModelPreset.preset(id: provider) }
 
@@ -41,14 +46,15 @@ public struct EngineSettings: Equatable, Sendable {
     var agent: AgentSettings {
         let name = preset.map { "\($0.id)/\(model.isEmpty ? $0.defaultModel : model)" } ?? ClaudeModels.launchName(model.isEmpty ? "haiku" : model)
         return AgentSettings(model: name, effort: effort, maxStepsPerTask: maxSteps, screenshotPolicy: screenshots,
-                             customInstructions: customInstructions, claudePath: claudePath, instantCommands: instantCommands)
+                             customInstructions: allInstructions, claudePath: claudePath,
+                             instantCommands: instantCommands && teamRules.isEmpty)
     }
 
     /// The API request settings, or nil for Claude Code.
     func apiConfig() -> HTTPModelConfig? {
         guard let preset else { return nil }
         var config = preset.makeConfig(model: model.isEmpty ? preset.defaultModel : model, apiKey: apiKey,
-                                       systemPrompt: SystemPrompt.build(customInstructions: customInstructions),
+                                       systemPrompt: SystemPrompt.build(customInstructions: allInstructions),
                                        baseURL: preset.allowsCustomBaseURL ? baseURL : nil)
         config.exampleUser = SystemPrompt.exampleUser
         config.exampleReply = SystemPrompt.exampleReply

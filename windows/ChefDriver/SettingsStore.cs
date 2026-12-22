@@ -26,6 +26,12 @@ internal sealed class SettingsStore
     public string MouseSpeed { get; set; } = "balanced";
     public string Shortcut { get; set; } = Shortcuts.All[0].name;
     public bool TeamMode { get; set; }
+    /// Agents of a team get columns of the screen.
+    public bool SplitScreen { get; set; } = true;
+    /// The agent borrows the mouse and keyboard only for moments.
+    public bool Background { get; set; } = true;
+    public bool SpeechBubbles { get; set; } = true;
+    public bool WindowGlow { get; set; } = true;
     // Voice
     public string VoiceLanguage { get; set; } = "auto";
     /// best or light; empty takes what suits this PC.

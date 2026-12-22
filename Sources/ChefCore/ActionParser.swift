@@ -141,7 +141,7 @@ public enum ActionParser {
             return .action(.hear(args.first?.text))
 
         case "say", "tell", "reply", "answer", "respond", "speak":
-            guard let text = cursor.restAsString(), !text.isEmpty else { return nil }
+            guard let text = cursor.restAsSpeech(), !text.isEmpty else { return nil }
             return .action(.say(text))
 
         case "circle", "ring", "mark":
@@ -160,7 +160,7 @@ public enum ActionParser {
             return .action(.clearAnnotations)
 
         case "confirm", "ask", "approve", "askuser", "ask_user":
-            guard let text = cursor.restAsString(), !text.isEmpty else {
+            guard let text = cursor.restAsSpeech(), !text.isEmpty else {
                 return .action(.confirm("Continue?"))
             }
             return .action(.confirm(text))
@@ -512,6 +512,16 @@ public enum ActionParser {
             index = tokens.count
             let rest = String(chars[start...]).trimmingCharacters(in: .whitespaces)
             return rest.isEmpty ? nil : Self.unescape(Self.stripEnclosingQuotes(rest))
+        }
+
+        /// Text for the user. Quotes inside it that weren't escaped (`say "The heading is "Example""`) belong to it:
+        /// when the line ends with a quote, the text goes up to that one.
+        mutating func restAsSpeech() -> String? {
+            guard let t = peek(), t.quoted, !t.unterminated, peek(1) != nil else { return restAsString() }
+            let chars = Array(line.trimmingCharacters(in: .whitespaces))
+            guard let last = chars.last, "\"”“»".contains(last), t.offset + 1 < chars.count - 1 else { return restAsString() }
+            index = tokens.count
+            return Self.unescape(String(chars[(t.offset + 1)..<(chars.count - 1)]))
         }
 
         /// `restAsString()`, and whether its text came from a quote that was never closed.

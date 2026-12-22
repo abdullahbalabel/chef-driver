@@ -466,6 +466,9 @@ internal sealed class Panel
         Lay();
     }
 
+    /// Takes the last request back out, to be asked again in another way.
+    public void Unask() { if (talkSoFar.Count > 0 && talkSoFar[^1].Mine) talkSoFar.RemoveAt(talkSoFar.Count - 1); }
+
     /// Something Chef says.
     public void Say(string text)
     {

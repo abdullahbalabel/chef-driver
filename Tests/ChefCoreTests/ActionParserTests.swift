@@ -109,6 +109,14 @@ final class ActionParserTests: XCTestCase {
         XCTAssertEqual(action("input \"don't stop\""), .type("don't stop"))
     }
 
+    func testQuotesInsideWhatIsSaid() {
+        XCTAssertEqual(action(#"say "The heading is "Example Domain"""#), .say(#"The heading is "Example Domain""#))
+        XCTAssertEqual(action(#"say "It's "one" and "two".""#), .say(#"It's "one" and "two"."#))
+        XCTAssertEqual(action(#"say "Escaped \"too\"""#), .say(#"Escaped "too""#))
+        XCTAssertEqual(action(#"confirm "Delete "a.txt"?""#), .confirm(#"Delete "a.txt"?"#))
+        XCTAssertEqual(action(#"say "plain" now"#), .say("plain"))
+    }
+
     func testUnterminatedQuoteTypesNothing() {
         // A half-written message must not be typed (a later `key enter` would send it).
         assertInvalid("type \"unterminated rest", contains: "unterminated quote: nothing was typed")

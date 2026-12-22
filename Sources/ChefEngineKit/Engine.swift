@@ -6,11 +6,13 @@ import Foundation
 public final class Engine: AgentUI {
     public static let protocolVersion = 1
 
-    private let host: DesktopHost
+    let host: DesktopHost
     private let perception: HostPerception
     private let executor: HostExecutor
-    private var settings = EngineSettings()
+    private(set) var settings = EngineSettings()
     private var controller: AgentController!
+    /// The model that splits a task, while it thinks.
+    var planner: ClaudeSessioning?
     /// The host's front app, from its last `front` message, for instant commands.
     private var frontBundle: String?
 
@@ -46,6 +48,9 @@ public final class Engine: AgentUI {
         case "test": await test(EngineSettings(json: message))
         case "claudeStatus": await claudeStatus(path: message["claudePath"] as? String ?? "")
         case "models": await listModels(EngineSettings(json: message))
+        case "plan": await plan(message["text"] as? String ?? "", screen: JSON.rect(message["screen"]) ?? CGRect(x: 0, y: 0, width: 1920, height: 1080))
+        case "stopPlanning": planner?.shutdown()
+        case "told": executor.told(by: message["from"] as? String ?? "", message["text"] as? String ?? "")
         case "shutdown": controller.stop()
         default: host.notify("log", ["text": "unknown message \(message["type"] as? String ?? "?")"])
         }

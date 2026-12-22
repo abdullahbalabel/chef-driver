@@ -140,7 +140,14 @@ internal static class Apps
         return string.Join(' ', text.Split([' ', '\t', '-', '_'], StringSplitOptions.RemoveEmptyEntries));
     }
 
-    public readonly record struct Opened(string Message, Info? App, bool Front);
+    public readonly record struct Opened(string Message, Info? App, bool Front, nint Window = 0);
+
+    /// A web app in a window of its own (no address bar): not what "open Edge" means.
+    private static bool IsWebApp(nint window)
+    {
+        var brand = Of(window).Bundle switch { "win.msedge" => "Edge", "win.chrome" => "Chrome", "win.brave" => "Brave", _ => null };
+        return brand is not null && !Native.Text(window).Replace("\u200B", "").TrimEnd().EndsWith(brand, StringComparison.OrdinalIgnoreCase);
+    }
 
     public static async Task<Opened> OpenApp(string wanted, CancellationToken cancel)
     {
@@ -151,14 +158,16 @@ internal static class Apps
 
         // Already open: bring its front window forward.
         var windows = Windows();
+        var webApps = windows.RemoveAll(IsWebApp);
         var index = Match(name, windows.Select(h => Of(h).Name).ToList());
         if (index >= 0)
         {
             Activate(windows[index]);
             var app = Of(windows[index]);
             var front = await WaitFor(() => Native.GetForegroundWindow() == windows[index], 1000, cancel);
-            return new Opened($"switched to {app.Name}", app, front);
+            return new Opened($"switched to {app.Name}", app, front, windows[index]);
         }
+        if (webApps > 0 && newWindow.ContainsKey(name)) return await OpenNew(name, cancel);
         if (string.Equals(name, "settings", StringComparison.OrdinalIgnoreCase))
             return await Launch(new ProcessStartInfo("ms-settings:") { UseShellExecute = true }, "Settings", "win.systemsettings", cancel);
 
@@ -166,6 +175,38 @@ internal static class Apps
         var entry = Match(name, entries.Select(e => e.Name).ToList());
         if (entry < 0) throw new InvalidOperationException($"no app called \"{wanted}\" on this PC");
         return await Launch(new ProcessStartInfo("explorer.exe", "shell:AppsFolder\\" + entries[entry].Id) { UseShellExecute = false }, entries[entry].Name, null, cancel);
+    }
+
+    /// The desktop, the taskbar and the Start menu: places everybody passes through.
+    public static bool IsShell(nint window) => Native.Class(window) is "Progman" or "WorkerW" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd" or "XamlExplorerHostIslandWindow" or "Windows.UI.Core.CoreWindow" or "ForegroundStaging";
+
+    public static bool Is(nint window, string app) => Of(window) is var info && (Match(app, [info.Name]) >= 0 || Match(info.Name, [aliases.GetValueOrDefault(app, app)]) >= 0);
+    public static bool SameApp(nint a, nint b) => Of(a).Bundle == Of(b).Bundle;
+
+    /// How a second window of a program is asked for.
+    private static readonly Dictionary<string, (string exe, string arguments)> newWindow = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["microsoft edge"] = ("msedge.exe", "--new-window"), ["google chrome"] = ("chrome.exe", "--new-window"), ["firefox"] = ("firefox.exe", "-new-window about:home"),
+        ["word"] = ("winword.exe", "/w"), ["excel"] = ("excel.exe", "/x"), ["powerpoint"] = ("powerpnt.exe", "/B"), ["file explorer"] = ("explorer.exe", ""), ["paint"] = ("mspaint.exe", ""),
+    };
+
+    /// Opens a window of its own for an agent of a team, so nothing the user has open is touched.
+    public static async Task<Opened> OpenNew(string wanted, CancellationToken cancel)
+    {
+        var name = aliases.GetValueOrDefault(wanted.Trim(), wanted.Trim());
+        if (!newWindow.TryGetValue(name, out var how)) return await OpenApp(wanted, cancel);
+        try { return await Launch(new ProcessStartInfo(how.exe, how.arguments) { UseShellExecute = true }, name, null, cancel, isApp: h => Is(h, name)); }
+        catch (System.ComponentModel.Win32Exception) when (!Windows().Any(IsWebApp)) { return await OpenApp(wanted, cancel); }
+    }
+
+    /// Puts a window into a part of the screen. Its invisible borders stick out, so that what is seen fills the part.
+    public static void Put(nint window, Native.RECT place)
+    {
+        if (Native.IsIconic(window) || Native.IsZoomed(window)) Native.ShowWindow(window, 9);
+        Native.GetWindowRect(window, out var full);
+        var seen = full;
+        if (Native.DwmGetWindowAttribute(window, 9, out Native.RECT real, 16) == 0 && real.Width > 0) seen = real;
+        Native.SetWindowPos(window, 0, place.Left - (seen.Left - full.Left), place.Top - (seen.Top - full.Top), place.Width + full.Width - seen.Width, place.Height + full.Height - seen.Height, Native.SWP_NOACTIVATE | 4);
     }
 
     public static Task<Opened> OpenUrl(string url, CancellationToken cancel) =>
@@ -193,9 +234,11 @@ internal static class Apps
     }
 
     /// Starts something and waits for a new or different front window.
-    private static async Task<Opened> Launch(ProcessStartInfo info, string name, string? bundle, CancellationToken cancel, string? tabOf = null)
+    private static async Task<Opened> Launch(ProcessStartInfo info, string name, string? bundle, CancellationToken cancel, string? tabOf = null, Func<nint, bool>? isApp = null)
     {
         var before = Windows().ToHashSet();
+        // With `isApp` only a window that wasn't there before counts.
+        bool Fits(nint h) => isApp is null ? bundle is null || Of(h).Bundle == bundle : !before.Contains(h) && isApp(h);
         var frontBefore = Native.GetForegroundWindow();
         using (Process.Start(info)) { }
         nint window = 0;
@@ -204,9 +247,9 @@ internal static class Apps
         {
             var front = Native.GetForegroundWindow();
             if (front != 0 && front != frontBefore && Native.Pid(front) != Environment.ProcessId && Native.Text(front).Length > 0
-                && (bundle is null || Of(front).Bundle == bundle)) { window = front; return true; }
+                && Fits(front)) { window = front; return true; }
             // Windows sometimes opens it behind: take the new window and bring it forward.
-            window = Windows().FirstOrDefault(h => !before.Contains(h) && (bundle is null || Of(h).Bundle == bundle));
+            window = Windows().FirstOrDefault(h => !before.Contains(h) && Fits(h));
             // A link that became a tab in a browser that was already open.
             if (window == 0 && tabOf is not null && clock.ElapsedMilliseconds > 900) window = Windows().FirstOrDefault(h => Of(h).Bundle == tabOf);
             if (window == 0) return false;
@@ -216,7 +259,7 @@ internal static class Apps
         if (window == 0) return new Opened($"started {name}; its window hasn't appeared yet", null, true);
         await Task.Delay(250, cancel); // first paint
         var app = Of(window);
-        return new Opened($"opened {name}" + (app.Name == name ? "" : $" ({app.Name})"), app, Native.GetForegroundWindow() == window);
+        return new Opened($"opened {name}" + (app.Name == name ? "" : $" ({app.Name})"), app, Native.GetForegroundWindow() == window, window);
     }
 
     private static async Task<bool> WaitFor(Func<bool> condition, int timeoutMs, CancellationToken cancel)

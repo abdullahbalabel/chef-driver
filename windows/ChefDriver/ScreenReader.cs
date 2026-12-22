@@ -128,6 +128,9 @@ internal sealed class ScreenReader
         return found;
     }
 
+    /// Whether the app has a menu or drop-down open, which would close when another window comes to the front.
+    public static bool HasMenu(nint window) => Popups(window).Any(h => Native.Class(h) is "#32768" or "Xaml_WindowedPopupClass" or "Net UI Tool Window" or "Chrome_WidgetWin_2" || Native.Class(h).Contains("Popup", StringComparison.OrdinalIgnoreCase));
+
     private (IUIAutomationElement element, bool fresh)? Load(nint hwnd, ref bool truncated)
     {
         try { return (automation.ElementFromHandleBuildCache(hwnd, walk), false); }
@@ -378,7 +381,10 @@ internal sealed class ScreenReader
         if (live.Label.Length > 0 || known.Label.Length == 0) o["label"] = live.Label;
         var top = Native.GetAncestor(Native.WindowFromPoint(new() { X = x, Y = y }), Native.GA_ROOT);
         if (top != 0 && known.Root != 0 && top != known.Root && Native.Pid(top) != Environment.ProcessId)
+        {
             o["coveredBy"] = Native.Text(top) is { Length: > 0 } title ? title : Apps.Of(top).Name;
+            o["coveredByOther"] = Native.Pid(top) != Native.Pid(known.Root);
+        }
         return o;
     });
 
