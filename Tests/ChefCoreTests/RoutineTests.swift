@@ -60,6 +60,54 @@ final class RoutineTests: XCTestCase {
         XCTAssertEqual(book.routines.first?.task, "راجع فواتير شهر {month} وشوف المكرر واعمل شيت")
     }
 
+    /// From the demo: work, a question, "تمام، ماشي", and then "save it".
+    @MainActor func testThanksAndQuestionsAreNotWhatIsSaved() async {
+        let desk = RoutineDesk()
+        desk.use(folder: folder.path)
+        desk.ended(.done, TaskPlace(task: "تمام، ماشي"), "تمام.", waits: false)
+        let nothing = await desk.save(as: "فواتير الشهر") { _, _ in "" }
+        XCTAssertTrue(nothing.contains("مفيش مهمة"), nothing)
+        var work = TaskPlace(task: "راجع فواتير شهر أكتوبر كلها واعمل شيت إكسيل")
+        work.plan(["أقرا كل فواتير أكتوبر", "أعمل الشيت"])
+        desk.ended(.done, work, "خلصت", waits: false)
+        var question = TaskPlace(task: "مين أغلى مورد في أكتوبر؟")
+        question.did(.direct(.read("C:/Users/me/Documents/أكتوبر.xlsx")))
+        desk.ended(.done, question, "النور", waits: false)
+        desk.ended(.done, TaskPlace(task: "تمام، ماشي"), "تمام.", waits: false)
+        var stopped = TaskPlace(task: "راجع نوفمبر")
+        stopped.plan(["أقرا", "أعمل"])
+        desk.ended(.stopped, stopped, "وقفت", waits: false)
+        _ = await desk.save(as: "فواتير الشهر") { _, _ in "" }
+        XCTAssertEqual(book.routines.first?.task, work.task)
+        // Another piece of work is what is meant from then on, with a plan or without.
+        var next = TaskPlace(task: "وريني مصاريف أكتوبر في رسم")
+        next.did(.direct(.read("C:/Users/me/Documents/أكتوبر.xlsx")))
+        desk.ended(.done, next, "أهو", waits: false)
+        _ = await desk.save(as: "المصاريف") { _, _ in "" }
+        XCTAssertTrue(book.routines.last?.task.hasPrefix(next.task) == true)
+    }
+
+    @MainActor func testARoutineKnowsWhereTheFilesAre() async {
+        let desk = RoutineDesk()
+        desk.use(folder: folder.path)
+        var work = TaskPlace(task: "راجع فواتير أكتوبر واعمل شيت")
+        work.plan(["أقرا الفواتير", "أعمل الشيت"])
+        for i in 1...6 { work.did(.direct(.read("C:/Work/فواتير/أكتوبر/inv-\(i).txt"))) }
+        work.did(.direct(.writeCells("C:/Work/النتائج/فواتير أكتوبر.xlsx", at: "A1", text: "x")))
+        desk.ended(.done, work, "خلصت", waits: false)
+        var asked = ("", "")
+        let without = #"{"task":"راجع فواتير {month} واعمل شيت","steps":["أقرا الفواتير","أعمل الشيت"],"asks":[{"name":"month","question":"أنهي شهر؟","last":"أكتوبر"}]}"#
+        _ = await desk.save(as: "فواتير الشهر") { asked = ($0, $1); return without }
+        XCTAssertTrue(asked.0.contains("full folders"))
+        XCTAssertTrue(asked.1.contains("- read in C:/Work/فواتير/أكتوبر: 6 files"), asked.1)
+        XCTAssertTrue(asked.1.contains("- wrote in C:/Work/النتائج: فواتير أكتوبر.xlsx"), asked.1)
+        XCTAssertTrue(book.routines[0].task.contains("C:/Work/فواتير/{month}"), book.routines[0].task)
+        XCTAssertTrue(book.routines[0].task.contains("C:/Work/النتائج: فواتير {month}.xlsx"), book.routines[0].task)
+        let with = without.replacingOccurrences(of: "راجع فواتير {month} واعمل شيت", with: "راجع فواتير C:/Work/فواتير/{month} واعمل شيت")
+        _ = await desk.save(as: "فواتير الشهر") { _, _ in with }
+        XCTAssertEqual(book.routines[0].task, "راجع فواتير C:/Work/فواتير/{month} واعمل شيت", "nothing is added to a task that says it")
+    }
+
     @MainActor func testARoutineStandsAlone() async {
         let desk = RoutineDesk()
         desk.use(folder: folder.path)

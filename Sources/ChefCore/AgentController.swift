@@ -1088,18 +1088,25 @@ public final class AgentController: ActionExecutorDelegate {
 
     private func send(_ outgoing: Outgoing, observation: ScreenObservation, perceptionMs: Int, settleMs: Int? = nil) {
         let text: String
+        // Taken once: what he read is kept with his place, too.
+        func results() -> [String] {
+            let all = executor.takeFeedback()
+            let read = all.filter { $0.first == DirectWork.mark }
+            if !read.isEmpty, place?.interrupted == nil { read.forEach { place?.learned($0) }; savePlace() }
+            return all
+        }
         switch outgoing {
         case .task:
             guard let instruction = unsentTaskInstruction else { return }
             lastScreenFingerprint = ScreenFingerprint.of(observation)
-            let screen = screenText(observation, feedback: executor.takeFeedback(), forceFull: true)
+            let screen = screenText(observation, feedback: results(), forceFull: true)
             let block = picksUp ? place.map { var now = $0; now.interrupted = now.interrupted ?? .renewed; return now.block() } : place.flatMap { now in now.routineName.map { now.opening($0) } }
             text = TurnMessage.task(instruction, observation: [screen, memoryIsKnown ? nil : memory()?.block(), panel?.forModel, block].compactMap { $0 }.joined(separator: "\n\n"))
             memoryIsKnown = true
         case .steer:
             guard let instruction = pendingSteer else { return }
             lastScreenFingerprint = ScreenFingerprint.of(observation)
-            let screen = screenText(observation, feedback: executor.takeFeedback(), forceFull: true)
+            let screen = screenText(observation, feedback: results(), forceFull: true)
             text = TurnMessage.steer(instruction, observation: [screen, panel?.forModel].compactMap { $0 }.joined(separator: "\n\n"), goesOn: steerGoesOn, interrupts: steerInterrupts,
                                      place: place?.soFar, planWaits: planWaits)
         case let .continuation(extraFeedback):
@@ -1118,13 +1125,13 @@ public final class AgentController: ActionExecutorDelegate {
                 finishTask(.gaveUp)
                 return
             }
-            let feedback = executor.takeFeedback() + extraFeedback + progress.notes
+            let feedback = results() + extraFeedback + progress.notes
             let screen = screenText(observation, feedback: feedback, forceFull: stepFailed)
             text = TurnMessage.continuation(observation: screen)
         case let .formatReminder(problems):
             // The next batch acts on this screen: the done check and the settle compare with it.
             lastScreenFingerprint = ScreenFingerprint.of(observation)
-            let screen = screenText(observation, feedback: executor.takeFeedback(), forceFull: true)
+            let screen = screenText(observation, feedback: results(), forceFull: true)
             text = TurnMessage.formatReminder(observation: screen, problems: problems)
         }
 

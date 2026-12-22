@@ -21,6 +21,14 @@ enum SideTalk {
         }
     }
 
+    /// It begins like a question. What he looked up to answer it isn't a task to do again.
+    static func isQuestion(_ text: String) -> Bool {
+        let words = Array(SpokenWords.of(text).drop { ["يا", "شيف", "chef", "hey", "طيب", "و", "بس", "ok", "and"].contains($0) })
+        guard let first = words.first else { return true }
+        return Set(["مين", "ومين", "كام", "وكام", "ايه", "وايه", "انهي", "فين", "امتي", "ليه", "وليه", "هل", "هو", "هي", "قد", "بكام", "who", "what", "which", "when", "where", "why", "how", "is", "are", "does", "did", "do", "was", "were"]).contains(first)
+            || ["قولي", "قوللي"].contains(first) || words.starts(with: ["قول", "لي"]) || words.starts(with: ["tell", "me"])
+    }
+
     /// They may well have asked to let the task go. Only asked when he ended it: then it was no mistake.
     static func dropsTask(_ text: String) -> Bool {
         let words = SpokenWords.of(text)
