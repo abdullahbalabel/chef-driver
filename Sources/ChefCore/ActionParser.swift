@@ -116,6 +116,10 @@ public enum ActionParser {
                sentenceStarters.contains(next.text.lowercased()) {
                 return .prose(line) // "Open the settings app to change it."
             }
+            // A Windows path keeps its backslashes: "C:\new" is no line break.
+            if let next = cursor.peek(), next.quoted, let path = rawQuoted(next, in: line), Array(path.prefix(3)).dropFirst().elementsEqual([":", "\\"]) {
+                return .action(.open(path))
+            }
             guard let target = cursor.restAsString(), !target.isEmpty else {
                 return .invalid(line: line, reason: "open needs an app name or URL: open \"Safari\"")
             }
@@ -147,6 +151,9 @@ public enum ActionParser {
         case "forget" where args.first?.quoted == true:
             guard let text = cursor.restAsSpeech(), !text.isEmpty else { return nil }
             return .action(.forget(text))
+
+        case "file" where args.count >= 2 && !args[0].quoted && args[1].quoted, "excel" where args.count >= 2 && !args[0].quoted && args[1].quoted:
+            return parseDirect(command, args, line: line)
 
         case "say", "tell", "reply", "answer", "respond", "speak":
             guard let text = cursor.restAsSpeech(), !text.isEmpty else { return nil }
@@ -201,6 +208,39 @@ public enum ActionParser {
     }
 
     // MARK: Commands
+
+    /// `file read "path"`, `excel write "path" "B2" "…"`.
+    private static func parseDirect(_ command: String, _ args: [Token], line: String) -> ParseResult {
+        if args.contains(where: \.unterminated) { return .invalid(line: line, reason: "unterminated quote: nothing was done; close the quote and use \\n for line breaks") }
+        let verb = args[0].text.lowercased()
+        let quoted = args.dropFirst().filter(\.quoted)
+        func path(_ i: Int) -> String { rawQuoted(quoted[i], in: line) ?? quoted[i].text }
+        func needs(_ what: String) -> ParseResult { .invalid(line: line, reason: "\(command) \(verb) needs \(what)") }
+        let last = quoted.count - 1
+        switch (command, verb) {
+        case ("file", "list"): return .action(.direct(.list(path(0))))
+        case ("file", "find"): return last < 1 ? needs("words and a folder: file find \"invoice\" \"Documents\"") : .action(.direct(.find(quoted[0].text, in: path(1))))
+        case ("file", "read"): return .action(.direct(.read(path(0))))
+        case ("file", "write"): return last < 1 ? needs("a path and a text") : .action(.direct(.write(path(0), text: quoted[1].text)))
+        case ("file", "add"), ("file", "append"): return last < 1 ? needs("a path and a text") : .action(.direct(.add(path(0), text: quoted[1].text)))
+        case ("file", "copy"): return last < 1 ? needs("two paths") : .action(.direct(.copy(path(0), to: path(1))))
+        case ("file", "move"), ("file", "rename"): return last < 1 ? needs("two paths") : .action(.direct(.move(path(0), to: path(1))))
+        case ("file", "folder"): return .action(.direct(.folder(path(0))))
+        case ("file", "trash"), ("file", "delete"): return .action(.direct(.trash(path(0))))
+        case ("excel", "read"): return .action(.direct(.readCells(path(0), range: last < 1 ? "" : quoted[1].text)))
+        case ("excel", "write"): return last < 2 ? needs("a path, a cell and values: excel write \"costs.xlsx\" \"B2\" \"12\\t30\"") : .action(.direct(.writeCells(path(0), at: quoted[1].text, text: quoted[2].text)))
+        default: return .invalid(line: line, reason: "unknown command \"\(command) \(verb)\"")
+        }
+    }
+
+    /// The text between a token's quotes as it was written: a path has backslashes, not escapes.
+    private static func rawQuoted(_ token: Token, in line: String) -> String? {
+        let chars = Array(line)
+        guard token.quoted, !token.unterminated, token.offset + 1 < chars.count else { return nil }
+        let rest = chars[(token.offset + 1)...]
+        guard let end = rest.firstIndex(where: { "\"”»".contains($0) }) else { return nil }
+        return String(chars[(token.offset + 1)..<end]).replacingOccurrences(of: "\\\\", with: "\\")
+    }
 
     private static func parseClick(_ c: inout ArgCursor, line: String, count: Int, button: MouseButton) -> ParseResult {
         guard let t = c.target() else {

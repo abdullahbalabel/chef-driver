@@ -1,0 +1,173 @@
+@testable import ChefCore
+import Foundation
+import XCTest
+
+final class OpenTalkTests: XCTestCase {
+    private let now = Date(timeIntervalSince1970: 1_000_000)
+
+    private func talk(always: Bool = true) -> OpenTalk {
+        let talk = OpenTalk()
+        talk.always = always
+        return talk
+    }
+
+    // MARK: The name
+
+    func testHisNameInTheSpellingsSpeechModelsGive() {
+        for text in ["يا شيف", "يشيف", "يَا شِيف!", "ياشيف استنى", "يا شيف، افتح الإكسل", "إيه شيف؟", "Hey Chef", "Hey, Chef. Open my calendar", "هاي شف", "Hej Sjef!", "شيف", "إشيف وقف"] {
+            XCTAssertTrue(ChefName.called(text), text)
+        }
+    }
+
+    func testTalkAboutAChefAndNamesLikeItDoNotCallHim() {
+        for text in ["الشيف قال إن الأكل جاهز", "شيف قال إن الأكل جاهز", "يا شريف تعالى هنا", "يا شيخ سيبك", "يسيف هات المفاتيح", "شايف العربية دي", "شفت الصور", "برنامج الشيف شربيني", "يشوف الفيلم",
+                     "The chef prepared a great dinner", "Hey Jeff", "Hey Chief, what's up", "chef de cuisine", "", "...", "كلمت يا شيف امبارح"] {
+            XCTAssertFalse(ChefName.called(text), text)
+        }
+    }
+
+    func testWhatIsSaidAfterTheName() {
+        XCTAssertEqual(ChefName.after("يا شيف، افتح الإكسل"), "افتح الإكسل")
+        XCTAssertEqual(ChefName.after("Hey Chef, it's \"Plan B\"."), "it's \"Plan B\".")
+        XCTAssertEqual(ChefName.after("يَشِيف: فواتير الشهر"), "فواتير الشهر")
+        XCTAssertEqual(ChefName.after("Hey, Chef!"), "")
+        XCTAssertNil(ChefName.after("open the calendar"))
+    }
+
+    // MARK: Listening for the name
+
+    func testWordsBeforeTheNameAreForgotten() {
+        let talk = talk()
+        XCTAssertEqual(talk.heard("امسح كل الملفات", at: now), .ignore)
+        XCTAssertEqual(talk.heard("يا شيف", at: now), .listen)
+        XCTAssertEqual(talk.heard("افتح الإكسل", at: now + 3), .ask("افتح الإكسل"))
+        XCTAssertEqual(talk.heard("وقال له روح البيت", at: now + 60), .ignore)
+    }
+
+    func testNameAndTaskInOneBreath() {
+        XCTAssertEqual(talk().heard("يا شيف افتح الإكسل", at: now), .ask("افتح الإكسل"))
+        // The first look heard his name; the final text spells it in a way nobody would.
+        XCTAssertEqual(talk().heard("افتح الإكسل", called: true, at: now), .ask("افتح الإكسل"))
+    }
+
+    func testByHandEverythingIsForHim() {
+        XCTAssertEqual(talk(always: false).heard("open the calendar", at: now), .ask("open the calendar"))
+        XCTAssertEqual(talk(always: false).heard("يا شيف افتح الإكسل", at: now), .ask("افتح الإكسل"))
+    }
+
+    func testAfterAnAnswerHeListensForAMomentWithoutTheName() {
+        let talk = talk()
+        talk.answered(at: now)
+        XCTAssertEqual(talk.heard("طب والشهر اللي فات", at: now + 5), .ask("طب والشهر اللي فات"))
+        XCTAssertEqual(talk.heard("هات الملح", at: now + 30), .ignore)
+    }
+
+    // MARK: While he works
+
+    func testInterruptStopGoOnAndChange() {
+        let talk = talk()
+        talk.busy = true
+        XCTAssertEqual(talk.heard("وقف", at: now), .ignore, "somebody else's stop")
+        XCTAssertEqual(talk.heard("يا شيف استنى", at: now), .listen)
+        XCTAssertEqual(talk.heard("خليها شهر مارس", at: now + 20), .ask("خليها شهر مارس"))
+        XCTAssertEqual(talk.heard("يا شيف كمل", at: now + 60), .goOn)
+        XCTAssertEqual(talk.heard("يا شيف وقف", at: now + 90), .stop)
+        XCTAssertEqual(talk.heard("Hey Chef, stop the music", at: now + 90), .ask("stop the music"))
+        XCTAssertEqual(talk.heard("Hey Chef stop", at: now + 90), .stop)
+    }
+
+    // MARK: Approval
+
+    func testPayingAndDeletingNeedTheWord() {
+        for question in ["Delete “old.zip” from Downloads? It goes to the Recycle Bin.", "Click “Buy now” in Edge?", "Pay 120 to the shop?", "أمسح الملف ده؟", "أدفع الفاتورة؟", "هيدفع 200 جنيه، تمام؟", "Send $50 to Sam?", "Run “setup.exe”?",
+                         "Type into a password field?", "Continue?", "نكمل؟", "Move to Trash?", "Send the payment?", "Soll ich das löschen?", "Submit the order?"] {
+            XCTAssertTrue(VoiceApproval.needsWord(question), question)
+        }
+        for question in ["Send the email to Sam?", "أبعت الإيميل لسامي؟", "Click “Reply” in Outlook?", "Press Return in Slack? It sends the message."] {
+            XCTAssertFalse(VoiceApproval.needsWord(question), question)
+        }
+    }
+
+    func testAPlainYesNeverApprovesADeletion() throws {
+        let talk = talk()
+        let word = try XCTUnwrap(talk.asks("Delete “old.zip”?").word)
+        XCTAssertEqual(talk.heard("أيوه", at: now), .tryAgain(clickOnly: false))
+        XCTAssertEqual(talk.heard("yes, delete it", at: now), .tryAgain(clickOnly: false))
+        XCTAssertEqual(talk.heard("لا مش \(word.arabic)", at: now), .tryAgain(clickOnly: false))
+        XCTAssertEqual(talk.heard("أيوه \(word.arabic)", at: now), .approve)
+        XCTAssertNil(talk.approval)
+        XCTAssertEqual(talk.heard(word.arabic, at: now + 30), .ignore, "the word counts once")
+    }
+
+    func testWordsCannotBeGuessed() throws {
+        let talk = talk()
+        let word = try XCTUnwrap(talk.asks("Delete “old.zip”?").word)
+        let others = VoiceApproval.words.filter { $0.arabic != word.arabic }
+        for (i, other) in others.prefix(6).enumerated() { XCTAssertEqual(talk.heard(other.arabic, at: now), .tryAgain(clickOnly: i >= 3), other.arabic) }
+        XCTAssertEqual(talk.heard(word.english, at: now), .tryAgain(clickOnly: true), "only a click counts now")
+        XCTAssertEqual(talk.heard("لا", at: now), .decline)
+    }
+
+    func testWordChangesEveryTime() {
+        let talk = talk()
+        var last = ""
+        for _ in 0..<60 {
+            let word = talk.asks("Delete it?").word!.arabic
+            XCTAssertNotEqual(word, last)
+            last = word
+        }
+        for _ in 0..<60 { XCTAssertNotEqual(VoiceApproval(question: "Delete “moon” and book?").word?.english, "moon") }
+    }
+
+    func testNoTwoWordsAreTakenForEachOther() {
+        for word in VoiceApproval.words {
+            for other in VoiceApproval.words where other.arabic != word.arabic {
+                var approval = VoiceApproval(question: "Delete it?")
+                while approval.word?.arabic != word.arabic { approval = VoiceApproval(question: "Delete it?") }
+                XCTAssertNotEqual(approval.answer(other.arabic), .yes, "\(word) \(other)")
+                XCTAssertNotEqual(approval.answer(other.english), .yes, "\(word) \(other)")
+            }
+        }
+    }
+
+    func testAYesWithSomethingElseIsNoYes() {
+        for (said, order) in [("أيوه ابعت", OpenTalk.Order.approve), ("yes, send it", .approve), ("لا", .decline), ("no, don't", .decline), ("لا مش موافق", .decline)] {
+            let talk = talk()
+            talk.asks("Send the email to Sam?")
+            XCTAssertEqual(talk.heard(said, at: now), order, said)
+        }
+        let talk = talk(always: false)
+        talk.asks("Send the email to Sam?")
+        XCTAssertEqual(talk.heard("أيوه بس غير العنوان الأول", at: now), .ask("أيوه بس غير العنوان الأول"))
+        XCTAssertNil(talk.approval)
+    }
+
+    func testTalkInTheRoomDoesNotChangeAnOpenQuestion() {
+        let talk = talk()
+        talk.busy = true
+        talk.asks("Send the email to Sam?")
+        XCTAssertEqual(talk.heard("العشا جاهز يا جماعة تعالوا", at: now), .ignore)
+        XCTAssertNotNil(talk.approval)
+        XCTAssertEqual(talk.heard("يا شيف خليها لعمر", at: now), .ask("خليها لعمر"))
+    }
+
+    // MARK: His own voice
+
+    func testHisOwnVoiceIsNeverTheUser() {
+        let talk = talk(always: false)
+        talk.asks("Send the email to Sam?")
+        XCTAssertEqual(talk.heard("yes send it", chefSays: "Say yes to send it", at: now), .ignore)
+        XCTAssertEqual(talk.heard("yes", chefSays: "I found three files", at: now), .ignore)
+        XCTAssertEqual(talk.heard("يا شيف أيوه", chefSays: "لقيت تلات ملفات", at: now), .listen, "his name stops him talking, but approves nothing")
+        XCTAssertNotNil(talk.approval)
+        XCTAssertEqual(talk.heard("قول يا شيف", chefSays: "قول يا شيف لما تحتاجني", at: now), .ignore)
+        XCTAssertEqual(talk.heard("يا شيف لما تحتاجني", chefSays: "قول يا شيف لما تحتاجني", at: now), .ignore)
+    }
+
+    func testHisNameGetsThroughWhileHeSpeaks() {
+        let talk = talk()
+        XCTAssertEqual(talk.heard("يا شيف استنى", chefSays: "الملف فيه تلات صفحات", at: now), .listen, "nothing runs: just be quiet")
+        XCTAssertTrue(talk.isAwake(at: now + 2))
+        XCTAssertEqual(talk.heard("يا شيف افتح الملف", chefSays: "لقيت تلات نتايج", at: now), .ask("افتح الملف"))
+    }
+}

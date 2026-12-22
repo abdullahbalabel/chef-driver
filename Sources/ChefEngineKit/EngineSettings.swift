@@ -17,6 +17,8 @@ public struct EngineSettings: Equatable, Sendable {
     public var instantCommands = true
     /// Set for an agent of a team: who else works, and how to talk to them (`TeamPlan.rules`).
     public var teamRules = ""
+    /// Files and Excel directly, without the mouse (`DirectWork`).
+    public var shortWay = true
     /// The longer edge of what the model sees, in pixels.
     public var screenshotWidth = 1280
 
@@ -37,11 +39,15 @@ public struct EngineSettings: Equatable, Sendable {
         claudePath = json["claudePath"] as? String ?? ""
         instantCommands = json["instantCommands"] as? Bool ?? true
         teamRules = json["teamRules"] as? String ?? ""
+        shortWay = json["shortWay"] as? Bool ?? true
         memoryFile = json["memoryFile"] as? String ?? ""
         screenshotWidth = min(max(JSON.int(json["screenshotWidth"]) ?? screenshotWidth, 640), 2048)
     }
 
-    private var allInstructions: String { [customInstructions, teamRules].filter { !$0.isEmpty }.joined(separator: "\n\n") }
+    private var allInstructions: String { [customInstructions, usesShortWay ? DirectWork.rules : "", teamRules].filter { !$0.isEmpty }.joined(separator: "\n\n") }
+
+    /// An agent of a team stays in its own app.
+    var usesShortWay: Bool { shortWay && teamRules.isEmpty }
 
     public var preset: ModelPreset? { provider == "claude" ? nil : ModelPreset.preset(id: provider) }
 

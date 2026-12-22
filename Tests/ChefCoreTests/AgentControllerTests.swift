@@ -1242,6 +1242,54 @@ final class AgentControllerTests: XCTestCase {
         XCTAssertEqual(executor.enqueued, [click(1), click(3)])
     }
 
+    func testCalledWhileWorkingHeStandsStillAndGoesOnWithTheNewPlan() async {
+        await startTask()
+        session.push(.messageStart, .textDelta("click #1\n"))
+        XCTAssertTrue(controller.hold())
+        XCTAssertTrue(executor.isPaused)
+        XCTAssertEqual(controller.phase, .paused)
+        session.push(.textDelta("click #2\n"), .messageStop, .result(.interrupted))
+        controller.userResumed() // the mouse is still: that doesn't end listening
+        XCTAssertEqual(controller.phase, .paused)
+        controller.submit("make it March", source: .voice)
+        await waitUntil { session.sent.count == 2 }
+        XCTAssertEqual(executor.enqueued, [click(1)])
+        XCTAssertFalse(executor.isPaused)
+        XCTAssertTrue(session.sentTexts[1].contains("Keep what is already done"))
+        XCTAssertTrue(session.sentTexts[1].hasSuffix("<user>make it March</user>"))
+    }
+
+    func testCalledForNothingHeGoesOnWhereHeWas() async {
+        await startTask()
+        session.push(.messageStart, .textDelta("click #1\n"))
+        controller.hold()
+        session.push(.result(.interrupted))
+        controller.release()
+        await waitUntil { session.sent.count == 2 }
+        XCTAssertTrue(session.sentTexts[1].contains("go on from where you are"))
+        XCTAssertFalse(session.sentTexts[1].contains("took over the mouse"))
+    }
+
+    func testNothingWrittenAfterReadingAFileRunsBeforeItIsRead() async {
+        await startTask("what does the plan say?")
+        session.reply("file read \"Desktop/plan.txt\"\nfile list \"Desktop\"\nsay \"It says 12\"\ndone")
+        await waitUntil { session.sent.count == 2 }
+        XCTAssertEqual(executor.enqueued, [.direct(.read("Desktop/plan.txt")), .direct(.list("Desktop"))])
+        XCTAssertTrue(session.sentTexts[1].contains("line(s) after reading were not run"))
+        XCTAssertNotEqual(controller.phase, .idle)
+    }
+
+    func testWritingAFileAndDoneEndsTheTask() async {
+        await startTask("note it")
+        session.reply("file write \"Desktop/a.txt\" \"hi\"\ndone")
+        await waitUntil { controller.phase == .idle }
+        XCTAssertEqual(session.sent.count, 1)
+        controller.submit("note it again", source: .typed)
+        await waitUntil { session.sent.count == 2 }
+        session.reply("file write \"Desktop/b.txt\" \"hi\"")
+        await waitUntil { session.sent.count == 3 }
+    }
+
     func testTakeoverBetweenTurnsAbandonsTheContinuation() async {
         await startTask()
         perception.holdNext = true

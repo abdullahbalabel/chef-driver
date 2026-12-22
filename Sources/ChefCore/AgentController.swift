@@ -151,6 +151,8 @@ public final class AgentController: ActionExecutorDelegate {
     /// When the last spoken words arrived; more within `sameBreath` seconds belong to them.
     private var lastVoiceAt: Date?
     private var steerGoesOn = false
+    /// The change came by voice while he worked: the plan changes, what is done stays done.
+    private var steerInterrupts = false
     static let sameBreath: TimeInterval = 8
     /// The model has read the memory in this conversation.
     private var memoryIsKnown = false
@@ -160,6 +162,9 @@ public final class AgentController: ActionExecutorDelegate {
 
     static let takeoverFeedback = "The user took over the mouse and keyboard: your commands that hadn't run yet were dropped, "
         + "and the screen may have changed. Check it before you continue."
+
+    static let heldFeedback = "The user spoke to you for a moment, so your commands that hadn't run yet were dropped. Nothing about the task "
+        + "changed: go on from where you are."
 
     public init(session: ClaudeSessioning, perception: Perceiving, executor: ActionExecuting, ui: AgentUI,
                 settings: @escaping @MainActor () -> AgentSettings) {
@@ -201,6 +206,7 @@ public final class AgentController: ActionExecutorDelegate {
         guard !text.isEmpty else { return }
         if phase.isBusy {
             taskInWords = taskInWords.map { "\($0); \(text)" }
+            steerInterrupts = heldByVoice || source == .voice && phase == .confirming
             steerGoesOn = source == .voice && lastVoiceAt.map { Date().timeIntervalSince($0) < Self.sameBreath } ?? false
             lastVoiceAt = source == .voice ? Date() : nil
             steer(text)
@@ -218,6 +224,7 @@ public final class AgentController: ActionExecutorDelegate {
         // Results and skip notes of the stopped batch must not reach the next task's first screen.
         _ = executor.takeFeedback()
         executor.isPaused = false
+        heldByVoice = false
         batchFailure = nil
         clearSteer()
         unsentTaskInstruction = nil
@@ -272,10 +279,36 @@ public final class AgentController: ActionExecutorDelegate {
         phase = .paused
     }
 
+    /// The user called Chef while he works: he stands still and listens. What he is told next changes the plan
+    /// (`submit`), or he goes on (`release`). False when there is nothing to hold.
+    @discardableResult
+    public func hold() -> Bool {
+        guard phase.isBusy, phase != .paused, phase != .confirming else { return false }
+        userTookOver()
+        heldByVoice = true
+        return true
+    }
+
+    /// Paused because the user spoke, not because they used the mouse.
+    private var heldByVoice = false
+
+    /// Nothing more was said after `hold`: go on.
+    public func release() {
+        guard heldByVoice else { return }
+        resume()
+    }
+
     /// The user let go: look at the screen again and continue from there.
     public func userResumed() {
+        guard !heldByVoice else { return } // `release` ends that.
+        resume()
+    }
+
+    private func resume() {
         guard phase == .paused else { return }
         executor.isPaused = false
+        let spoke = heldByVoice
+        heldByVoice = false
         guard !taskAwaitsCLI else {
             phase = .starting // The first message goes out once the CLI is found.
             return
@@ -287,7 +320,7 @@ public final class AgentController: ActionExecutorDelegate {
         } else if pendingSteer != nil {
             outgoing = .steer
         } else {
-            outgoing = .continuation(extraFeedback: [Self.takeoverFeedback])
+            outgoing = .continuation(extraFeedback: [spoke ? Self.heldFeedback : Self.takeoverFeedback])
         }
         phase = session.isRunning ? .thinking : .starting
         lookTask = Task { [weak self] in await self?.observeAndSend(outgoing, wantScreenshot: false, generation: gen) }
@@ -580,6 +613,7 @@ public final class AgentController: ActionExecutorDelegate {
         cancelLook()
         executor.cancelAll()
         if phase == .paused { executor.isPaused = false }
+        heldByVoice = false
         phaseBeforeConfirm = nil
         generation += 1
         let gen = generation
@@ -792,7 +826,7 @@ public final class AgentController: ActionExecutorDelegate {
             guard let instruction = pendingSteer else { return }
             lastScreenFingerprint = ScreenFingerprint.of(observation)
             let screen = screenText(observation, feedback: executor.takeFeedback(), forceFull: true)
-            text = TurnMessage.steer(instruction, observation: screen, goesOn: steerGoesOn)
+            text = TurnMessage.steer(instruction, observation: screen, goesOn: steerGoesOn, interrupts: steerInterrupts)
         case let .continuation(extraFeedback):
             // A step failed or was refused: the model may have misread the screen, so it gets the whole list.
             let stepFailed = drainedFailure != nil
@@ -894,6 +928,8 @@ public final class AgentController: ActionExecutorDelegate {
         /// `done` or `look` ended the batch: later lines are not run (`look` means "show me first").
         var closedBy: String?
         var ignoredAfterEnd = 0
+        /// Something was asked for (`file read`…) whose answer comes with the next screen.
+        var awaitsContent = false
         /// A line was refused before it ran (a missing id, an unterminated quote, an invalid line after
         /// commands): later lines are not run, since they were planned on it.
         var halted = false
@@ -963,6 +999,15 @@ public final class AgentController: ActionExecutorDelegate {
                 turn.invalid.append("you wrote a screen yourself; only the app sends <screen>. Nothing after that point ran or happened. Go by the real screen below, and end a batch with look when you need to see one")
                 continue
             }
+            if turn.awaitsContent, !turn.halted {
+                // Only more reading may follow: the model can't know yet what it reads.
+                if case .action(.direct(let job)) = result, job.asksForContent {} else {
+                    turn.closedBy = "reading"
+                    if case .action(let action) = result, action.isControl { continue }
+                    turn.ignoredAfterEnd += 1
+                    continue
+                }
+            }
             switch result {
             case .action(.done):
                 turn.hadValidOutput = true
@@ -1028,6 +1073,10 @@ public final class AgentController: ActionExecutorDelegate {
             return
         default: break
         }
+        if case .direct(let job) = action {
+            turn.sawLook = true // the model sees what came of it
+            if job.asksForContent { turn.awaitsContent = true }
+        }
         if action.touchesUI {
             turn.sawUIAction = true
             turn.uiActions.append(action)
@@ -1047,7 +1096,7 @@ public final class AgentController: ActionExecutorDelegate {
             turn.openIsLastUI = true
             turn.lastConfirm = nil
         default:
-            if action.touchesUI {
+            if action.touchesUI || action.isDirect {
                 turn.lastConfirm = nil
                 turn.openIsLastUI = false
             }
@@ -1187,7 +1236,7 @@ public final class AgentController: ActionExecutorDelegate {
                          + finished.notRun.prefix(5).joined(separator: "; "))
         }
         if finished.ignoredAfterEnd > 0, let closedBy = finished.closedBy {
-            let advice = closedBy == "look" ? ": write commands after you see the new screen" : ""
+            let advice = closedBy == "look" || closedBy == "reading" ? ": write commands after you see the new screen" : ""
             notes.append("\(finished.ignoredAfterEnd) line(s) after \(closedBy) were not run\(advice)")
         }
         if finished.sawDone, let failure {
@@ -1264,6 +1313,7 @@ public final class AgentController: ActionExecutorDelegate {
         keepTask()
         if !keepFeedback { _ = executor.takeFeedback() }
         executor.isPaused = false
+        heldByVoice = false
         phase = .idle
         ui.agentActivity(nil)
     }

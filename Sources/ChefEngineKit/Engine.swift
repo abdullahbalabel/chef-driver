@@ -11,6 +11,7 @@ public final class Engine: AgentUI {
     private let executor: HostExecutor
     private(set) var settings = EngineSettings()
     private var controller: AgentController!
+    private let openTalk = OpenTalk()
     /// The model that splits a task, while it thinks.
     var planner: ClaudeSessioning?
     /// The host's front app, from its last `front` message, for instant commands.
@@ -33,6 +34,7 @@ public final class Engine: AgentUI {
         switch message["type"] as? String {
         case "configure":
             settings = EngineSettings(json: message)
+            executor.shortWay = settings.usesShortWay
             perception.canvasLongEdge = settings.screenshotWidth
             controller.settingsChanged()
         case "submit":
@@ -41,6 +43,7 @@ public final class Engine: AgentUI {
         case "stop": controller.stop()
         case "newConversation": controller.newConversation()
         case "prewarm": controller.prewarm()
+        case "talk": talk(message)
         case "userTookOver": controller.userTookOver()
         case "userResumed": controller.userResumed()
         case "providers":
@@ -55,6 +58,45 @@ public final class Engine: AgentUI {
         case "told": executor.told(by: message["from"] as? String ?? "", message["text"] as? String ?? "")
         case "shutdown": controller.stop()
         default: host.notify("log", ["text": "unknown message \(message["type"] as? String ?? "?")"])
+        }
+    }
+
+    /// The open conversation. The host turns speech into text on this computer and asks here what it means; words that
+    /// aren't for Chef end here.
+    private func talk(_ message: [String: Any]) {
+        let text = message["text"] as? String ?? ""
+        switch message["what"] as? String {
+        case "mode": openTalk.always = message["always"] as? Bool ?? false
+        case "busy": openTalk.busy = message["busy"] as? Bool ?? false
+        // The first second of something said while he sleeps: is it his name?
+        case "head":
+            let called = ChefName.called(text)
+            host.notify("named", ["id": JSON.int(message["id"]) ?? 0, "called": called])
+        case "asks":
+            var params: [String: Any] = ["id": JSON.int(message["id"]) ?? 0]
+            if let word = openTalk.asks(text).word { (params["arabic"], params["english"]) = (word.arabic, word.english) }
+            host.notify("approval", params)
+        case "answered": openTalk.askedNoMore()
+        case "quiet": openTalk.answered()
+        case "sleep": openTalk.sleep()
+        case "hold": controller.hold()
+        case "goOn": controller.release()
+        case "heard":
+            let order = openTalk.heard(text, called: message["called"] as? Bool ?? false, chefSays: message["chefSays"] as? String)
+            var params: [String: Any] = [:]
+            switch order {
+            case .ignore: params["order"] = "ignore"
+            case .listen: params["order"] = "listen"
+            case .ask(let words): (params["order"], params["text"]) = ("ask", words)
+            case .stop: params["order"] = "stop"
+            case .goOn: params["order"] = "goOn"
+            case .approve: params["order"] = "approve"
+            case .decline: params["order"] = "decline"
+            case .tryAgain(let clickOnly): (params["order"], params["clickOnly"]) = ("tryAgain", clickOnly)
+            }
+            params["awake"] = openTalk.isAwake()
+            host.notify("order", params)
+        default: break
         }
     }
 

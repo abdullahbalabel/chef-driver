@@ -90,7 +90,7 @@ struct ScreenParts {
         out.append(contentsOf: body)
         if !feedback.isEmpty {
             out.append("results of your last commands:")
-            for f in feedback.suffix(12) { out.append("- " + ObservationFormatter.clean(f, max: 200)) }
+            for f in feedback.suffix(12) { out.append(contentsOf: DirectWork.lines(of: f) ?? ["- " + ObservationFormatter.clean(f, max: 200)]) }
         }
         out.append("</screen>")
         return out.joined(separator: "\n")

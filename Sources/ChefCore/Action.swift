@@ -122,6 +122,8 @@ public enum Action: Equatable, Sendable {
     /// Keep something for later tasks, or drop it again (see `AgentMemory`). Handled by the agent loop.
     case remember(String)
     case forget(String)
+    /// Work on files or in Excel without the mouse (see `DirectWork`).
+    case direct(DirectJob)
     /// Pause and ask the user to approve before running the following actions.
     case confirm(String)
     /// The task is complete.
@@ -139,9 +141,12 @@ public enum Action: Equatable, Sendable {
     public var touchesUI: Bool {
         switch self {
         case .click, .move, .drag, .scroll, .type, .set, .key, .open: return true
-        case .wait, .look, .say, .annotate, .clearAnnotations, .tell, .hear, .remember, .forget, .confirm, .done: return false
+        case .wait, .look, .say, .annotate, .clearAnnotations, .tell, .hear, .remember, .forget, .direct, .confirm, .done: return false
         }
     }
+
+    /// Changes or reads something outside the windows on screen.
+    public var isDirect: Bool { if case .direct = self { return true } else { return false } }
 
     /// A short human-readable description, e.g. for the panel's activity line.
     public var shortDescription: String {
@@ -170,6 +175,7 @@ public enum Action: Equatable, Sendable {
         case let .hear(name): return "Wait for \(name ?? "a teammate")"
         case let .remember(s): return "Remember: \(s.truncatedForDisplay(48))"
         case let .forget(s): return "Forget: \(s.truncatedForDisplay(48))"
+        case let .direct(job): return job.shortDescription
         case let .confirm(s): return "Confirm: \(s.truncatedForDisplay(60))"
         case .done: return "Done"
         }

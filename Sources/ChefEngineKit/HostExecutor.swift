@@ -35,6 +35,9 @@ public final class HostExecutor: ActionExecuting {
     /// An `open` returned before its app came to the front: keys wait for it.
     private var keyboardHold: KeyboardTarget.Hold?
 
+    /// Whether files and Excel may be worked on directly.
+    public var shortWay = true
+
     private static let approvalWindow: TimeInterval = 15
     private static let maxFeedbackItems = 20
 
@@ -139,7 +142,7 @@ public final class HostExecutor: ActionExecuting {
     private static var uptime: TimeInterval { ProcessInfo.processInfo.systemUptime }
 
     private func perform(_ action: Action, _ gen: Int) async {
-        if action.touchesUI {
+        if action.touchesUI || action.isDirect {
             precedingConfirm = approvedConfirm.flatMap { Self.uptime - $0.at < Self.approvalWindow ? $0.text : nil }
             approvedConfirm = nil
         }
@@ -260,6 +263,16 @@ public final class HostExecutor: ActionExecuting {
             try await ask(message, gen)
             approvedConfirm = (message, Self.uptime)
             lastExactApproval = nil
+
+        case .direct(let job):
+            announce(action, action.shortDescription)
+            guard shortWay else { throw Failure.failed("the user turned the short way off; use the app's window") }
+            let work = DirectWork(host: self) { [weak self] question in try await self?.ask(question, gen) }
+            do {
+                let result = try await work.run(job)
+                try Task.checkCancellation()
+                addFeedback(result)
+            } catch let failure as DirectFailure { throw Failure.failed(failure.message) }
 
         case .look, .done, .remember, .forget: // the agent loop did it
             return
@@ -692,5 +705,15 @@ public final class HostExecutor: ActionExecuting {
             }
         }
         return nil
+    }
+}
+
+extension HostExecutor: DirectHost {
+    public func trash(_ path: String) async throws { try await call("trash", ["path": path]) }
+    public func documentText(_ path: String) async throws -> String { try await call("documentText", ["path": path])["text"] as? String ?? "" }
+    public func readCells(_ path: String, range: String) async throws -> String { try await call("readCells", ["path": path, "range": range])["text"] as? String ?? "" }
+    public func writeCells(_ path: String, at: String, text: String, onlyCount: Bool) async throws -> (filled: Int, note: String) {
+        let answer = try await call("writeCells", ["path": path, "at": at, "text": text, "onlyCount": onlyCount])
+        return (JSON.int(answer["filled"]) ?? 0, answer["note"] as? String ?? "done")
     }
 }

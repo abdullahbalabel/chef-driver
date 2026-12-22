@@ -28,7 +28,7 @@ public struct BatchDrop: Sendable {
     public var isDropping: Bool { reason != nil }
 
     /// Whether a failure of `action` drops the rest of the batch.
-    public static func failureDropsRest(_ action: Action) -> Bool { action.touchesUI }
+    public static func failureDropsRest(_ action: Action) -> Bool { action.touchesUI || action.isDirect }
 
     /// Starts dropping (the first reason is kept) and drops the commands still queued.
     public mutating func start(_ reason: Reason, dropping queued: [Action]) {
