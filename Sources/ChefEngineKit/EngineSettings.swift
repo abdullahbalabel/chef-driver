@@ -22,6 +22,13 @@ public struct EngineSettings: Equatable, Sendable {
     /// The longer edge of what the model sees, in pixels.
     public var screenshotWidth = 1280
 
+    /// Longer tasks go on alone after the plan and after an interruption; otherwise he asks first.
+    public var goesOnAlone = false
+    /// Answers may come as a panel.
+    public var visualAnswers = true
+    /// Where the place in a longer task is kept, and the folder with the routines; empty for neither.
+    public var placeFile = "", routinesFolder = ""
+
     /// The file with what is kept between tasks; empty when the user turned it off.
     public var memoryFile = ""
 
@@ -41,10 +48,18 @@ public struct EngineSettings: Equatable, Sendable {
         teamRules = json["teamRules"] as? String ?? ""
         shortWay = json["shortWay"] as? Bool ?? true
         memoryFile = json["memoryFile"] as? String ?? ""
+        goesOnAlone = json["goesOnAlone"] as? Bool ?? false
+        visualAnswers = json["visualAnswers"] as? Bool ?? true
+        placeFile = json["placeFile"] as? String ?? ""
+        routinesFolder = json["routinesFolder"] as? String ?? ""
         screenshotWidth = min(max(JSON.int(json["screenshotWidth"]) ?? screenshotWidth, 640), 2048)
     }
 
-    private var allInstructions: String { [customInstructions, usesShortWay ? DirectWork.rules : "", teamRules].filter { !$0.isEmpty }.joined(separator: "\n\n") }
+    private var allInstructions: String { [customInstructions, usesShortWay ? DirectWork.rules : "", worksAlone ? TaskPlace.rules : "", worksAlone && visualAnswers ? AnswerPanel.rules : "", teamRules].filter { !$0.isEmpty }.joined(separator: "\n\n") }
+
+    /// Not an agent of a team, who does one part of a task that is kept and shown as a whole.
+    var worksAlone: Bool { teamRules.isEmpty }
+    var place: TaskPlaceFile? { placeFile.isEmpty || !worksAlone ? nil : TaskPlaceFile(file: URL(fileURLWithPath: placeFile)) }
 
     /// An agent of a team stays in its own app.
     var usesShortWay: Bool { shortWay && teamRules.isEmpty }
@@ -55,9 +70,11 @@ public struct EngineSettings: Equatable, Sendable {
     /// counts as a change of model.
     var agent: AgentSettings {
         let name = preset.map { "\($0.id)/\(model.isEmpty ? $0.defaultModel : model)" } ?? ClaudeModels.launchName(model.isEmpty ? "haiku" : model)
-        return AgentSettings(model: name, effort: effort, maxStepsPerTask: maxSteps, screenshotPolicy: screenshots,
+        var agent = AgentSettings(model: name, effort: effort, maxStepsPerTask: maxSteps, screenshotPolicy: screenshots,
                              customInstructions: allInstructions, claudePath: claudePath,
                              instantCommands: instantCommands && teamRules.isEmpty, headStart: instantCommands && teamRules.isEmpty)
+        (agent.goesOnAlone, agent.visualAnswers) = (goesOnAlone || !worksAlone, visualAnswers && worksAlone)
+        return agent
     }
 
     /// An agent of a team works on its part only; the team's task is kept as a whole.

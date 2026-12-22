@@ -51,8 +51,9 @@ public struct TaskPlace: Codable, Equatable, Sendable {
     public var started: Date
     public var touched: Date
     public var interrupted: Interruption?
-    /// The routine this run belongs to.
+    /// The routine this run belongs to, and its name.
     public var routine: String?
+    public var routineName: String?
 
     public init(task: String, at date: Date = Date()) { (self.task, started, touched) = (task, date, date) }
 
@@ -125,6 +126,13 @@ public struct TaskPlace: Codable, Equatable, Sendable {
         </place>
         """)
         return lines.joined(separator: "\n")
+    }
+
+    /// Goes with the first message of a routine: its steps are known, so no plan is needed.
+    public func opening(_ name: String) -> String {
+        guard !steps.isEmpty else { return "<place> (kept by the app)\nThis is the user's routine “\(name)”. Do it as they had it done before.\n</place>" }
+        return "<place> (kept by the app)\nThis is the user's routine “\(name)”. The steps, already known to the user:\n" + steps.enumerated().map { "\($0 + 1). \($1.text)" }.joined(separator: "\n")
+            + "\nDon't write a plan; write `finished 1 \"…\"` and so on as each step is done. Where the screen needs another way than last time, take it.\n</place>"
     }
 
     // MARK: For the user

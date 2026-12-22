@@ -4,6 +4,8 @@ import Foundation
 /// Arabic with him. Names of files, apps and buttons stay as they are. What isn't known here has no Arabic: then the English
 /// sentence is shown, never half of each.
 public enum InArabic {
+    public static func isArabic(_ text: String) -> Bool { Routine.isArabic(text) }
+
     public static func of(_ text: String) -> String? {
         // "Click #12 “Send”": the number is only for the model.
         let text = text.replacing(#/#\d+\s*(?=“)/#, with: "")

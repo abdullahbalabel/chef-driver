@@ -1,0 +1,176 @@
+import Foundation
+
+/// Routines around the agent loop: saving, running, asking about what changes, the schedule and the records.
+@MainActor
+public final class RoutineDesk {
+    public init() {}
+
+    /// Asks for one value; nil when the user doesn't want to go on.
+    public var askValue: (_ question: String, _ suggestion: String) async -> String? = { _, _ in nil }
+    public var begin: (_ task: String, _ place: TaskPlace) -> Void = { _, _ in }
+    public var changed: () -> Void = {}
+
+    public private(set) var book: RoutineBook?
+    /// The run that goes on now, also while it waits after an interruption.
+    public private(set) var run: RoutineRun?
+    /// The last task that went well, for "save it as…".
+    public private(set) var lastDone: (place: TaskPlace, said: String)?
+    public private(set) var isPreparing = false
+
+    public func use(folder: String) { book = folder.isEmpty ? nil : RoutineBook(folder: URL(fileURLWithPath: folder)) }
+
+    public var current: Routine? { run.flatMap { run in book?.routines.first { $0.id == run.routine } } }
+
+    public func finishedByTeam(_ task: String, _ result: String) { lastDone = (TaskPlace(task: task), result) }
+
+    /// Starts one. False when it can't: something else is being prepared, or the user gave no answer.
+    public func start(_ routine: Routine, rest: String = "", bySchedule: Bool = false) async -> Bool {
+        guard let book, !isPreparing else { return false }
+        isPreparing = true
+        defer { isPreparing = false }
+        var routine = routine
+        if bySchedule { routine.handled = Date(); book.save(routine) }
+        var values: [String: String] = [:], more = rest
+        for (i, ask) in routine.asks.enumerated() {
+            let suggestion = Routine.suggestion(for: ask)
+            if routine.asks.count == 1, !rest.isEmpty { (values[ask.name], more) = (RoutineWords.value(rest), "") }
+            else if bySchedule, !suggestion.isEmpty { values[ask.name] = suggestion }
+            else {
+                guard let answer = await askValue(ask.question, suggestion.isEmpty ? ask.last : suggestion), !answer.isEmpty else {
+                    if bySchedule { note(routine, .stopped, "nobody answered: \(ask.question)") }
+                    return false
+                }
+                values[ask.name] = answer
+            }
+            routine.asks[i].last = values[ask.name] ?? ask.last
+        }
+        book.save(routine)
+        var place = TaskPlace(task: routine.filled(routine.task, values) + (more.isEmpty ? "" : ". \(more)"))
+        place.plan(routine.steps.map { routine.filled($0, values) })
+        (place.routine, place.routineName) = (routine.id, routine.name)
+        var run = RoutineRun(routine: routine.id)
+        (run.values, run.bySchedule) = (values, bySchedule)
+        self.run = run
+        book.save(run)
+        changed()
+        begin(place.task, place)
+        return true
+    }
+
+    /// A time that passed without a run.
+    private func note(_ routine: Routine, _ end: RoutineRun.End, _ why: String) {
+        var run = RoutineRun(routine: routine.id)
+        (run.ended, run.end, run.result, run.bySchedule) = (Date(), end, why, true)
+        book?.save(run)
+        changed()
+    }
+
+    /// The task was approved: by the user, or by the limits set before.
+    public func approved(_ question: String, inAdvance: Bool) {
+        guard run != nil else { return }
+        run?.approved.append(.init(question: AgentMemory.tidy(question), inAdvance: inAdvance))
+        run.map { book?.save($0) }
+    }
+
+    /// `waits`: it was interrupted and can go on, so the record stays open.
+    public func ended(_ ending: AgentController.Ending, _ place: TaskPlace, _ said: String, waits: Bool) {
+        if ending == .done { lastDone = (place, said) }
+        guard let id = place.routine else { return }
+        if run?.routine != id { run = book?.runs.last { $0.routine == id && $0.ended == nil } }
+        guard var run else { return }
+        run.steps = place.steps.filter(\.done).map { $0.text + ($0.note.map { ": \($0)" } ?? "") }
+        run.result = AgentMemory.tidy(said)
+        if !waits {
+            run.ended = Date()
+            run.end = ending == .done ? .done : ending == .stopped ? .stopped : .failed
+        }
+        book?.save(run)
+        self.run = waits ? run : nil
+        changed()
+    }
+
+    /// Keeps the last task under a name. Returns what to tell the user.
+    public func save(as name: String, ask: (String, String) async throws -> String) async -> String {
+        let arabic = InArabic.isArabic(name)
+        guard let book, let done = lastDone else { return arabic ? "مفيش مهمة خلصت لسه أحفظها." : "There is no finished task to save yet." }
+        guard !AgentMemory.looksSecret(done.place.task) else { return arabic ? "المهمة دي فيها حاجة سرية، فمش هحفظها." : "This task has something secret in it, so I won't keep it." }
+        let reply = try? await ask(RoutineMaker.prompt, RoutineMaker.question(done.place, said: done.said))
+        var routine = RoutineMaker.make(name: name, from: done.place, reply: reply)
+        let twin = book.routines.first { SpokenWords.of($0.name) == SpokenWords.of(name) }
+        // The same name again is a new version of it. What was approved in advance was for the old one.
+        if let twin { (routine.id, routine.schedule, routine.created) = (twin.id, twin.schedule, twin.created) }
+        book.save(routine)
+        changed()
+        let asks = routine.asks.map(\.question).joined(separator: " ")
+        return arabic ? "حفظتها باسم «\(name)». قول «يا شيف، \(name)» وأعملها تاني" + (asks.isEmpty ? "." : "، وهسألك بس: \(asks)")
+            : "Saved as “\(name)”. Say “Hey Chef, \(name)” and I'll do it again" + (asks.isEmpty ? "." : ". I'll only ask: \(asks)")
+    }
+
+    // MARK: For the settings page
+
+    public static func json<T: Encodable>(_ value: T) -> Any {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        return (try? encoder.encode(value)).flatMap { try? JSONSerialization.jsonObject(with: $0) } ?? [:]
+    }
+
+    public static func read<T: Decodable>(_ value: Any?, _ kind: T.Type) -> T? {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return value.flatMap { try? JSONSerialization.data(withJSONObject: $0) }.flatMap { try? decoder.decode(kind, from: $0) }
+    }
+
+    /// Everything for the page, each with when it is due next.
+    public func all() -> [String: Any] {
+        let routines = (book?.routines ?? []).map { routine -> [String: Any] in
+            var one = Self.json(routine) as? [String: Any] ?? [:]
+            if routine.isOn, let next = routine.schedule?.next(after: Date()) { one["next"] = ISO8601DateFormatter().string(from: next) }
+            return one
+        }
+        return ["routines": routines, "runs": Self.json(book?.runs ?? [])]
+    }
+
+    /// The user changed one on the page. A new schedule counts from now, not from times already past.
+    public func edited(_ value: Any?) {
+        guard let book, var routine = Self.read(value, Routine.self), let old = book.routines.first(where: { $0.id == routine.id }) else { return }
+        if old.schedule != routine.schedule || !old.isOn && routine.isOn { routine.handled = Date() } else { routine.handled = old.handled }
+        book.save(routine)
+        changed()
+    }
+
+    public func remove(_ id: String) { book?.remove(id); changed() }
+
+    // MARK: What the user's words are for
+
+    public enum Route: Equatable, Sendable {
+        case task
+        case closePanel, keepPanel
+        case save(name: String)
+        /// The interrupted task: on with it, or not any more.
+        case goOn, leaveIt
+        case run(Routine, rest: String)
+    }
+
+    /// Asked before anything new starts.
+    public func route(_ text: String, controller: AgentController) -> Route {
+        guard !controller.phase.isBusy else { return .task }
+        if controller.panel != nil, let order = RoutineWords.panelOrder(text) { return order == .close ? .closePanel : .keepPanel }
+        if book != nil, let name = RoutineWords.nameToSave(text) { return .save(name: name) }
+        if controller.canGoOn {
+            if RoutineWords.leavesIt(text) { return .leaveIt }
+            if SpokenOrder.of(SpokenWords.of(text), asked: false) == .goOn { return .goOn }
+        }
+        return RoutineWords.match(text, in: book?.routines ?? []).map { .run($0.routine, rest: $0.rest) } ?? .task
+    }
+
+    /// The user's answer to a question about a value: the value, the suggestion for a yes, nil for a no.
+    public static func answer(_ text: String, suggestion: String) -> String? {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return nil }
+        switch SpokenOrder.of(SpokenWords.of(text), asked: true) {
+        case .yes?: return suggestion.isEmpty ? nil : suggestion
+        case .no?: return nil
+        default: return RoutineWords.value(text)
+        }
+    }
+}

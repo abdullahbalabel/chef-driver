@@ -24,7 +24,7 @@ extension Engine {
     }
 
     /// One question to the selected model, without the screen.
-    private func ask(_ system: String, _ question: String) async throws -> String {
+    func ask(_ system: String, _ question: String) async throws -> String {
         let session: ClaudeSessioning
         if var config = settings.apiConfig() {
             config.systemPrompt = system

@@ -175,7 +175,10 @@ public final class AgentController: ActionExecutorDelegate {
     static let maxComebacks = 20
     /// How long a wait of one second is. Tests make it short.
     var comebackSecond: Double = 1
-    static let planQuestion = "Start with this plan?"
+    /// How a task ended, with where he was in it and the last thing he said (or what went wrong).
+    public enum Ending: Sendable { case done, gaveUp, stopped, failed }
+    public var onEnded: ((Ending, TaskPlace, String) -> Void)?
+    public static let planQuestion = "Start with this plan?"
 
     /// Everything the model could read in this conversation, for the numbers of a panel.
     private var facts = KnownFacts()
@@ -243,6 +246,8 @@ public final class AgentController: ActionExecutorDelegate {
 
     public func stop() {
         comeback?.cancel()
+        let ended = phase.isBusy ? place : nil
+        defer { if let ended { onEnded?(.stopped, ended, "") } }
         if phase.isBusy { leavePlace(place.map { $0.finished > 0 } == true ? .stopped : nil) }
         keepTask(result: "stopped by the user")
         generation += 1
@@ -986,7 +991,7 @@ public final class AgentController: ActionExecutorDelegate {
             guard let instruction = unsentTaskInstruction else { return }
             lastScreenFingerprint = ScreenFingerprint.of(observation)
             let screen = screenText(observation, feedback: executor.takeFeedback(), forceFull: true)
-            let block = picksUp ? place.map { var now = $0; now.interrupted = now.interrupted ?? .renewed; return now.block() } : nil
+            let block = picksUp ? place.map { var now = $0; now.interrupted = now.interrupted ?? .renewed; return now.block() } : place.flatMap { now in now.routineName.map { now.opening($0) } }
             text = TurnMessage.task(instruction, observation: [screen, memoryIsKnown ? nil : memory()?.block(), panel?.forModel, block].compactMap { $0 }.joined(separator: "\n\n"))
             memoryIsKnown = true
         case .steer:
@@ -1000,14 +1005,14 @@ public final class AgentController: ActionExecutorDelegate {
             if let failure = drainedFailure, failedTurnsExhausted(failure, observation: observation) {
                 pendingBatch = []
                 ui.agentSaid("I stopped: commands kept failing. The last one, “\(failure.command)”, failed: \(failure.error)")
-                finishTask()
+                finishTask(.gaveUp)
                 return
             }
             let progress = progressNotes(for: observation, afterBatch: pendingBatch)
             pendingBatch = []
             if progress.stop {
                 ui.agentSaid("I stopped: the same steps kept repeating without changing anything.")
-                finishTask()
+                finishTask(.gaveUp)
                 return
             }
             let feedback = executor.takeFeedback() + extraFeedback + progress.notes
@@ -1383,7 +1388,7 @@ public final class AgentController: ActionExecutorDelegate {
                 || (onlyInvalid && formatRetries < 1) else {
             if onlyInvalid { ui.agentSaid("I couldn't turn Claude's reply into commands, so I stopped.") }
             // Only say/annotations/prose: the model answered.
-            finishTask()
+            finishTask(onlyInvalid ? .gaveUp : .done)
             return
         }
         let current = settings()
@@ -1391,13 +1396,13 @@ public final class AgentController: ActionExecutorDelegate {
             ui.agentSaid("I paused after \(stepCount) steps. Say \"keep going\" to continue.")
             // "keep going" should still hear what the last batch did.
             leavePlace(place?.steps.isEmpty == false ? .limit : nil)
-            finishTask(keepFeedback: true)
+            finishTask(.gaveUp, keepFeedback: true)
             lastTaskHitStepLimit = true
             return
         }
         guard inventedScreens < 3 else {
             ui.agentSaid("The AI model lost track of the real screen, so I stopped. Please check what was done, or try a smarter model.")
-            finishTask()
+            finishTask(.gaveUp)
             return
         }
         if failure == nil, !onlyInvalid, renewConversation() { return }
@@ -1519,7 +1524,9 @@ public final class AgentController: ActionExecutorDelegate {
     /// Ends the task. The executor's leftover feedback (results, failures, skip notes) is dropped so it can't
     /// reach an unrelated next task's first screen, unless `keepFeedback` (the step-limit pause, where
     /// "keep going" continues the same work).
-    private func finishTask(keepFeedback: Bool = false) {
+    private func finishTask(_ ending: Ending = .done, keepFeedback: Bool = false) {
+        let ended = taskInWords == nil ? nil : place
+        defer { if let ended { onEnded?(ending, ended, lastSaid) } }
         if place?.interrupted == nil { leavePlace(nil) }
         keepTask()
         if !keepFeedback { _ = executor.takeFeedback() }
@@ -1575,6 +1582,8 @@ public final class AgentController: ActionExecutorDelegate {
         let why: TaskPlace.Interruption = Self.passes(message) ? .connection : .failed
         // A lost connection right at the start loses nothing, but he should still come back to it by himself.
         if why == .connection, settings().goesOnAlone, place?.isWorthKeeping == false { place?.since = ["nothing yet"] }
+        let ended = place
+        defer { if let ended { onEnded?(.failed, ended, message) } }
         let left = why == .failed && place?.steps.isEmpty != false ? nil : why
         keepTask(result: "failed: \(message)")
         generation += 1

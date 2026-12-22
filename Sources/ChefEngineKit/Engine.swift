@@ -12,6 +12,9 @@ public final class Engine: AgentUI {
     private(set) var settings = EngineSettings()
     private var controller: AgentController!
     private let openTalk = OpenTalk()
+    let desk = RoutineDesk()
+    private var pickedUp = false
+    private var clock: Task<Void, Never>?
     /// The model that splits a task, while it thinks.
     var planner: ClaudeSessioning?
     /// The host's front app, from its last `front` message, for instant commands.
@@ -27,6 +30,17 @@ public final class Engine: AgentUI {
                                      settings: { [weak self] in self?.settings.agent ?? AgentSettings() })
         controller.memory = { [weak self] in self?.settings.memory }
         controller.frontmostBundleID = { [weak self] in self?.frontBundle }
+        controller.placeFile = { [weak self] in self?.settings.place }
+        controller.onEnded = { [weak self] ending, place, said in
+            guard let self else { return }
+            self.desk.ended(ending, place, said, waits: self.controller.place?.interrupted != nil && self.controller.place?.interrupted != .stopped)
+        }
+        desk.askValue = { [weak self] question, suggestion in
+            let answer = try? await self?.host.call("askValue", ["question": question, "suggestion": suggestion])
+            return RoutineDesk.answer(answer?["text"] as? String ?? "", suggestion: suggestion)
+        }
+        desk.begin = { [weak self] task, place in self?.controller.start(task, place: place) }
+        desk.changed = { [weak self] in guard let self else { return }; self.host.notify("routines", self.desk.all()) }
     }
 
     /// Handles one message from the host.
@@ -37,6 +51,21 @@ public final class Engine: AgentUI {
             executor.shortWay = settings.usesShortWay
             perception.canvasLongEdge = settings.screenshotWidth
             controller.settingsChanged()
+            desk.use(folder: settings.routinesFolder)
+            if settings.place != nil, !pickedUp { pickedUp = true; controller.pickUpPlace() }
+            if !settings.routinesFolder.isEmpty, clock == nil { watchClock() }
+        case "route": route(message["text"] as? String ?? "", id: JSON.int(message["id"]) ?? 0)
+        case "goOn": controller.goOn()
+        case "forgetPlace": controller.forgetPlace()
+        case "sleep": controller.suspend()
+        case "woke": controller.pickUpPlace()
+        case "panelClosed": controller.panelClosed()
+        case "routines": host.notify("routines", desk.all())
+        case "editRoutine": desk.edited(message["routine"])
+        case "removeRoutine": desk.remove(message["routine"] as? String ?? "")
+        case "runRoutine":
+            guard let routine = desk.book?.routines.first(where: { $0.id == message["routine"] as? String }), !controller.phase.isBusy,
+                  await desk.start(routine, rest: message["rest"] as? String ?? "", bySchedule: message["bySchedule"] as? Bool ?? false) else { host.notify("notStarted", [:]); return }
         case "submit":
             frontBundle = message["frontBundle"] as? String
             controller.submit(message["text"] as? String ?? "", source: message["voice"] as? Bool == true ? .voice : .typed)
@@ -53,11 +82,43 @@ public final class Engine: AgentUI {
         case "claudeStatus": await claudeStatus(path: message["claudePath"] as? String ?? "")
         case "models": await listModels(EngineSettings(json: message))
         case "plan": await plan(message["text"] as? String ?? "", screen: JSON.rect(message["screen"]) ?? CGRect(x: 0, y: 0, width: 1920, height: 1080))
-        case "teamFinished": settings.memory?.finished(message["text"] as? String ?? "", result: message["result"] as? String ?? "")
+        case "teamFinished":
+            if message["ok"] as? Bool == true { desk.finishedByTeam(message["text"] as? String ?? "", message["result"] as? String ?? "") }
+            settings.memory?.finished(message["text"] as? String ?? "", result: message["result"] as? String ?? "")
         case "stopPlanning": planner?.shutdown()
         case "told": executor.told(by: message["from"] as? String ?? "", message["text"] as? String ?? "")
         case "shutdown": controller.stop()
         default: host.notify("log", ["text": "unknown message \(message["type"] as? String ?? "?")"])
+        }
+    }
+
+    /// What the user's words are for: a routine, the open panel, the task that waits, or simply a new task. The host asks
+    /// before it starts anything.
+    private func route(_ text: String, id: Int) {
+        func answer(_ kind: String, _ more: [String: Any] = [:]) { host.notify("routed", ["id": id, "kind": kind].merging(more) { $1 }) }
+        switch desk.route(text, controller: controller) {
+        case .task: answer("task")
+        case .closePanel: controller.panelClosed(); host.notify("panel", ["close": true]); answer("handled")
+        case .keepPanel: host.notify("panel", ["keep": true]); answer("handled")
+        case .leaveIt: controller.forgetPlace(); answer("handled")
+        case .goOn: answer("goOn")
+        case let .run(routine, rest): answer("routine", ["routine": routine.id, "name": routine.name, "rest": rest])
+        case .save(let name):
+            answer("handled")
+            Task { [weak self] in
+                guard let self else { return }
+                self.agentSaid(await self.desk.save(as: name) { try await self.ask($0, $1) })
+            }
+        }
+    }
+
+    /// Looks a few times a minute whether a routine's time has come. The host says when it can start.
+    private func watchClock() {
+        clock = Task { [weak self] in
+            while !Task.isCancelled {
+                if let self, !self.controller.phase.isBusy, !self.desk.isPreparing, let routine = self.desk.book?.due() { self.host.notify("routineDue", ["routine": routine.id, "name": routine.name]) }
+                try? await Task.sleep(for: .seconds(15))
+            }
         }
     }
 
@@ -204,8 +265,28 @@ public final class Engine: AgentUI {
 
     /// Anything but a clear yes from the host counts as no.
     public func agentConfirm(_ question: String) async -> Bool {
+        // A routine with limits set before: only what the screen itself proves to be inside them goes ahead.
+        if question != AgentController.planQuestion, let routine = desk.current, routine.approval == .limits,
+           RoutineLimits.allows(question, routine: routine, screen: await perception.observe(includeScreenshot: false)) {
+            desk.approved(question, inAdvance: true)
+            return true
+        }
         let answer = try? await host.call("confirm", Self.both(question))
-        return answer?["approved"] as? Bool == true
+        let approved = answer?["approved"] as? Bool == true
+        if approved { desk.approved(question, inAdvance: false) }
+        return approved
+    }
+
+    public func agentPlace(_ place: TaskPlace?, aloud: String, goesOn: Bool) {
+        guard let place else { return host.notify("place", [:]) }
+        var params: [String: Any] = ["steps": place.steps.map { ["text": $0.text, "done": $0.done, "note": $0.note ?? ""] as [String: Any] }, "at": place.current, "task": place.task, "aloud": aloud]
+        if let why = place.interrupted { (params["interrupted"], params["goesOn"]) = (why.rawValue, goesOn) }
+        if let name = place.routineName { params["routine"] = name }
+        host.notify("place", params)
+    }
+
+    public func agentPanel(_ panel: AnswerPanel?) {
+        host.notify("panel", panel.map { ["panel": RoutineDesk.json($0)] } ?? ["close": true])
     }
 
     public func agentMetrics(_ m: TurnMetrics) {

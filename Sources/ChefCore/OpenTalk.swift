@@ -83,7 +83,7 @@ public enum ChefName {
         return words.count <= 2 && words.joined().range(of: "^[a-z]{0,5}((sh|ch)[eiy][aeiy]{0,2}[fvp]|[sc][eiy][aeiy]{0,2}f)[a-z]?$", options: .regularExpression) != nil
     }
 
-    private static func drop(_ count: Int, from text: String) -> String {
+    static func drop(_ count: Int, from text: String) -> String {
         // Cut the same number of words from the text as it was written.
         var rest = Substring(text), left = count
         while left > 0 {
@@ -216,7 +216,7 @@ public struct VoiceApproval: Equatable, Sendable {
         return distance(Array(said), Array(wanted)) <= 1
     }
 
-    private static func distance(_ a: [Character], _ b: [Character]) -> Int {
+    static func distance(_ a: [Character], _ b: [Character]) -> Int {
         var row = Array(0...b.count)
         for i in a.indices {
             var last = row[0]
