@@ -1372,6 +1372,7 @@ struct CommandPanelTextField: NSViewRepresentable {
     let placeholder: String
     var fontSize: CGFloat = 15
     var rightToLeft = false
+    var placeholderColor = NSColor.labelColor.withAlphaComponent(0.55)
     let onReturn: () -> Void
     let onEscape: () -> Void
     var onEdit: () -> Void = {}
@@ -1415,7 +1416,7 @@ struct CommandPanelTextField: NSViewRepresentable {
         side.alignment = rightToLeft ? .right : .natural
         field.placeholderAttributedString = NSAttributedString(string: placeholder, attributes: [
             .font: NSFont.systemFont(ofSize: fontSize, weight: .regular),
-            .foregroundColor: NSColor.labelColor.withAlphaComponent(0.55),
+            .foregroundColor: placeholderColor,
             .paragraphStyle: side,
         ])
     }

@@ -1152,6 +1152,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             panel.agentError("The free usage limit is reached for now. Try again later, or pick another provider in Settings.")
             panel.agentPhaseChanged(.error("limit"))
             await shot("trouble")
+            Island.noNotch = true
+            panel.debugReset()
+            panel.agentTaskStarted("x")
+            panel.agentPhaseChanged(.acting)
+            panel.agentActivity("Open Numbers")
+            await shot("working-no-notch")
+            panel.debugReset()
+            await shot("rest-no-notch")
+            Island.noNotch = false
+            for form in ["ring", "arrow"] {
+                CalmLook.preview?[CalmLook.Key.form] = form
+                save("calm-\(tone)-agent-\(form)") { OverlayController.debugCursor(name: "Basil", hue: 212, to: $0) }
+            }
         }
         CalmLook.preview = [:]
         NSApp.appearance = nil

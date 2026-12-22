@@ -10,9 +10,12 @@ enum Island {
     nonisolated(unsafe) static var notchWidth: CGFloat = 0
     static let sideWidth: CGFloat = 84
 
+    /// For pictures: as on a screen without a notch.
+    nonisolated(unsafe) static var noNotch = false
+
     static func update(for screen: NSScreen?) {
         guard let screen else { notchHeight = 0; notchWidth = 0; return }
-        let top = screen.safeAreaInsets.top
+        let top = noNotch ? 0 : screen.safeAreaInsets.top
         if top > 0, let left = screen.auxiliaryTopLeftArea, let right = screen.auxiliaryTopRightArea {
             notchHeight = top
             notchWidth = max(0, screen.frame.width - left.width - right.width)

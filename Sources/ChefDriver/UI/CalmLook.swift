@@ -47,8 +47,8 @@ enum CalmLook {
     }
 
     static func wrote(_ text: String) {
-        guard preview == nil, let first = text.unicodeScalars.first(where: { $0.properties.isAlphabetic }) else { return }
-        let arabic = (0x0590...0x08FF).contains(first.value)
+        guard preview == nil, text.contains(where: \.isLetter) else { return }
+        let arabic = CalmWords.isArabic(text)
         if AgentOptions.store.object(forKey: Key.wroteArabic) == nil || AgentOptions.store.bool(forKey: Key.wroteArabic) != arabic { AgentOptions.store.set(arabic, forKey: Key.wroteArabic) }
     }
 
@@ -82,6 +82,7 @@ enum CalmWords {
         "The microphone waits for “Hey Chef”": "الميكروفون مستني «يا شيف»", "Work as a team": "اشتغلوا فريق",
     ]
     static func of(_ text: String, _ isArabic: Bool) -> String { isArabic ? arabic[text] ?? InArabic.of(text) ?? text : text }
+    static func isArabic(_ text: String) -> Bool { text.unicodeScalars.first { $0.properties.isAlphabetic }.map { (0x0590...0x08FF).contains($0.value) } ?? false }
     static func atWork(_ count: Int, _ isArabic: Bool) -> String { !isArabic ? "\(count) agents at work" : count == 2 ? "وكيلين شغالين" : "\(count) وكلاء شغالين" }
     static func plan(_ count: Int, _ isArabic: Bool) -> String { !isArabic ? "\(count) parts, and I ask before anything is sent" : count == 2 ? "جزئين، وهسألك قبل أي إرسال" : "\(count) أجزاء، وهسألك قبل أي إرسال" }
 }
@@ -182,9 +183,11 @@ struct CalmBarView: View {
         switch moment {
         case .rest: rest(p)
         case .type:
-            if model.showsHistory { talk(p).padding(.bottom, 10) }
-            if let hint = model.setupHint { line(hint, 12.5, p.soft).padding(.bottom, 8) }
-            HStack(spacing: 11) { CalmOrb(colour: p.accent, track: p.track); field; tools(p); mic(p) }.frame(minHeight: 26)
+            VStack(spacing: 0) {
+                if model.showsHistory { talk(p).padding(.bottom, 10) }
+                if let hint = model.setupHint { line(hint, 12.5, p.soft).padding(.bottom, 8) }
+                HStack(spacing: 11) { CalmOrb(colour: p.accent, track: p.track); field; tools(p); mic(p) }.frame(minHeight: 26)
+            }
         case .listen, .steer: listen(moment == .steer, p)
         case .plan: plan(p)
         case .work: work(p)
@@ -204,7 +207,7 @@ struct CalmBarView: View {
     }
 
     private var field: some View {
-        CommandPanelTextField(text: $model.input, placeholder: t(model.phase.isBusy ? "Add to the task…" : "What should I do?"), fontSize: 14.5, rightToLeft: ar,
+        CommandPanelTextField(text: $model.input, placeholder: t(model.phase.isBusy ? "Add to the task…" : "What should I do?"), fontSize: 14.5, rightToLeft: ar, placeholderColor: .secondaryLabelColor,
                               onReturn: { model.onReturn() }, onEscape: { model.onEscape() }, onEdit: { model.onTextEdited() }, onCreate: { model.textField = $0; model.onFieldCreated() })
     }
 
@@ -297,7 +300,7 @@ struct CalmBarView: View {
             ForEach(Array(model.crew.enumerated()), id: \.element.id) { i, one in
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     Text("\(i + 1)").font(.system(size: 13).monospacedDigit()).foregroundStyle(p.soft)
-                    line("\(one.name): \(one.job)", 13.5, p.ink, lines: 2)
+                    line((CalmWords.isArabic(one.job) ? "\u{200F}" : "") + "\(one.name): \(one.job)", 13.5, p.ink, lines: 2)
                 }
                 .modifier(CalmArrives(delay: 0.16 + Double(i) * 0.11))
             }

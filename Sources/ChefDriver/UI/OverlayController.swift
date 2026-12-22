@@ -1119,6 +1119,25 @@ final class OverlayController: OverlayPresenting {
 
     // MARK: - Working glow
 
+    /// `--panel-snapshot`: how an agent looks on the screen, drawn to a file (nothing goes on screen).
+    static func debugCursor(name: String, hue: Double, to url: URL) -> String {
+        let before = (AgentIdentity.name, AgentIdentity.hue)
+        (AgentIdentity.name, AgentIdentity.hue) = (name, hue)
+        AgentSkin.applyLook()
+        defer { (AgentIdentity.name, AgentIdentity.hue) = before; AgentSkin.applyLook() }
+        let side = 240
+        guard let context = CGContext(data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return "no context" }
+        context.setFillColor(CGColor(srgbRed: 0.35, green: 0.4, blue: 0.47, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: side, height: side))
+        context.translateBy(x: 80, y: 160)
+        context.scaleBy(x: 2, y: -2)
+        let badge = CALayer()
+        OverlayScreenLayers.debugBadge(badge)
+        badge.render(in: context)
+        guard let image = context.makeImage(), let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]), (try? png.write(to: url)) != nil else { return "not written" }
+        return "ok"
+    }
+
     /// Changes the name in the cursor pill (rebuilds the overlay windows; call it before a task starts).
     func setAgentName(_ raw: String?, skinPath: String? = nil) {
         let name = AgentIdentity.clean(raw)
@@ -1551,6 +1570,8 @@ private final class OverlayScreenLayers {
             gradient(CGRect(x: size.width - thickness, y: 0, width: thickness * 2, height: size.height), vertical: false),
         ]
     }
+
+    static func debugBadge(_ badge: CALayer) { buildCursorBadge(in: badge, scale: 2) }
 
     /// The calm look: a ring or an arrow in the agent's colour with a soft light behind it, and its name on a quiet tag.
     private static func buildCalmCursor(in badge: CALayer, scale: CGFloat, form: String) {
