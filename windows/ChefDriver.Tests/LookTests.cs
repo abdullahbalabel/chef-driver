@@ -6,6 +6,9 @@ using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Xunit;
 
+// Tests open windows, engines and browsers on somebody's desktop: one after another.
+[assembly: CollectionBehavior(DisableTestParallelization = true)]
+
 namespace ChefDriver.Tests;
 
 /// Builds the real windows. With CHEF_RENDER=<folder> their pictures are saved there for a look.
