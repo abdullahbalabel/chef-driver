@@ -1250,9 +1250,6 @@ public final class AgentController: ActionExecutorDelegate {
         }
     }
 
-    /// Ends the task. The executor's leftover feedback (results, failures, skip notes) is dropped so it can't
-    /// reach an unrelated next task's first screen, unless `keepFeedback` (the step-limit pause, where
-    /// "keep going" continues the same work).
     /// Puts the task that ended into the memory.
     private func keepTask(result: String? = nil) {
         guard let task = taskInWords else { return }
@@ -1260,6 +1257,9 @@ public final class AgentController: ActionExecutorDelegate {
         memory()?.finished(task, result: result ?? lastSaid)
     }
 
+    /// Ends the task. The executor's leftover feedback (results, failures, skip notes) is dropped so it can't
+    /// reach an unrelated next task's first screen, unless `keepFeedback` (the step-limit pause, where
+    /// "keep going" continues the same work).
     private func finishTask(keepFeedback: Bool = false) {
         keepTask()
         if !keepFeedback { _ = executor.takeFeedback() }

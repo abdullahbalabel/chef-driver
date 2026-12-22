@@ -6,6 +6,9 @@ All notable changes to Chef Driver are listed here. The format follows [Keep a C
 
 ### Added
 
+- Memory between tasks: "remember that…" keeps a note, and the last tasks with their results are there for "the same again". It is a small file on your computer; Settings > Behavior shows it, removes single notes, empties it or turns it off. Passwords, codes and card numbers are not kept. New commands `remember` and `forget`.
+- Start while you are still talking: a short breath is enough for Chef to begin, and what you say next is added to the task (Settings > Voice).
+- Windows: Chef's real fur and faces, the new bubble, Setup and Settings, voice in and out on the PC, teams, work behind your own windows, and the connector (`--mcp-stdio`, `/v1/…`).
 - New Claude models show up by themselves: the model menus read Claude Code's own list (Opus 5.6 and Sonnet 5.6 today). "Smartest" and "Balanced" always mean the newest Opus and Sonnet, even with a Claude Code from before their release, and any model name can be typed in Settings.
 - With an API key saved, a provider's model list loads as soon as its settings are shown.
 - Teams: a task that can be split goes to two to four agents, each in its own app. They agree on the plan on screen, pass each other results as cards, and take turns with the keyboard. The button in the bar, "as a team" in the request, or Settings > Agents turns it on. New commands `tell` and `hear`, and `--team` for the command line.
@@ -68,6 +71,8 @@ All notable changes to Chef Driver are listed here. The format follows [Keep a C
 
 ### Fixed
 
+- Text with quotes inside (`say "The heading is "Example""`) is no longer cut off at the second quote.
+- An agent of a team that waits for a teammate can no longer finish before it has read the answer.
 - The menus in Setup and Settings (provider, model, language and others) can be used again: their entries were all greyed out.
 - A reply that goes on with a made-up screen is cut off there: nothing after it runs, and its "done" is not believed.
 - Windows: Delete is the Delete key, not Backspace. In File Explorer it asks once and names what is selected.

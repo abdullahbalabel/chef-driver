@@ -100,7 +100,7 @@ This is a community project and it gets better with every hand. **Stars, issues 
 
 ## On Windows (preview)
 
-The same brain now runs on Windows, with its own native app: the icon, typed tasks, and a question before anything risky. Voice, teams, and the new setup and settings are Mac only for now. How to build and test it: [docs/WINDOWS.md](docs/WINDOWS.md).
+The same brain now runs on Windows, with its own native app: the furry Chef, voice, teams, work in the background, memory, the connector for other apps, and a question before anything risky. How to build and test it: [docs/WINDOWS.md](docs/WINDOWS.md).
 
 ## Using it
 
@@ -525,6 +525,7 @@ Chef Driver grew from [Glide](https://github.com/kendrekaran/glide) (MIT). The o
 - **Shared screen glow.** The screen-edge glow is split between the agents that are working, each in its own colour (running agents tell each other through small files in `~/Library/Application Support/ChefDriver/agents`).
 - **Several agents at once.** Every `ChefDriver --run-task` is its own process with its own cursor, so agents can work together, each in its own app. Do not give two agents the same app (they would share one keyboard), and do not run two on a browser at the same time (browsers use the real pointer).
 - **Buttons first.** In background mode a click on a control is done with the accessibility action (AXPress) when the app offers it, then falls back to a posted click.
+- Windows app: [Whisper.net](https://github.com/sandrohanea/whisper.net) and [whisper.cpp](https://github.com/ggml-org/whisper.cpp) with OpenAI's Whisper models, and [Vortice.Windows](https://github.com/amerkoleci/Vortice.Windows), all MIT.
 - Icon: Icons8 (https://icons8.com), "Play". The free licence needs a link back to Icons8.
 
 ## Working together: the screen is divided
