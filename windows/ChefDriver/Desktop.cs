@@ -85,7 +85,7 @@ internal sealed class Desktop : IDisposable
         ownPid = Native.Pid(window);
         shared = App is not null && others.Contains(window);
         // Also one the user had open: next to the others, everybody can be seen.
-        if (Place is { } place && Native.GetWindow(window, 4) == 0) Apps.Put(window, place);
+        if (Place is { } place && !Native.IsHungAppWindow(window) && Native.GetWindow(window, 4) == 0) Apps.Put(window, place);
         if (App is not null && !shared) Opened(window);
         Working(window);
     }
@@ -151,7 +151,7 @@ internal sealed class Desktop : IDisposable
     /// Goes on in the window it had before a break. False when that is gone, or is another program's by now.
     public bool TakeBack(nint window)
     {
-        if (App is null || window == 0 || !Native.IsWindow(window) || !Native.IsWindowVisible(window) || !Apps.Is(window, App)) return false;
+        if (App is null || window == 0 || !Native.IsWindow(window) || !Native.IsWindowVisible(window) || Native.IsHungAppWindow(window) || !Apps.Is(window, App)) return false;
         if (Native.IsIconic(window)) Native.ShowWindow(window, 9);
         others.Remove(window); // his own, though it was there before this began
         Own(window);
@@ -285,7 +285,11 @@ internal sealed class Desktop : IDisposable
                 if (App is not null && Apps.BrowserOf(own) is not null && p["keys"]!.AsArray().Any(k => AsksForSecondWindow(Strings(k!["modifiers"]), (string)k["key"]!)))
                     throw new InvalidOperationException("you already have a window of your own; press ctrl+t for a new tab in it");
                 await Front(false, cancel);
+                var before = own;
                 foreach (var key in p["keys"]!.AsArray()) await InputSender.Press(Strings(key!["modifiers"]), (string)key["key"]!, (int?)key["repeat"] ?? 1, cancel);
+                // A new document gets a window of its own after a moment. What is typed next belongs in there, not in the user's.
+                if (App is not null && p["keys"]!.AsArray().Any(k => AsksForSecondWindow(Strings(k!["modifiers"]), (string)k["key"]!)))
+                    for (var i = 0; i < 50 && own == before; i++) await Task.Delay(40, cancel);
                 return new();
             case "focusedField": await Front(false, cancel); return await FocusedField(Element(), cancel);
             case "focusElement":
