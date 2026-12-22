@@ -182,5 +182,7 @@ final class DirectWorkTests: XCTestCase {
         XCTAssertFalse(DirectWork.rules.contains("yyyy-MM-dd"))
         XCTAssertFalse(DirectWork.rules.lowercased().contains("excel"))
         XCTAssertTrue(DirectWork.rules.contains("file read"))
+        let withExcel = DirectWork.rules(withExcel: true)
+        XCTAssertTrue(withExcel.contains("excel write") && withExcel.contains("Dates in cells always as yyyy-MM-dd") && withExcel.contains("Files and Excel sheets"))
     }
 }

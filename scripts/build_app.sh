@@ -113,6 +113,8 @@ cat > "$APP_DIR/Contents/Info.plist" <<PLIST
     <string>ChefDriver listens to your voice instructions when you turn on the microphone.</string>
     <key>NSSpeechRecognitionUsageDescription</key>
     <string>ChefDriver turns your speech into text on your Mac.</string>
+    <key>NSAppleEventsUsageDescription</key>
+    <string>Chef reads and fills in your Excel sheets directly, without using your mouse.</string>
 </dict>
 </plist>
 PLIST

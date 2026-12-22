@@ -79,8 +79,10 @@ public final class OwnWork {
 @MainActor
 public final class DirectWork {
     /// Told to the model when the short way is on.
-    nonisolated public static var rules: String {
-        let excel = HostPlatform.isWindows // the Mac app has no way into Excel yet
+    nonisolated public static var rules: String { rules(withExcel: HostPlatform.isWindows) }
+
+    /// `withExcel`: the app around the brain can reach Excel here.
+    nonisolated public static func rules(withExcel excel: Bool) -> String {
         let home = HostPlatform.isWindows ? "C:/Users/me/Documents" : "~/Documents"
         return """
         # The short way

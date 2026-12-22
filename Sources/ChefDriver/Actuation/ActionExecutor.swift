@@ -149,7 +149,10 @@ final class ActionExecutor: ActionExecuting {
 
     /// Whether the browser's tab in front is one he opened in this task. The user's own page never makes room for his.
     private var tabIsOwn = false
-    func taskStarted() { tabIsOwn = false }
+    func taskStarted() {
+        tabIsOwn = false
+        directFiles.taskStarted()
+    }
 
     func cancelAll() {
         generation &+= 1
@@ -462,6 +465,7 @@ final class ActionExecutor: ActionExecuting {
         case .direct(let job):
             announce(action, action.shortDescription)
             guard AgentOptions.shortWay else { throw ExecutorError.failed("the user turned the short way off; use the app's window") }
+            directFiles.tellUser = { [weak self] in self?.delegate?.executorDidSay($0) }
             let work = DirectWork(host: directFiles) { [weak self] question in try await self?.askUser(question, generation: gen) }
             do {
                 let result = try await work.run(job)
