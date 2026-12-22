@@ -150,6 +150,8 @@ public struct TaskPlace: Codable, Equatable, Sendable {
     /// The plan in one breath, to be read out.
     public var planAloud: String {
         guard let first = steps.first else { return "" }
+        // Up to four steps are quickly said; more are easier to read on the screen.
+        guard steps.count <= 4 else { return Self.isArabic(first.text) ? "هعملها في \(Self.arabicSteps(steps.count)). مكتوبة قدامك." : "I'll do this in \(steps.count) steps. They are on the screen." }
         let texts = steps.map(\.text)
         return Self.isArabic(first.text) ? "هعملها في \(Self.arabicSteps(steps.count)). " + texts.joined(separator: "، وبعدها ") + "."
             : "I'll do this in \(steps.count) steps. " + texts.joined(separator: ", then ") + "."

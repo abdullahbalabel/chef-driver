@@ -273,15 +273,21 @@ final class AppSettings: ObservableObject {
     /// The API provider of the selected model, or nil when Claude Code runs it.
     var apiPreset: ModelPreset? { ModelChoice.apiPreset(for: model) }
 
-    /// The user's own, and how to take the short way when it is on.
-    var allInstructions: String { [customInstructions, AgentOptions.shortWay ? DirectWork.rules : ""].filter { !$0.isEmpty }.joined(separator: "\n\n") }
+    /// The user's own, and how to take the short way, plan longer tasks and show answers, when those are on.
+    var allInstructions: String {
+        let alone = AgentOptions.worksAlone
+        return [customInstructions, AgentOptions.shortWay ? DirectWork.rules : "", alone ? TaskPlace.rules : "", alone && AgentOptions.visualAnswers ? AnswerPanel.rules : ""].filter { !$0.isEmpty }.joined(separator: "\n\n")
+    }
 
     /// The snapshot the agent loop reads at the start of every turn.
     var agentSettings: AgentSettings {
-        AgentSettings(model: ClaudeModels.launchName(model), effort: effort, maxStepsPerTask: maxStepsPerTask,
-                      screenshotPolicy: screenshotPolicy, customInstructions: allInstructions,
-                      claudePath: claudePath, instantCommands: instantCommands,
-                      headStart: instantCommands && TargetApp.query == nil)
+        var agent = AgentSettings(model: ClaudeModels.launchName(model), effort: effort, maxStepsPerTask: maxStepsPerTask,
+                                  screenshotPolicy: screenshotPolicy, customInstructions: allInstructions,
+                                  claudePath: claudePath, instantCommands: instantCommands,
+                                  headStart: instantCommands && TargetApp.query == nil)
+        let alone = AgentOptions.worksAlone
+        (agent.goesOnAlone, agent.visualAnswers) = (AgentOptions.goesOnAlone || !alone, AgentOptions.visualAnswers && alone)
+        return agent
     }
 
     // MARK: Providers

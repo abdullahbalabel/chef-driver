@@ -163,12 +163,21 @@ internal abstract class Front
 
     public const string PlanQuestion = "Start with this plan?";
     /// He asks whether his plan is right.
-    protected bool AsksAboutPlan => IsAsking && now.Question == PlanQuestion && now.Steps is not null;
+    public bool AsksAboutPlan => IsAsking && now.Question == PlanQuestion && now.Steps is not null;
     /// He told the plan and goes on by himself; it can be read for a moment.
     protected bool ShowsPlan => now.Busy && !IsAsking && now.Steps is { Steps.Count: > 0, At: 0 } && Environment.TickCount64 < now.PlanUntil;
     protected bool HasSteps => now.Steps is { Steps.Count: > 1 };
 
     /// After a task ended: whether it can go on, which is what the user has to see then.
+    /// The bar or bubble has shown what it had to: an interrupted task that still waits comes back.
+    protected bool Rested()
+    {
+        (now.State, now.Trouble) = (PanelState.Idle, "");
+        if (now.Steps is not { Interrupted: { Length: > 0 } why } || why == "stopped") return false;
+        (now.State, now.Trouble) = (PanelState.Interrupted, why);
+        return true;
+    }
+
     public void ShowBreak() { if (now.Steps is { Interrupted: { Length: > 0 } why } && why != "stopped" && !now.Busy) Finish(PanelState.Interrupted, "", why); }
 
     /// Where he is now. `isNew`: the plan was just made.
@@ -178,7 +187,8 @@ internal abstract class Front
         if (isNew) now.PlanUntil = Environment.TickCount64 + 5000;
         if (now.State == PanelState.Interrupted) (now.State, now.Trouble) = (PanelState.Idle, "");
         Lay();
-        ShowBreak();
+        // The answer to a small task in between is read first (`Rested`).
+        if (now.State != PanelState.Done) ShowBreak();
     }
 
     /// He clicked, typed or changed something in this task, rather than only answering.
@@ -201,6 +211,11 @@ internal abstract class Front
     }
 
     public bool AsksValue => now.PendingValue is not null;
+    /// What the answer probably is.
+    public string Guess => now.Suggestion ?? "";
+    /// The question takes a word, not just a yes.
+    public bool NeedsWord => now.Word is not null;
+    public bool IsInterrupted => now.State == PanelState.Interrupted;
 
     public void GiveValue(string? text)
     {

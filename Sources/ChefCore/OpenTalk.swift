@@ -115,6 +115,12 @@ public enum SpokenOrder: Equatable, Sendable {
     /// Said alone these are too short for a speech model to be sure of, so it is told to expect them.
     public static func hint(arabic: Bool) -> String { arabic ? "أيوه، لا، استنى، كمل، وقف" : "Yes. No. Wait. Go on. Stop." }
 
+    /// The same while an interrupted task waits.
+    public static func breakHint(arabic: Bool) -> String { arabic ? "يا شيف، كمّل. كمّل المهمة. سيبها." : "Hey Chef, go on. Continue. Leave it." }
+
+    /// The same when he asks whether his plan is right.
+    public static func startHint(arabic: Bool) -> String { arabic ? "ابدأ. أيوه. لا، استنى." : "Start. Yes. No, wait." }
+
     /// `asked`: Chef waits for a yes or no, so "كمل" and "go ahead" are a yes.
     static func of(_ all: [String], asked: Bool) -> SpokenOrder? {
         let words = all.filter { !fillers.contains($0) }

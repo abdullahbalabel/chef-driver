@@ -166,10 +166,11 @@ final class RoutineDeskTests: XCTestCase {
 
         guard case let .run(routine, rest) = desk.route("فواتير الشهر", controller: controller) else { return XCTFail("not found by its name") }
         var asked: [String] = []
-        desk.askValue = { asked += [$0, $1]; return RoutineDesk.answer("January", suggestion: $1) }
+        var answers = ["أيها الموحف", "January"] // the first one was heard wrong
+        desk.askValue = { asked += [$0, $1]; return RoutineDesk.answer(answers.removeFirst(), suggestion: $1) }
         let started = await desk.start(routine, rest: rest)
         XCTAssertTrue(started)
-        XCTAssertEqual(asked, ["Which month?", "December"])
+        XCTAssertEqual(asked, ["Which month?", "December", "Which month?", "December"], "asks again when it can't be a month")
         await waitUntil { session.sent.count == 2 }
         XCTAssertTrue(session.sentTexts[1].contains("collect the invoices of January</user>"))
         XCTAssertTrue(session.sentTexts[1].contains("2. collect January"))
@@ -184,6 +185,11 @@ final class RoutineDeskTests: XCTestCase {
         XCTAssertEqual(run.values, ["month": "January"])
         XCTAssertEqual(run.approved, [.init(question: "Send it?", inAdvance: false)])
         XCTAssertEqual(desk.book!.routines.first?.asks.first?.last, "January", "what it was the last time")
+        // A yes with some noise after it is still a yes.
+        desk.askValue = { RoutineDesk.answer("أيوه. مويف.", suggestion: $1) }
+        let again = await desk.start(desk.book!.routines[0])
+        XCTAssertTrue(again)
+        XCTAssertEqual(desk.run?.values, ["month": "January"])
     }
 
     func testNoAnswerStartsNothingAndARunThatWaitsStaysOpen() async {

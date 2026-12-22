@@ -135,6 +135,8 @@ internal sealed partial class Listener : IDisposable
     /// badly at single words when it knows neither the language nor the topic.
     public Func<(string arabic, string english)> NameHint { get; init; } = () => ("", "");
     public Func<(string arabic, string english)> ShortHint { get; init; } = () => ("", "");
+    /// How many seconds still count as short. Longer while he waits for an answer.
+    public Func<double> ShortFor { get; init; } = () => 2.5;
     /// He was called.
     public Action Called { get; init; } = () => { };
     public Action<double> Loudness { get; init; } = _ => { };
@@ -268,7 +270,7 @@ internal sealed partial class Listener : IDisposable
             async Task<string> Words(float[] piece)
             {
                 var (arabic, english) = ShortHint();
-                if (language is "auto" or "ar" or "en" && piece.Length < Rate * 5 / 2 && arabic.Length > 0 && (tongue ?? "ar") is var t) return await Read(looks.For(t, t == "ar" ? arabic : english, slow ? 640 : 0), piece);
+                if (language is "auto" or "ar" or "en" && piece.Length < Rate * ShortFor() && arabic.Length > 0 && (tongue ?? "ar") is var t) return await Read(looks.For(t, t == "ar" ? arabic : english, slow ? 640 : 0), piece);
                 return await Read(quick is not null && piece.Length < Rate * 11 ? quick : processor, piece);
             }
             var text = "";

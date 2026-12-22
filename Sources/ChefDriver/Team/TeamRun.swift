@@ -153,7 +153,7 @@ final class TeamRun {
     }
 
     /// One question to the selected model, without the screen.
-    private func ask(_ system: String, _ question: String) async throws -> String {
+    func ask(_ system: String, _ question: String) async throws -> String {
         struct Problem: LocalizedError { var errorDescription: String? }
         let session: ClaudeSessioning
         if ModelChoice.apiPreset(for: modelID) != nil {

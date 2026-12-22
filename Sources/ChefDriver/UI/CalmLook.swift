@@ -80,7 +80,27 @@ enum CalmWords {
         "Or say “yes”": "أو قول «أيوه»", "To approve by voice, say this word:": "عشان توافق بصوتك، قول الكلمة دي:", "That wasn't the word. Click Continue or Cancel.": "مش هي الكلمة. دوس على الزرار بنفسك.",
         "That wasn't the word. Say:": "مش هي الكلمة. قول:", "Add to the task…": "زوّد على المهمة", "What should I do?": "أعمل لك إيه؟", "Stop": "وقّف", "Stop listening": "بطّل تسمع", "Talk to Chef": "كلّم شيف",
         "The microphone waits for “Hey Chef”": "الميكروفون مستني «يا شيف»", "Work as a team": "اشتغلوا فريق",
+        "Start": "ابدأ", "Leave it": "سيبها", "That's right": "تمام", "Say “start”, or change any step": "قول «ابدأ»، أو عدّل أي خطوة", "Say “go on” or “leave it”": "قول «كمّل» أو «سيبها»",
+        "Say “yes”, or something else": "قول «أيوه»، أو قول غيرها", "Say it, or write it": "قولها أو اكتبها", "Say “save it as …” and I'll do it again for you": "قول «احفظها باسم …» وأكررها لك",
+        "I'll go on by myself in a moment.": "هكمّل لوحدي بعد شوية.", "I'll look at the screen first, so nothing is done twice.": "هبص على الشاشة الأول عشان ما أعملش حاجة مرتين.",
+        "Keep": "احتفظ بها", "Close": "اقفل", "Saved in Pictures › Chef": "اتحفظت في الصور › Chef", "Worked out here": "محسوبة هنا",
+        "Read from a picture of the screen, so please check": "مقرية من صورة الشاشة، راجعها", "Source": "المصدر",
     ]
+    static func why(_ why: TaskPlace.Interruption, _ isArabic: Bool) -> String {
+        switch why {
+        case .connection: return isArabic ? "النت قطع." : "The connection was lost."
+        case .sleep: return isArabic ? "الجهاز نام." : "The Mac went to sleep."
+        case .closed: return isArabic ? "البرنامج اتقفل." : "Chef Driver was closed."
+        case .limit: return isArabic ? "الخطوة دي خدت محاولات كتير." : "This step took too many tries."
+        case .failed: return isArabic ? "حصلت مشكلة." : "Something went wrong."
+        case .stopped, .renewed: return ""
+        }
+    }
+    static func stoppedAt(_ place: TaskPlace, _ isArabic: Bool) -> String {
+        let count = place.steps.count, step = min(place.current + 1, count)
+        return count < 2 ? (isArabic ? "وقفت في نص المهمة" : "Stopped in the middle") : isArabic ? "وقفت عند خطوة \(step) من \(count)" : "Stopped at step \(step) of \(count)"
+    }
+    static func planTitle(_ count: Int, _ isArabic: Bool) -> String { isArabic ? "\(count == 2 ? "خطوتين" : count <= 10 ? "\(count) خطوات" : "\(count) خطوة")، وهسألك قبل أي إرسال" : "\(count) steps, and I ask before anything is sent" }
     static func of(_ text: String, _ isArabic: Bool) -> String { isArabic ? arabic[text] ?? InArabic.of(text) ?? text : text }
     static func isArabic(_ text: String) -> Bool { text.unicodeScalars.first { $0.properties.isAlphabetic }.map { (0x0590...0x08FF).contains($0.value) } ?? false }
     static func atWork(_ count: Int, _ isArabic: Bool) -> String { !isArabic ? "\(count) agents at work" : count == 2 ? "وكيلين شغالين" : "\(count) وكلاء شغالين" }
@@ -90,11 +110,14 @@ enum CalmWords {
 /// What the calm bar shows.
 enum CalmMoment: Equatable {
     case rest, type, listen, steer, plan, work, team, ask, done, trouble
+    /// The steps he is going to take; one value he needs; a task that was interrupted.
+    case told, value, broken
 
     func width(notch: CGFloat) -> CGFloat {
         switch self {
         case .rest: return notch > 0 ? notch + 170 : 232
         case .type, .listen, .team: return max(410, notch + 170)
+        case .value: return max(360, notch + 170)
         case .steer: return max(350, notch + 170)
         case .ask: return max(360, notch + 170)
         default: return max(384, notch + 170)
@@ -105,12 +128,13 @@ enum CalmMoment: Equatable {
 extension CommandPanelModel {
     var calmMoment: CalmMoment {
         switch surface {
-        case .confirming: return .ask
+        case .confirming: return guess != nil ? .value : asksAboutPlan ? .told : .ask
         case .listening where outcome != nil && liveTranscript == nil: return .done // awake for a follow-up; his answer stays
+        case .listening where isBroken && liveTranscript == nil && newestError != nil && !errorDismissed: return .broken
         case .listening, .transcribing: return .listen
         case .steering where isListening && !panelIsKey: return .steer
-        case .working, .steering: return crew.isEmpty ? .work : isPlanning ? .plan : .team
-        case .error: return .trouble
+        case .working, .steering: return !crew.isEmpty ? (isPlanning ? .plan : .team) : showsPlan && hasSteps ? .told : .work
+        case .error: return isBroken ? .broken : .trouble
         case .finished: return .done
         case .typing, .conversation: return .type
         case .resting: return .rest
@@ -121,10 +145,10 @@ extension CommandPanelModel {
 struct CalmPalette {
     let bar, ink, soft, line, fill, track, accent, amber: Color
 
-    init(dark: Bool) {
+    init(dark: Bool, aroundNotch: Bool = true) {
         func c(_ v: UInt32, _ alpha: Double = 1) -> Color { Color(.sRGB, red: Double(v >> 16 & 255) / 255, green: Double(v >> 8 & 255) / 255, blue: Double(v & 255) / 255, opacity: alpha) }
         // Around the notch the dark bar is as black as the notch itself.
-        bar = dark ? (Island.hasNotch ? .black : c(0x17191C)) : c(0xFDFDFC)
+        bar = dark ? (aroundNotch && Island.hasNotch ? .black : c(0x17191C)) : c(0xFDFDFC)
         ink = dark ? c(0xF1F2F2) : c(0x1A1C1F)
         soft = dark ? c(0xA1A7AD) : c(0x62676E)
         line = dark ? c(0xFFFFFF, 0.12) : c(0x14181C, 0.13)
@@ -195,6 +219,9 @@ struct CalmBarView: View {
         case .ask: ask(p)
         case .done: done(p)
         case .trouble: trouble(p)
+        case .told: told(p)
+        case .value: value(p)
+        case .broken: broken(p)
         }
     }
 
@@ -245,8 +272,8 @@ struct CalmBarView: View {
 
     /// While he works or asks, a click on the bar brings the line to write in.
     @ViewBuilder
-    private func more(_ p: CalmPalette) -> some View {
-        if model.panelIsKey || !model.input.isEmpty {
+    private func more(_ p: CalmPalette, always: Bool = false) -> some View {
+        if always || model.panelIsKey || !model.input.isEmpty {
             Rectangle().fill(p.line).frame(height: 1).padding(.top, 11)
             field.padding(.top, 9)
         }
@@ -281,15 +308,88 @@ struct CalmBarView: View {
     }
 
     private func work(_ p: CalmPalette) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
+        let doing = t(model.phase == .paused ? "Paused while you use the mouse" : model.displayActivity ?? (model.phase == .starting ? "Starting…" : "Thinking…"))
+        // In a longer task the step is what matters; what he clicks on comes below it.
+        let place = model.hasSteps ? model.place : nil
+        let at = place.map { min($0.current, $0.steps.count - 1) } ?? 0
+        let below = place != nil && model.displayActivity != nil ? doing : model.latestReply?.text
+        return VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 10) {
                 CalmOrb(colour: p.accent, track: p.track, spins: true)
-                line(t(model.phase == .paused ? "Paused while you use the mouse" : model.displayActivity ?? (model.phase == .starting ? "Starting…" : "Thinking…")), 14.5, p.ink, bold: true, lines: 1)
-                clock(p)
+                line(model.phase == .paused ? doing : place?.steps[at].text ?? doing, 14.5, p.ink, bold: true, lines: 1)
+                if let place { Text(ar ? "\(at + 1) من \(place.steps.count)" : "\(at + 1) of \(place.steps.count)").font(.system(size: 12.5).monospacedDigit()).foregroundStyle(p.soft).fixedSize() } else { clock(p) }
                 mic(p)
                 stop(p)
             }
-            if let reply = model.latestReply { line(reply.text, 13, p.soft, lines: 3).padding(.leading, 32) }
+            if let below { line(below, 13, p.soft, lines: 3).padding(.leading, 32) }
+            if let place { CalmSteps(count: place.steps.count, at: place.current, colour: p.accent, track: p.track).padding(.top, 5) }
+            more(p)
+        }
+    }
+
+    /// The steps he is going to take. While he asks, a yes starts it and anything else changes it.
+    private func told(_ p: CalmPalette) -> some View {
+        let steps = model.place?.steps ?? [], asks = model.confirmation != nil
+        return VStack(alignment: .leading, spacing: 7) {
+            HStack { line(CalmWords.planTitle(steps.count, ar), 14.5, p.ink, bold: true, lines: 1); if !asks { stop(p) } }
+            ForEach(Array(steps.enumerated()), id: \.offset) { i, step in
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Text("\(i + 1)").font(.system(size: 13).monospacedDigit()).foregroundStyle(p.soft)
+                    line(step.text, 13.5, p.ink, lines: 2)
+                }
+                .modifier(CalmArrives(delay: 0.16 + Double(i) * 0.11))
+            }
+            if asks {
+                HStack(spacing: 8) {
+                    CalmAnswer(title: t("Start"), text: p.bar, fill: p.ink) { model.onConfirm(true) }
+                    CalmAnswer(title: t("Cancel"), text: p.ink, fill: p.fill) { model.onConfirm(false) }
+                }
+                .padding(.top, 5)
+                if model.voiceAnswer != nil { byVoice("Say “start”, or change any step", p) }
+            }
+            more(p)
+        }
+    }
+
+    private func byVoice(_ hint: String, _ p: CalmPalette) -> some View {
+        HStack { line(t(hint), 12.5, p.soft, lines: 1); CalmVoice(meter: meter, colour: p.accent).frame(width: 64, height: 20) }.padding(.top, 2)
+    }
+
+    /// One value he needs, with what it probably is.
+    private func value(_ p: CalmPalette) -> some View {
+        let guess = model.guess ?? ""
+        return VStack(alignment: .leading, spacing: 10) {
+            line(model.confirmation ?? "", 14.5, p.ink, bold: true)
+            if !guess.isEmpty {
+                VStack(alignment: .leading, spacing: 2) {
+                    line(guess, 19, p.ink, bold: true)
+                    if model.isListening || model.waitsForName { line(t("Say “yes”, or something else"), 12.5, p.soft) }
+                }
+                .padding(.horizontal, 13).padding(.vertical, 8)
+                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(p.fill))
+            } else { line(t("Say it, or write it"), 12.5, p.soft) }
+            HStack(spacing: 8) {
+                if !guess.isEmpty { CalmAnswer(title: t("That's right"), text: p.bar, fill: p.ink) { model.onConfirm(true) } }
+                CalmAnswer(title: t("Cancel"), text: p.ink, fill: p.fill) { model.onConfirm(false) }
+            }
+            if guess.isEmpty || model.panelIsKey || !model.input.isEmpty { more(p, always: true) }
+        }
+    }
+
+    /// Something came in between; he knows where he was.
+    private func broken(_ p: CalmPalette) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            if let place = model.place {
+                HStack(spacing: 10) { CalmOrb(colour: p.amber, track: p.track); line(CalmWords.stoppedAt(place, ar), 14.5, p.ink, bold: true, lines: 1); mic(p) }
+                line([place.interrupted.map { CalmWords.why($0, ar) } ?? "", t(model.goesOn ? "I'll go on by myself in a moment." : "I'll look at the screen first, so nothing is done twice.")].joined(separator: " "), 13, p.soft).padding(.leading, 32)
+                if model.hasSteps { CalmSteps(count: place.steps.count, at: place.current, colour: p.amber, track: p.track).padding(.top, 8) }
+            }
+            HStack(spacing: 8) {
+                CalmAnswer(title: t("Continue"), text: p.bar, fill: p.ink) { model.onGoOn() }
+                CalmAnswer(title: t("Leave it"), text: p.ink, fill: p.fill) { model.onLeaveIt() }
+            }
+            .padding(.top, 10)
+            if model.isListening || model.waitsForName { line(t("Say “go on” or “leave it”"), 12.5, p.soft).padding(.top, 7) }
             more(p)
         }
     }
@@ -349,6 +449,13 @@ struct CalmBarView: View {
     }
 
     private func done(_ p: CalmPalette) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            result(p)
+            if model.canKeep, model.outcome == .done { line(t("Say “save it as …” and I'll do it again for you"), 12.5, p.soft).padding(.leading, 32) }
+        }
+    }
+
+    private func result(_ p: CalmPalette) -> some View {
         HStack(alignment: .top, spacing: 10) {
             if model.outcome == .stopped { CalmOrb(colour: p.soft, track: p.track) } else { CalmTick(colour: p.accent) }
             if model.outcome != .stopped, let reply = model.latestReply {
@@ -420,6 +527,23 @@ struct CalmOrb: View {
         .frame(width: size, height: size)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+    }
+}
+
+/// How far a longer task is: one small bar for each step.
+private struct CalmSteps: View {
+    let count, at: Int
+    let colour, track: Color
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        HStack(spacing: 4) {
+            ForEach(0..<count, id: \.self) { i in Capsule().fill(i < at ? colour : i == at ? colour.opacity(0.45) : track).frame(height: 3) }
+        }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.4), value: at)
+        .allowsHitTesting(false)
+        .accessibilityElement()
+        .accessibilityLabel("Step \(min(at + 1, count)) of \(count)")
     }
 }
 

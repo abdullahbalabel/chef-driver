@@ -8,25 +8,27 @@ import os
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let log = Logger(subsystem: "app.chefdriver", category: "app")
-    private let settings = AppSettings.shared
+    let settings = AppSettings.shared
 
     private var permissions: PermissionsManager!
-    private var perception: PerceptionEngine!
-    private var overlay: OverlayController!
+    private(set) var perception: PerceptionEngine!
+    private(set) var overlay: OverlayController!
     private var executor: ActionExecutor!
-    private var panel: CommandPanelController!
+    private(set) var panel: CommandPanelController!
     private var speaker: ReplySpeaker!
-    private var uiFanout: AgentUIFanout!
+    private(set) var uiFanout: AgentUIFanout!
     private var session: ModelSessionRouter!
     private let apiKeys = APIKeyStore.shared
-    private var agent: AgentController!
+    private(set) var agent: AgentController!
     private var speech: SpeechListener!
-    private var conversation: Conversation!
+    private(set) var conversation: Conversation!
     private var activity: UserActivityMonitor!
     private var hotKey: GlobalHotKey?
     private var statusItem: StatusItemController!
     private var settingsWindow: SettingsWindowController!
-    private var onboarding: OnboardingWindowController?
+    private(set) var onboarding: OnboardingWindowController?
+    /// The screen is locked: nothing starts by itself.
+    private(set) var isLocked = false
 
     private var cancellables = Set<AnyCancellable>()
     private var annotationFadeTask: Task<Void, Never>?
@@ -332,12 +334,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // (or as soon as the background lookup finds the binary). This sends nothing to the model
         // and uses no tokens.
         agent.prewarm()
+        wireAbilities()
         if AgentOptions.alwaysListen { startVoice() }
         if let text = DebugOptions.value(after: "--submit", in: arguments) { submitToAgent(text, source: .typed) } // the whole app, as if it was typed in the bar
     }
 
     func applicationWillTerminate(_ notification: Notification) {
         ActuationKeyboardLayout.shared.restoreKeyboard()
+        if agent?.placeFile() != nil { agent.quit() } // what he is at can go on the next time
         speech?.stop()
         speaker?.stop()
         activity?.stop()
@@ -564,6 +568,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Sends an instruction to the agent. If Claude Code is still being located (just after launch)
     /// and is needed to start, waits for that first so the task doesn't fail with "not found".
     private func submitToAgent(_ text: String, source: InputSource) {
+        if routed(text, source: source) { return }
         var text = text
         if let team { // a new wish while a team works: that one starts over with it
             team.stop()
@@ -579,7 +584,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         submitToOne(text, source: source)
     }
 
-    private var team: TeamRun?
+    private(set) var team: TeamRun?
     private var teamWords = (text: "", at: Date.distantPast)
 
     /// Splits the task between several agents; when one is enough, it goes the usual way.
@@ -617,6 +622,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             case .solo: self.submitToOne(text, source: source)
             case let .finished(result):
                 AgentOptions.memory?.finished(text, result: result)
+                self.desk.finishedByTeam(text, result)
                 self.uiFanout.agentSaid(result)
                 self.panel.agentPhaseChanged(.idle)
             case let .failed(problem):
@@ -774,6 +780,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             DistributedNotificationCenter.default().addObserver(forName: Notification.Name(name), object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated {
                     guard let self else { return }
+                    self.isLocked = locked
                     if locked { self.speech.stop(); self.conversation.microphone(on: false) } else if AgentOptions.alwaysListen { self.startVoice() }
                 }
             }
@@ -1277,6 +1284,9 @@ final class AgentUIFanout: AgentUI {
     /// The connector reads the agent's newest reply and error through these.
     var onReply: ((String) -> Void)?
     var onError: ((String) -> Void)?
+    /// A routine's limits, set before, cover this; and what was approved, for its record.
+    var allows: (String) async -> Bool = { _ in false }
+    var onApproved: (_ question: String, _ inAdvance: Bool) -> Void = { _, _ in }
 
     init(panel: CommandPanelController, speaker: ReplySpeaker, conversation: Conversation) {
         self.panel = panel
@@ -1301,7 +1311,14 @@ final class AgentUIFanout: AgentUI {
         onError?(text)
         panel.agentError(text)
     }
+    func agentPlace(_ place: TaskPlace?, aloud: String, goesOn: Bool) {
+        panel.agentPlace(place, aloud: aloud, goesOn: goesOn)
+        if !aloud.isEmpty, AgentOptions.tellsSteps { speaker.speak(aloud) }
+    }
+    func agentPanel(_ answer: AnswerPanel?) { panel.agentPanel(answer) }
+
     func agentConfirm(_ question: String) async -> Bool {
+        if await allows(question) { onApproved(question, true); return true }
         let voice = conversation.asks(question)
         defer { conversation.answered() }
         async let answer = panel.agentConfirm(question)
@@ -1310,7 +1327,9 @@ final class AgentUIFanout: AgentUI {
             panel.setVoiceAnswer(voice.word.map { VoiceAnswerHint(text: "To approve by voice, say this word:", word: "\($0.arabic)  ·  \($0.english)") }
                                  ?? VoiceAnswerHint(text: "Say yes or no: “أيوه” أو “لا”"))
         }
-        return await answer
+        let approved = await answer
+        if approved { onApproved(question, false) }
+        return approved
     }
     func agentMetrics(_ metrics: TurnMetrics) { panel.agentMetrics(metrics) }
 

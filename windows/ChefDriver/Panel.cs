@@ -359,7 +359,7 @@ internal sealed class Panel : Front
         if (open) return;
         Move(bubbleHandle, -32000, -32000);
         // What was read is out of the way the next time.
-        if (state is PanelState.Done or PanelState.Stopped or PanelState.Trouble) { state = PanelState.Idle; now.Trouble = ""; Lay(); }
+        if (state is PanelState.Done or PanelState.Stopped or PanelState.Trouble) { Rested(); Lay(); }
     }
 
     private void CloseWhenLeft()

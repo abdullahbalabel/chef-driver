@@ -200,6 +200,29 @@ final class LongTaskTests: XCTestCase {
         XCTAssertNil(file.load())
     }
 
+    func testASmallTaskInBetweenDoesNotCostThePlace() async {
+        settings.goesOnAlone = false
+        ui.confirmAnswer = true
+        await begin()
+        session.reply(Self.plan)
+        await waitUntil { session.sent.count == 2 }
+        session.reply("click #1\n", "finished 1 \"6 invoices\"\n")
+        await waitUntil { session.sent.count == 3 }
+        session.push(.result(Self.lost))
+        await waitUntil { controller.canGoOn }
+        // "كمّل" heard as something else, or simply another wish.
+        await begin("كم بقى")
+        XCTAssertFalse(session.sentTexts.last!.contains("<place>"))
+        XCTAssertEqual(file.load()?.finished, 1, "still on the disk")
+        session.reply("say \"?\"\ndone")
+        await waitUntil { controller.canGoOn }
+        XCTAssertEqual(controller.place?.steps.first?.note, "6 invoices")
+        // Another long task takes its place.
+        await begin("another")
+        session.reply("plan \"x\" \"y\"\n")
+        await waitUntil { file.load()?.steps.first?.text == "x" }
+    }
+
     func testANewPlanKeepsWhatIsFinished() {
         var place = TaskPlace(task: "t")
         place.plan(["a", "b", "c"])

@@ -101,6 +101,8 @@ private struct SettingsView: View {
     /// Closes the window (Done button, Esc).
     var onDone: () -> Void = {}
     @State var tab: SettingsTab
+    /// For pictures: every routine is open.
+    var opensRoutines = CommandLine.arguments.contains("--panel-snapshot")
     @State private var customModel = ""
 
     private static let efforts = ["low", "medium", "high"]
@@ -116,7 +118,7 @@ private struct SettingsView: View {
             SettingsSidebar(tab: $tab, mood: tab == .permissions && permissionsReady ? .proud : tab.mood, onDone: onDone)
             form
         }
-        .background { Aurora(phase: Double(SettingsTab.allCases.firstIndex(of: tab) ?? 0) / 7, strength: 0.85) }
+        .background { Aurora(phase: Double(SettingsTab.allCases.firstIndex(of: tab) ?? 0) / 8, strength: 0.85) }
         .animation(.easeInOut(duration: 1.1), value: tab)
         .toggleStyle(GlowToggleStyle())
         .labeledContentStyle(GlowRowStyle())
@@ -142,7 +144,10 @@ private struct SettingsView: View {
                 SettingsLookTab()
             case .behavior:
                 behaviorSection
+                longerTasksSection
                 SettingsMemorySection()
+            case .routines:
+                SettingsRoutinesTab(open: opensRoutines ? Set(RoutineStore.shared.routines.map(\.id)) : [])
             case .agents:
                 SettingsAgentsTab()
             case .voice:
@@ -229,6 +234,23 @@ private struct SettingsView: View {
         }
     }
 
+    private var longerTasksSection: some View {
+        Section("Longer tasks") {
+            GlowChoice(title: "The plan, and going on after a break", selection: $goesOnAlone, options: [(false, "Ask me first"), (true, "Go on alone")])
+            Text("Chef splits a longer task into steps, tells you the plan and remembers where he is. After a lost connection, sleep or a restart he goes on from the same step, and always looks at the screen first. Sending, paying and deleting ask you either way.")
+                .font(.system(size: 11.5)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            SettingsToggleRow(title: "Tell me by voice how far he is",
+                              detail: "With “Speak replies” on, he says the plan and each finished step aloud.",
+                              isOn: $tellsSteps)
+            SettingsToggleRow(title: "Show answers in a panel",
+                              detail: "When an answer is easier to see, Chef shows a chart, a table, cards, steps or a drawing next to his words. Every number says where it is from. “Save it” keeps it, otherwise it goes away.",
+                              isOn: $visualAnswers)
+        }
+    }
+
+    @AppStorage(AgentOptions.Key.goesOnAlone, store: AgentOptions.store) private var goesOnAlone = false
+    @AppStorage(AgentOptions.Key.tellsSteps, store: AgentOptions.store) private var tellsSteps = true
+    @AppStorage(AgentOptions.Key.visualAnswers, store: AgentOptions.store) private var visualAnswers = true
     @AppStorage(AgentOptions.Key.startEarly, store: AgentOptions.store) private var startEarly = true
     @AppStorage(AgentOptions.Key.alwaysListen, store: AgentOptions.store) private var alwaysListen = false
     @AppStorage(AgentOptions.Key.shortWay, store: AgentOptions.store) private var shortWay = true

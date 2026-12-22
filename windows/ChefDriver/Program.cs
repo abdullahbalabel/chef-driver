@@ -336,10 +336,11 @@ internal sealed class ChefApp : Application
         {
             if (stopped) panel.Finish(PanelState.Stopped, "Stopped");
             else if (trouble.Length == 0) panel.Finish(PanelState.Done, firstAction is { } ms ? $"Done  ·  first action {ms / 1000.0:0.0} s" : "Done");
+            var chefDone = chefWorked && !stopped && trouble.Length == 0;
             panel.OfferToKeep(chefWorked && !stopped && trouble.Length == 0 && panel.WasRealWork);
             if (chefWorked && !stopped) Feel(Mood.Proud); else Feel(Mood.Happy);
             chefWorked = false;
-            panel.ShowBreak();
+            if (!chefDone) panel.ShowBreak();
             _ = HideSoon();
         }
     }
@@ -551,14 +552,15 @@ internal sealed class ChefApp : Application
                 // Somebody speaks up while he works. In the same breath as the task it only adds to it.
                 if (busy && !panel.IsAsking && Environment.TickCount64 - lastAsked > 8000) Hold(20);
             }),
-            Finished = (text, byName) => Do(() => { if (listener != ears) return; panel.Heard(""); Tell("heard", new() { ["text"] = text, ["called"] = byName, ["open"] = awake }); }),
+            Finished = (text, byName) => Do(() => { if (listener != ears) return; panel.Heard(""); if (tape is not null) Log("tape", text); Tell("heard", new() { ["text"] = text, ["called"] = byName, ["open"] = awake }); }),
             Loudness = level => Do(() => panel.Loudness(level)),
             Failed = text => Do(() => { if (listener != ears) return; EndTalk(); panel.Finish(PanelState.Trouble, "I can't hear you", text); }),
             Asleep = () => settings.AlwaysListen && !awake,
             IsName = IsName,
             NameHint = () => Hint("name"),
             // A question is open, or he works: then a single word is likely.
-            ShortHint = () => panel.IsAsking ? Hint("words") : busy ? Hint("orders") : ("", ""),
+            ShortHint = () => panel.AsksAboutPlan ? Hint("start") : panel.AsksValue ? ($"أيوه، موافق. {panel.Guess}. لا.", $"Yes. {panel.Guess}. No.") : panel.IsAsking && panel.NeedsWord ? Hint("words") : panel.IsInterrupted ? Hint("break") : panel.IsAsking || busy ? Hint("orders") : answer?.IsOpen == true ? ("يا شيف، اقفلها. احفظها. خليها جدول.", "Hey Chef, close it. Save it. Make it a table.") : ("", ""),
+            ShortFor = () => panel.AsksValue || panel.AsksAboutPlan || panel.IsInterrupted ? 4 : 2.5,
             Called = () => Do(() => { if (listener == ears) OnCalled(); }),
             Speaking = () => Talking,
         };

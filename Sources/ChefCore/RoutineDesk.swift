@@ -36,7 +36,16 @@ public final class RoutineDesk {
             if routine.asks.count == 1, !rest.isEmpty { (values[ask.name], more) = (RoutineWords.value(rest), "") }
             else if bySchedule, !suggestion.isEmpty { values[ask.name] = suggestion }
             else {
-                guard let answer = await askValue(ask.question, suggestion.isEmpty ? ask.last : suggestion), !answer.isEmpty else {
+                let guess = suggestion.isEmpty ? ask.last : suggestion
+                var answer = await askValue(ask.question, guess)
+                // "أيها" for a month is a word heard wrong: better asked once more than done for a month that isn't one.
+                for _ in 0..<2 {
+                    guard let said = answer, !RoutineWords.fits(said, ask) else { break }
+                    // "Yes." with a word after it that isn't a month either: a yes, and some noise.
+                    if let first = said.split(separator: " ").first, SpokenOrder.of(SpokenWords.of(String(first)), asked: true) == .yes, RoutineWords.fits(guess, ask) { answer = guess; break }
+                    answer = await askValue(ask.question, guess)
+                }
+                guard let answer, !answer.isEmpty, RoutineWords.fits(answer, ask) else {
                     if bySchedule { note(routine, .stopped, "nobody answered: \(ask.question)") }
                     return false
                 }

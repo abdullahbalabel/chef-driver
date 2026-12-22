@@ -205,7 +205,7 @@ internal sealed class CalmBar : Front
         var limit = now.State switch { PanelState.Done => Math.Clamp(Said.Sum(l => l.Text.Length) / 12, 5, 30), PanelState.Trouble => 20, _ => 2.5 };
         if (now.CanKeep && now.State == PanelState.Done) limit = Math.Max(limit, 9);
         if (++quiet * 0.2 <= limit) return;
-        (now.State, now.Trouble) = (PanelState.Idle, "");
+        Rested();
         Lay();
     }
 

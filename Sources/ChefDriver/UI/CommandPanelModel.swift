@@ -315,6 +315,37 @@ final class CommandPanelModel: ObservableObject {
     @Published var crew: [CalmTeammate] = []
     /// The team still agrees on who does what.
     @Published var isPlanning = false
+
+    // Longer tasks and routines
+    /// The steps of the task he is at, or of one that was interrupted.
+    @Published var place: TaskPlace?
+    /// He goes on by himself after the break.
+    @Published var goesOn = false
+    /// He told the plan and goes on without asking; it can be read for a moment.
+    @Published var showsPlan = false
+    /// He asks for one value, and what it probably is.
+    @Published var guess: String?
+    /// The last task can be kept as a routine.
+    @Published var canKeep = false
+    var hasSteps: Bool { (place?.steps.count ?? 0) > 1 }
+    var asksAboutPlan: Bool { confirmation == AgentController.planQuestion && place?.steps.isEmpty == false }
+    /// Something came in between, and he can go on from there.
+    var isBroken: Bool { !phase.isBusy && place?.interrupted != nil && place?.interrupted != .stopped }
+
+    /// What the confirm card of the first look says: the question, with the plan or the guess it is about.
+    var question: String? {
+        guard let confirmation else { return nil }
+        if asksAboutPlan, let place { return CalmWords.of(confirmation, isArabic) + "\n" + place.steps.enumerated().map { "\($0 + 1). \($1.text)" }.joined(separator: "\n") }
+        return confirmation + (guess.map { $0.isEmpty ? "" : "\n\($0)" } ?? "")
+    }
+
+    /// Where he stopped and why, in a sentence or two.
+    var breakText: String? {
+        guard let place, let why = place.interrupted else { return nil }
+        return [CalmWords.stoppedAt(place, isArabic) + ".", CalmWords.why(why, isArabic), CalmWords.of(goesOn ? "I'll go on by myself in a moment." : "I'll look at the screen first, so nothing is done twice.", isArabic)].joined(separator: " ")
+    }
+    var onGoOn: () -> Void = {}
+    var onLeaveIt: () -> Void = {}
     var onWidthChange: () -> Void = {}
 
     @Published private(set) var surface: CommandBarSurface = .resting
@@ -419,6 +450,7 @@ final class CommandPanelModel: ObservableObject {
             return (outcome == .stopped ? "Stopped" : "Done", true)
         default:
             if phase == .paused { return ("Paused while you use the mouse", false) }
+            if hasSteps, let place { return ("\(min(place.current + 1, place.steps.count))/\(place.steps.count)  " + (displayActivity ?? place.steps[min(place.current, place.steps.count - 1)].text), true) }
             if let activity = displayActivity { return (activity, true) }
             return (phase == .starting ? "Starting…" : "Thinking…", false)
         }

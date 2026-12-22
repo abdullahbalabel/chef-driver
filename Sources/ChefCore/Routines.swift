@@ -249,13 +249,24 @@ public enum RoutineWords {
         return value
     }
 
+    private static let months: Set<String> = Set("يناير فبراير مارس ابريل مايو يونيو يونيه يوليو يوليه اغسطس سبتمبر اكتوبر نوفمبر ديسمبر january february march april may june july august september october november december jan feb mar apr jun jul aug sep sept oct nov dec محرم صفر ربيع جمادي رجب شعبان رمضان شوال ذو".split(separator: " ").map(String.init))
+    private static let days: Set<String> = Set("النهارده امبارح اليوم امس بكره الشهر الاسبوع السنه today yesterday tomorrow month week year".split(separator: " ").map(String.init))
+
+    static func isDate(_ text: String) -> Bool { SpokenWords.of(text).contains { $0.contains(where: \.isNumber) || months.contains($0) || days.contains($0) } }
+
+    /// Whether an answer can be what was asked for: where a date belongs, something like a date.
+    static func fits(_ answer: String, _ ask: Routine.Ask) -> Bool {
+        let wantsDate = [.thisMonth, .lastMonth, .today, .yesterday].contains(ask.rule) || isDate(ask.last)
+        return !wantsDate || isDate(answer)
+    }
+
     /// The last task is asked to be let go: "سيبها".
     public static func leavesIt(_ text: String) -> Bool { [["سيبها"], ["سيبه"], ["خلاص", "سيبها"], ["انساها"], ["الغيها"], ["leave", "it"], ["forget", "it"], ["drop", "it"]].contains(SpokenWords.of(text)) }
 
     public enum PanelOrder: Equatable, Sendable { case close, save }
     public static func panelOrder(_ text: String) -> PanelOrder? {
         let words = SpokenWords.of(text)
-        if [["اقفلها"], ["اقفل", "اللوحه"], ["شيلها"], ["شيل", "اللوحه"], ["خلاص", "اقفلها"], ["close", "it"], ["close", "the", "panel"], ["hide", "it"]].contains(words) { return .close }
+        if [["اقفلها"], ["اقفل"], ["اقفل", "اللوحه"], ["شيلها"], ["شيل", "اللوحه"], ["خلاص", "اقفلها"], ["close", "it"], ["close", "the", "panel"], ["hide", "it"]].contains(words) { return .close }
         if [["احفظها"], ["احفظ", "اللوحه"], ["سيبها", "قدامي"], ["save", "it"], ["save", "the", "panel"], ["keep", "it"]].contains(words) { return .save }
         return nil
     }

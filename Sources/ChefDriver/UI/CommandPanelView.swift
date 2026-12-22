@@ -913,7 +913,7 @@ private struct CommandBarSheet: View {
                             .padding(.bottom, CommandPanelView.sheetBottom)
                     }
                 case .confirming:
-                    if let question = model.confirmation {
+                    if let question = model.question {
                         VStack(spacing: 0) {
                             CommandBarConfirm(question: question, voice: model.voiceAnswer, showsKeys: model.panelIsKey) { model.onConfirm($0) }
                             if model.panelIsKey {
@@ -927,8 +927,9 @@ private struct CommandBarSheet: View {
                 case .error:
                     if let message = model.newestError {
                         CommandBarErrorBody(message: message,
-                                            retryInstruction: model.retryInstruction,
-                                            onRetry: { model.onRetry() },
+                                            retryInstruction: model.isBroken ? model.place?.task : model.retryInstruction,
+                                            goesOn: model.isBroken,
+                                            onRetry: { model.isBroken ? model.onGoOn() : model.onRetry() },
                                             onSettings: { model.onSettings() })
                     }
                 default:
@@ -1020,6 +1021,8 @@ private struct CommandBarHistory: View {
 /// Buttons on the newest error: run the task again, or open Settings to fix the provider.
 private struct CommandBarErrorActions {
     let retryInstruction: String?
+    /// An interrupted task: on from the step it was at.
+    var goesOn = false
     let onRetry: () -> Void
     let onSettings: () -> Void
 }
@@ -1093,8 +1096,8 @@ private struct CommandBarErrorButtons: View {
             Spacer(minLength: 0)
             CommandBarTextButton(title: "Settings…", prominent: false) { actions.onSettings() }
             if let instruction = actions.retryInstruction {
-                CommandBarTextButton(title: "Try Again", prominent: true) { actions.onRetry() }
-                    .help("Run “\(instruction.truncatedForDisplay(60))” again")
+                CommandBarTextButton(title: actions.goesOn ? "Continue" : "Try Again", prominent: true) { actions.onRetry() }
+                    .help(actions.goesOn ? "Go on with “\(instruction.truncatedForDisplay(60))”" : "Run “\(instruction.truncatedForDisplay(60))” again")
             }
         }
         .padding(.trailing, CommandPanelView.buttonRowTrailing)
@@ -1105,6 +1108,7 @@ private struct CommandBarErrorButtons: View {
 private struct CommandBarErrorBody: View {
     let message: CommandPanelModel.Message
     let retryInstruction: String?
+    var goesOn = false
     let onRetry: () -> Void
     let onSettings: () -> Void
 
@@ -1119,7 +1123,7 @@ private struct CommandBarErrorBody: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.leading, CommandPanelView.textColumnX)
                 .padding(.trailing, CommandPanelView.sheetTextTrailing)
-            CommandBarErrorButtons(actions: CommandBarErrorActions(retryInstruction: retryInstruction,
+            CommandBarErrorButtons(actions: CommandBarErrorActions(retryInstruction: retryInstruction, goesOn: goesOn,
                                                                    onRetry: onRetry, onSettings: onSettings))
                 .padding(.top, 14)
         }
@@ -1140,7 +1144,7 @@ private struct CommandBarConfirm: View {
                 .font(.system(size: 15))
                 .foregroundStyle(.primary)
                 .lineSpacing(2)
-                .lineLimit(6)
+                .lineLimit(12)
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)

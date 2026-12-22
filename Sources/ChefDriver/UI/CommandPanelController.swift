@@ -37,6 +37,15 @@ final class CommandPanelController: PanelPresenting {
     private var isDragging = false
 
     private var confirmContinuation: CheckedContinuation<Bool, Never>?
+    /// The answer to one value he needs ("Which month?"); nil when the user doesn't want to.
+    private var valueContinuation: CheckedContinuation<String?, Never>?
+    private var planTask: Task<Void, Never>?
+    /// He clicked, typed or changed something in this task, rather than only answering.
+    private(set) var wasRealWork = false
+    var onGoOn: () -> Void = {}
+    var onLeaveIt: () -> Void = {}
+    /// The panel with an answer in it.
+    let answer = AnswerPanelController()
     private var confirmToken: UUID?
     private var wasKeyBeforeConfirm = false
     private var confirmShownUptime: TimeInterval = 0
@@ -251,6 +260,7 @@ final class CommandPanelController: PanelPresenting {
             guard let self else { return }
             // Stopping answers a pending confirmation with no (the task ends either way).
             self.resolveConfirmation(false, restoreFocus: false)
+            self.giveValue(nil)
             self.delegate?.panelRequestedStop()
         }
         model.onToggleVoice = { [weak self] in self?.delegate?.panelToggledVoice() }
@@ -266,7 +276,14 @@ final class CommandPanelController: PanelPresenting {
             self?.model.modelID = id
             self?.delegate?.panelSelectedModel(id)
         }
-        model.onConfirm = { [weak self] approved in self?.resolveConfirmation(approved) }
+        model.onConfirm = { [weak self] approved in
+            guard let self else { return }
+            guard self.asksValue else { return self.resolveConfirmation(approved) }
+            // Without a guess there is nothing to agree to: it has to be written or said.
+            if approved, self.model.guess?.isEmpty != false { self.focusInput() } else { self.giveValue(approved ? self.model.guess : nil) }
+        }
+        model.onGoOn = { [weak self] in self?.onGoOn() }
+        model.onLeaveIt = { [weak self] in self?.onLeaveIt() }
         model.onContentHeightChange = { [weak self] height in self?.contentHeightChanged(height) }
         // The X only hides the bar: a running task keeps going.
         model.onMinimize = { [weak self] in self?.hide() }
@@ -301,7 +318,7 @@ final class CommandPanelController: PanelPresenting {
     var isVisible: Bool { panel.isVisible && !isHiding }
 
     /// A confirmation is waiting for an answer (the shortcut then focuses the bar instead of hiding it).
-    var hasPendingConfirmation: Bool { confirmContinuation != nil }
+    var hasPendingConfirmation: Bool { confirmContinuation != nil || asksValue }
 
     func show() {
         if isVisible { return }
@@ -535,6 +552,7 @@ final class CommandPanelController: PanelPresenting {
             // The agent reports the error message just before switching to `.error`: that message ended the task.
             model.taskErrorID = model.messages.last.flatMap { $0.role == .error ? $0.id : nil }
         }
+        if phase.isBusy, !wasBusy { (wasRealWork, model.canKeep) = (false, false) }
         if model.phase != phase { model.phase = phase }
         if phase.isBusy {
             clearSettlingTranscript()
@@ -552,6 +570,7 @@ final class CommandPanelController: PanelPresenting {
             }
         }
         guard wasBusy, !phase.isBusy else { return }
+        if model.place != nil, model.place?.interrupted == nil { model.place = nil }
         if case .error = phase {
             // A task-ending error comes back on screen by itself, then collapses again.
             if !isVisible {
@@ -571,6 +590,7 @@ final class CommandPanelController: PanelPresenting {
     }
 
     func agentActivity(_ text: String?) {
+        if let text, !["", "Thinking…", "Working…", "Listening to you…", "Look at the screen", "Show the answer"].contains(text), !text.hasPrefix("Wait"), !text.hasPrefix("Paused") { wasRealWork = true }
         // Headlines change at most every 0.25 s, so quick steps don't flicker.
         pendingActivity = text
         let now = ProcessInfo.processInfo.systemUptime
@@ -608,7 +628,69 @@ final class CommandPanelController: PanelPresenting {
         model.append(.error, text)
     }
 
+    // MARK: - Longer tasks, routines and answers to look at
+
+    /// Where he is now. `aloud` is only there when the plan is new, or a step is done.
+    func agentPlace(_ place: TaskPlace?, aloud: String, goesOn: Bool) {
+        let isNew = place.map { $0.interrupted == nil && $0.finished == 0 && !aloud.isEmpty } ?? false
+        (model.place, model.goesOn) = (place, goesOn)
+        planTask?.cancel()
+        model.showsPlan = false
+        if isNew, AgentOptions.goesOnAlone {
+            if model.isCalm {
+                model.showsPlan = true
+                planTask = Task { [weak self] in
+                    try? await Task.sleep(for: .seconds(5))
+                    if !Task.isCancelled { self?.model.showsPlan = false }
+                }
+            } else if let place { model.append(.agent, place.steps.enumerated().map { "\($0 + 1). \($1.text)" }.joined(separator: "\n")) }
+        }
+        // The answer to a small task in between is read first: then the collapse timer shows it.
+        if place?.interrupted != nil, model.messages.last?.role != .agent { showBreak() }
+    }
+
+    /// Something came in between: it is on the screen until the user says what to do with it.
+    private func showBreak() {
+        guard model.isBroken || model.phase.isBusy, let text = model.breakText, model.place?.interrupted != .stopped else { return }
+        if model.newestError == nil { model.append(.error, text) }
+        model.errorDismissed = false
+        model.autoShown = false // it waits for the user, so it doesn't hide by itself
+        if !isVisible { show() }
+    }
+
+    func agentPanel(_ panel: AnswerPanel?) {
+        guard let panel else { return answer.close() }
+        answer.show(panel, on: layoutScreen, arabic: model.isArabic)
+    }
+
+    /// Whether "save it as…" is worth a hint.
+    func offerToKeep(_ can: Bool) { model.canKeep = can }
+
+    var asksValue: Bool { valueContinuation != nil }
+
+    /// Asks for one value. What the user writes or says is the answer.
+    func askValue(_ question: String, guess: String) async -> String? {
+        resolveConfirmation(false, restoreFocus: false)
+        giveValue(nil)
+        wasKeyBeforeConfirm = isVisible && isKey
+        confirmShownUptime = ProcessInfo.processInfo.systemUptime
+        model.voiceAnswer = nil
+        model.guess = guess
+        model.confirmation = question
+        if wasKeyBeforeConfirm { focusInput() } else { show() }
+        return await withCheckedContinuation { valueContinuation = $0 }
+    }
+
+    func giveValue(_ text: String?) {
+        guard let continuation = valueContinuation else { return }
+        valueContinuation = nil
+        (model.guess, model.confirmation) = (nil, nil)
+        continuation.resume(returning: text)
+        resignKeyFocus()
+    }
+
     func agentConfirm(_ question: String) async -> Bool {
+        giveValue(nil)
         // A newer confirmation supersedes (declines) any pending one and inherits its focus state.
         let wasKey = confirmContinuation != nil ? wasKeyBeforeConfirm : (isVisible && isKey)
         resolveConfirmation(false, restoreFocus: false)
@@ -649,6 +731,8 @@ final class CommandPanelController: PanelPresenting {
         model.outcome = nil
         model.stopRequested = false
         model.errorDismissed = false
+        model.place = nil
+        model.showsPlan = false
         disarmEscape()
         clearSettlingTranscript()
         model.taskStartedAt = Date()
@@ -682,6 +766,7 @@ final class CommandPanelController: PanelPresenting {
             guard let self else { return }
             self.collapseTask = nil
             if self.model.outcome != nil { self.model.outcome = nil }
+            if self.model.isBroken, self.model.newestError == nil { self.model.autoShown = false; self.showBreak(); return }
             if self.model.autoShown {
                 self.model.autoShown = false
                 self.hide()
@@ -693,6 +778,12 @@ final class CommandPanelController: PanelPresenting {
 
     private func handleReturn() {
         let text = model.input.trimmingCharacters(in: .whitespacesAndNewlines)
+        if asksValue {
+            model.input = ""
+            if !text.isEmpty { delegate?.panelSubmitted(text) } // the app takes it as the answer
+            else if ProcessInfo.processInfo.systemUptime - confirmShownUptime >= Self.confirmReturnDelay, let guess = model.guess, !guess.isEmpty { giveValue(guess) }
+            return
+        }
         if confirmContinuation != nil {
             guard text.isEmpty else {
                 // Typed words answer the card as a steer, never as a yes: decline it, then send them.
@@ -727,6 +818,7 @@ final class CommandPanelController: PanelPresenting {
     /// 1 s stop a busy task (the first shows "Esc again to stop"); clears the field; dismisses an error; on an
     /// idle bar, hides it.
     private func handleEscape() {
+        if asksValue { giveValue(nil); return }
         let result = escapeArming.handlePress(at: ProcessInfo.processInfo.systemUptime,
                                               confirming: confirmContinuation != nil,
                                               busy: model.phase.isBusy,

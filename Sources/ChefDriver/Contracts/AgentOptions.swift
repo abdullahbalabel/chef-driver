@@ -27,6 +27,9 @@ enum AgentOptions {
         static let alwaysListen = "voiceAlwaysListen"
         static let shortWay = "takesShortWay"
         static let showSteps = "barShowsSteps"
+        static let goesOnAlone = "goesOnAlone"
+        static let tellsSteps = "tellsSteps"
+        static let visualAnswers = "visualAnswers"
         static let connectorEnabled = "connectorEnabled"
         static let connectorPort = "connectorPort"
     }
@@ -61,7 +64,11 @@ enum AgentOptions {
     /// New tasks go to several agents at once, when they can be split.
     static var teamMode: Bool { flag(Key.teamMode, default: false) }
 
-    static let memoryFile = AgentMemory(file: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("ChefDriver/memory.json"))
+    /// What he remembers, the task he is at and the routines. Tests use a folder of their own.
+    static let folder = ProcessInfo.processInfo.environment["CHEF_DATA_DIR"].map { URL(fileURLWithPath: $0, isDirectory: true) }
+        ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("ChefDriver", isDirectory: true)
+
+    static let memoryFile = AgentMemory(file: folder.appendingPathComponent("memory.json"))
     /// What is kept between tasks, unless the user turned that off.
     static var memory: AgentMemory? { flag(Key.memory) ? memoryFile : nil }
 
@@ -79,6 +86,16 @@ enum AgentOptions {
 
     /// The bar says what he does at each moment.
     static var showSteps: Bool { flag(Key.showSteps) }
+
+    /// A longer task: begins with its plan, and goes on after a break, without asking first.
+    static var goesOnAlone: Bool { flag(Key.goesOnAlone, default: false) }
+    /// The plan and each finished step are read out, when replies are.
+    static var tellsSteps: Bool { flag(Key.tellsSteps) }
+    /// Answers that are easier to see come as a panel.
+    static var visualAnswers: Bool { flag(Key.visualAnswers) }
+    static let placeFile = TaskPlaceFile(file: folder.appendingPathComponent("task.json"))
+    /// Not one of a team: only then he plans, shows panels and keeps his place.
+    @MainActor static var worksAlone: Bool { TeamLink.shared == nil }
 
     static var connectorEnabled: Bool { flag(Key.connectorEnabled, default: false) }
 

@@ -338,6 +338,7 @@ private final class TaskRunnerUI: AgentUI {
             print("          confirm: \(question) → \(approved ? "approved" : "declined") by the user")
             return approved
         }
+        if question == AgentController.planQuestion { return true } // nothing risky happens by agreeing to a plan
         // Opt-in for supervised tests only (owner request, 18 Dec 2026): GLIDE_AUTO_APPROVE=1 approves.
         if ProcessInfo.processInfo.environment["GLIDE_AUTO_APPROVE"] == "1" {
             print("          confirm: \(question) → APPROVED (GLIDE_AUTO_APPROVE=1)")
@@ -353,6 +354,11 @@ private final class TaskRunnerUI: AgentUI {
         if !parts.isEmpty { print("          metrics: " + parts.joined(separator: ", ")) }
     }
     func agentTaskStarted(_ instruction: String) {}
+    func agentPlace(_ place: TaskPlace?, aloud: String, goesOn: Bool) {
+        guard let place else { return }
+        print("          steps: " + place.steps.map { ($0.done ? "[x] " : "[ ] ") + $0.text }.joined(separator: " | ") + (place.interrupted.map { " (interrupted: \($0.rawValue))" } ?? ""))
+    }
+    func agentPanel(_ panel: AnswerPanel?) { panel.map { print("          panel: \($0.title): \($0.parts.map(\.kind.rawValue).joined(separator: ", "))") } }
 }
 
 /// `ChefDriver --team "<task>" [--model <id>]`: splits a task between agents that work at the same time and prints

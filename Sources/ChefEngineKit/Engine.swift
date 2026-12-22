@@ -129,7 +129,7 @@ public final class Engine: AgentUI {
         switch message["what"] as? String {
         case "mode":
             openTalk.always = message["always"] as? Bool ?? false
-            host.notify("hints", ["name": [ChefName.hint(arabic: true), ChefName.hint(arabic: false)], "orders": [SpokenOrder.hint(arabic: true), SpokenOrder.hint(arabic: false)],
+            host.notify("hints", ["name": [ChefName.hint(arabic: true), ChefName.hint(arabic: false)], "orders": [SpokenOrder.hint(arabic: true), SpokenOrder.hint(arabic: false)], "break": [SpokenOrder.breakHint(arabic: true), SpokenOrder.breakHint(arabic: false)], "start": [SpokenOrder.startHint(arabic: true), SpokenOrder.startHint(arabic: false)],
                                   "words": [VoiceApproval.hint(arabic: true), VoiceApproval.hint(arabic: false)]])
         case "busy": openTalk.busy = message["busy"] as? Bool ?? false
         // The first second of something said while he sleeps: is it his name?

@@ -108,6 +108,15 @@ final class Conversation {
 
     func answered() { talk.askedNoMore(); show() }
 
+    /// He needs one value: the user can say it without his name.
+    func asksForValue(_ question: String) {
+        guard microphoneIsOn else { return }
+        speaker.speak(question)
+        _ = talk.hears("hey chef")
+        awakeUntil = Date() + 30
+        show()
+    }
+
     func busy(_ busy: Bool) {
         guard talk.busy != busy else { return }
         talk.busy = busy

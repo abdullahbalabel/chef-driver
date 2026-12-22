@@ -166,6 +166,9 @@ public final class AgentController: ActionExecutorDelegate {
     public private(set) var place: TaskPlace?
     /// Where that is kept; nil keeps it in memory only. The app sets it.
     public var placeFile: @MainActor () -> TaskPlaceFile? = { nil }
+    /// An interrupted task that steps back for a small one ("open the calculator", or a word heard wrong). It waits again
+    /// afterwards; only another task with a plan of its own takes its place.
+    private var shelved: TaskPlace?
     /// The first message of the running task tells where it was left.
     private var picksUp = false
     /// Waits to go on alone after the connection was lost.
@@ -484,7 +487,8 @@ public final class AgentController: ActionExecutorDelegate {
     private var reachedStep = false
 
     private func savePlace() {
-        guard var now = place, now.isWorthKeeping, let file = placeFile() else { return }
+        if place?.steps.isEmpty == false { shelved = nil }
+        guard shelved == nil, var now = place, now.isWorthKeeping, let file = placeFile() else { return }
         now.touched = Date()
         place?.touched = now.touched
         file.save(now)
@@ -492,6 +496,14 @@ public final class AgentController: ActionExecutorDelegate {
 
     /// The task ended: keeps where he was, when it can go on from there, or forgets it.
     private func leavePlace(_ why: TaskPlace.Interruption?) {
+        if let waiting = shelved {
+            (shelved, place) = (nil, waiting)
+            placeFile()?.save(waiting)
+            let alone = waiting.interrupted == .connection && settings().goesOnAlone
+            ui.agentPlace(waiting, aloud: "", goesOn: alone)
+            if alone { comeBackLater() }
+            return
+        }
         guard let why, var left = place, left.isWorthKeeping else {
             if place != nil { place = nil; placeFile()?.clear(); ui.agentPlace(nil, aloud: "", goesOn: false) }
             return
@@ -540,7 +552,8 @@ public final class AgentController: ActionExecutorDelegate {
     /// The computer is about to sleep: stops in a clean way.
     public func suspend(_ why: TaskPlace.Interruption = .sleep) {
         guard phase.isBusy else { return }
-        let left = place
+        let left = shelved ?? place
+        shelved = nil
         let asked = unsentTaskInstruction
         stop()
         guard var left = left ?? asked.map({ TaskPlace(task: $0) }) else { return }
@@ -613,7 +626,10 @@ public final class AgentController: ActionExecutorDelegate {
         }
         lastInstantScroll = nil // "again" after a model task is not about the old scroll.
         comeback?.cancel()
-        if left == nil { comebacks = 0; if place != nil { placeFile()?.clear() } }
+        if left == nil {
+            comebacks = 0
+            if let old = place, let why = old.interrupted, why != .stopped, !old.steps.isEmpty { shelved = old } else if place != nil { placeFile()?.clear() }
+        } else { shelved = nil }
         picksUp = left?.interrupted != nil
         place = left ?? TaskPlace(task: instruction)
         reachedStep = false
