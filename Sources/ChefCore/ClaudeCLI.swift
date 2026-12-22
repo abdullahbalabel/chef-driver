@@ -311,7 +311,7 @@ public enum ClaudeCLI {
         let effort = settings.effort.trimmingCharacters(in: .whitespacesAndNewlines)
         return ClaudeLaunchConfig(
             executablePath: path,
-            model: model.isEmpty ? "haiku" : model,
+            model: ClaudeModels.launchName(model.isEmpty ? "haiku" : model),
             effort: effort.isEmpty ? "low" : effort,
             systemPrompt: SystemPrompt.build(customInstructions: settings.customInstructions),
             workingDirectory: workingDirectory()
