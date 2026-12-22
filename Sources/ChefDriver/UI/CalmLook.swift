@@ -53,7 +53,7 @@ enum CalmLook {
     }
 
     /// An agent's colour: Chef's own green, or a teammate's, quieter than in the other look.
-    static func accent(hue: Double, dark: Bool) -> NSColor {
+    nonisolated static func accent(hue: Double, dark: Bool) -> NSColor {
         if hue == AgentSkin.chefHue { return dark ? NSColor(srgbRed: 0.647, green: 0.875, blue: 0.682, alpha: 1) : NSColor(srgbRed: 0.173, green: 0.541, blue: 0.353, alpha: 1) }
         return NSColor(hue: hue / 360, saturation: dark ? 0.36 : 0.68, brightness: dark ? 0.92 : 0.68, alpha: 1)
     }
