@@ -29,7 +29,18 @@ internal sealed class SettingsStore
     public bool TellsSteps { get; set; } = true;
     /// Answers may come as a chart, table, cards, steps or a drawing.
     public bool VisualAnswers { get; set; } = true;
-    public bool KeepDrawings { get; set; }
+    /// Older versions' switch; `DrawingsStay` took its place.
+    public bool? KeepDrawings { get; set; }
+    // The card with an answer, and what he draws on the screen
+    /// Seconds the card stays when nobody points at it or talks about it; 0 until it is closed.
+    public int CardStays { get; set; } = 180;
+    /// small, medium or large.
+    public string CardSize { get; set; } = "medium";
+    /// right, middle or left of the screen.
+    public string CardPlace { get; set; } = "right";
+    public bool ShowDrawings { get; set; } = true;
+    /// Seconds the drawings stay after the task; 0 until they are cleared or another task begins.
+    public int DrawingsStay { get; set; } = 10;
     /// instant, fast, balanced or deliberate.
     public string MouseSpeed { get; set; } = "balanced";
     public string Shortcut { get; set; } = Shortcuts.All[0].name;
@@ -63,7 +74,7 @@ internal sealed class SettingsStore
     public int? BarY { get; set; }
     // Voice
     public string VoiceLanguage { get; set; } = "auto";
-    /// best or light; empty takes what suits this PC.
+    /// windows for what Windows brings; anything else is the recommended one.
     public string VoiceModel { get; set; } = "";
     /// Seconds of silence that end an instruction.
     public double VoicePause { get; set; } = 0.8;
@@ -111,7 +122,13 @@ internal sealed class SettingsStore
 
     public static SettingsStore Load()
     {
-        try { return JsonSerializer.Deserialize<SettingsStore>(File.ReadAllText(FilePath)) ?? new(); }
+        try
+        {
+            var known = JsonSerializer.Deserialize<SettingsStore>(File.ReadAllText(FilePath)) ?? new();
+            if (known.KeepDrawings == true) known.DrawingsStay = 0;
+            known.KeepDrawings = null;
+            return known;
+        }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { return new(); }
     }
 

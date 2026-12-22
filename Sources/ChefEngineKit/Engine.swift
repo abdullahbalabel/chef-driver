@@ -166,7 +166,7 @@ public final class Engine: AgentUI {
             // Or a yes or no to the plan he is still reading out?
             if let says = message["chefSays"] as? String, let yes = openTalk.answers(text, chefSays: says) { params["answer"] = yes ? "yes" : "no" }
             host.notify("named", params)
-        case "whole": host.notify("named", ["id": JSON.int(message["id"]) ?? 0, "called": SpeechPause.isWhole(text)])
+        case "whole": host.notify("named", ["id": JSON.int(message["id"]) ?? 0, "called": SpeechPause.isWhole(text) || openTalk.isTheWord(text)])
         case "asks":
             var params: [String: Any] = ["id": JSON.int(message["id"]) ?? 0]
             if let word = openTalk.asks(text).word { (params["arabic"], params["english"]) = (word.arabic, word.english) }

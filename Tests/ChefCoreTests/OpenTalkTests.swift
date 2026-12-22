@@ -371,6 +371,27 @@ final class OpenTalkTests: XCTestCase {
         XCTAssertEqual(talk.heard("لا", at: now), .decline)
     }
 
+    /// What the speech models really wrote when the words were said, in either language.
+    func testTheWordCountsHoweverItIsWritten() {
+        for (word, heard) in [("orange", "برتقالي"), ("orange", "Orange."), ("orange", "برتقال برتقال orange"), ("key", "كي"), ("key", "الكلمة مفتاح"), ("potato", "بطاطا"), ("chocolate", "شوكولاته"), ("chair", "كورسي"), ("soap", "Sope"),
+                              ("lion", "أسد"), ("cat", "قطه"), ("tomato", "طما طم"), ("crocodile", "يا شيف تمساح"), ("fish", "أيوه سمكة")] {
+            var question: VoiceApproval
+            repeat { question = VoiceApproval(question: "Delete “old.zip”?") } while question.word?.english != word
+            XCTAssertEqual(question.answer(heard), .yes, "\(word): \(heard)")
+        }
+    }
+
+    /// Heard badly, or talk in the room, is no try at guessing, so his own word still counts afterwards. It never approves either.
+    func testOnlyOtherWordsAreGuesses() {
+        var question: VoiceApproval
+        repeat { question = VoiceApproval(question: "Delete “old.zip”?") } while question.word?.english != "lemon"
+        for noise in ["انا بحب اعمل ازاي", "بي لونا", "تمام يا عم", "هات الشاحن", "ايوه ابدا", "ليه", "لمبة"] { XCTAssertNotEqual(question.answer(noise), .yes, noise) }
+        XCTAssertEqual(question.misses, 0)
+        XCTAssertEqual(question.answer("مش ليمون"), .wrongWord)
+        XCTAssertEqual(question.answer("ليمون ولا تفاح"), .wrongWord, "going through the words")
+        XCTAssertEqual(question.answer("ليمون"), .yes)
+    }
+
     func testWordChangesEveryTime() {
         let talk = talk()
         var last = ""

@@ -89,7 +89,7 @@ internal sealed class ChefApp : Application
         overlay = new Overlay(settings.CalmMotion) { Pace = Overlay.PaceOf(settings.MouseSpeed) };
         overlay.Dress(settings);
         panel = Front.Make(settings);
-        (panel.Submit, panel.Stop, panel.NewConversation, panel.OpenSettings, panel.Quit, panel.ModelChoices) = (Submit, StopWork, () => engine.Send("newConversation"), () => OpenSettings(), () => Quit(0), ModelChoices);
+        (panel.Submit, panel.Stop, panel.NewConversation, panel.ClearScreen, panel.OpenSettings, panel.Quit, panel.ModelChoices) = (Submit, StopWork, () => engine.Send("newConversation"), ClearScreen, () => OpenSettings(), () => Quit(0), ModelChoices);
         (panel.Talk, panel.Team, panel.ReturnFocus, panel.Typing) = (ToggleTalk, _ => { }, () => desktop.FocusTarget(), () => { if (!prewarmed) { prewarmed = true; engine.Send("prewarm"); } });
         (panel.GoOn, panel.LeaveIt) = (GoOn, () => { engine.Send("forgetPlace"); panel.Steps(null); });
         desktop.AskValue = (question, guess) => { Log("value", question); return Dispatcher.InvokeAsync(() => AskValue(question, guess)).Task.Unwrap(); };
@@ -174,6 +174,7 @@ internal sealed class ChefApp : Application
         var ears = new Forms.ToolStripMenuItem("Listen for “Hey Chef”", null, (_, _) => { settings.AlwaysListen = !settings.AlwaysListen; settings.Save(); UseListening(); });
         menu.Items.Add(ears);
         menu.Opening += (_, _) => ears.Checked = settings.AlwaysListen;
+        menu.Items.Add("Clear the card and drawings", null, (_, _) => ClearScreen());
         menu.Items.Add("Settings…", null, (_, _) => OpenSettings());
         menu.Items.Add(new Forms.ToolStripSeparator());
         menu.Items.Add("Quit Chef Driver", null, (_, _) => Quit(0));
@@ -286,6 +287,7 @@ internal sealed class ChefApp : Application
             case "said": if (outside) sentReply = text; panel.Say(text); Speak(text); break;
             case "error": if (outside) sentError = text; if (busy) panel.Say(text); else panel.Finish(PanelState.Trouble, "Couldn't finish", text); break;
             case "testResult" or "models" or "claudeStatus": setup?.Hear(name, p); settingsWindow?.Hear(name, p); break;
+            case "annotate" when !settings.ShowDrawings: break;
             case "annotate":
                 overlay.Draw((string?)p["kind"] ?? "box", p["rect"]?.AsArray().Select(v => (double)v!).ToArray(),
                     p["points"]?.AsArray().Select(v => v!.AsArray().Select(n => (double)n!).ToArray()).ToList() ?? [], (string?)p["label"], (string?)p["color"]);
@@ -345,14 +347,18 @@ internal sealed class ChefApp : Application
         }
     }
 
+    private int drawn;
+    private void ClearScreen() { overlay.ClearDrawings(); answer?.Close(); }
+
     private async Task HideSoon()
     {
         await Task.Delay(1900); // long enough to see how he feels about it
         if (busy) return;
         overlay.Hide();
-        if (settings.KeepDrawings) return;
-        await Task.Delay(9000); // long enough to follow a drawing
-        if (!busy) overlay.ClearDrawings();
+        if (settings.DrawingsStay == 0) return;
+        var mine = ++drawn;
+        await Task.Delay(settings.DrawingsStay * 1000);
+        if (!busy && mine == drawn && settings.DrawingsStay != 0) overlay.ClearDrawings();
     }
 
     private Team? team;
@@ -559,13 +565,15 @@ internal sealed class ChefApp : Application
                 lastWords = Environment.TickCount64;
                 panel.Heard(text);
                 // Somebody speaks up while he works, or goes on with the task he has just begun: nothing happens until they are done.
-                if (busy && !panel.IsAsking) Hold(20);
+                // With "start while I'm still talking" the rest of the same wish doesn't stop him: it is added while he works.
+                if (busy && !panel.IsAsking && !(settings.StartEarly && held == 0 && Environment.TickCount64 < begunTo)) Hold(20);
             }),
             Finished = (text, byName, over, gap) => Do(() =>
             {
                 if (listener != ears) return;
                 panel.Heard("");
                 if (tape is not null) Log("tape", text);
+                lastHeard = text;
                 Tell("heard", new() { ["text"] = text, ["called"] = byName, ["open"] = awake, ["chefSays"] = over ? speaker.Value.Words : null, ["gap"] = gap });
             }),
             Loudness = level => Do(() => panel.Loudness(level)),
@@ -576,6 +584,7 @@ internal sealed class ChefApp : Application
             // A question is open, or he works: then a single word is likely.
             ShortHint = () => panel.AsksAboutPlan ? Hint("start") : panel.AsksValue ? ($"كمل. أيوه. موافق. {panel.Guess}. لا.", $"Go on. Yes. {panel.Guess}. No.") : panel.IsAsking && panel.NeedsWord ? Hint("words") : panel.IsInterrupted ? Hint("break") : panel.IsAsking || busy ? Hint("orders") : answer?.IsOpen == true ? ("خليها جدول. اقفلها. يا شيف.", "Make it a table. Close it. Hey Chef.") : ("", ""),
             ShortFor = () => panel.AsksValue || panel.AsksAboutPlan || panel.IsInterrupted ? 4 : 2.5,
+            WantsWord = () => panel.IsAsking && panel.NeedsWord,
             IsWhole = async text => (await Named("whole", new() { ["text"] = text })).called,
             Called = () => Do(() => { if (listener == ears) OnCalled(); }),
             Speaking = () => Talking,
@@ -656,6 +665,10 @@ internal sealed class ChefApp : Application
         panel.Status("Listening to you…");
     }
 
+    /// Until when more words belong to the wish he has just begun with.
+    private long begunTo;
+    private string lastHeard = "";
+
     private void LetGo() { if (held == 0) return; held = 0; Tell("goOn"); }
 
     /// What the brain makes of what was heard.
@@ -672,13 +685,16 @@ internal sealed class ChefApp : Application
         switch (order)
         {
             case "listen": if (busy && !panel.IsAsking) Hold((bool?)p["wait"] == true ? 30 : 8); break;
-            case "ask": Submit(text, spoken: true); break;
+            case "ask":
+                if (!busy) begunTo = Environment.TickCount64 + 15000;
+                Submit(text, spoken: true);
+                break;
             case "stop": StopWork(); break;
             case "goOn": LetGo(); break;
             case "approve": Hush(); panel.Answer(true); break;
             case "decline": Hush(); panel.Answer(false); break;
             case "unclear": panel.Unclear(); break;
-            case "tryAgain": panel.WrongWord((bool?)p["clickOnly"] == true); break;
+            case "tryAgain": panel.WrongWord((bool?)p["clickOnly"] == true, lastHeard); break;
             default: LetGo(); break;
         }
         awakeTo = Environment.TickCount64 + (long)((double?)p["awakeFor"] * 1000 ?? 0);
@@ -853,13 +869,14 @@ internal sealed class ChefApp : Application
         ShowModel();
     }
 
-    private SettingsHost Host => new() { Settings = settings, Engine = engine, Providers = () => providers, Reconfigure = Reconfigure, UseShortcut = UseShortcut, UseConnector = UseConnector, UseListening = UseListening, UseLook = UseLook, RunRoutine = (id, name) => RunRoutine(id, name) };
+    private SettingsHost Host => new() { Settings = settings, Engine = engine, Providers = () => providers, Reconfigure = Reconfigure, UseShortcut = UseShortcut, UseConnector = UseConnector, UseListening = UseListening, UseLook = UseLook, UseCard = () => { answer?.Dress(); if (!settings.ShowDrawings) overlay.ClearDrawings(); }, RunRoutine = (id, name) => RunRoutine(id, name) };
 
     /// The user chose another look, or how the calm one looks. Whatever is going on goes on in it.
     private void UseLook()
     {
         if (panel is CalmBar bar && settings.Style == "calm") bar.ShowTone(); else if (panel is CalmBar != (settings.Style == "calm")) panel = Front.Make(settings, panel);
         overlay.Dress(settings);
+        answer?.Dress();
         team?.Dress();
     }
 

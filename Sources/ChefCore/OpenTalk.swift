@@ -288,8 +288,13 @@ public struct VoiceApproval: Equatable, Sendable {
 
     /// Easy to say, hard to mix up, not a teammate's name, and heard right in our tests with several voices.
     static let words: [(arabic: String, english: String)] = [
-        ("برتقال", "orange"), ("مفتاح", "key"), ("مدرسة", "school"), ("تفاح", "apple"), ("شوكولاتة", "chocolate"), ("بطاطس", "potato"), ("طماطم", "tomato"), ("ليمون", "lemon"), ("فراولة", "strawberry"),
-        ("تمساح", "crocodile"), ("فراشة", "butterfly"), ("تليفون", "telephone"), ("فانوس", "lantern"), ("بالونة", "balloon"), ("شمسية", "umbrella"), ("سفينة", "ship"), ("بطريق", "penguin"),
+        ("برتقال", "orange"), ("مفتاح", "key"), ("مدرسة", "school"), ("تفاح", "apple"), ("شوكولاتة", "chocolate"), ("بطاطس", "potato"), ("طماطم", "tomato"), ("ليمون", "lemon"), ("تمساح", "crocodile"),
+        ("فانوس", "lantern"), ("شمسية", "umbrella"), ("سمكة", "fish"), ("أسد", "lion"), ("جمل", "camel"), ("صابون", "soap"), ("كرسي", "chair"), ("قطة", "cat"),
+    ]
+    /// The same words as speech models write them when they take one language for the other.
+    private static let alsoWritten: [String: [String]] = [
+        "orange": ["اورنج", "اورانج"], "key": ["كي", "كيي"], "school": ["سكول"], "apple": ["ابل", "تفاحه"], "chocolate": ["شوكليت", "شوكلت", "شيكولاته"], "potato": ["بطاطا", "بوتيتو"], "tomato": ["توميتو"],
+        "lemon": ["ليمن", "لمون"], "crocodile": ["كروكودايل"], "lantern": ["لانترن"], "umbrella": ["امبريلا"], "fish": ["فيش"], "lion": ["لايون"], "camel": ["كاميل"], "soap": ["سوب", "sope"], "chair": ["كورسي", "تشير"], "cat": ["كات"],
     ]
 
     /// What the speech model is told to expect while he asks: all the words, never which one is right.
@@ -333,15 +338,20 @@ public struct VoiceApproval: Equatable, Sendable {
         }
         if SpokenOrder.of(words, asked: true) == .no { return .no }
         guard misses < Self.maxMisses else { return .clickOnly }
-        // The word, alone or with a yes; a "no" next to it is never a yes.
-        let wanted = [SpokenWords.of(word.arabic)[0], word.english]
-        let found = words.contains { said in wanted.contains { Self.same(said, $0) } }
-        let others = words.filter { said in !wanted.contains { Self.same(said, $0) } }
-        if found, SpokenOrder.refusals.isDisjoint(with: words), others.isEmpty || SpokenOrder.of(others, asked: true) == .yes || SpokenOrder.of(others, asked: true) == nil && others.count <= 1 { return .yes }
+        // The word, once or several times, with a few words around it ("الكلمة برتقال"); a "no" next to it is never a yes.
+        let others = words.filter { !Self.isWord($0, word) }
+        let isGuess = Self.words.contains { other in other.english != word.english && others.contains { Self.isWord($0, other) } }
+        let found = others.count < words.count || words.count <= 3 && Self.isWord(words.joined(), word)
+        if found, !isGuess, SpokenOrder.refusals.isDisjoint(with: words), others.count <= 3 { return .yes }
         if words.count > 4, !found { return .instead }
-        if SpokenOrder.of(words, asked: true) == .yes { return .wrongWord } // a plain yes is no guess at the word
+        // Only another of the words is a try at guessing. Anything else can't be right anyway: heard badly, or talk in the room.
+        guard isGuess else { return .wrongWord }
         misses += 1
         return misses >= Self.maxMisses ? .clickOnly : .wrongWord
+    }
+
+    private static func isWord(_ said: String, _ word: (arabic: String, english: String)) -> Bool {
+        same(said, SpokenWords.of(word.arabic)[0]) || same(said, word.english) || (alsoWritten[word.english] ?? []).contains { same(said, $0) }
     }
 
     /// The same word, with "ال" or one wrong letter in a longer word forgiven.
@@ -421,6 +431,12 @@ public final class OpenTalk {
     }
     /// A plain answer may come now.
     public var expectsAnswer: Bool { approval.map { $0.word == nil } ?? false }
+
+    /// The word on the screen and nothing else: there is no more to wait for.
+    public func isTheWord(_ text: String) -> Bool {
+        guard var question = approval, question.word != nil, SpokenWords.of(text).count <= 3 else { return false }
+        return question.answer(text) == .yes
+    }
 
     public init() {}
 

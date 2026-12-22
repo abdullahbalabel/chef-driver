@@ -19,14 +19,13 @@ namespace ChefDriver;
 internal sealed class AnswerWindow
 {
     private const double Wide = 440, Edge = 26;
-    /// How long it stays when nobody points at it or asks about it.
-    private const int Stays = 180;
 
     private readonly Window window = Look.Floating(false);
     private readonly nint handle;
     private readonly SettingsStore settings;
     private readonly CalmTone tone;
-    private readonly Border card;
+    private readonly Border card, shade;
+    private readonly Grid frame;
     private readonly Grid page = new();
     private readonly StackPanel tools = new() { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Top };
     private readonly TextBlock saved = new() { FontSize = 12, Margin = new(0, 8, 0, 0), Visibility = Visibility.Collapsed, TextWrapping = TextWrapping.Wrap };
@@ -45,10 +44,11 @@ internal sealed class AnswerWindow
         this.settings = settings;
         calm = settings.CalmMotion;
         tone = new CalmTone(CalmTone.IsDark(settings));
-        card = new Border { CornerRadius = new(20), Background = tone.Bar, BorderBrush = tone.Line, BorderThickness = new(1), Padding = new(20, 16, 16, 16), Child = page };
-        var shade = new Border { CornerRadius = new(20), Background = tone.Bar, Effect = new DropShadowEffect { BlurRadius = 34, ShadowDepth = 12, Direction = 270, Opacity = 0.4 } };
+        card = new Border { CornerRadius = new(20), Background = tone.Glass, BorderBrush = tone.Line, BorderThickness = new(1), Padding = new(20, 16, 16, 16), Child = page };
+        shade = new Border { CornerRadius = new(20), Background = tone.Bar, Effect = new DropShadowEffect { BlurRadius = 34, ShadowDepth = 12, Direction = 270, Opacity = 0.4 } };
         window.FontFamily = CalmMark.Font;
-        window.Content = new Grid { Margin = new(Edge), Width = Wide, Children = { shade, card } };
+        window.Content = frame = new Grid { Margin = new(Edge), Width = Wide, Children = { shade, card } };
+        Dress();
         window.Left = window.Top = -32000;
         window.Show();
         handle = new WindowInteropHelper(window).Handle;
@@ -56,7 +56,25 @@ internal sealed class AnswerWindow
         Native.HideFromCapture(handle);
         card.MouseLeftButtonDown += (_, e) => { if (e.ButtonState == MouseButtonState.Pressed) { moved = true; try { window.DragMove(); } catch (InvalidOperationException) { } } };
         window.SizeChanged += (_, _) => { if (IsOpen && !moved) Place(); };
-        watch.Tick += (_, _) => { if (kept || card.IsMouseOver) { quiet = 0; return; } if (++quiet > Stays) Close(); };
+        watch.Tick += (_, _) => { if (kept || card.IsMouseOver) { quiet = 0; return; } if (++quiet > settings.CardStays && settings.CardStays > 0) Close(); };
+    }
+
+    /// There is more to read here than in the bar, so less shows through.
+    private string Through => CalmTone.Through(settings) switch { "more" => "little", "little" => "faint", var none => none };
+    private double Scale => settings.CardSize switch { "small" => 0.85, "large" => 1.3, _ => 1 };
+
+    /// The size, place and surface the user chose; an open card takes them at once.
+    public void Dress()
+    {
+        tone.Show(CalmTone.IsDark(settings), Through, false);
+        // Its shadow lies under the whole card, and would show through it.
+        shade.Visibility = Through == "none" ? Visibility.Visible : Visibility.Hidden;
+        frame.LayoutTransform = Scale == 1 ? Transform.Identity : new ScaleTransform(Scale, Scale);
+        quiet = 0;
+        if (!IsOpen) return;
+        moved = false;
+        window.UpdateLayout();
+        Place();
     }
 
     /// The conversation goes on: it stays a while longer.
@@ -67,12 +85,12 @@ internal sealed class AnswerWindow
         var area = Native.WorkArea(Native.MonitorFromPoint(settings.BarX is { } x && settings.BarY is { } y && settings.Style == "calm" ? new() { X = x, Y = y } : default, settings.BarX is null ? 1u : 2u));
         var scale = VisualTreeHelper.GetDpi(window).DpiScaleX;
         int width = (int)(window.ActualWidth * scale), height = (int)(window.ActualHeight * scale);
-        Native.SetWindowPos(handle, Native.HWND_TOPMOST, area.Right - width - (int)(4 * scale), Math.Max(area.Top, area.Top + (area.Bottom - area.Top - height) / 2), 0, 0, Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
+        Native.SetWindowPos(handle, Native.HWND_TOPMOST, settings.CardPlace switch { "left" => area.Left + (int)(4 * scale), "middle" => area.Left + (area.Right - area.Left - width) / 2, _ => area.Right - width - (int)(4 * scale) }, Math.Max(area.Top, area.Top + (area.Bottom - area.Top - height) / 2), 0, 0, Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
     }
 
     public void Show(JsonObject panel)
     {
-        if (CalmTone.IsDark(settings) != tone.Dark) tone.Show(!tone.Dark, false);
+        if (CalmTone.IsDark(settings) != tone.Dark) tone.Show(!tone.Dark, Through, false);
         title = (string?)panel["title"] ?? "";
         var parts = panel["parts"]!.AsArray().Select(p => (JsonObject)p!).ToList();
         arabic = title.Any(char.IsLetter) ? Look.Direction(title) == FlowDirection.RightToLeft : BarWords.Arabic(settings);
@@ -98,7 +116,7 @@ internal sealed class AnswerWindow
         saved.Visibility = Visibility.Collapsed;
         saved.Foreground = tone.Accent;
         next.Children.Add(saved);
-        var scroll = new ScrollViewer { Content = next, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, Focusable = false, MaxHeight = Math.Max(300, SystemParameters.WorkArea.Height * 0.8) };
+        var scroll = new ScrollViewer { Content = next, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, Focusable = false, MaxHeight = Math.Max(300, SystemParameters.WorkArea.Height * 0.8 / Scale) };
         var old = page.Children.OfType<UIElement>().ToList();
         page.Children.Add(scroll);
         foreach (var o in old) page.Children.Remove(o);

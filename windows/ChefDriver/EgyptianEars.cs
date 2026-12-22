@@ -13,8 +13,8 @@ namespace ChefDriver;
 internal static class EgyptianEars
 {
     public const string Id = "egyptian";
-    /// Below this the model is making words up: noise comes to 0.65 at most, clear words to 0.76 and more.
-    private const double Sure = 0.7;
+    /// Below this the model is making words up: noise comes to 0.65 at most, clear words to 0.72 and more.
+    public const double Sure = 0.7;
 
     private static readonly string script = Path.Combine(AppContext.BaseDirectory, "Ears", "egyptian-ears.py");
     private static readonly (string python, string model)? place = Find();
@@ -65,7 +65,8 @@ internal static class EgyptianEars
     }
 
     /// The words in `sound` ("" when it is only noise), or null when the model can't be used: then Whisper's words count.
-    public static async Task<string?> Read(float[] sound, string? language)
+    /// `atLeast`: less sure is enough where only one certain word counts.
+    public static async Task<string?> Read(float[] sound, string? language, double atLeast = Sure)
     {
         await gate.WaitAsync();
         try
@@ -78,7 +79,7 @@ internal static class EgyptianEars
             if (await Answer(mine, TimeSpan.FromSeconds(12)) is not { } said) { failures++; End(); return null; }
             if (said["text"] is not { } text) return null;
             failures = 0;
-            return (said["sure"]?.GetValue<double>() ?? 0) >= Sure ? text.GetValue<string>() : "";
+            return (said["sure"]?.GetValue<double>() ?? 0) >= atLeast ? text.GetValue<string>() : "";
         }
         catch (Exception e) when (e is IOException or InvalidOperationException) { failures++; End(); return null; }
         finally { gate.Release(); }

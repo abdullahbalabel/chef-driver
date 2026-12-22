@@ -30,7 +30,7 @@ internal sealed class CalmTone
         }
         Set(Bar, 0xFF17191C, 0xFFFDFDFC);
         // Light needs more of itself: dark words over a dark window behind it would be hard to read.
-        Set(Glass, (uint)(through switch { "more" => 0xA6, "little" => 0xC4, _ => 0xFF }) << 24 | 0x17191C, (uint)(through switch { "more" => 0xB3, "little" => 0xD6, _ => 0xFF }) << 24 | 0xFDFDFC);
+        Set(Glass, (uint)(through switch { "more" => 0xA6, "little" => 0xC4, "faint" => 0xE2, _ => 0xFF }) << 24 | 0x17191C, (uint)(through switch { "more" => 0xB3, "little" => 0xD6, "faint" => 0xEA, _ => 0xFF }) << 24 | 0xFDFDFC);
         Set(Ink, 0xFFF1F2F2, 0xFF1A1C1F);
         Set(Soft, 0xFFA1A7AD, 0xFF62676E);
         Set(Line, 0x1FFFFFFF, 0x2114181C);

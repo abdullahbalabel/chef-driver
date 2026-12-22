@@ -76,7 +76,9 @@ internal static class BarWords
     };
 
     /// Texts that carry something else ("Downloading… 42%") stay as they are.
-    public static string Of(string text, bool inArabic) => inArabic && arabic.TryGetValue(text, out var known) ? known : text;
+    /// "I heard: …. The word is:"
+    public const string HeardInstead = "I heard: ", SayThis = ". The word is:";
+    public static string Of(string text, bool inArabic) => inArabic && text.StartsWith(HeardInstead) && text.EndsWith(SayThis) ? $"سمعت «{text[HeardInstead.Length..^SayThis.Length]}». الكلمة هي:" : inArabic && arabic.TryGetValue(text, out var known) ? known : text;
 
     /// What the speech model is doing before it can listen.
     public static string Preparing(string text, bool inArabic) => inArabic ? text.Replace("Downloading the voice model", "بنزّل موديل السمع").Replace("Downloading", "بنزّل موديل السمع").Replace("Preparing", "بجهّز السمع") : text;
