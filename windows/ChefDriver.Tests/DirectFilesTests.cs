@@ -299,6 +299,29 @@ public sealed class DirectFilesTests : IDisposable
         Assert.DoesNotContain("\n", note);
     }
 
+    /// The engine, the desktop and Excel together: the model hears how its dates were read, and only another task asks before it replaces them.
+    [Fact]
+    public async Task TheModelHearsAboutItsDatesAndTheUserIsNotAskedTwice()
+    {
+        if (!HasExcel) return;
+        var place = Directory.CreateDirectory(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "chef-direct-" + Guid.NewGuid().ToString("N")[..8])).FullName;
+        try
+        {
+            using var rig = new Rig();
+            rig.Answer = (method, p) => method == "confirm" ? new() { ["approved"] = true } : method is "writeCells" ? DirectFiles.Handle(method, p).GetAwaiter().GetResult() : null;
+            var write = $"excel write \"{place.Replace('\\', '/')}/فواتير.xlsx\" \"A1\" \"رقم\\tالتاريخ\\n1001\\t05/10/2026\\n1002\\t06/10/2026\"\n";
+            foreach (var reply in new[] { write, write, "done\n" }) rig.Model.Replies.Enqueue(reply);
+            await rig.Run("put the invoices in a sheet", 40);
+            Assert.DoesNotContain("confirm", rig.Methods);
+            Assert.Contains(rig.Model.Requests, r => r.body.Contains("05/10/2026 is 5 October 2026"));
+            foreach (var reply in new[] { write, "done\n" }) rig.Model.Replies.Enqueue(reply);
+            await rig.Run("do it again", 40);
+            Assert.Single(rig.Methods, "confirm");
+            await Gone(OwnExcel.Started);
+        }
+        finally { Directory.Delete(place, true); }
+    }
+
     [Fact]
     public async Task ReadsAWordFileWithoutWord()
     {
