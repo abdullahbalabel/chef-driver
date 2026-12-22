@@ -67,8 +67,8 @@ internal static class VoiceModel
             var kind = Of(id);
             var egyptian = IsEgyptian(id);
             if (!egyptian) EgyptianEars.End();
-            if (loaded is not null && loadedId == kind.Id) { if (egyptian) { Say("Preparing…", true); await EgyptianEars.Start(); Say("Ready", false); } return loaded; }
-            var second = egyptian ? EgyptianEars.Start() : Task.FromResult(true);
+            if (loaded is not null && loadedId == kind.Id) { if (egyptian) _ = Task.Run(EgyptianEars.Start); return loaded; }
+            if (egyptian) _ = Task.Run(EgyptianEars.Start);
             if (!IsHere(id)) await Download(kind, cancel);
             Say("Preparing…", true);
             loaded?.Dispose();
@@ -78,7 +78,6 @@ internal static class VoiceModel
             // The first run sets up the graphics card; better now than on the first words.
             await using (var processor = loaded.CreateBuilder().WithLanguage("en").Build())
                 await foreach (var _ in processor.ProcessAsync(new float[16000 * 2], cancel)) { }
-            await second;
             Say("Ready", false);
             return loaded;
         }
@@ -91,7 +90,8 @@ internal static class VoiceModel
     public static async void ReleaseLater()
     {
         var mine = ++use;
-        await Task.Delay(TimeSpan.FromMinutes(4));
+        // The Egyptian model needs half a minute to come back, so it stays longer.
+        await Task.Delay(TimeSpan.FromMinutes(EgyptianEars.IsHere ? 30 : 4));
         if (mine != use) return;
         await gate.WaitAsync();
         try { if (mine == use) { loaded?.Dispose(); loaded = null; EgyptianEars.End(); } } finally { gate.Release(); }
@@ -340,8 +340,8 @@ internal sealed partial class Listener : IDisposable
                 var mayAnswer = arabic.Length > 0 && piece.Length < Rate * ShortFor();
                 var wantsWord = WantsWord();
                 if (windows && paused && await WindowsEars.Read(piece, language) is { } plain) return Tidy(plain, piece.Length / (double)Rate);
-                // Left to find the language itself it is surer of short words, too.
-                if (egyptian && paused && await EgyptianEars.Read(piece, language is "en" ? "English" : language is "ar" && !wantsWord ? "Arabic" : null, wantsWord ? 0.3 : EgyptianEars.Sure) is { } read && (read.Length > 0 || !mayAnswer || wantsWord)) return Tidy(read, piece.Length / (double)Rate);
+                // Told the language it is quicker; left to find it, it is surer of a single word.
+                if (egyptian && paused && await EgyptianEars.Read(piece, language is "en" ? "English" : !wantsWord && (language is "ar" || piece.Length < Rate * 4 && tongue is not "en") ? "Arabic" : null, wantsWord ? 0.3 : EgyptianEars.Sure) is { } read && (read.Length > 0 || !mayAnswer || wantsWord)) return Tidy(read, piece.Length / (double)Rate);
                 if (language is "auto" or "ar" or "en" && piece.Length < Rate * ShortFor() && arabic.Length > 0 && (tongue ?? "ar") is var t) return await Read(looks.For(t, t == "ar" ? arabic : english, slow ? 640 : 0, once: true), piece);
                 var words = await Read(quick is not null && piece.Length < Rate * 11 ? quick : processor, piece);
                 if (language != "auto" || words.Length == 0) return words;
@@ -444,7 +444,7 @@ internal sealed partial class Listener : IDisposable
                 if (end < 0) continue;
                 // Breath, or the end? A sound that is no word is forgotten sooner.
                 // More than a few words is something longer: a breath in it takes a little more time. What comes after is added while he works.
-                var enough = isWhole ? Math.Min(pause, 0.42) : early && text.Split(' ').Length is >= 3 and var many && !Unfinished().IsMatch(text) ? Math.Min(pause, many <= 9 ? 0.42 : 0.7) : pause;
+                var enough = isWhole ? Math.Min(pause, 0.42) : early && text.Split(' ').Length is >= 3 and var many && !Unfinished().IsMatch(text) ? Math.Min(pause, many <= 9 ? 0.42 : 0.9) : pause;
                 if (silence < enough * Rate && length < Rate * 28) continue;
                 double? gap = null;
                 lock (gate)

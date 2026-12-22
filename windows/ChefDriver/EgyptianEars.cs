@@ -21,6 +21,7 @@ internal static class EgyptianEars
     private static readonly SemaphoreSlim gate = new(1, 1);
     private static Process? helper;
     private static int failures;
+    private static volatile bool ready;
 
     public static bool IsHere => place is not null;
 
@@ -52,7 +53,7 @@ internal static class EgyptianEars
         helper = mine;
         mine.ErrorDataReceived += (_, _) => { };
         mine.BeginErrorReadLine();
-        if (await Answer(mine, TimeSpan.FromMinutes(2)) is { } ready && ready["ready"] is not null) return true;
+        if (await Answer(mine, TimeSpan.FromMinutes(2)) is { } first && first["ready"] is not null) return ready = true;
         failures++;
         End();
         return false;
@@ -68,15 +69,17 @@ internal static class EgyptianEars
     /// `atLeast`: less sure is enough where only one certain word counts.
     public static async Task<string?> Read(float[] sound, string? language, double atLeast = Sure)
     {
+        // Getting it ready takes half a minute: nobody waits for that in the middle of talking. Whisper reads until then.
+        if (!ready) { _ = Task.Run(Start); return null; }
         await gate.WaitAsync();
         try
         {
-            if (!await Running() || helper is not { } mine) return null;
+            if (helper is not { HasExited: false } mine) { ready = false; return null; }
             var into = mine.StandardInput.BaseStream;
             await into.WriteAsync(Encoding.UTF8.GetBytes(new JsonObject { ["count"] = sound.Length, ["language"] = language }.ToJsonString() + "\n"));
             await into.WriteAsync(MemoryMarshal.AsBytes(sound.AsSpan()).ToArray());
             await into.FlushAsync();
-            if (await Answer(mine, TimeSpan.FromSeconds(12)) is not { } said) { failures++; End(); return null; }
+            if (await Answer(mine, TimeSpan.FromSeconds(5 + sound.Length / 16000.0 / 3)) is not { } said) { failures++; End(); return null; }
             if (said["text"] is not { } text) return null;
             failures = 0;
             return (said["sure"]?.GetValue<double>() ?? 0) >= atLeast ? text.GetValue<string>() : "";
@@ -88,6 +91,7 @@ internal static class EgyptianEars
     /// Gives the memory back.
     public static void End()
     {
+        ready = false;
         var old = Interlocked.Exchange(ref helper, null);
         if (old is null) return;
         try { if (!old.HasExited) old.Kill(true); } catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { }

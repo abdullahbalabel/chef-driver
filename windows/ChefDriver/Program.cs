@@ -245,7 +245,7 @@ internal sealed class ChefApp : Application
                 setup?.Hear(name, p);
                 settingsWindow?.Hear(name, p);
                 if (task is not null && !taskRan) { taskRan = true; Submit(task); }
-                else if (task is null && bench is null && setup is null && !greeted) { greeted = true; if (page is not null) OpenPage(page); else if (!settings.Welcomed) OpenSetup(); else if (!hotkeyWorks) panel.Finish(PanelState.Trouble, "Something needs attention", $"The shortcut {settings.Shortcut} is used by another app. Pick another one in Settings, or click me."); }
+                else if (task is null && bench is null && setup is null && !greeted) { greeted = true; WarmUp(); if (page is not null) OpenPage(page); else if (!settings.Welcomed) OpenSetup(); else if (!hotkeyWorks) panel.Finish(PanelState.Trouble, "Something needs attention", $"The shortcut {settings.Shortcut} is used by another app. Pick another one in Settings, or click me."); }
                 break;
             case "phase":
             {
@@ -739,6 +739,14 @@ internal sealed class ChefApp : Application
     /// Until when he is awake, unless somebody is still speaking.
     private long awakeTo;
     private void ShowVoiceState() => Dispatcher.BeginInvoke(() => panel.Preparing(listener is not null && VoiceModel.Busy ? VoiceModel.State : ""));
+
+    /// The speech models are ready before the microphone is needed the first time.
+    private async void WarmUp()
+    {
+        if (!settings.Welcomed || !EgyptianEars.IsHere || !VoiceModel.IsHere(settings.VoiceModel)) return;
+        try { await VoiceModel.Get(settings.VoiceModel); } catch (Exception e) { Log("failed", e.Message); }
+        if (listener is null) VoiceModel.ReleaseLater();
+    }
 
     /// Goes back to waiting for his name after a silence, or turns the microphone off when the user had turned it on. While
     /// the PC is locked he hears nothing.
