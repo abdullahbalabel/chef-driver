@@ -106,6 +106,15 @@ public struct AgentMemory: Sendable {
         return lines.joined(separator: "\n")
     }
 
+    /// For whoever splits a task between agents: with the last tasks, because "the same search on three sites" is about one
+    /// of them, and the agents know nothing of it unless their job says so.
+    public func forPlanner(_ task: String) -> String {
+        let before = load().tasks.suffix(3)
+        guard !before.isEmpty else { return withNotes(task) }
+        return "What the user asked before, with the results (only to understand the task; put into each job what it needs from here):\n"
+            + before.map { "- \($0.text) -> \($0.result)" }.joined(separator: "\n") + "\n\n" + withNotes(task)
+    }
+
     /// A task for the planner of a team, with what the user wants remembered.
     public func withNotes(_ task: String) -> String {
         let notes = load().notes

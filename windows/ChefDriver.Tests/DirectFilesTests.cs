@@ -134,7 +134,7 @@ public sealed class DirectFilesTests : IDisposable
         if (!HasExcel) return;
         var (note, text) = await Written("رقم\tالتاريخ\n1001\t05/10/2026\n1002\t13/10/2026\n1003\t2/10/2026\n1004\t2026-10-06\n1005\t2026/10/07\n1006\t٠٨/١٠/٢٠٢٦\n1007\t09-10-2026 14:30\n1008\t10 Oct 2026");
         foreach (var row in new[] { "1001\t2026-10-05\n", "1002\t2026-10-13\n", "1003\t2026-10-02\n", "1004\t2026-10-06\n", "1005\t2026-10-07\n", "1006\t2026-10-08\n", "1007\t2026-10-09 14:30\n", "1008\t2026-10-10\n" }) Assert.Contains(row, text);
-        Assert.Contains("B2 and 2 more below it read as day/month, as another date in this column shows", note);
+        Assert.Contains("B2 and 3 more below it read as day/month, as another date in this column shows", note);
     }
 
     [Fact]

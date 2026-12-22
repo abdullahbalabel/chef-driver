@@ -16,6 +16,9 @@ internal sealed class Stage
     public static Action<string> Log { get; set; } = _ => { };
 
     private bool mine;
+    private static Stage? holder;
+    /// Another agent has the turn, so what opens now is that one's.
+    public bool AnotherWorks => holder is not null && holder != this;
     private int turn;
     private nint before;
     private Native.POINT pointer, left;
@@ -28,7 +31,7 @@ internal sealed class Stage
         if (!mine)
         {
             await floor.WaitAsync(cancel);
-            mine = true;
+            (mine, holder) = (true, this);
             try
             {
                 for (var i = 0; i < 100 && Untouched() < 450; i++) await Task.Delay(50, cancel);
@@ -65,7 +68,7 @@ internal sealed class Stage
     {
         turn++;
         if (!mine) return;
-        mine = false;
+        (mine, holder) = (false, null);
         Log($"gives back to {Native.Text(before)}, in front {Native.Text(Native.GetForegroundWindow())}, hands off for {Untouched()} ms");
         // Only when the person hasn't moved on by themselves.
         if (Untouched() > 200)

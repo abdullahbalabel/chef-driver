@@ -79,13 +79,13 @@ internal static class Apps
     {
         ["downloads"] = "shell:Downloads", ["documents"] = "shell:Personal", ["my documents"] = "shell:Personal", ["desktop"] = "shell:Desktop",
         ["pictures"] = "shell:My Pictures", ["music"] = "shell:My Music", ["videos"] = "shell:My Video", ["recycle bin"] = "shell:RecycleBinFolder",
-        ["home"] = "shell:Profile", ["this pc"] = "shell:MyComputerFolder", ["file explorer"] = "", ["explorer"] = "",
+        ["home"] = "shell:Profile", ["this pc"] = "shell:MyComputerFolder",
     };
 
     /// Common names whose Start menu entry is called something else.
     private static readonly Dictionary<string, string> aliases = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["edge"] = "microsoft edge", ["chrome"] = "google chrome", ["vscode"] = "visual studio code", ["vs code"] = "visual studio code",
+        ["explorer"] = "file explorer", ["edge"] = "microsoft edge", ["chrome"] = "google chrome", ["vscode"] = "visual studio code", ["vs code"] = "visual studio code",
         ["windows terminal"] = "terminal", ["powershell"] = "windows powershell", ["cmd"] = "command prompt", ["system settings"] = "settings",
         ["teams"] = "microsoft teams", ["calc"] = "calculator", ["microsoft word"] = "word",
         ["microsoft excel"] = "excel", ["microsoft powerpoint"] = "powerpoint",
@@ -161,7 +161,7 @@ internal static class Apps
     {
         var name = wanted.Trim();
         if (folders.TryGetValue(name, out var folder))
-            return await Launch(new ProcessStartInfo("explorer.exe", folder) { UseShellExecute = false }, name, "win.explorer", cancel);
+            return await Shown(folder, cancel) ?? await Launch(new ProcessStartInfo("explorer.exe", folder) { UseShellExecute = false }, name, "win.explorer", cancel);
         if (aliases.TryGetValue(name, out var alias)) name = alias;
 
         if (IsAnyBrowser(name))
@@ -186,6 +186,8 @@ internal static class Apps
             return new Opened($"switched to {app.Name}", app, front, windows[index]);
         }
         if (webApps > 0 && newWindow.ContainsKey(name)) return await OpenNew(name, cancel);
+        if (string.Equals(name, "file explorer", StringComparison.OrdinalIgnoreCase))
+            return await Launch(new ProcessStartInfo("explorer.exe") { UseShellExecute = false }, name, "win.explorer", cancel);
         if (string.Equals(name, "settings", StringComparison.OrdinalIgnoreCase))
             return await Launch(new ProcessStartInfo("ms-settings:") { UseShellExecute = true }, "Settings", "win.systemsettings", cancel);
 
@@ -194,6 +196,39 @@ internal static class Apps
         if (entry < 0) throw new InvalidOperationException($"no app called \"{wanted}\" on this PC");
         return await Launch(new ProcessStartInfo("explorer.exe", "shell:AppsFolder\\" + entries[entry].Id) { UseShellExecute = false }, entries[entry].Name, null, cancel);
     }
+
+    /// The window that shows this folder already, brought to the front; null when there is none.
+    private static async Task<Opened?> Shown(string folder, CancellationToken cancel)
+    {
+        nint window;
+        try
+        {
+            window = await RunSta(() =>
+            {
+                dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("Shell.Application")!)!;
+                var wanted = shell.NameSpace(folder);
+                if (wanted is null) return 0;
+                string path = wanted.Self.Path, title = wanted.Title;
+                foreach (dynamic open in shell.Windows())
+                    try
+                    {
+                        // A window with tabs is there once for each of them: only the tab in front counts.
+                        var h = (nint)(long)open.HWND;
+                        if (string.Equals((string)open.Document.Folder.Self.Path, path, StringComparison.OrdinalIgnoreCase) && Native.Text(h).StartsWith(title, StringComparison.OrdinalIgnoreCase) && Native.IsWindowVisible(h)) return h;
+                    }
+                    catch (Exception e) when (e is COMException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException or InvalidCastException) { } // a web page, or just closing
+                return (nint)0;
+            }).WaitAsync(TimeSpan.FromSeconds(2), cancel);
+        }
+        catch (Exception e) when (e is COMException or TimeoutException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException) { return null; }
+        if (window == 0) return null;
+        Activate(window);
+        var front = await WaitFor(() => Native.GetForegroundWindow() == window, 1000, cancel);
+        return new Opened($"switched to the window that shows {Native.Text(window)}", Of(window), front, window);
+    }
+
+    /// Whether an agent can take this window for its work: a program's ordinary one, and no question of it waits for an answer.
+    public static bool CanWorkIn(nint window) => !IsWebApp(window) && Native.GetWindow(window, 4) == 0 && Native.IsWindowEnabled(window);
 
     /// The desktop, the taskbar and the Start menu: places everybody passes through.
     public static bool IsShell(nint window) => Native.Class(window) is "Progman" or "WorkerW" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd" or "XamlExplorerHostIslandWindow" or "Windows.UI.Core.CoreWindow" or "ForegroundStaging";
@@ -266,6 +301,9 @@ internal static class Apps
     public static Task<Opened> OpenUrl(string url, CancellationToken cancel) =>
         Launch(new ProcessStartInfo(url) { UseShellExecute = true }, url, null, cancel, url.StartsWith("http", StringComparison.OrdinalIgnoreCase) ? DefaultBrowser() : null);
 
+    /// The browser a team shares: the one that opens the user's links, when a second window of it can be asked for.
+    public static string UsualBrowser() => DefaultBrowser() switch { "win.chrome" => "Google Chrome", "win.firefox" => "Firefox", _ => "Microsoft Edge" };
+
     /// The bundle id of the browser that opens web links, or null when Windows doesn't say.
     private static string? DefaultBrowser()
     {
@@ -277,13 +315,14 @@ internal static class Apps
         return "win." + Path.GetFileNameWithoutExtension(exe).ToLowerInvariant();
     }
 
-    public static Task<Opened> OpenPath(string path, CancellationToken cancel)
+    public static async Task<Opened> OpenPath(string path, CancellationToken cancel)
     {
         var full = Environment.ExpandEnvironmentVariables(path);
         if (full.StartsWith('~')) full = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile) + full[1..];
         full = Path.GetFullPath(full);
         if (!File.Exists(full) && !Directory.Exists(full)) throw new InvalidOperationException($"{path} doesn't exist");
-        return Launch(new ProcessStartInfo(full) { UseShellExecute = true }, Path.GetFileName(full.TrimEnd('\\')) is { Length: > 0 } n ? n : full,
+        if (Directory.Exists(full) && await Shown(full.TrimEnd('\\') is { Length: > 2 } plain ? plain : full, cancel) is { } shown) return shown;
+        return await Launch(new ProcessStartInfo(full) { UseShellExecute = true }, Path.GetFileName(full.TrimEnd('\\')) is { Length: > 0 } n ? n : full,
                       Directory.Exists(full) ? "win.explorer" : null, cancel);
     }
 

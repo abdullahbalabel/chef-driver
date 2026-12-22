@@ -325,7 +325,13 @@ public final class AgentController: ActionExecutorDelegate {
     /// carries on from a fresh look at the screen in `userResumed()`.
     /// Ignored while confirming (the user is answering the prompt) or when not busy.
     public func userTookOver() {
-        guard phase.isBusy, phase != .paused, phase != .confirming else { return }
+        guard phase.isBusy, phase != .confirming else { return }
+        handsAreOn = true
+        pause()
+    }
+
+    private func pause() {
+        guard phase != .paused else { return }
         generation += 1
         cancelLook()
         executor.cancelAll()
@@ -349,23 +355,29 @@ public final class AgentController: ActionExecutorDelegate {
     /// (`submit`), or he goes on (`release`). False when there is nothing to hold.
     @discardableResult
     public func hold() -> Bool {
-        guard phase.isBusy, phase != .paused, phase != .confirming else { return false }
-        userTookOver()
+        guard phase.isBusy, phase != .confirming else { return false }
+        // Somebody whose hands are on the mouse can speak up as well: then both have to be over before he goes on.
+        if phase != .paused { handsAreOn = false }
+        pause()
         (heldByVoice, voiceBegan) = (true, Date())
         return true
     }
 
     /// Paused because the user spoke, not because they used the mouse.
     private var heldByVoice = false
+    /// The user's hands are on the mouse or keyboard, since `userTookOver`.
+    private var handsAreOn = false
 
     /// Nothing more was said after `hold`: go on.
     public func release() {
         guard heldByVoice else { return }
+        guard !handsAreOn else { heldByVoice = false; return } // `userResumed` ends that.
         resume()
     }
 
     /// The user let go: look at the screen again and continue from there.
     public func userResumed() {
+        handsAreOn = false
         guard !heldByVoice else { return } // `release` ends that.
         resume()
     }

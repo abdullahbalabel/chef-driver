@@ -67,7 +67,6 @@ final class OpenTalkTests: XCTestCase {
     func testInterruptStopGoOnAndChange() {
         let talk = talk()
         talk.busy = true
-        XCTAssertEqual(talk.heard("وقف", at: now), .ignore, "somebody else's stop")
         XCTAssertEqual(talk.heard("يا شيف استنى", at: now), .listen)
         XCTAssertEqual(talk.heard("خليها شهر مارس", at: now + 20), .ask("خليها شهر مارس"))
         XCTAssertEqual(talk.heard("يا شيف كمل", at: now + 60), .goOn)
@@ -238,7 +237,13 @@ final class OpenTalkTests: XCTestCase {
         XCTAssertTrue(other.hears("استنى", at: now))
         XCTAssertEqual(other.heard("استنى يا محمد أنا جاي", called: true, at: now + 1), .ignore)
         XCTAssertFalse(other.isAwake(at: now + 1), "and he sleeps again")
-        for not in ["كمل", "أيوه", "لا", "وقف", "ابدأ", "استنى لما أخلص الأكل"] { XCTAssertFalse(atWork(60).hears(not, at: now), not) }
+        for stop in ["وقف", "stop", "خلاص وقف"] { // and so does "stop": he can always be interrupted
+            let talk = atWork(60)
+            XCTAssertTrue(talk.hears(stop, at: now), stop)
+            XCTAssertEqual(talk.heard(stop, called: true, at: now + 1), .stop, stop)
+        }
+        XCTAssertFalse(talk().hears("وقف", at: now), "he does nothing")
+        for not in ["كمل", "أيوه", "لا", "وقف العربية يا كريم", "ابدأ", "استنى لما أخلص الأكل"] { XCTAssertFalse(atWork(60).hears(not, at: now), not) }
         XCTAssertFalse(talk().hears("استنى", at: now), "he does nothing")
     }
 
@@ -277,6 +282,15 @@ final class OpenTalkTests: XCTestCase {
             XCTAssertEqual(talk.heard(no, open: true, at: now), .ask(no))
             XCTAssertNil(RoutineDesk.answer(no, suggestion: "نوفمبر"), no)
         }
+    }
+
+    /// Nobody says only "stop" to somebody who does the wrong thing.
+    func testStopWithWordsAroundIt() {
+        for words in ["خلاص وقف", "وقف اللي بتعمله", "وقف خالص", "لا لا وقف كده", "وقف الشغل", "كفاية كده خلاص", "اوقف", "يا شيف وقف كل حاجة", "ستوب", "Stop what you're doing.", "Stop right there", "Cancel the task", "stop everything"] {
+            XCTAssertEqual(atWork().heard(words, at: now), .stop, words)
+        }
+        for words in ["استنى شوية", "اصبر", "ثواني", "استنى بس"] { XCTAssertEqual(atWork().heard(words, at: now), .listen, words) }
+        for words in ["وقف الموسيقى", "stop the music", "اقف عند الصف العاشر", "كل حاجة", "الغي الصف التاني"] { XCTAssertEqual(atWork().heard(words, at: now), .ask(words), words) }
     }
 
     func testNeverMind() {
@@ -369,6 +383,27 @@ final class OpenTalkTests: XCTestCase {
         for (i, other) in others.prefix(6).enumerated() { XCTAssertEqual(talk.heard(other.arabic, at: now), .tryAgain(clickOnly: i >= 2), other.arabic) }
         XCTAssertEqual(talk.heard(word.english, at: now), .tryAgain(clickOnly: true), "only a click counts now")
         XCTAssertEqual(talk.heard("لا", at: now), .decline)
+    }
+
+    /// What the speech models really wrote when the words were said, in either language.
+    func testTheWordCountsHoweverItIsWritten() {
+        for (word, heard) in [("orange", "برتقالي"), ("orange", "Orange."), ("orange", "برتقال برتقال orange"), ("key", "كي"), ("key", "الكلمة مفتاح"), ("potato", "بطاطا"), ("chocolate", "شوكولاته"), ("chair", "كورسي"), ("soap", "Sope"),
+                              ("lion", "أسد"), ("cat", "قطه"), ("tomato", "طما طم"), ("crocodile", "يا شيف تمساح"), ("fish", "أيوه سمكة")] {
+            var question: VoiceApproval
+            repeat { question = VoiceApproval(question: "Delete “old.zip”?") } while question.word?.english != word
+            XCTAssertEqual(question.answer(heard), .yes, "\(word): \(heard)")
+        }
+    }
+
+    /// Heard badly, or talk in the room, is no try at guessing, so his own word still counts afterwards. It never approves either.
+    func testOnlyOtherWordsAreGuesses() {
+        var question: VoiceApproval
+        repeat { question = VoiceApproval(question: "Delete “old.zip”?") } while question.word?.english != "lemon"
+        for noise in ["انا بحب اعمل ازاي", "بي لونا", "تمام يا عم", "هات الشاحن", "ايوه ابدا", "ليه", "لمبة"] { XCTAssertNotEqual(question.answer(noise), .yes, noise) }
+        XCTAssertEqual(question.misses, 0)
+        XCTAssertEqual(question.answer("مش ليمون"), .wrongWord)
+        XCTAssertEqual(question.answer("ليمون ولا تفاح"), .wrongWord, "going through the words")
+        XCTAssertEqual(question.answer("ليمون"), .yes)
     }
 
     func testWordChangesEveryTime() {

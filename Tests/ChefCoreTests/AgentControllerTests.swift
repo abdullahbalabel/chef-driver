@@ -1259,6 +1259,33 @@ final class AgentControllerTests: XCTestCase {
         XCTAssertTrue(session.sentTexts[1].hasSuffix("<user>make it March</user>"))
     }
 
+    /// Whoever speaks up often has a hand on the mouse, too. He goes on when both are over, in whatever order.
+    private func handsAndVoice(voiceEndsFirst: Bool) async {
+        await startTask()
+        session.push(.messageStart, .textDelta("click #1\n"))
+        controller.userTookOver()
+        XCTAssertTrue(controller.hold(), "he listens although he stands still already")
+        session.push(.result(.interrupted))
+        if voiceEndsFirst { controller.release() } else { controller.userResumed() }
+        await settle()
+        XCTAssertEqual(controller.phase, .paused)
+        if voiceEndsFirst { controller.userResumed() } else { controller.release() }
+        await waitUntil { session.sent.count == 2 }
+    }
+    func testHandsAndVoiceTogetherVoiceEndsFirst() async { await handsAndVoice(voiceEndsFirst: true) }
+    func testHandsAndVoiceTogetherHandsEndFirst() async { await handsAndVoice(voiceEndsFirst: false) }
+
+    func testTheMouseWhileHeListens() async {
+        await startTask()
+        session.push(.messageStart, .textDelta("click #1\n"))
+        controller.hold()
+        controller.userTookOver()
+        controller.release()
+        XCTAssertEqual(controller.phase, .paused)
+        controller.userResumed()
+        XCTAssertNotEqual(controller.phase, .paused)
+    }
+
     func testCalledForNothingHeGoesOnWhereHeWas() async {
         await startTask()
         session.push(.messageStart, .textDelta("click #1\n"))

@@ -145,6 +145,39 @@ public class WebTests(ITestOutputHelper output)
         desktop.End();
     });
 
+    /// Of a team in one browser the first uses the window that is open, each of the others gets a new one; nobody takes another's.
+    [Fact]
+    public Task Real_ATeamUsesTheOpenWindowFirst() => With(18474, async browsers =>
+    {
+        await Apps.OpenNew("Google Chrome", default);
+        Apps.Start(new("chrome.exe", browsers.Url + "users") { UseShellExecute = true });
+        await Task.Delay(1200);
+        var users = Assert.Single(browsers.New);
+        // The user's own windows of Chrome aren't for this test.
+        var team = Enumerable.Range(0, 3).Select(_ => new Desktop { App = "Google Chrome", Background = true, Skip = h => !browsers.New.Contains(h) }).ToList();
+        foreach (var d in team) d.Begin();
+        await Task.WhenAll(team.Select(d => Open(d, "app", "Google Chrome")));
+        Assert.Equal(3, browsers.New.Count);
+        Assert.Equal(users, team[0].Mine);
+        Assert.Equal(3, team.Select(d => d.Mine).Distinct().Count());
+        Assert.False((bool)(await team[0].Handle("frontApp", []))["fresh"]!); // so his first page is a new tab
+        await Open(team[0], "app", "Google Chrome"); // again: still his own
+        Assert.Equal(users, team[0].Mine);
+        Assert.Equal(3, browsers.New.Count);
+        await Task.Delay(1800);
+        Assert.Equal([0, 1, 1], team.Select(d => d.CloseEmpty()));
+        foreach (var d in team) { d.End(); d.Dispose(); }
+        for (var i = 0; i < 30 && browsers.New.Count > 1; i++) await Task.Delay(100);
+        Assert.Equal(users, Assert.Single(browsers.New)); // his stays
+        // The next team finds it open again, although an agent had it before.
+        var next = new Desktop { App = "Google Chrome", Background = true, Skip = h => !browsers.New.Contains(h) };
+        next.Begin();
+        await Open(next, "app", "Google Chrome");
+        Assert.Equal(users, next.Mine);
+        next.End();
+        next.Dispose();
+    });
+
     [Fact]
     public async Task AWriterDoesntOpenPages()
     {

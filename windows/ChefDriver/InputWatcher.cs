@@ -71,7 +71,7 @@ internal sealed class InputWatcher
         if (code >= 0 && w is 0x100 or 0x104)
         {
             var info = Marshal.PtrToStructure<KeyInfo>(l);
-            if ((info.flags & 0x10) == 0) // not injected
+            if ((info.flags & 0x10) == 0 || IsTest(info.extra)) // not injected
             {
                 Volatile.Write(ref touchedAt, Environment.TickCount64);
                 var now = clock.ElapsedMilliseconds;
@@ -91,7 +91,7 @@ internal sealed class InputWatcher
         if (code >= 0)
         {
             var info = Marshal.PtrToStructure<MouseInfo>(l);
-            if ((info.flags & 1) == 0)
+            if ((info.flags & 1) == 0 || IsTest(info.extra))
             {
                 Volatile.Write(ref touchedAt, Environment.TickCount64);
                 var now = clock.ElapsedMilliseconds;
@@ -108,6 +108,10 @@ internal sealed class InputWatcher
         }
         return Native.CallNextHookEx(0, code, w, l);
     }
+
+    /// Tests stand in for a person's hands: input with this mark counts, only where a test started the app.
+    private static readonly bool testing = Environment.GetEnvironmentVariable("CHEF_CAPTURABLE") == "1";
+    private static bool IsTest(nint extra) => testing && extra == 0x48414E44; // "HAND"
 
     private void Take()
     {

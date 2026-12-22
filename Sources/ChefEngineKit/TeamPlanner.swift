@@ -4,10 +4,11 @@ import Foundation
 /// Splits a task between agents. The host starts one engine per agent, each with its own `teamRules`.
 extension Engine {
     /// Answers with a `plan` event: `solo` when one agent is enough, `error`, or the members and who says what when.
-    func plan(_ task: String, screen: CGRect) async {
+    /// `browser`: the one all of them use, each in a window of its own. `asked`: the user wants a team for this very task.
+    func plan(_ task: String, screen: CGRect, browser: String, asked: Bool) async {
         do {
-            let reply = try await ask(TeamPlan.plannerPrompt.replacingOccurrences(of: "one Mac", with: "one Windows PC"), settings.memory?.withNotes(task) ?? task)
-            guard let plan = TeamPlan.parse(reply, goal: task) else { return host.notify("plan", ["solo": true]) }
+            let reply = try await ask(TeamPlan.plannerPrompt(browser: browser, asked: asked).replacingOccurrences(of: "one Mac", with: "one Windows PC"), settings.memory?.forPlanner(task) ?? task)
+            guard let plan = TeamPlan.parse(reply, goal: task, sharesBrowser: true) else { return host.notify("plan", ["solo": true]) }
             controller.teamBegan(plan)
             tell(plan, screen: screen) { plan.rules(for: $0, windowIsReady: true) }
         } catch {

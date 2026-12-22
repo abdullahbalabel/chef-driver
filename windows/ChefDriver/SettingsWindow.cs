@@ -22,8 +22,12 @@ internal sealed class SettingsHost
     public Func<string?> UseConnector { get; init; } = () => null;
     /// Starts or ends listening for his name.
     public Action UseListening { get; init; } = () => { };
+    /// How he listens, as it was just chosen.
+    public Action UseVoice { get; init; } = () => { };
     /// Shows the chosen look at once.
     public Action UseLook { get; init; } = () => { };
+    /// The answer card and the drawings, as they were just chosen.
+    public Action UseCard { get; init; } = () => { };
     public Action<string, string> RunRoutine { get; init; } = (_, _) => { };
 }
 
@@ -258,16 +262,24 @@ internal sealed class SettingsWindow
             Glow.Row("Screenshots", Glow.Choice("Screenshots", [("auto", "Auto"), ("always", "Always"), ("never", "Never")], settings.Screenshots, v => { settings.Screenshots = v; KeepAndTell(); })),
             Glow.Row("Screenshot width", Glow.Choice("Screenshot width", [(1024, "1024 px"), (1280, "1280 px"), (1568, "1568 px")], settings.ScreenshotWidth, v => { settings.ScreenshotWidth = v; KeepAndTell(); })),
             Glow.Row("Max steps per task", new StackPanel { Orientation = Orientation.Horizontal, Children = { Glow.Button("−", () => Step(-5)), steps, Glow.Button("+", () => Step(5)) } }),
-            Glow.Switch("Pause when I use the mouse or keyboard", "If you touch the mouse or keyboard while Chef works with the real pointer, he stops so you never fight over it.", settings.PauseOnUserInput, v => { settings.PauseOnUserInput = v; Keep(); }),
+            Glow.Switch("Pause when I use the mouse or keyboard", "Whenever you touch the mouse or keyboard while Chef or his team works, everybody stands still, and goes on a moment after you let go. Turn it off to go on in another app while he works in the background.", settings.PauseOnUserInput, v => { settings.PauseOnUserInput = v; Keep(); }),
             Glow.Switch("Run simple requests instantly", "Requests like “open Edge”, “new tab” or “scroll down” run straight away, without asking the AI model first.", settings.InstantCommands, v => { settings.InstantCommands = v; KeepAndTell(); }),
             Glow.Switch("Take the short way", "Chef works on files and Excel sheets directly, without opening windows, and uses the mouse only for the rest. Deleting a file or replacing what is in one always asks you first.", settings.ShortWay, v => { settings.ShortWay = v; KeepAndTell(); }),
-            Glow.Switch("Say what he is doing", "A line in the bubble shows the step Chef is at. Without it, the bubble only says that he works. He asks before sending, paying or deleting either way.", settings.ShowSteps, v => { settings.ShowSteps = v; Keep(); }),
-            Glow.Switch("Keep drawings after a task", "The circles and arrows Chef draws on the screen stay after the task instead of fading away.", settings.KeepDrawings, v => { settings.KeepDrawings = v; Keep(); }));
+            Glow.Switch("Say what he is doing", "A line in the bubble shows the step Chef is at. Without it, the bubble only says that he works. He asks before sending, paying or deleting either way.", settings.ShowSteps, v => { settings.ShowSteps = v; Keep(); }));
         yield return Card("Longer tasks",
             Glow.Row("The plan, and going on after a break", Glow.Choice("The plan, and going on after a break", [(false, "Ask me first"), (true, "Go on alone")], settings.GoesOnAlone, v => { settings.GoesOnAlone = v; KeepAndTell(); })),
             Small("Chef splits a longer task into steps, tells you the plan and remembers where he is. After a lost connection, sleep or a restart he goes on from the same step, and always looks at the screen first. Sending, paying and deleting ask you either way."),
-            Glow.Switch("Tell me by voice how far he is", "He says the plan and each finished step aloud. Only while spoken replies are on.", settings.TellsSteps, v => { settings.TellsSteps = v; Keep(); }),
-            Glow.Switch("Show answers in a panel", "When an answer is easier to see, Chef shows a chart, a table, cards, steps or a drawing next to his words. Every number says where it is from. “Save it” keeps it, otherwise it goes away.", settings.VisualAnswers, v => { settings.VisualAnswers = v; KeepAndTell(); }));
+            Glow.Switch("Tell me by voice how far he is", "He says the plan and each finished step aloud. Only while spoken replies are on.", settings.TellsSteps, v => { settings.TellsSteps = v; Keep(); }));
+        void UseCard() { Keep(); host.UseCard(); }
+        yield return Card("Cards and drawings on the screen",
+            Glow.Switch("Show answers in a card", "When an answer is easier to see, Chef shows a chart, a table, numbers, steps or a drawing next to his words. Every number says where it is from.", settings.VisualAnswers, v => { settings.VisualAnswers = v; KeepAndTell(); }),
+            Glow.Row("The card stays", Glow.Choice("The card stays", [(30, "30 s"), (60, "1 min"), (180, "3 min"), (0, "Until I close it")], settings.CardStays, v => { settings.CardStays = v; UseCard(); })),
+            Glow.Row("Size", Glow.Choice("Card size", [("small", "Small"), ("medium", "Medium"), ("large", "Large")], settings.CardSize, v => { settings.CardSize = v; UseCard(); })),
+            Glow.Row("Place", Glow.Choice("Card place", [("left", "Left"), ("middle", "Middle"), ("right", "Right")], settings.CardPlace, v => { settings.CardPlace = v; UseCard(); })),
+            Small("The time starts again when you point at the card or ask about it. “Keep” also saves it as a picture. How see-through it is follows the calm bar."),
+            Glow.Switch("Draw on the screen", "Chef may circle something or point at it with an arrow.", settings.ShowDrawings, v => { settings.ShowDrawings = v; UseCard(); }),
+            Glow.Row("Drawings stay", Glow.Choice("Drawings stay", [(10, "10 s"), (30, "30 s"), (0, "Until I clear them")], settings.DrawingsStay, v => { settings.DrawingsStay = v; Keep(); })),
+            Small("To clear the card and the drawings, right-click Chef and choose “Clear the card and drawings”. A new task clears the drawings as well."));
         yield return Card("Memory", Memory());
         yield return Card("On this PC",
             Glow.Switch("Start with Windows", "Chef is there when you sign in.", Startup.Enabled, v => { if (!SettingsStore.Trial) Startup.Enabled = v; }), // a trial copy leaves the installed app's start alone
@@ -338,9 +350,9 @@ internal sealed class SettingsWindow
     private IEnumerable<FrameworkElement> Agents()
     {
         yield return Card("Working together",
-            Glow.Switch("Split work without asking", "Off: one agent does your task, and a team starts only when you say “as a team” or press the three-people button, which counts for the next task only. On: a task that needs several apps may go to several agents by itself.", settings.SplitsAlone, v => { settings.SplitsAlone = v; Keep(); }),
+            Glow.Switch("Split work without asking", "Off: one agent does your task, and a team starts only when you say “as a team” or press the three-people button, which counts for the next task only. On: a task with several parts, like a search on three websites, goes to several agents by itself. Quick requests stay with one.", settings.SplitsAlone, v => { settings.SplitsAlone = v; Keep(); }),
             Glow.Switch("Share the screen between agents", "When several agents work at the same time, each one gets its own part of the screen, so they never get in each other's way.", settings.SplitScreen, v => { settings.SplitScreen = v; Keep(); }),
-            Glow.Switch("Work in the background", "Chef works in his own window and borrows your mouse and keyboard only for a moment, when your hands are still. You can go on in another app. Turn it off and any move you make pauses him.", settings.Background, v => { settings.Background = v; Keep(); }),
+            Glow.Switch("Work in the background", "Chef works in his own window and borrows your mouse and keyboard only for a moment, when your hands are still. With “Pause when I use the mouse or keyboard” off, you can go on in another app meanwhile.", settings.Background, v => { settings.Background = v; Keep(); }),
             Small("These take effect for the next task."));
         yield return Card("How agents look",
             Glow.Switch("Speech bubbles", "A small bubble under the agent says what it answers you, in the agent's own colour.", settings.SpeechBubbles, v => { settings.SpeechBubbles = v; Keep(); }),
@@ -381,12 +393,12 @@ internal sealed class SettingsWindow
             Small("Say “Hey Chef”, then what you want. While he works: “Hey Chef, wait”, “make it March”, “go on” or “stop”. A plain yes is enough to send something; for paying and deleting, say the word that he shows on the screen."),
             arabic);
         yield return Card("Listening",
-            Glow.Row("Language", new Glow.Menu("Language", languages, settings.VoiceLanguage, v => { settings.VoiceLanguage = v; Keep(); })),
-            Glow.Row("Accuracy", Glow.Choice("Accuracy", ChefDriver.VoiceModel.Choices, ChefDriver.VoiceModel.Chosen(settings.VoiceModel), v => { settings.VoiceModel = v; Keep(); Show(); })),
+            Glow.Row("Language", new Glow.Menu("Language", languages, settings.VoiceLanguage, v => { settings.VoiceLanguage = v; Keep(); host.UseVoice(); })),
+            Glow.Row("Listens with", Glow.Choice("Listens with", ChefDriver.VoiceModel.Choices, ChefDriver.VoiceModel.Chosen(settings.VoiceModel), v => { settings.VoiceModel = v; Keep(); Show(); host.UseVoice(); })),
             Glow.Row("Speech model", new StackPanel { Orientation = Orientation.Horizontal, Children = { state, get } }),
-            Glow.Row("Send after a pause of", Glow.Choice("Pause", [(0.5, "0.5 s"), (0.8, "0.8 s"), (1.2, "1.2 s"), (1.8, "1.8 s")], settings.VoicePause, v => { settings.VoicePause = v; Keep(); })),
-            Glow.Switch("Start while I'm still talking", "Chef begins at your first short breath, and adds the rest of what you say while he already works.", settings.StartEarly, v => { settings.StartEarly = v; Keep(); }),
-            Small("Your voice is turned into text on this PC and is never sent anywhere. The model is downloaded once."));
+            Glow.Row("Send after a pause of", Glow.Choice("Pause", [(0.5, "0.5 s"), (0.8, "0.8 s"), (1.2, "1.2 s"), (1.8, "1.8 s")], settings.VoicePause, v => { settings.VoicePause = v; Keep(); host.UseVoice(); })),
+            Glow.Switch("Start while I'm still talking", "Chef begins at your first short breath, and adds the rest of what you say while he already works.", settings.StartEarly, v => { settings.StartEarly = v; Keep(); host.UseVoice(); }),
+            Small("Your voice is turned into text on this PC and is never sent anywhere." + (ChefDriver.VoiceModel.Choices.Any(c => c.title.Contains("English only")) ? " What comes with Windows knows only English on this PC; the recommended one knows Arabic and English." : "")));
         yield return Card("Answering",
             Glow.Switch("Speak replies", "Chef reads his answers out loud, with the voices of Windows." + (Speaker.HasVoice("ar") ? "" : " For Arabic, add an Arabic voice in Windows Settings > Time & language > Speech."), settings.SpeakReplies, v => { settings.SpeakReplies = v; Keep(); }));
     }

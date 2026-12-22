@@ -92,7 +92,7 @@ public final class Engine: AgentUI {
         case "models": await listModels(EngineSettings(json: message))
         case "plan":
             let screen = JSON.rect(message["screen"]) ?? CGRect(x: 0, y: 0, width: 1920, height: 1080)
-            if message["goesOn"] as? Bool == true, let left = controller.place, left.team?.isEmpty == false { goOn(left, screen: screen) } else { await plan(message["text"] as? String ?? "", screen: screen) }
+            if message["goesOn"] as? Bool == true, let left = controller.place, left.team?.isEmpty == false { goOn(left, screen: screen) } else { await plan(message["text"] as? String ?? "", screen: screen, browser: message["browser"] as? String ?? "Microsoft Edge", asked: message["asked"] as? Bool ?? false) }
         case "teamDone": controller.teamDone(message["name"] as? String ?? "", said: message["said"] as? String ?? "")
         case "teamTold": controller.teamTold(from: message["from"] as? String ?? "", to: message["to"] as? String, message["text"] as? String ?? "")
         case "teamWindow": if let window = JSON.int(message["window"]) { controller.teamWorks(message["name"] as? String ?? "", in: window) }
@@ -166,7 +166,7 @@ public final class Engine: AgentUI {
             // Or a yes or no to the plan he is still reading out?
             if let says = message["chefSays"] as? String, let yes = openTalk.answers(text, chefSays: says) { params["answer"] = yes ? "yes" : "no" }
             host.notify("named", params)
-        case "whole": host.notify("named", ["id": JSON.int(message["id"]) ?? 0, "called": SpeechPause.isWhole(text)])
+        case "whole": host.notify("named", ["id": JSON.int(message["id"]) ?? 0, "called": SpeechPause.isWhole(text) || openTalk.isTheWord(text)])
         case "asks":
             var params: [String: Any] = ["id": JSON.int(message["id"]) ?? 0]
             if let word = openTalk.asks(text).word { (params["arabic"], params["english"]) = (word.arabic, word.english) }

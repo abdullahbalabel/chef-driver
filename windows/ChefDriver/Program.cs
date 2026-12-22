@@ -2,6 +2,7 @@ using System.IO;
 using System.Text.Json.Nodes;
 using System.Windows;
 using System.Windows.Interop;
+using System.Windows.Threading;
 using Forms = System.Windows.Forms;
 
 namespace ChefDriver;
@@ -89,8 +90,8 @@ internal sealed class ChefApp : Application
         overlay = new Overlay(settings.CalmMotion) { Pace = Overlay.PaceOf(settings.MouseSpeed) };
         overlay.Dress(settings);
         panel = Front.Make(settings);
-        (panel.Submit, panel.Stop, panel.NewConversation, panel.OpenSettings, panel.Quit, panel.ModelChoices) = (Submit, StopWork, () => engine.Send("newConversation"), () => OpenSettings(), () => Quit(0), ModelChoices);
-        (panel.Talk, panel.Team, panel.ReturnFocus, panel.Typing) = (ToggleTalk, _ => { }, () => desktop.FocusTarget(), () => { if (!prewarmed) { prewarmed = true; engine.Send("prewarm"); } });
+        (panel.Submit, panel.Stop, panel.NewConversation, panel.ClearScreen, panel.OpenSettings, panel.Quit, panel.ModelChoices) = (Submit, StopWork, () => engine.Send("newConversation"), ClearScreen, () => OpenSettings(), () => Quit(0), ModelChoices);
+        (panel.Talk, panel.Team, panel.ReturnFocus, panel.Typing) = (ToggleTalk, _ => { }, () => desktop.FocusTarget(), () => { if (!prewarmed) { prewarmed = true; engine.Send("prewarm"); } if (busy && !panel.IsAsking && !panel.AsksValue) Hold(20); });
         (panel.GoOn, panel.LeaveIt) = (GoOn, () => { engine.Send("forgetPlace"); panel.Steps(null); });
         desktop.AskValue = (question, guess) => { Log("value", question); return Dispatcher.InvokeAsync(() => AskValue(question, guess)).Task.Unwrap(); };
         Microsoft.Win32.SystemEvents.PowerModeChanged += OnPower;
@@ -101,7 +102,7 @@ internal sealed class ChefApp : Application
         desktop.Confirm = (text, arabic) => { Log("confirm", text); return Dispatcher.InvokeAsync(() => AskUser(text, arabic)).Task.Unwrap(); };
         watcher = new InputWatcher
         {
-            TookOver = () => { if (!settings.PauseOnUserInput || settings.Background || team is not null) return; Log("user", "took over"); engine.Send("userTookOver"); }, Idle = () => { if (!settings.PauseOnUserInput || settings.Background || team is not null) return; Log("user", "idle"); engine.Send("userResumed"); },
+            TookOver = () => Dispatcher.BeginInvoke(DispatcherPriority.Send, () => Hands(true)), Idle = () => Dispatcher.BeginInvoke(DispatcherPriority.Send, () => Hands(false)),
             DoubleEscape = () => Dispatcher.BeginInvoke(StopWork),
         };
         Stage.Untouched = () => watcher.Untouched;
@@ -116,7 +117,16 @@ internal sealed class ChefApp : Application
         StartEngine();
         if (task is null) UseConnector();
         if (task is null && settings.AlwaysListen) StartTalk();
+        if (task is null) earsWatch.Tick += (_, _) => { if (settings.AlwaysListen && listener is null && setup is null && Environment.TickCount64 > earsAgain && !Desktop.Locked()) StartTalk(); };
+        // Somebody spoke up, or began to write to him, and nothing more came.
+        if (task is null) earsWatch.Tick += (_, _) => { if (held != 0 && Environment.TickCount64 > held && listener is null) LetGo(); };
+        if (task is null) earsWatch.Start();
     }
+
+    /// While he is to listen for his name, he does: whatever turned the microphone off, it comes back.
+    private readonly DispatcherTimer earsWatch = new() { Interval = TimeSpan.FromSeconds(1.5) };
+    private long earsAgain;
+    private int earsFailed;
 
     // Other apps send tasks
 
@@ -174,6 +184,7 @@ internal sealed class ChefApp : Application
         var ears = new Forms.ToolStripMenuItem("Listen for “Hey Chef”", null, (_, _) => { settings.AlwaysListen = !settings.AlwaysListen; settings.Save(); UseListening(); });
         menu.Items.Add(ears);
         menu.Opening += (_, _) => ears.Checked = settings.AlwaysListen;
+        menu.Items.Add("Clear the card and drawings", null, (_, _) => ClearScreen());
         menu.Items.Add("Settings…", null, (_, _) => OpenSettings());
         menu.Items.Add(new Forms.ToolStripSeparator());
         menu.Items.Add("Quit Chef Driver", null, (_, _) => Quit(0));
@@ -244,7 +255,7 @@ internal sealed class ChefApp : Application
                 setup?.Hear(name, p);
                 settingsWindow?.Hear(name, p);
                 if (task is not null && !taskRan) { taskRan = true; Submit(task); }
-                else if (task is null && bench is null && setup is null && !greeted) { greeted = true; if (page is not null) OpenPage(page); else if (!settings.Welcomed) OpenSetup(); else if (!hotkeyWorks) panel.Finish(PanelState.Trouble, "Something needs attention", $"The shortcut {settings.Shortcut} is used by another app. Pick another one in Settings, or click me."); }
+                else if (task is null && bench is null && setup is null && !greeted) { greeted = true; WarmUp(); if (page is not null) OpenPage(page); else if (!settings.Welcomed) OpenSetup(); else if (!hotkeyWorks) panel.Finish(PanelState.Trouble, "Something needs attention", $"The shortcut {settings.Shortcut} is used by another app. Pick another one in Settings, or click me."); }
                 break;
             case "phase":
             {
@@ -286,6 +297,7 @@ internal sealed class ChefApp : Application
             case "said": if (outside) sentReply = text; panel.Say(text); Speak(text); break;
             case "error": if (outside) sentError = text; if (busy) panel.Say(text); else panel.Finish(PanelState.Trouble, "Couldn't finish", text); break;
             case "testResult" or "models" or "claudeStatus": setup?.Hear(name, p); settingsWindow?.Hear(name, p); break;
+            case "annotate" when !settings.ShowDrawings: break;
             case "annotate":
                 overlay.Draw((string?)p["kind"] ?? "box", p["rect"]?.AsArray().Select(v => (double)v!).ToArray(),
                     p["points"]?.AsArray().Select(v => v!.AsArray().Select(n => (double)n!).ToArray()).ToList() ?? [], (string?)p["label"], (string?)p["color"]);
@@ -345,21 +357,25 @@ internal sealed class ChefApp : Application
         }
     }
 
+    private int drawn;
+    private void ClearScreen() { overlay.ClearDrawings(); answer?.Close(); }
+
     private async Task HideSoon()
     {
         await Task.Delay(1900); // long enough to see how he feels about it
         if (busy) return;
         overlay.Hide();
-        if (settings.KeepDrawings) return;
-        await Task.Delay(9000); // long enough to follow a drawing
-        if (!busy) overlay.ClearDrawings();
+        if (settings.DrawingsStay == 0) return;
+        var mine = ++drawn;
+        await Task.Delay(settings.DrawingsStay * 1000);
+        if (!busy && mine == drawn && settings.DrawingsStay != 0) overlay.ClearDrawings();
     }
 
     private Team? team;
     private (string text, long at) teamWords;
 
     /// Splits the task between several agents; when one is enough, it goes the usual way.
-    private async void StartTeam(string text, bool spoken, bool goesOn = false)
+    private async void StartTeam(string text, bool spoken, bool goesOn = false, bool asked = false)
     {
         if (EngineClient.FindEngine() is null) return;
         teamWords = (text, spoken ? Environment.TickCount64 : -60000);
@@ -371,7 +387,7 @@ internal sealed class ChefApp : Application
         panel.Status(goesOn ? "Getting the team back together" : "Putting a team together");
         panel.Feel(Mood.Thinking);
         var (outcome, result) = (ChefDriver.Team.Outcome.Failed, "");
-        try { (outcome, result) = await mine.Run(text, goesOn); }
+        try { (outcome, result) = await mine.Run(text, goesOn, asked); }
         catch (Exception e) { Log("team", e.ToString()); result = "The team stopped: " + e.Message; }
         if (team != mine) return;
         team = null;
@@ -381,7 +397,7 @@ internal sealed class ChefApp : Application
         if (broken) outcome = ChefDriver.Team.Outcome.Failed;
         if (!outside) { } else if (outcome == ChefDriver.Team.Outcome.Failed) sentError = result; else if (result.Length > 0) sentReply = result;
         if (outcome != ChefDriver.Team.Outcome.Solo) engine.Send("teamFinished", new() { ["ok"] = outcome == ChefDriver.Team.Outcome.Finished, ["text"] = text, ["result"] = outcome == ChefDriver.Team.Outcome.Stopped ? "stopped by the user" : result.Length > 0 ? result : "interrupted" });
-        if (outcome == ChefDriver.Team.Outcome.Solo) { panel.Unask(); busy = false; panel.Busy(false); SubmitToOne(text, spoken); return; }
+        if (outcome == ChefDriver.Team.Outcome.Solo) { held = 0; panel.Unask(); busy = false; panel.Busy(false); SubmitToOne(text, spoken); return; }
         chefWorked = outcome == ChefDriver.Team.Outcome.Finished;
         if (outcome == ChefDriver.Team.Outcome.Stopped) stopped = true;
         if (result.Length > 0 && outcome == ChefDriver.Team.Outcome.Finished) { panel.Say(result); Speak(result); }
@@ -411,7 +427,7 @@ internal sealed class ChefApp : Application
             }
         }
         // "How far are you?" is answered from what he knows; the work isn't disturbed, not even a team's.
-        else if (task is null && (string?)(await Route(text))?["kind"] is "progress" or "handled") return; // also "save it as…" for when he is done
+        else if (task is null && (string?)(await Route(text))?["kind"] is "progress" or "handled") { held = 0; team?.Release(); return; } // also "save it as…" for when he is done
         Start(text, spoken);
     }
 
@@ -487,6 +503,7 @@ internal sealed class ChefApp : Application
     {
         if (Desktop.Locked()) { panel.Finish(PanelState.Trouble, "Something needs attention", "This PC is locked. Unlock it, then ask me again."); if (task is not null) Quit(4); return; }
         outside = sending;
+        held = 0; // whatever he waited for is here
         var asTeam = false;
         if (team is not null)
         {
@@ -495,12 +512,15 @@ internal sealed class ChefApp : Application
             team = null;
             busy = false;
             panel.Busy(false);
-            if (spoken && Environment.TickCount64 - teamWords.at < 8000) (text, asTeam) = ($"{teamWords.text} {text}", true);
+            if (spoken && Environment.TickCount64 - teamWords.at < 15000) (text, asTeam) = ($"{teamWords.text} {text}", true);
+            // "No, for Jeddah" means nothing without what they were at.
+            else engine.Send("teamFinished", new() { ["ok"] = false, ["text"] = teamWords.text, ["result"] = "not finished: the user stopped it to say what comes next" });
         }
         overlay.ClearDrawings();
         overlay.Pace = Overlay.PaceOf(settings.MouseSpeed);
         // One agent, unless a team was asked for: in words, with the button (for one task), or once and for all in Settings.
-        if (!busy && (settings.TakeTeamNext() || asTeam || settings.SplitsAlone || ChefDriver.Team.IsWanted(text))) StartTeam(text, spoken); else SubmitToOne(text, spoken);
+        var asked = !busy && settings.TakeTeamNext() || asTeam || ChefDriver.Team.IsWanted(text);
+        if (!busy && (asked || settings.SplitsAlone)) StartTeam(text, spoken, asked: asked); else SubmitToOne(text, spoken);
     }
 
     private void SubmitToOne(string text, bool spoken)
@@ -510,6 +530,16 @@ internal sealed class ChefApp : Application
         engine.Send("submit", new() { ["text"] = text, ["voice"] = spoken, ["frontBundle"] = Apps.Of(desktop.Target()).Bundle });
         // A change to the plan instead of a yes: the engine has the words by now, so this no counts for nothing.
         if (panel.IsAsking) panel.Answer(false);
+    }
+
+    /// The user took the mouse or keyboard, or let go of them. Working in the background makes no difference: whoever wants to go on
+    /// meanwhile turns this off.
+    private void Hands(bool on)
+    {
+        if (!busy || on && !settings.PauseOnUserInput) return;
+        Log("user", on ? "took over" : "idle");
+        if (team is not null) team.Hands(on); else { engine.Send(on ? "userTookOver" : "userResumed"); if (on && !panel.IsAsking) desktop.CancelInput(); }
+        if (team is not null && held == 0 && !panel.IsAsking) panel.Status(on ? "Paused while you use the PC" : "Working…");
     }
 
     private void StopWork()
@@ -533,7 +563,7 @@ internal sealed class ChefApp : Application
     /// The microphone button. When he always listens for his name, a click calls him, or lets him go again.
     private void ToggleTalk()
     {
-        if (listener is null) { StartTalk(); return; }
+        if (listener is null) { StartTalk(); if (listener is not null && busy && !panel.IsAsking) Hold(8); return; }
         if (!settings.AlwaysListen) { EndTalk(); return; }
         if (awake) { Tell("sleep"); LetGo(); Wake(false); } else { Tell("called"); OnCalled(); }
     }
@@ -543,7 +573,16 @@ internal sealed class ChefApp : Application
     {
         if (listener is not null) EndTalk();
         Tell("mode", new() { ["always"] = settings.AlwaysListen });
+        (earsAgain, earsFailed) = (0, 0);
         if (settings.AlwaysListen) StartTalk();
+    }
+
+    /// Another language, model or pause was chosen: it counts at once, also while the microphone is on.
+    private void UseVoice()
+    {
+        if (listener is null) return;
+        EndTalk();
+        StartTalk();
     }
 
     private void StartTalk()
@@ -559,23 +598,26 @@ internal sealed class ChefApp : Application
                 lastWords = Environment.TickCount64;
                 panel.Heard(text);
                 // Somebody speaks up while he works, or goes on with the task he has just begun: nothing happens until they are done.
-                if (busy && !panel.IsAsking) Hold(20);
+                // With "start while I'm still talking" the rest of the same wish doesn't stop him: it is added while he works.
+                if (busy && !panel.IsAsking && !(settings.StartEarly && held == 0 && Environment.TickCount64 < begunTo)) Hold(20);
             }),
             Finished = (text, byName, over, gap) => Do(() =>
             {
                 if (listener != ears) return;
                 panel.Heard("");
                 if (tape is not null) Log("tape", text);
+                lastHeard = text;
                 Tell("heard", new() { ["text"] = text, ["called"] = byName, ["open"] = awake, ["chefSays"] = over ? speaker.Value.Words : null, ["gap"] = gap });
             }),
             Loudness = level => Do(() => panel.Loudness(level)),
-            Failed = text => Do(() => { if (listener != ears) return; EndTalk(); panel.Finish(PanelState.Trouble, "I can't hear you", text); }),
+            Failed = text => Do(() => { if (listener != ears) return; EndTalk(); earsAgain = Environment.TickCount64 + 20000; panel.Finish(PanelState.Trouble, "I can't hear you", text); }),
             Asleep = () => settings.AlwaysListen && !awake,
             IsName = IsName,
             NameHint = () => Hint("name"),
             // A question is open, or he works: then a single word is likely.
             ShortHint = () => panel.AsksAboutPlan ? Hint("start") : panel.AsksValue ? ($"كمل. أيوه. موافق. {panel.Guess}. لا.", $"Go on. Yes. {panel.Guess}. No.") : panel.IsAsking && panel.NeedsWord ? Hint("words") : panel.IsInterrupted ? Hint("break") : panel.IsAsking || busy ? Hint("orders") : answer?.IsOpen == true ? ("خليها جدول. اقفلها. يا شيف.", "Make it a table. Close it. Hey Chef.") : ("", ""),
             ShortFor = () => panel.AsksValue || panel.AsksAboutPlan || panel.IsInterrupted ? 4 : 2.5,
+            WantsWord = () => panel.IsAsking && panel.NeedsWord,
             IsWhole = async text => (await Named("whole", new() { ["text"] = text })).called,
             Called = () => Do(() => { if (listener == ears) OnCalled(); }),
             Speaking = () => Talking,
@@ -592,10 +634,13 @@ internal sealed class ChefApp : Application
     private bool OpenMicrophone()
     {
         var ears = listener!;
-        try { microphone = tape is null ? new MicrophoneInput(piece => ears.Feed(piece)) : new TapeInput(tape, piece => ears.Feed(piece)); return true; }
+        try { microphone = tape is null ? new MicrophoneInput(piece => ears.Feed(piece)) : new TapeInput(tape, piece => ears.Feed(piece)); earsFailed = 0; return true; }
         catch (InvalidOperationException e)
         {
             EndTalk();
+            // Closed a moment ago, or another app has it for now: he tries again by himself before he says so.
+            earsAgain = Environment.TickCount64 + (++earsFailed < 4 ? 1000 : 30000);
+            if (settings.AlwaysListen && earsFailed != 4) return false;
             panel.Finish(PanelState.Trouble, "I can't hear you", Microphone.Allowed ? e.Message : "The microphone is turned off for desktop apps. Turn it on in Windows Settings > Privacy & security > Microphone.");
             return false;
         }
@@ -651,12 +696,16 @@ internal sealed class ChefApp : Application
     /// He stands still and listens; when nothing comes he goes on from the same place.
     private void Hold(int seconds)
     {
-        if (held == 0) { if (team is not null) return; Tell("hold"); desktop.CancelInput(); }
+        if (held == 0) { Log("hold", ""); if (team is not null) team.Hold(); else { Tell("hold"); desktop.CancelInput(); } }
         held = Math.Max(held, Environment.TickCount64 + seconds * 1000);
         panel.Status("Listening to you…");
     }
 
-    private void LetGo() { if (held == 0) return; held = 0; Tell("goOn"); }
+    /// Until when more words belong to the wish he has just begun with.
+    private long begunTo;
+    private string lastHeard = "";
+
+    private void LetGo() { if (held == 0) return; held = 0; if (team is not null) { team.Release(); panel.Status("Working…"); } else Tell("goOn"); }
 
     /// What the brain makes of what was heard.
     private void OnTalk(string name, JsonObject p)
@@ -672,13 +721,16 @@ internal sealed class ChefApp : Application
         switch (order)
         {
             case "listen": if (busy && !panel.IsAsking) Hold((bool?)p["wait"] == true ? 30 : 8); break;
-            case "ask": Submit(text, spoken: true); break;
+            case "ask":
+                if (!busy) begunTo = Environment.TickCount64 + 15000;
+                Submit(text, spoken: true);
+                break;
             case "stop": StopWork(); break;
             case "goOn": LetGo(); break;
-            case "approve": Hush(); panel.Answer(true); break;
-            case "decline": Hush(); panel.Answer(false); break;
+            case "approve": Hush(); panel.Answer(true); team?.Release(); break;
+            case "decline": Hush(); panel.Answer(false); team?.Release(); break;
             case "unclear": panel.Unclear(); break;
-            case "tryAgain": panel.WrongWord((bool?)p["clickOnly"] == true); break;
+            case "tryAgain": panel.WrongWord((bool?)p["clickOnly"] == true, lastHeard); break;
             default: LetGo(); break;
         }
         awakeTo = Environment.TickCount64 + (long)((double?)p["awakeFor"] * 1000 ?? 0);
@@ -723,6 +775,14 @@ internal sealed class ChefApp : Application
     /// Until when he is awake, unless somebody is still speaking.
     private long awakeTo;
     private void ShowVoiceState() => Dispatcher.BeginInvoke(() => panel.Preparing(listener is not null && VoiceModel.Busy ? VoiceModel.State : ""));
+
+    /// The speech models are ready before the microphone is needed the first time.
+    private async void WarmUp()
+    {
+        if (!settings.Welcomed || !EgyptianEars.IsHere || !VoiceModel.IsHere(settings.VoiceModel)) return;
+        try { await VoiceModel.Get(settings.VoiceModel); } catch (Exception e) { Log("failed", e.Message); }
+        if (listener is null) VoiceModel.ReleaseLater();
+    }
 
     /// Goes back to waiting for his name after a silence, or turns the microphone off when the user had turned it on. While
     /// the PC is locked he hears nothing.
@@ -853,13 +913,14 @@ internal sealed class ChefApp : Application
         ShowModel();
     }
 
-    private SettingsHost Host => new() { Settings = settings, Engine = engine, Providers = () => providers, Reconfigure = Reconfigure, UseShortcut = UseShortcut, UseConnector = UseConnector, UseListening = UseListening, UseLook = UseLook, RunRoutine = (id, name) => RunRoutine(id, name) };
+    private SettingsHost Host => new() { Settings = settings, Engine = engine, Providers = () => providers, Reconfigure = Reconfigure, UseShortcut = UseShortcut, UseConnector = UseConnector, UseListening = UseListening, UseVoice = UseVoice, UseLook = UseLook, UseCard = () => { answer?.Dress(); if (!settings.ShowDrawings) overlay.ClearDrawings(); }, RunRoutine = (id, name) => RunRoutine(id, name) };
 
     /// The user chose another look, or how the calm one looks. Whatever is going on goes on in it.
     private void UseLook()
     {
         if (panel is CalmBar bar && settings.Style == "calm") bar.ShowTone(); else if (panel is CalmBar != (settings.Style == "calm")) panel = Front.Make(settings, panel);
         overlay.Dress(settings);
+        answer?.Dress();
         team?.Dress();
     }
 

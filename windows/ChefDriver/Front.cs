@@ -46,6 +46,8 @@ internal abstract class Front
     public Action<string> Submit { get; set; } = _ => { };
     public Action Stop { get; set; } = () => { };
     public Action NewConversation { get; set; } = () => { };
+    /// Takes the answer card and the drawings off the screen.
+    public Action ClearScreen { get; set; } = () => { };
     public Action OpenSettings { get; set; } = () => { };
     public Action Quit { get; set; } = () => { };
     public Action Typing { get; set; } = () => { };
@@ -71,7 +73,7 @@ internal abstract class Front
         this.settings = settings;
         now = before?.now ?? new();
         if (before is null) return;
-        (Submit, Stop, NewConversation, OpenSettings, Quit, Typing, ModelChoices, ReturnFocus) = (before.Submit, before.Stop, before.NewConversation, before.OpenSettings, before.Quit, before.Typing, before.ModelChoices, before.ReturnFocus);
+        (Submit, Stop, NewConversation, ClearScreen, OpenSettings, Quit, Typing, ModelChoices, ReturnFocus) = (before.Submit, before.Stop, before.NewConversation, before.ClearScreen, before.OpenSettings, before.Quit, before.Typing, before.ModelChoices, before.ReturnFocus);
         (talk, team) = (before.talk, before.team);
         (GoOn, LeaveIt) = (before.GoOn, before.LeaveIt);
     }
@@ -271,12 +273,13 @@ internal abstract class Front
         Lay();
     }
 
-    /// Something else was said.
-    public void WrongWord(bool clickOnly)
+    /// Something else was said. He shows what he heard, so it is clear whether it was the word or his ears.
+    public void WrongWord(bool clickOnly, string heard = "")
     {
         if (!IsAsking) return;
         if (clickOnly) now.Word = null;
-        now.WordHint = clickOnly ? "That wasn't the word. Click Continue or Cancel." : "That wasn't the word. Say:";
+        var words = heard.Trim() is { Length: > 40 } longer ? longer[..40] + "…" : heard.Trim();
+        now.WordHint = clickOnly ? "That wasn't the word. Click Continue or Cancel." : words.Length > 0 ? BarWords.HeardInstead + words + BarWords.SayThis : "That wasn't the word. Say:";
         Lay();
     }
 
@@ -322,6 +325,7 @@ internal abstract class Front
     {
         var menu = MakeMenu(at, System.Windows.Controls.Primitives.PlacementMode.MousePoint);
         Item(menu, "New conversation", () => { Forget(); NewConversation(); });
+        Item(menu, "Clear the card and drawings", () => ClearScreen());
         Item(menu, "Settings…", () => OpenSettings());
         menu.Items.Add(new Separator());
         Item(menu, "Quit Chef Driver", () => Quit());

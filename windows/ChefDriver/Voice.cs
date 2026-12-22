@@ -19,10 +19,12 @@ internal static class VoiceModel
         new("best", "Best (574 MB)", "ggml-large-v3-turbo-q5_0.bin", 574041195, "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2"),
         new("light", "Light (190 MB)", "ggml-small-q5_1.bin", 190085487, "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb"),
     ];
-    /// What the settings offer. The Egyptian one is there only on a PC where it is set up.
-    public static (string id, string title)[] Choices => [.. EgyptianEars.IsHere ? [(EgyptianEars.Id, "Egyptian")] : Array.Empty<(string, string)>(), .. All.Select(k => (k.Id, k.Title))];
-    public static string Chosen(string id) => IsEgyptian(id) ? id : Of(id).Id;
-    public static bool IsEgyptian(string id) => id == EgyptianEars.Id && EgyptianEars.IsHere;
+    /// What the settings offer: the recommended one, or what Windows brings. Whisper isn't a choice of its own: it listens for
+    /// his name and shows the words while somebody speaks, and reads everything where the recommended one isn't set up.
+    public static (string id, string title)[] Choices => [(EgyptianEars.Id, EgyptianEars.IsHere ? "Egyptian (recommended)" : "Recommended"), .. WindowsEars.IsHere ? [(WindowsEars.Id, WindowsEars.Title)] : Array.Empty<(string, string)>()];
+    public static string Chosen(string id) => IsWindows(id) ? id : EgyptianEars.Id;
+    public static bool IsWindows(string id) => id == WindowsEars.Id && WindowsEars.IsHere;
+    public static bool IsEgyptian(string id) => !IsWindows(id) && EgyptianEars.IsHere;
 
     /// What suits this PC: the large model needs a graphics card of its own.
     public static readonly string Suited = HasGraphics() ? "best" : "light";
@@ -65,8 +67,8 @@ internal static class VoiceModel
             var kind = Of(id);
             var egyptian = IsEgyptian(id);
             if (!egyptian) EgyptianEars.End();
-            if (loaded is not null && loadedId == kind.Id) { if (egyptian) { Say("Preparing…", true); await EgyptianEars.Start(); Say("Ready", false); } return loaded; }
-            var second = egyptian ? EgyptianEars.Start() : Task.FromResult(true);
+            if (loaded is not null && loadedId == kind.Id) { if (egyptian) _ = Task.Run(EgyptianEars.Start); return loaded; }
+            if (egyptian) _ = Task.Run(EgyptianEars.Start);
             if (!IsHere(id)) await Download(kind, cancel);
             Say("Preparing…", true);
             loaded?.Dispose();
@@ -76,7 +78,6 @@ internal static class VoiceModel
             // The first run sets up the graphics card; better now than on the first words.
             await using (var processor = loaded.CreateBuilder().WithLanguage("en").Build())
                 await foreach (var _ in processor.ProcessAsync(new float[16000 * 2], cancel)) { }
-            await second;
             Say("Ready", false);
             return loaded;
         }
@@ -89,7 +90,8 @@ internal static class VoiceModel
     public static async void ReleaseLater()
     {
         var mine = ++use;
-        await Task.Delay(TimeSpan.FromMinutes(4));
+        // The Egyptian model needs half a minute to come back, so it stays longer.
+        await Task.Delay(TimeSpan.FromMinutes(EgyptianEars.IsHere ? 30 : 4));
         if (mine != use) return;
         await gate.WaitAsync();
         try { if (mine == use) { loaded?.Dispose(); loaded = null; EgyptianEars.End(); } } finally { gate.Release(); }
@@ -147,6 +149,9 @@ internal sealed partial class Listener : IDisposable
     public Func<(string arabic, string english)> ShortHint { get; init; } = () => ("", "");
     /// How many seconds still count as short. Longer while he waits for an answer.
     public Func<double> ShortFor { get; init; } = () => 2.5;
+    /// A certain word is on the screen and has to be said: anything heard may be it, however unsure, and no list of words is
+    /// told to a model that would then hear one of them in anything.
+    public Func<bool> WantsWord { get; init; } = () => false;
     /// Whether words are a short order or answer that needs nothing more ("ابدأ"): then he doesn't wait for the rest.
     public Func<string, Task<bool>> IsWhole { get; init; } = _ => Task.FromResult(false);
     /// He was called.
@@ -327,12 +332,16 @@ internal sealed partial class Listener : IDisposable
             // Something short is read in the language spoken last, with what is likely now in mind.
             // The Egyptian model reads what is Arabic or English, once somebody pauses: while they still speak it would be too slow.
             var egyptian = VoiceModel.IsEgyptian(model) && (language is "auto" or "ar" or "en");
+            var windows = VoiceModel.IsWindows(model);
             async Task<string> Words(float[] piece, bool paused)
             {
                 var (arabic, english) = ShortHint();
                 // When it isn't sure of something short while an answer is expected, Whisper looks too: it knows what to expect, and never takes noise for one.
                 var mayAnswer = arabic.Length > 0 && piece.Length < Rate * ShortFor();
-                if (egyptian && paused && await EgyptianEars.Read(piece, language is "en" ? "English" : language is "ar" || piece.Length < Rate * 4 && tongue is not "en" ? "Arabic" : null) is { } read && (read.Length > 0 || !mayAnswer)) return Tidy(read, piece.Length / (double)Rate);
+                var wantsWord = WantsWord();
+                if (windows && paused && await WindowsEars.Read(piece, language) is { } plain) return Tidy(plain, piece.Length / (double)Rate);
+                // Told the language it is quicker; left to find it, it is surer of a single word.
+                if (egyptian && paused && await EgyptianEars.Read(piece, language is "en" ? "English" : !wantsWord && (language is "ar" || piece.Length < Rate * 4 && tongue is not "en") ? "Arabic" : null, wantsWord ? 0.3 : EgyptianEars.Sure) is { } read && (read.Length > 0 || !mayAnswer || wantsWord)) return Tidy(read, piece.Length / (double)Rate);
                 if (language is "auto" or "ar" or "en" && piece.Length < Rate * ShortFor() && arabic.Length > 0 && (tongue ?? "ar") is var t) return await Read(looks.For(t, t == "ar" ? arabic : english, slow ? 640 : 0, once: true), piece);
                 var words = await Read(quick is not null && piece.Length < Rate * 11 ? quick : processor, piece);
                 if (language != "auto" || words.Length == 0) return words;
@@ -425,7 +434,7 @@ internal sealed partial class Listener : IDisposable
                 if (piece is not null)
                 {
                     heardTo = end;
-                    rough = egyptian && !paused;
+                    rough = (egyptian || windows) && !paused;
                     var now = await Words(piece, paused);
                     // His name, a long silence, and then the wish: read in one go, sometimes only the name comes back.
                     if (called && !over && nameTo > 0 && end > nameTo + Rate * 6 / 10 && now.Count(c => c == ' ') < 2) now = await Words(piece[Math.Min(nameTo, piece.Length - 1)..], paused) is { Length: > 0 } rest ? rest : now;
@@ -434,8 +443,8 @@ internal sealed partial class Listener : IDisposable
                 }
                 if (end < 0) continue;
                 // Breath, or the end? A sound that is no word is forgotten sooner.
-                // More than a few words is something longer: then only a real pause is the end.
-                var enough = isWhole || early && text.Split(' ').Length is >= 3 and <= 9 && !Unfinished().IsMatch(text) ? Math.Min(pause, 0.42) : pause;
+                // More than a few words is something longer: a breath in it takes a little more time. What comes after is added while he works.
+                var enough = isWhole ? Math.Min(pause, 0.42) : early && text.Split(' ').Length is >= 3 and var many && !Unfinished().IsMatch(text) ? Math.Min(pause, many <= 9 ? 0.42 : 0.9) : pause;
                 if (silence < enough * Rate && length < Rate * 28) continue;
                 double? gap = null;
                 lock (gate)

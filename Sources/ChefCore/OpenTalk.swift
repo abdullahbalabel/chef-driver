@@ -158,8 +158,12 @@ public enum SpokenOrder: Equatable, Sendable {
     private static let fillers: Set<String> = Set(["يا", "شيف", "chef", "please", "لو", "سمحت", "من", "فضلك", "طيب", "بقي", "الان", "دلوقتي", "now", "hey", "just", "it", "كده", "ده", "دي"]).union(friendly)
     /// What people call Chef besides his name.
     static let friendly: Set<String> = ["باشا", "معلم", "معلمي", "ريس", "برنس", "صاحبي", "حبيبي", "غالي", "كبير", "نجم", "بيه", "فندم", "عم", "عمنا", "اسطي", "هندسه", "بطل", "سيدي"]
-    private static let stopWords: Set<String> = ["وقف", "اقف", "قف", "وقفه", "كفايه", "كفايا", "وف", "واف", "الغي", "الغيه", "الغاء", "stop", "cancel", "abort", "بطل"]
-    private static let waitWords: Set<String> = ["استني", "استنه", "استنا", "استن", "استنعي", "استنو", "استنوا", "لحظه", "ثانيه", "دقيقه", "انتظر", "wait", "hold", "on", "pause", "second", "moment", "a", "one"]
+    private static let stopWords: Set<String> = ["وقف", "اقف", "قف", "وقفه", "وقفي", "اوقف", "توقف", "ستوب", "كنسل", "كفايه", "كفايا", "وف", "واف", "الغي", "الغيه", "الغاء", "stop", "cancel", "abort", "بطل"]
+    /// What may stand around an order to stop without making it a task: "خلاص وقف اللي بتعمله", "stop what you're doing". Never a thing
+    /// that could be stopped itself ("وقف الموسيقى").
+    private static let aroundStop: Set<String> = ["خلاص", "خلص", "خالص", "هنا", "الشغل", "شغل", "المهمه", "اللي", "الي", "بتعمله", "بتعمليه", "انت", "كل", "حاجه", "فورا", "حالا", "بس", "بقي",
+                                                  "right", "there", "here", "working", "everything", "what", "youre", "you", "are", "doing", "the", "task", "that", "this", "all"]
+    private static let waitWords: Set<String> = ["استني", "استنه", "ستني", "ستنا", "ستان", "اصبر", "ثواني", "شويه", "استنا", "استن", "استنعي", "استنو", "استنوا", "لحظه", "ثانيه", "دقيقه", "انتظر", "wait", "hold", "on", "pause", "second", "moment", "a", "one"]
     private static let goOnWords: Set<String> = ["كمل", "كملي", "استمر", "تابع", "continue", "resume", "go", "on", "carry", "ahead", "keep", "going"]
     private static let yesWords: Set<String> = ["ايوه", "ايوا", "ايو", "اه", "نعم", "تمام", "ماشي", "موافق", "اوكي", "اوكيه", "اكيد", "ابعت", "ابعته", "ابعتها", "اعمل", "اعملها", "نفذ", "كمل", "صح",
                                                 "ابدا", "ابدء", "ابدي", "يلا", "start", "begin", "yes", "yeah", "yep", "ok", "okay", "sure", "approve", "approved", "send", "do", "go", "ahead", "continue", "confirm", "confirmed"]
@@ -218,6 +222,9 @@ public enum SpokenOrder: Equatable, Sendable {
     /// Nothing but "wait": counts while he works, also when nobody called him first.
     static func isOnlyWait(_ words: [String]) -> Bool { of(words, asked: false) == .wait && words.contains { $0.hasPrefix("استن") || $0 == "wait" || $0 == "انتظر" } }
 
+    /// Nothing but "stop", the same way.
+    static func isOnlyStop(_ words: [String]) -> Bool { of(words, asked: false) == .stop }
+
     /// To his plan only: words that are "ابدأ", "أيوه" or "كمل" heard a little wrong ("إبداع", "كمنا").
     static func isNearlyYes(_ words: [String]) -> Bool {
         let words = words.filter { !fillers.contains($0) }
@@ -229,7 +236,7 @@ public enum SpokenOrder: Equatable, Sendable {
     /// `asked`: Chef waits for a yes or no, so "كمل" and "go ahead" are a yes.
     static func of(_ all: [String], asked: Bool) -> SpokenOrder? {
         let words = waiting(all.filter { !fillers.contains($0) })
-        guard !words.isEmpty, words.count <= 5 else { return nil }
+        guard !words.isEmpty, words.count <= 6 else { return nil }
         func only(_ set: Set<String>) -> Bool { words.allSatisfy(set.contains) }
         if asked {
             // "لا لا استنى" is a no, whatever the question; "استنى" alone leaves it open.
@@ -239,7 +246,7 @@ public enum SpokenOrder: Equatable, Sendable {
         }
         // "لا لا استنى", "no no stop"
         if let first = words.firstIndex(where: { !noes.contains($0) }), first > 0 { return of(Array(words[first...]), asked: false).flatMap { $0 == .wait || $0 == .stop ? $0 : nil } }
-        if only(stopWords) { return .stop }
+        if only(stopWords) || words.contains(where: stopWords.contains) && words.allSatisfy({ stopWords.contains($0) || aroundStop.contains($0) }) { return .stop }
         if only(waitWords), words != ["on"], words != ["a"], words != ["one"] { return .wait }
         return only(goOnWords) && !["on", "going", "ahead"].contains(words.joined(separator: " ")) ? .goOn : nil
     }
@@ -288,8 +295,13 @@ public struct VoiceApproval: Equatable, Sendable {
 
     /// Easy to say, hard to mix up, not a teammate's name, and heard right in our tests with several voices.
     static let words: [(arabic: String, english: String)] = [
-        ("برتقال", "orange"), ("مفتاح", "key"), ("مدرسة", "school"), ("تفاح", "apple"), ("شوكولاتة", "chocolate"), ("بطاطس", "potato"), ("طماطم", "tomato"), ("ليمون", "lemon"), ("فراولة", "strawberry"),
-        ("تمساح", "crocodile"), ("فراشة", "butterfly"), ("تليفون", "telephone"), ("فانوس", "lantern"), ("بالونة", "balloon"), ("شمسية", "umbrella"), ("سفينة", "ship"), ("بطريق", "penguin"),
+        ("برتقال", "orange"), ("مفتاح", "key"), ("مدرسة", "school"), ("تفاح", "apple"), ("شوكولاتة", "chocolate"), ("بطاطس", "potato"), ("طماطم", "tomato"), ("ليمون", "lemon"), ("تمساح", "crocodile"),
+        ("فانوس", "lantern"), ("شمسية", "umbrella"), ("سمكة", "fish"), ("أسد", "lion"), ("جمل", "camel"), ("صابون", "soap"), ("كرسي", "chair"), ("قطة", "cat"),
+    ]
+    /// The same words as speech models write them when they take one language for the other.
+    private static let alsoWritten: [String: [String]] = [
+        "orange": ["اورنج", "اورانج"], "key": ["كي", "كيي"], "school": ["سكول"], "apple": ["ابل", "تفاحه"], "chocolate": ["شوكليت", "شوكلت", "شيكولاته"], "potato": ["بطاطا", "بوتيتو"], "tomato": ["توميتو"],
+        "lemon": ["ليمن", "لمون"], "crocodile": ["كروكودايل"], "lantern": ["لانترن"], "umbrella": ["امبريلا"], "fish": ["فيش"], "lion": ["لايون"], "camel": ["كاميل"], "soap": ["سوب", "sope"], "chair": ["كورسي", "تشير"], "cat": ["كات"],
     ]
 
     /// What the speech model is told to expect while he asks: all the words, never which one is right.
@@ -333,15 +345,20 @@ public struct VoiceApproval: Equatable, Sendable {
         }
         if SpokenOrder.of(words, asked: true) == .no { return .no }
         guard misses < Self.maxMisses else { return .clickOnly }
-        // The word, alone or with a yes; a "no" next to it is never a yes.
-        let wanted = [SpokenWords.of(word.arabic)[0], word.english]
-        let found = words.contains { said in wanted.contains { Self.same(said, $0) } }
-        let others = words.filter { said in !wanted.contains { Self.same(said, $0) } }
-        if found, SpokenOrder.refusals.isDisjoint(with: words), others.isEmpty || SpokenOrder.of(others, asked: true) == .yes || SpokenOrder.of(others, asked: true) == nil && others.count <= 1 { return .yes }
+        // The word, once or several times, with a few words around it ("الكلمة برتقال"); a "no" next to it is never a yes.
+        let others = words.filter { !Self.isWord($0, word) }
+        let isGuess = Self.words.contains { other in other.english != word.english && others.contains { Self.isWord($0, other) } }
+        let found = others.count < words.count || words.count <= 3 && Self.isWord(words.joined(), word)
+        if found, !isGuess, SpokenOrder.refusals.isDisjoint(with: words), others.count <= 3 { return .yes }
         if words.count > 4, !found { return .instead }
-        if SpokenOrder.of(words, asked: true) == .yes { return .wrongWord } // a plain yes is no guess at the word
+        // Only another of the words is a try at guessing. Anything else can't be right anyway: heard badly, or talk in the room.
+        guard isGuess else { return .wrongWord }
         misses += 1
         return misses >= Self.maxMisses ? .clickOnly : .wrongWord
+    }
+
+    private static func isWord(_ said: String, _ word: (arabic: String, english: String)) -> Bool {
+        same(said, SpokenWords.of(word.arabic)[0]) || same(said, word.english) || (alsoWritten[word.english] ?? []).contains { same(said, $0) }
     }
 
     /// The same word, with "ال" or one wrong letter in a longer word forgiven.
@@ -422,6 +439,12 @@ public final class OpenTalk {
     /// A plain answer may come now.
     public var expectsAnswer: Bool { approval.map { $0.word == nil } ?? false }
 
+    /// The word on the screen and nothing else: there is no more to wait for.
+    public func isTheWord(_ text: String) -> Bool {
+        guard var question = approval, question.word != nil, SpokenWords.of(text).count <= 3 else { return false }
+        return question.answer(text) == .yes
+    }
+
     public init() {}
 
     /// Whether words count without the name now.
@@ -437,7 +460,7 @@ public final class OpenTalk {
     public func hears(_ start: String, chefSays: String? = nil, at now: Date = Date()) -> Bool {
         let called = chefSays.map { ChefName.isInside(start) && !Self.mentionsHim($0) } ?? (ChefName.called(start) && SpokenWords.of(start) != ["chef"]) // what the model makes of any talk about a chef
         if called { (awakeUntil, wokeToWait) = (now + Self.afterName, nil) }
-        else if chefSays == nil, always, busy, !isAwake(at: now), SpokenOrder.isOnlyWait(SpokenWords.of(start)) {
+        else if chefSays == nil, always, busy, !isAwake(at: now), SpokenOrder.isOnlyWait(SpokenWords.of(start)) || SpokenOrder.isOnlyStop(SpokenWords.of(start)) {
             (wokeToWait, awakeUntil) = (awakeUntil, now + Self.afterName)
             return true
         }
@@ -514,7 +537,7 @@ public final class OpenTalk {
         if let before = wokeToWait {
             wokeToWait = nil
             // "استنى يا محمد": it went on, and wasn't for him.
-            guard ChefName.after(text) != nil || SpokenOrder.isOnlyWait(SpokenWords.of(text)) else { awakeUntil = before; return .ignore }
+            guard ChefName.after(text) != nil || SpokenOrder.isOnlyWait(SpokenWords.of(text)) || SpokenOrder.isOnlyStop(SpokenWords.of(text)) else { awakeUntil = before; return .ignore }
         }
         let goesOn = wasForHim && gap.map { $0 < Self.oneBreath } ?? false
         let order = meaning(of: text, called: called, open: open || goesOn, chefSays: chefSays, goesOn: goesOn, at: now)
