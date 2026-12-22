@@ -556,15 +556,15 @@ internal sealed class ChefApp : Application
                 if (listener != ears) return;
                 lastWords = Environment.TickCount64;
                 panel.Heard(text);
-                // Somebody speaks up while he works. In the same breath as the task it only adds to it.
-                if (busy && !panel.IsAsking && Environment.TickCount64 - lastAsked > 8000) Hold(20);
+                // Somebody speaks up while he works, or goes on with the task he has just begun: nothing happens until they are done.
+                if (busy && !panel.IsAsking) Hold(20);
             }),
-            Finished = (text, byName, over) => Do(() =>
+            Finished = (text, byName, over, gap) => Do(() =>
             {
                 if (listener != ears) return;
                 panel.Heard("");
                 if (tape is not null) Log("tape", text);
-                Tell("heard", new() { ["text"] = text, ["called"] = byName, ["open"] = awake, ["chefSays"] = over ? speaker.Value.Words : null });
+                Tell("heard", new() { ["text"] = text, ["called"] = byName, ["open"] = awake, ["chefSays"] = over ? speaker.Value.Words : null, ["gap"] = gap });
             }),
             Loudness = level => Do(() => panel.Loudness(level)),
             Failed = text => Do(() => { if (listener != ears) return; EndTalk(); panel.Finish(PanelState.Trouble, "I can't hear you", text); }),
@@ -599,7 +599,7 @@ internal sealed class ChefApp : Application
         }
     }
 
-    private long lastWords, lastAsked;
+    private long lastWords;
     /// Words count without his name now.
     private volatile bool awake;
     private int nameAsked, askings;
@@ -665,16 +665,17 @@ internal sealed class ChefApp : Application
         var order = (string?)p["order"];
         var text = (string?)p["text"] ?? "";
         // What isn't for him is not kept, not even in a log.
-        if (order != "ignore") Log("heard", $"{order} {text}");
-        if (order is not ("ignore" or "listen" or "tryAgain")) held = order == "goOn" ? held : 0;
+        if (order is not ("ignore" or "unclear")) Log("heard", $"{order} {text}");
+        if (order is not ("ignore" or "listen" or "tryAgain" or "unclear")) held = order == "goOn" ? held : 0;
         switch (order)
         {
             case "listen": if (busy && !panel.IsAsking) Hold((bool?)p["wait"] == true ? 30 : 8); break;
-            case "ask": lastAsked = Environment.TickCount64; Submit(text, spoken: true); break;
+            case "ask": Submit(text, spoken: true); break;
             case "stop": StopWork(); break;
             case "goOn": LetGo(); break;
             case "approve": Hush(); panel.Answer(true); break;
             case "decline": Hush(); panel.Answer(false); break;
+            case "unclear": panel.Unclear(); break;
             case "tryAgain": panel.WrongWord((bool?)p["clickOnly"] == true); break;
             default: LetGo(); break;
         }
@@ -766,7 +767,7 @@ internal sealed class ChefApp : Application
         await VoiceModel.Get(settings.VoiceModel);
         Log("voice", $"model ready after {clock.ElapsedMilliseconds} ms");
         using var ears = new Listener(settings.VoiceModel, settings.VoiceLanguage, settings.VoicePause, settings.StartEarly)
-        { Heard = t => Log("words", $"{clock.ElapsedMilliseconds} ms {t}"), Finished = (t, _, _) => Log("heard", $"{clock.ElapsedMilliseconds} ms {t}"), Failed = t => { Log("failed", t); ended.TrySetResult(); } };
+        { Heard = t => Log("words", $"{clock.ElapsedMilliseconds} ms {t}"), Finished = (t, _, _, _) => Log("heard", $"{clock.ElapsedMilliseconds} ms {t}"), Failed = t => { Log("failed", t); ended.TrySetResult(); } };
         clock.Restart();
         var sound = new float[(bytes.Length - 44) / 2 + Listener.Rate * 5 / 2];
         for (var i = 0; i < (bytes.Length - 44) / 2; i++) sound[i] = BitConverter.ToInt16(bytes, 44 + i * 2) / 32768f;
@@ -793,7 +794,7 @@ internal sealed class ChefApp : Application
             string first = "", said = "";
             using (var ears = new Listener(settings.VoiceModel, settings.VoiceLanguage, settings.VoicePause, false)
             {
-                Asleep = () => true, IsName = async (words, own) => { first += (first.Length > 0 ? " | " : "") + words; return await IsName(words, own); }, NameHint = () => Hint("name"), Called = () => calls++, Finished = (text, _, _) => said += text + " ", Failed = text => Log("failed", text),
+                Asleep = () => true, IsName = async (words, own) => { first += (first.Length > 0 ? " | " : "") + words; return await IsName(words, own); }, NameHint = () => Hint("name"), Called = () => calls++, Finished = (text, _, _, _) => said += text + " ", Failed = text => Log("failed", text),
             })
             {
                 var bytes = await File.ReadAllBytesAsync(file);

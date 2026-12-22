@@ -586,7 +586,7 @@ internal sealed class CalmBar : Front
         return (all, 370, () =>
         {
             Put(title, BarWords.PlanTitle(steps.Count, arabic));
-            Put(hint, T("Say “start”, or change any step"));
+            Put(hint, T(now.WordHint?.StartsWith("I heard") == true ? now.WordHint : "Say “start”, or change any step"));
             byVoice.Visibility = now.Hearing == Hearing.Off ? Visibility.Collapsed : Visibility.Visible;
         });
     }
@@ -717,7 +717,7 @@ internal sealed class CalmBar : Front
             var needsWord = now.WordHint is not null && !now.WordHint.StartsWith("Say yes");
             card.Visibility = hears && needsWord ? Visibility.Visible : Visibility.Collapsed;
             Put(hint, T(now.WordHint ?? ""));
-            hint.Foreground = now.WordHint?.StartsWith("That wasn't") == true ? tone.Amber : tone.Soft;
+            hint.Foreground = now.WordHint?.StartsWith("That wasn't") == true || now.WordHint?.StartsWith("I heard") == true ? tone.Amber : tone.Soft;
             word.Text = now.Word ?? "";
             Turn(word, word.Text);
             word.Visibility = now.Word is null ? Visibility.Collapsed : Visibility.Visible;

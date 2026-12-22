@@ -93,6 +93,8 @@ final class OpenTalkTests: XCTestCase {
         XCTAssertEqual(self.talk().heard("يا شيف، اممم", at: now), .listen)
         for half in ["يا شيف اعمل ملخص يعني", "يا شيف اممم", "اعمل ملخص لـ...", "راجع فواتير أكتوبر قصدي", "هات اللي", "make a summary of, um"] { XCTAssertEqual(SpeechPause.enough(after: half, setting: 0.9, early: true), 0.9, half) }
         for whole in ["ابدأ", "يا شيف استنى", "لا لا استنى", "أيوه", "يشيف خلاص سيبك منها", "وصلت لفين؟", "Stop."] { XCTAssertEqual(SpeechPause.enough(after: whole, setting: 0.9, early: false), SpeechPause.breath, whole) }
+        XCTAssertEqual(SpeechPause.enough(after: "راجع فواتير شهر أكتوبر كلها واحدة واحدة وشوف المكرر والغلط", setting: 0.9, early: true), 0.9, "somebody who tells something longer is not cut at a breath")
+        XCTAssertEqual(SpeechPause.enough(after: "راجع فواتير شهر أكتوبر كلها واحدة واحدة وشوف المكرر والغلط", setting: 0.9, early: true, spokenFor: 26), 0.25)
         for more in ["افتح", "يا شيف", "الإكسل"] { XCTAssertEqual(SpeechPause.enough(after: more, setting: 0.9, early: true), 0.9, more) }
         XCTAssertEqual(SpeechPause.enough(after: "اعمل ملخص لفواتير أكتوبر", setting: 0.9, early: true), SpeechPause.breath)
     }
@@ -106,6 +108,63 @@ final class OpenTalkTests: XCTestCase {
             talk.asks("Start with this plan?")
             XCTAssertEqual(talk.heard(change, at: now), .ask(change))
         }
+    }
+
+    /// He began at the first breath, and his plan was on the screen before the user had said it all.
+    func testTheRestOfASentenceAfterHisQuestionCameUp() {
+        let talk = atWork()
+        talk.asks("Start with this plan?")
+        XCTAssertEqual(talk.heard("شوف المكرر والغلط في الحساب", gap: 0.8, at: now), .ask("شوف المكرر والغلط في الحساب"))
+        XCTAssertNil(talk.approval, "the plan is told again")
+        talk.asks("Start with this plan?")
+        XCTAssertEqual(talk.heard("واكتب تقرير بالمشاكل", gap: 1.5, at: now + 6), .ask("واكتب تقرير بالمشاكل"), "and so on")
+        talk.asks("Start with this plan?")
+        XCTAssertEqual(talk.heard("ابدأ", gap: 1, at: now + 8), .approve)
+        // After a real pause it is talk in the room again, also when it follows such talk.
+        let room = atWork()
+        room.asks("Start with this plan?")
+        XCTAssertEqual(room.heard("الأكل جاهز على السفرة", gap: 5, at: now), .unclear)
+        XCTAssertEqual(room.heard("والعيال مستنيين من بدري", gap: 1, at: now), .unclear)
+        XCTAssertNotNil(room.approval)
+        // And in one breath with his own words, somebody else is still somebody else.
+        let other = atWork()
+        other.asks("Start with this plan?")
+        XCTAssertEqual(other.heard("هات المفاتيح يا محمد", gap: 1, at: now), .ignore)
+        // While he works: also after the few seconds in which no name is needed.
+        XCTAssertEqual(atWork(20).heard("في صفحة لوحدها", gap: 1, at: now), .ask("في صفحة لوحدها"))
+        XCTAssertEqual(atWork(20).heard("في صفحة لوحدها", gap: 5, at: now), .ignore)
+    }
+
+    /// Going on in one breath is never a yes to paying or deleting; the question is only taken back.
+    func testGoingOnApprovesNothingRisky() {
+        for question in ["Delete “old.zip”?", "Pay 300 SAR?"] {
+            let talk = atWork()
+            let word = talk.asks(question).word
+            for words in ["تمام", "ابدأ", "أيوه أيوه"] { XCTAssertNotEqual(talk.heard(words, gap: 0.5, at: now), .approve, words) }
+            let more = atWork()
+            more.asks(question)
+            XCTAssertEqual(more.heard("وابعت التقرير للحسابات على الإيميل", gap: 0.5, at: now), .ask("وابعت التقرير للحسابات على الإيميل"))
+            XCTAssertFalse(more.expected.contains { $0 == word?.arabic || $0 == word?.english })
+            XCTAssertFalse(talk.expectsAnswer)
+        }
+    }
+
+    func testHeardButNotUnderstood() {
+        let talk = atWork()
+        talk.asks("Start with this plan?")
+        for words in ["Ebda", "الأكل جاهز على السفرة", "if that"] { XCTAssertEqual(talk.heard(words, gap: 6, at: now), .unclear, words) }
+        XCTAssertNotNil(talk.approval, "the question stays")
+        XCTAssertEqual(talk.heard("ابدأ", gap: 6, at: now), .approve)
+        XCTAssertEqual(self.talk().heard("الأكل جاهز على السفرة", at: now), .ignore, "no question, no sign")
+    }
+
+    func testWhatIsExpected() {
+        let talk = talk()
+        XCTAssertTrue(talk.expected.contains("يا شيف"))
+        XCTAssertFalse(talk.expectsAnswer)
+        talk.asks("Start with this plan?")
+        XCTAssertTrue(["ابدأ", "أيوه", "لا", "كمل", "Start"].allSatisfy(talk.expected.contains), "\(talk.expected)")
+        XCTAssertTrue(talk.expectsAnswer)
     }
 
     func testNoNoWait() {
@@ -166,7 +225,7 @@ final class OpenTalkTests: XCTestCase {
         }
         let talk = atWork()
         talk.asks("Start with this plan?")
-        XCTAssertEqual(talk.heard("الأكل جاهز على السفرة", at: now), .ignore)
+        XCTAssertEqual(talk.heard("الأكل جاهز على السفرة", at: now), .unclear)
     }
 
     func testHisNameHalfHeardInArabicIsNear() {

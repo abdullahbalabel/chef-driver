@@ -50,6 +50,9 @@ public enum ChefName {
 
     public static func called(_ text: String) -> Bool { length(in: SpokenWords.of(text)) > 0 }
 
+    /// Nothing but his name.
+    public static func isAlone(_ text: String) -> Bool { let words = SpokenWords.of(text); return !words.isEmpty && length(in: words) == words.count }
+
     /// Close enough to "Hey Chef" that a second look, with his name in mind, is worth it ("Pay shift", "Haysef"). The hint
     /// alone proves nothing: with it the model finds "Chef." in speech that has nothing to do with him.
     public static func isNear(_ text: String) -> Bool {
@@ -342,6 +345,9 @@ public final class OpenTalk {
         case approve, decline
         /// Not the word on the screen; show how to answer. `clickOnly` when voice no longer counts.
         case tryAgain(clickOnly: Bool)
+        /// Something was said while his question is open that is neither an answer nor clearly for him: the question stays, and
+        /// he shows that he heard it.
+        case unclear
     }
 
     /// Always listening for the name. Otherwise the user switched the microphone on, and everything is meant for Chef.
@@ -354,13 +360,26 @@ public final class OpenTalk {
     public private(set) var waits = false
     private var lastWord: String?
     /// The question is whether his plan is right. Nothing risky happens by a yes, so it may come while he is still reading it out.
-    private var asksAboutPlan = false
+    public private(set) var asksAboutPlan = false
     public static let planQuestion = "Start with this plan?"
     /// The same question as he says it: without any word that would count as an answer when the microphone hears it.
     public static func planQuestionAloud(arabic: Bool) -> String { arabic ? "تحب أمشي كده؟" : "Is that all right?" }
 
     /// How long he goes on listening without his name: after an answer, and in the same breath while he works.
     static let afterAnswer: TimeInterval = 8, sameBreath: TimeInterval = 4, afterName: TimeInterval = 8
+    /// A shorter silence than this between two things said: the same person goes on with the same thing.
+    static let oneBreath: TimeInterval = 4
+    /// The last words were for him.
+    private var wasForHim = false
+
+    /// What the speech recognizer should expect now. Never the words that approve paying and deleting.
+    public var expected: [String] {
+        func words(_ hint: (Bool) -> String) -> [String] { [hint(true), hint(false)].flatMap { $0.components(separatedBy: CharacterSet(charactersIn: ".،,؟?")) }.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty } }
+        guard let approval else { return words(ChefName.hint) + words(SpokenOrder.hint) }
+        return words(ChefName.hint) + (approval.word != nil ? ["لا", "No"] : words(SpokenOrder.startHint) + words(SpokenOrder.hint))
+    }
+    /// A plain answer may come now.
+    public var expectsAnswer: Bool { approval.map { $0.word == nil } ?? false }
 
     public init() {}
 
@@ -444,7 +463,20 @@ public final class OpenTalk {
     /// `called`: the name was already heard at the start of these words, even if the final text spells it differently.
     /// `open`: he was awake when these words began.
     /// `chefSays`: what Chef is saying aloud right now, or was when these words began; nil when he was quiet.
-    public func heard(_ text: String, called: Bool = false, open: Bool = false, chefSays: String? = nil, at now: Date = Date()) -> Order {
+    /// `gap`: seconds of silence between what was heard last and these words. Whoever only took a breath still talks to him,
+    /// also when his question came up in the meantime.
+    public func heard(_ text: String, called: Bool = false, open: Bool = false, chefSays: String? = nil, gap: TimeInterval? = nil, at now: Date = Date()) -> Order {
+        let goesOn = wasForHim && gap.map { $0 < Self.oneBreath } ?? false
+        let order = meaning(of: text, called: called, open: open || goesOn, chefSays: chefSays, goesOn: goesOn, at: now)
+        switch order {
+        case .ask, .listen: wasForHim = true
+        case .ignore where SpokenOrder.isOnlySound(SpokenWords.of(text)): break // still thinking
+        default: wasForHim = false
+        }
+        return order
+    }
+
+    private func meaning(of text: String, called: Bool, open: Bool, chefSays: String?, goesOn: Bool, at now: Date) -> Order {
         waits = false
         var rest = ChefName.after(text)
         if let chefSays, let yes = answers(text, chefSays: chefSays) {
@@ -500,7 +532,7 @@ public final class OpenTalk {
             case .clickOnly: return .tryAgain(clickOnly: true)
             case .instead:
                 // Talk in the room while a question is open: without his name it changes nothing.
-                guard named || !always || asksAboutPlan && SpokenOrder.isChange(plain) else { return .ignore }
+                guard named || !always || goesOn || asksAboutPlan && SpokenOrder.isChange(plain) else { return .unclear }
                 approval = nil
             }
         }

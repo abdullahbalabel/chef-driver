@@ -170,7 +170,7 @@ public final class Engine: AgentUI {
         case "hold": controller.hold()
         case "goOn": controller.release()
         case "heard":
-            let order = openTalk.heard(text, called: message["called"] as? Bool ?? false, open: message["open"] as? Bool ?? false, chefSays: message["chefSays"] as? String)
+            let order = openTalk.heard(text, called: message["called"] as? Bool ?? false, open: message["open"] as? Bool ?? false, chefSays: message["chefSays"] as? String, gap: JSON.double(message["gap"]))
             var params: [String: Any] = [:]
             switch order {
             case .ignore: params["order"] = "ignore"
@@ -180,6 +180,7 @@ public final class Engine: AgentUI {
             case .goOn: params["order"] = "goOn"
             case .approve: params["order"] = "approve"
             case .decline: params["order"] = "decline"
+            case .unclear: params["order"] = "unclear"
             case .tryAgain(let clickOnly): (params["order"], params["clickOnly"]) = ("tryAgain", clickOnly)
             }
             params["awake"] = openTalk.isAwake()

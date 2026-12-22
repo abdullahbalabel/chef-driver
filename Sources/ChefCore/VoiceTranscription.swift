@@ -74,7 +74,15 @@ public enum FinalTranscriptDecision {
     ///   - apple: Apple's text for the utterance (what the user saw while speaking).
     ///   - model: The on-device model's outcome.
     ///   - audioSeconds: Length of the audio the model transcribed.
-    public static func choose(apple: String, model: ModelTranscriptOutcome, audioSeconds: Double) -> Choice {
+    ///   - expectsAnswer: He asked something that takes a yes or no: of two readings, the one that is an answer is right.
+    public static func choose(apple: String, model: ModelTranscriptOutcome, audioSeconds: Double, expectsAnswer: Bool = false) -> Choice {
+        let choice = choose(apple: apple, model: model, audioSeconds: audioSeconds)
+        let live = apple.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard expectsAnswer, choice.source == .model, !SpeechPause.isWhole(choice.text), SpeechPause.isWhole(live), TranscriptWords.split(choice.text).count <= 2 else { return choice }
+        return Choice(text: live, source: .apple, fallbackReason: "it is an answer")
+    }
+
+    private static func choose(apple: String, model: ModelTranscriptOutcome, audioSeconds: Double) -> Choice {
         let appleText = apple.trimmingCharacters(in: .whitespacesAndNewlines)
         switch model {
         case .text(let raw):
@@ -259,6 +267,8 @@ public enum UtteranceAudioWindow {
     /// level detector can miss the first, softer words (with 0.3 s, "Remind me" was cut from a command
     /// in the 5 dB SNR test set), while silence the model sees costs no time (it always gets a 35 s window).
     public static let preRollSeconds = 2.0
+    /// How long before the live recognizer's first word the speech may have begun.
+    static let wordsLagSeconds = 5.0
 
     public enum Selection: Equatable, Sendable {
         case samples(Range<Int64>)
@@ -269,9 +279,10 @@ public enum UtteranceAudioWindow {
     /// - Parameters:
     ///   - utteranceStart: Position where this utterance began (the previous commit or the start of listening).
     ///   - firstVoice: Position of the first sample since then that sounded like speech, if any did.
+    ///   - wordsBegan: Position at which the live recognizer had the first word. A noise minutes before it is no speech.
     ///   - end: Current position (the commit).
     ///   - oldestAvailable: The oldest position the buffer still holds.
-    public static func select(utteranceStart: Int64, firstVoice: Int64?, end: Int64, oldestAvailable: Int64,
+    public static func select(utteranceStart: Int64, firstVoice: Int64?, wordsBegan: Int64? = nil, end: Int64, oldestAvailable: Int64,
                               sampleRate: Int) -> Selection {
         let maxSamples = Int64(maxSeconds * Double(sampleRate))
         let preRoll = Int64(preRollSeconds * Double(sampleRate))
@@ -282,8 +293,11 @@ public enum UtteranceAudioWindow {
         if let firstVoice {
             // Silence the user left before speaking is skipped, keeping `preRollSeconds` before the speech.
             start = max(earliest, firstVoice - preRoll)
-            // The speech began before what the model can get: it's too long, or already dropped.
-            guard firstVoice >= start else { return .unavailable }
+            if firstVoice < start {
+                // Too long, or already dropped. When the words came late, only a noise is lost; else the speech itself is cut.
+                guard let wordsBegan, wordsBegan - Int64(wordsLagSeconds * Double(sampleRate)) >= earliest else { return .unavailable }
+                start = wordsBegan - Int64(wordsLagSeconds * Double(sampleRate))
+            }
         }
         // Without detected speech (quiet speech), the words are at the end, before the pause.
         guard end > start else { return .unavailable }
@@ -383,15 +397,27 @@ private final class OnceGate<T: Sendable>: @unchecked Sendable {
     }
 }
 
+/// The language to listen in when the user chose none.
+public enum SpeechLanguage {
+    /// `current`: the computer's. Somebody who talks to Chef in Arabic on an English Mac isn't understood in English.
+    public static func automatic(current: String, usesArabic: Bool) -> String {
+        usesArabic && VoiceModelLanguages.language(forLocaleIdentifier: current) != "ar" ? "ar-SA" : current
+    }
+}
+
 /// How long a silence ends an instruction.
 public enum SpeechPause {
     /// The shortest breath after which work may begin.
     public static let breath = 0.42
+    static let quickWords = 9
 
     /// The user's own setting, or just a breath when what was said so far is something to start with and doesn't stop
     /// in the middle of a thought. The rest of what the user says then reaches the agent while it works.
-    public static func enough(after text: String, setting: Double, early: Bool) -> Double {
-        guard isWhole(text) || early && text.split(whereSeparator: \.isWhitespace).count >= 3 && !isUnfinished(text) else { return setting }
+    /// Whoever says more than `quickWords` is telling something longer: then only a real pause is the end.
+    /// `spokenFor`: how long these words have been going on. Near the end of what the speech model can take, any breath will do.
+    public static func enough(after text: String, setting: Double, early: Bool, spokenFor: TimeInterval = 0) -> Double {
+        if spokenFor > 25 { return min(setting, 0.25) }
+        guard isWhole(text) || early && (3...quickWords).contains(text.split(whereSeparator: \.isWhitespace).count) && !isUnfinished(text) else { return setting }
         return min(setting, breath)
     }
 

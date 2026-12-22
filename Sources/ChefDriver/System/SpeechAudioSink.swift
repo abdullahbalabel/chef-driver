@@ -175,6 +175,7 @@ final class UtteranceRecorder: @unchecked Sendable {
                                     channels: 1, interleaved: false)!)
     private var utteranceStart: Int64 = 0
     private var firstVoice: Int64?
+    private var wordsBegan: Int64?
 
     /// Appends a captured buffer. `voicedFrameOffsets`: frame offsets (in the buffer's own rate) of
     /// the windows that sounded like speech.
@@ -196,19 +197,26 @@ final class UtteranceRecorder: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         let end = ring.totalWritten
-        let selection = UtteranceAudioWindow.select(utteranceStart: utteranceStart, firstVoice: firstVoice, end: end,
+        let selection = UtteranceAudioWindow.select(utteranceStart: utteranceStart, firstVoice: firstVoice, wordsBegan: wordsBegan, end: end,
                                                     oldestAvailable: ring.oldestAvailable, sampleRate: Self.sampleRate)
         utteranceStart = end
-        firstVoice = nil
+        (firstVoice, wordsBegan) = (nil, nil)
         guard case .samples(let range) = selection else { return nil }
         return ring.samples(in: range)
+    }
+
+    /// The live recognizer has the first word of the current utterance.
+    func wordsBegin() {
+        lock.lock()
+        wordsBegan = ring.totalWritten
+        lock.unlock()
     }
 
     /// Starts a new utterance at the current position (listening started).
     func restart() {
         lock.lock()
         utteranceStart = ring.totalWritten
-        firstVoice = nil
+        (firstVoice, wordsBegan) = (nil, nil)
         lock.unlock()
     }
 }

@@ -138,6 +138,11 @@ struct VoiceAnswerHint: Equatable {
     var text: String
     /// Shown large; never spoken.
     var word: String?
+
+    /// Heard, but no answer: he says so instead of standing there without a sign.
+    static func unclear(word: String?, plan: Bool) -> VoiceAnswerHint {
+        VoiceAnswerHint(text: word != nil ? "I heard you, but that wasn't the word. Say:" : plan ? "I heard you, but I'm not sure what you mean. Say “start”, or what to change." : "I heard you, but I'm not sure what you mean. Say yes or no.", word: word)
+    }
 }
 
 /// The floating command bar. Also the agent loop's `AgentUI`.
@@ -181,6 +186,10 @@ protocol SpeechListening: AnyObject {
     var onPartial: ((String) -> Void)? { get set }
     /// A committed chunk of speech, sent after the user pauses.
     var onUtterance: ((String) -> Void)? { get set }
+    /// Seconds of silence before the chunk that is being handed over; nil for the first one.
+    var gap: TimeInterval? { get }
+    /// What is likely to be said next, and whether a yes or no is expected.
+    func expect(_ words: [String], answer: Bool)
     /// Input level 0…1, ~20×/s while listening.
     var onLevel: ((Float) -> Void)? { get set }
     var onError: ((String) -> Void)? { get set }

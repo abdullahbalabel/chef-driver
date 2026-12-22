@@ -17,6 +17,10 @@ final class Conversation {
     var onRelease: () -> Void = {}
     var onAnswer: (Bool) -> Void = { _ in }
     var onWrongWord: (_ clickOnly: Bool) -> Void = { _ in }
+    /// Something was said that is no answer to his open question.
+    var onUnclear: () -> Void = {}
+    /// What is likely to be said next.
+    var onExpect: (_ words: [String], _ answer: Bool) -> Void = { _, _ in }
     var onHearing: (Hearing) -> Void = { _ in }
     var onLiveWords: (String?) -> Void = { _ in }
     var isBusy: () -> Bool = { false }
@@ -28,9 +32,10 @@ final class Conversation {
     private var hearing = Hearing.off
     private var heldUntil: Date?
     private var awakeUntil = Date.distantPast
-    private var lastAsked = Date.distantPast
+    private var expected: [String] = []
     /// These words began with his name, or while he was awake.
     private var called = false, open = false
+    private var soFar = ""
     /// What he was saying himself while these words came in: the microphone heard him too, so some of them are his.
     private var over: String?
     /// Somebody answered him in the middle of it: what else is in these words was his.
@@ -84,17 +89,22 @@ final class Conversation {
         if isAwake { open = true }
         if !called, !open, talk.hears(text) { called = true; wasCalled() }
         guard called || open else { return }
+        soFar = text
         onLiveWords(text)
-        // Somebody speaks up while he works. In the same breath as the task it only adds to it.
-        if talk.approval == nil, isBusy(), Date().timeIntervalSince(lastAsked) > 8 { hold(for: 20) }
+        // Somebody speaks up while he works, or goes on with the task he has just begun: nothing happens until they are done.
+        if talk.approval == nil, isBusy() { hold(for: 20) }
     }
 
-    func finished(_ text: String) {
-        if isAnswered { isAnswered = false } else { finished(text, during: speaker.saying ?? over) }
+    /// `gap`: seconds of silence since the words before.
+    func finished(_ text: String, gap: TimeInterval? = nil) {
+        if isAnswered { isAnswered = false } else { finished(text, during: speaker.saying ?? over, gap: gap) }
     }
 
-    private func finished(_ text: String, during saying: String?) {
-        let order = talk.heard(text, called: called, open: open, chefSays: saying)
+    private func finished(_ text: String, during saying: String?, gap: TimeInterval? = nil) {
+        // Only his name was said, and the second reading made something else of it ("Is she?"): that is no task.
+        let isName = called && saying == nil && ChefName.isAlone(soFar) && text.split(separator: " ").count < 3
+        soFar = ""
+        let order = talk.heard(isName ? "يا شيف" : text, called: called, open: open, chefSays: saying, gap: gap)
         (called, open, over, maybe) = (false, false, nil, nil)
         onLiveWords(nil)
         awakeUntil = Date() + talk.awakeFor()
@@ -103,7 +113,6 @@ final class Conversation {
         case .listen: if isBusy(), talk.approval == nil { hold(for: talk.waits ? 30 : 8) }
         case .ask(let words):
             heldUntil = nil
-            lastAsked = Date()
             onAsk(words)
         case .stop:
             heldUntil = nil
@@ -111,6 +120,7 @@ final class Conversation {
         case .approve: speaker.stop(); onAnswer(true)
         case .decline: speaker.stop(); onAnswer(false)
         case .tryAgain(let clickOnly): onWrongWord(clickOnly)
+        case .unclear: onUnclear()
         }
         show()
     }
@@ -176,6 +186,7 @@ final class Conversation {
     }
 
     private func show() {
+        if talk.expected != expected { expected = talk.expected; onExpect(expected, talk.expectsAnswer) }
         let now: Hearing = !microphoneIsOn ? .off : isAwake || called || open ? .listening : .waiting
         guard now != hearing else { return }
         hearing = now

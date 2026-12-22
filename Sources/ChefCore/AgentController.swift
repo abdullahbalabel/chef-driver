@@ -151,6 +151,10 @@ public final class AgentController: ActionExecutorDelegate {
     /// When the last spoken words arrived; more within `sameBreath` seconds belong to them.
     private var lastVoiceAt: Date?
     private var steerGoesOn = false
+    /// Since when somebody has been talking to him (`hold`).
+    private var voiceBegan: Date?
+    /// The plan was told, and nobody agreed to it yet.
+    private var planIsOpen = false
     /// The change came by voice while he worked: the plan changes, what is done stays done.
     private var steerInterrupts = false
     static let sameBreath: TimeInterval = 8
@@ -240,8 +244,8 @@ public final class AgentController: ActionExecutorDelegate {
                 taskInWords = taskInWords.map { "\($0); \(text)" }
             }
             steerInterrupts = heldByVoice || source == .voice && phase == .confirming
-            steerGoesOn = source == .voice && lastVoiceAt.map { Date().timeIntervalSince($0) < Self.sameBreath } ?? false
-            lastVoiceAt = source == .voice ? Date() : nil
+            steerGoesOn = source == .voice && lastVoiceAt.map { (voiceBegan ?? Date()).timeIntervalSince($0) < Self.sameBreath } ?? false
+            (lastVoiceAt, voiceBegan) = (source == .voice ? Date() : nil, nil)
             steer(text)
         } else {
             lastVoiceAt = source == .voice ? Date() : nil
@@ -261,7 +265,7 @@ public final class AgentController: ActionExecutorDelegate {
         // Results and skip notes of the stopped batch must not reach the next task's first screen.
         _ = executor.takeFeedback()
         executor.isPaused = false
-        heldByVoice = false
+        (heldByVoice, planIsOpen) = (false, false)
         batchFailure = nil
         clearSteer()
         unsentTaskInstruction = nil
@@ -322,7 +326,7 @@ public final class AgentController: ActionExecutorDelegate {
     public func hold() -> Bool {
         guard phase.isBusy, phase != .paused, phase != .confirming else { return false }
         userTookOver()
-        heldByVoice = true
+        (heldByVoice, voiceBegan) = (true, Date())
         return true
     }
 
@@ -345,12 +349,14 @@ public final class AgentController: ActionExecutorDelegate {
         guard phase == .paused else { return }
         executor.isPaused = false
         let spoke = heldByVoice
-        heldByVoice = false
+        (heldByVoice, voiceBegan) = (false, nil)
         guard !taskAwaitsCLI else {
             phase = .starting // The first message goes out once the CLI is found.
             return
         }
         let gen = generation
+        // Held between telling the plan and asking about it: nothing begins before the yes.
+        if planIsOpen, pendingSteer == nil, unsentTaskInstruction == nil { return askAboutPlan(generation: gen) }
         let outgoing: Outgoing
         if unsentTaskInstruction != nil {
             outgoing = .task
@@ -678,6 +684,7 @@ public final class AgentController: ActionExecutorDelegate {
                 self.ui.agentSaid("Okay, I stopped there.")
                 return
             }
+            self.planIsOpen = false
             self.phase = .thinking
             self.lookTask = Task { [weak self] in
                 await self?.observeAndSend(.continuation(extraFeedback: ["the user agreed to the plan: start with step 1"]), wantScreenshot: false, generation: gen)
@@ -719,7 +726,7 @@ public final class AgentController: ActionExecutorDelegate {
         taskAwaitsCLI = false
         executor.isPaused = false
         unsentTaskInstruction = instruction
-        (taskInWords, lastSaid, doingNow) = (instruction, "", nil)
+        (taskInWords, lastSaid, doingNow, planIsOpen) = (instruction, "", nil, false)
         ui.agentTaskStarted(instruction)
         if let left, !left.steps.isEmpty { var shown = left; shown.interrupted = nil; ui.agentPlace(shown, aloud: "", goesOn: false) }
 
@@ -1091,7 +1098,7 @@ public final class AgentController: ActionExecutorDelegate {
             guard let instruction = pendingSteer else { return }
             lastScreenFingerprint = ScreenFingerprint.of(observation)
             let screen = screenText(observation, feedback: executor.takeFeedback(), forceFull: true)
-            text = TurnMessage.steer(instruction, observation: [screen, panel?.forModel].compactMap { $0 }.joined(separator: "\n\n"), goesOn: steerGoesOn, interrupts: steerInterrupts)
+            text = TurnMessage.steer(instruction, observation: [screen, panel?.forModel].compactMap { $0 }.joined(separator: "\n\n"), goesOn: steerGoesOn, interrupts: steerInterrupts, planIsOpen: planIsOpen)
         case let .continuation(extraFeedback):
             // A step failed or was refused: the model may have misread the screen, so it gets the whole list.
             let stepFailed = drainedFailure != nil
@@ -1354,6 +1361,7 @@ public final class AgentController: ActionExecutorDelegate {
             ui.agentPlace(place, aloud: isFirst ? place.planAloud : "", goesOn: false)
             if isFirst, !settings().goesOnAlone, place.routine == nil {
                 turn.asksAboutPlan = true
+                planIsOpen = true
                 turn.closedBy = "the plan"
             } else { turn.sawLook = turn.sawLook || !turn.sawUIAction }
             return

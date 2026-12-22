@@ -51,6 +51,8 @@ protocol LiveSpeechEngine: AnyObject {
     func attach(_ sink: SpeechAudioSink)
     /// The words so far were sent: start the next utterance with no text.
     func startNextUtterance()
+    /// Words that are likely now.
+    func expect(_ words: [String])
     func end()
 }
 
@@ -112,6 +114,14 @@ final class SpeechListener: SpeechListening {
     /// `uncommittedText` reduced to letters and digits; only changes here count as new speech.
     private var lastNormalizedText = ""
 
+    /// When the first and the latest word of the current utterance came, and the latest of the one before.
+    private var wordsBegan: TimeInterval?, wordsChanged: TimeInterval = 0, lastWordsEnded: TimeInterval?
+    private(set) var gap: TimeInterval?
+    private var expected: [String] = []
+    private var expectsAnswer = false
+    /// Something is being said, or not handed over yet.
+    var isHearing: Bool { !uncommittedText.isEmpty || deliveryTail != nil }
+
     /// The newest committed utterance still waiting for the on-device model; later ones wait for it.
     private var deliveryTail: Task<Void, Never>?
 
@@ -154,7 +164,7 @@ final class SpeechListener: SpeechListening {
         // Download, compile and warm the model in the background; until it's ready Apple's text is sent.
         if modelLanguage != nil { voiceModel.prepare() }
 
-        let recognizer = try await makeRecognizer(locale: settings.speechLocale)
+        let recognizer = try await makeRecognizer()
         guard token == startToken, !isListening, !Task.isCancelled else {
             recognizer.end()
             return
@@ -212,12 +222,29 @@ final class SpeechListener: SpeechListening {
     func stopAndCommit() {
         let pending = isListening ? uncommittedText : ""
         let audio = isListening && !pending.isEmpty ? recorder?.takeUtterance() : nil
-        let language = modelLanguage
+        let language = modelLanguage, gap = takeGap()
         stop()
-        if !pending.isEmpty { deliver(appleText: pending, audio: audio, language: language) }
+        if !pending.isEmpty { deliver(appleText: pending, audio: audio, language: language, gap: gap) }
+    }
+
+    func expect(_ words: [String], answer: Bool) {
+        (expected, expectsAnswer) = (words, answer)
+        recognizer?.expect(words)
     }
 
     // MARK: - Setup
+
+    /// For the chosen language. One that Chef picked himself may not be there: then the system's.
+    private func makeRecognizer() async throws -> LiveSpeechEngine {
+        let locale = settings.speechLocale
+        do {
+            // Arabic is recognized on this Mac by the older recognizer only.
+            return try await makeRecognizer(locale: locale)
+        } catch where settings.voiceLocale.isEmpty && locale.identifier != Locale.current.identifier {
+            log.error("No speech recognition for \(locale.identifier, privacy: .public), using the system's language")
+            return try await makeRecognizer(locale: Locale.current)
+        }
+    }
 
     /// SpeechAnalyzer when it can serve the language now (macOS 26+), else `SFSpeechRecognizer`. If
     /// SpeechAnalyzer's model for the language is missing it downloads in the background for next time;
@@ -259,6 +286,7 @@ final class SpeechListener: SpeechListening {
     private func connect(_ recognizer: LiveSpeechEngine) {
         recognizer.onText = { [weak self] text in self?.recognized(text) }
         recognizer.onFailure = { [weak self] message in self?.recognizerFailed(message) }
+        recognizer.expect(expected)
         if let audioSink { recognizer.attach(audioSink) }
     }
 
@@ -342,6 +370,12 @@ final class SpeechListener: SpeechListening {
         let normalized = full.lowercased().filter { $0.isLetter || $0.isNumber }
         guard normalized != lastNormalizedText else { return }
         lastNormalizedText = normalized
+        let now = ProcessInfo.processInfo.systemUptime
+        wordsChanged = now
+        if normalized.isEmpty { wordsBegan = nil } else if wordsBegan == nil {
+            wordsBegan = now
+            recorder?.wordsBegin()
+        }
         if normalized.isEmpty {
             commitTimer?.cancel()
             commitTimer = nil
@@ -354,7 +388,8 @@ final class SpeechListener: SpeechListening {
 
     private func scheduleCommit() {
         commitTimer?.cancel()
-        let pause = max(Tuning.minimumCommitPause, SpeechPause.enough(after: uncommittedText, setting: settings.voiceCommitPause, early: AgentOptions.startEarly))
+        let pause = max(Tuning.minimumCommitPause, SpeechPause.enough(after: uncommittedText, setting: settings.voiceCommitPause, early: AgentOptions.startEarly,
+                                                                       spokenFor: wordsBegan.map { ProcessInfo.processInfo.systemUptime - $0 } ?? 0))
         commitTimer = Task { [weak self] in
             try? await Task.sleep(for: .seconds(pause))
             // Live results lag the audio. If the microphone still hears speech, the user has
@@ -380,33 +415,41 @@ final class SpeechListener: SpeechListening {
         let text = uncommittedText
         guard !text.isEmpty else { return }
         let audio = recorder?.takeUtterance()
+        let gap = takeGap()
         resetTranscript()
         recognizer?.startNextUtterance()
-        deliver(appleText: text, audio: audio, language: modelLanguage)
+        deliver(appleText: text, audio: audio, language: modelLanguage, gap: gap)
+    }
+
+    /// The silence before this utterance; the next one's is counted from here.
+    private func takeGap() -> TimeInterval? {
+        defer { (wordsBegan, lastWordsEnded) = (nil, wordsChanged) }
+        guard let wordsBegan, let lastWordsEnded else { return nil }
+        return max(0, wordsBegan - lastWordsEnded)
     }
 
     /// Sends a committed utterance: with Apple's text at once, or after asking the on-device model
     /// (at most `FinalTranscriptDecision.deadline`). Keeps the order utterances were spoken in.
-    private func deliver(appleText: String, audio: [Float]?, language: String?) {
+    private func deliver(appleText: String, audio: [Float]?, language: String?, gap: TimeInterval?) {
         guard let language else {
             if deliveryTail == nil {
-                emitUtterance(appleText) // Nothing pending: send synchronously, as before.
+                emitUtterance(appleText, gap: gap) // Nothing pending: send synchronously, as before.
             } else {
-                enqueueDelivery { appleText }
+                enqueueDelivery(gap: gap) { appleText }
             }
             return
         }
         let seconds = Double(audio?.count ?? 0) / Double(UtteranceRecorder.sampleRate)
         let voiceModel = self.voiceModel
-        let log = self.log
-        enqueueDelivery {
+        let log = self.log, expectsAnswer = self.expectsAnswer
+        enqueueDelivery(gap: gap) {
             let outcome: ModelTranscriptOutcome
             if let audio {
                 outcome = await voiceModel.transcribe(audio, language: language)
             } else {
                 outcome = .audioUnavailable
             }
-            let choice = FinalTranscriptDecision.choose(apple: appleText, model: outcome, audioSeconds: seconds)
+            let choice = FinalTranscriptDecision.choose(apple: appleText, model: outcome, audioSeconds: seconds, expectsAnswer: expectsAnswer)
             if let reason = choice.fallbackReason {
                 log.info("Voice: sent Apple's text (\(reason, privacy: .public))")
             }
@@ -415,12 +458,12 @@ final class SpeechListener: SpeechListening {
     }
 
     /// Works out an utterance's text (which may wait for the model) and sends it after every earlier one.
-    private func enqueueDelivery(_ text: @escaping @MainActor () async -> String) {
+    private func enqueueDelivery(gap: TimeInterval?, _ text: @escaping @MainActor () async -> String) {
         let previous = deliveryTail
         let task = Task { @MainActor [weak self] in
             let final = await text()
             await previous?.value
-            self?.emitUtterance(final)
+            self?.emitUtterance(final, gap: gap)
         }
         deliveryTail = task
         Task { @MainActor [weak self] in
@@ -429,8 +472,9 @@ final class SpeechListener: SpeechListening {
         }
     }
 
-    private func emitUtterance(_ text: String) {
+    private func emitUtterance(_ text: String, gap: TimeInterval?) {
         guard !text.isEmpty else { return }
+        self.gap = gap
         onUtterance?(text)
         // The panel clears the live words when an utterance arrives: show what's been said since.
         onPartial?(isListening ? lastDeliveredPartial : "")

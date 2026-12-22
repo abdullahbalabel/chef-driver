@@ -94,6 +94,57 @@ final class ConversationTests: XCTestCase {
         XCTAssertEqual(asked.count, before)
     }
 
+    /// The plan came up while he was still talking: the rest is his too, and nothing goes on meanwhile.
+    func testTheRestOfTheSentence() {
+        var holds = 0, unclear = 0
+        conversation.onHold = { holds += 1 }
+        conversation.onUnclear = { unclear += 1 }
+        var works = false
+        conversation.isBusy = { works }
+        conversation.partial("يا شيف راجع فواتير شهر أكتوبر")
+        conversation.finished("يا شيف راجع فواتير شهر أكتوبر")
+        (works, conversation.talk.busy) = (true, true)
+        conversation.partial("شوف المكرر")
+        XCTAssertEqual(holds, 1, "he stands still while the user goes on")
+        conversation.finished("شوف المكرر والغلط", gap: 0.6)
+        _ = conversation.asks(OpenTalk.planQuestion)
+        conversation.partial("واكتب تقرير")
+        conversation.finished("واكتب تقرير بالمشاكل", gap: 0.9)
+        XCTAssertEqual(asked, ["راجع فواتير شهر أكتوبر", "شوف المكرر والغلط", "واكتب تقرير بالمشاكل"])
+        _ = conversation.asks(OpenTalk.planQuestion)
+        conversation.finished("الأكل جاهز على السفرة", gap: 9)
+        XCTAssertEqual(unclear, 1, "heard, and it shows")
+        XCTAssertEqual(asked.count, 3)
+        conversation.finished("ابدأ", gap: 3)
+        XCTAssertEqual(answers, [true])
+    }
+
+    func testHisNameReadWrongTheSecondTimeIsNoTask() {
+        conversation.partial("يا شيف")
+        conversation.finished("Is she...")
+        XCTAssertEqual(asked, [])
+        conversation.partial("راجع الفواتير")
+        conversation.finished("راجع الفواتير", gap: 1)
+        XCTAssertEqual(asked, ["راجع الفواتير"])
+    }
+
+    func testWhatHeExpectsIsToldToTheRecognizer() {
+        var last: ([String], Bool) = ([], false)
+        conversation.onExpect = { last = ($0, $1) }
+        _ = conversation.asks(OpenTalk.planQuestion)
+        XCTAssertTrue(last.1 && last.0.contains("ابدأ") && last.0.contains("كمل"))
+        conversation.answered()
+        XCTAssertFalse(last.1)
+        let word = conversation.asks("Delete “old.zip”?")?.word
+        XCTAssertFalse(last.1 || last.0.contains { $0 == word?.arabic })
+    }
+
+    func testTheSignThatHeHeard() {
+        XCTAssertNil(VoiceAnswerHint.unclear(word: nil, plan: true).word)
+        XCTAssertEqual(VoiceAnswerHint.unclear(word: "تفاح", plan: false).word, "تفاح", "the word stays on the screen")
+        for hint in [VoiceAnswerHint.unclear(word: nil, plan: true), .unclear(word: nil, plan: false), .unclear(word: "تفاح", plan: false)] { XCTAssertTrue(CalmWords.of(hint.text, true).hasPrefix("سمعتك"), hint.text) }
+    }
+
     func testSendingStillNeedsQuiet() async {
         _ = conversation.asks("Send the email to Sam?")
         voice.saying = "Send the email to Sam?"

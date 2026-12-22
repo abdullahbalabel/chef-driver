@@ -124,6 +124,40 @@ public sealed class AbilityTests(Xunit.Abstractions.ITestOutputHelper output) : 
         Assert.Single(rig.Model.Requests.Where(r => r.body.Contains("make two files")));
     }
 
+    /// He began at the first breath and asks about his plan; what the user goes on to say belongs to the task, and the plan is told again.
+    [Fact]
+    public async Task TheRestOfTheSentenceChangesThePlan()
+    {
+        using var rig = new Rig(more: Own());
+        var first = new ManualResetEventSlim();
+        var asked = 0;
+        rig.Answer = (method, p) => { if (method == "confirm" && ++asked == 1) { first.Wait(8000); return new() { ["approved"] = false }; } return Yes(method, p); };
+        rig.Model.Replies.Enqueue("plan \"First file\" \"Second file\"\n");
+        rig.Model.Replies.Enqueue($"plan \"First file\" \"Second file\" \"Report\"\n");
+        rig.Model.Replies.Enqueue($"file write \"{At("report.txt")}\" \"r\"\ndone\n");
+        rig.Talk("mode", new() { ["always"] = true });
+        rig.Talk("heard", new() { ["text"] = "يا شيف اعمل ملفين" });
+        await rig.Run(() =>
+        {
+            rig.Submit("اعمل ملفين", spoken: true);
+            _ = Task.Run(async () =>
+            {
+                for (var i = 0; i < 500 && asked == 0; i++) await Task.Delay(10);
+                rig.Talk("busy", new() { ["busy"] = true });
+                rig.Talk("asks", new() { ["id"] = 1, ["text"] = Front.PlanQuestion });
+                rig.Talk("heard", new() { ["text"] = "الأكل جاهز على السفرة", ["gap"] = 9.0 });
+                rig.Talk("heard", new() { ["text"] = "يا شيف واكتب تقرير", ["gap"] = 1.0 });
+                rig.Submit("واكتب تقرير", spoken: true);
+                await Task.Delay(200);
+                first.Set();
+            });
+        }, 20);
+        Assert.Equal(["ask", "unclear", "ask"], new[] { 0, 1, 2 }.Select(i => (string?)rig.Next("order", i).Result["order"]));
+        Assert.Equal(2, asked);
+        Assert.True(File.Exists(Path.Combine(folder, "report.txt")));
+        Assert.Contains("still talking and goes on", rig.Model.Requests.Last(r => r.body.Contains("واكتب تقرير")).body);
+    }
+
     [Fact]
     public async Task ARoutineIsSavedAskedForAndRecorded()
     {
@@ -229,6 +263,34 @@ public sealed class AbilityTests(Xunit.Abstractions.ITestOutputHelper output) : 
         await rig.Run(string.Format(task, folder.Replace('\\', '/')), 100);
         Assert.DoesNotContain(rig.Events, e => e.name == "place" && e.p["steps"] is JsonArray { Count: > 0 });
         Assert.DoesNotContain(rig.Events, e => e.name == "panel" && e.p["panel"] is not null);
+    }
+
+    /// The sentence that lost its end on the Mac, with a real model: the plan is told again with all of it.
+    [Fact]
+    public async Task Live_TheRestOfALongSentence()
+    {
+        if (Environment.GetEnvironmentVariable("CHEF_LIVE") != "1") return;
+        Invoices();
+        using var rig = Live(alone: false);
+        var asked = 0;
+        var first = new ManualResetEventSlim();
+        var yes = rig.Answer;
+        rig.Answer = (method, p) => { if (method == "confirm" && ++asked == 1) { first.Wait(60000); return new() { ["approved"] = false }; } return yes(method, p); };
+        await rig.Run(() =>
+        {
+            rig.Submit($"في فولدر {folder.Replace('\\', '/')} فيه 3 فواتير نصية، راجعهم واحدة واحدة واعمل ملف table.csv فيه المورد والمبلغ", spoken: true);
+            _ = Task.Run(async () =>
+            {
+                for (var i = 0; i < 6000 && asked == 0; i++) await Task.Delay(10);
+                rig.Submit("وبعدين اكتب ملف report.txt فيه الإجمالي", spoken: true);
+                await Task.Delay(300);
+                first.Set();
+            });
+        }, 150);
+        output.WriteLine(Told(rig));
+        Assert.True(asked >= 2, Told(rig));
+        Assert.True(File.Exists(Path.Combine(folder, "table.csv")), Told(rig));
+        Assert.Contains("2415", File.ReadAllText(Path.Combine(folder, "report.txt")).Replace(",", "").Replace("٬", ""));
     }
 
     /// A condition and a question in the middle of the work: both are heard, and nothing finished is done again.

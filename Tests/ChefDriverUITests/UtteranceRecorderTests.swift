@@ -63,6 +63,20 @@ final class UtteranceRecorderTests: XCTestCase {
         XCTAssertGreaterThan(rms(next[400...]), 0.2)
     }
 
+    /// The room was noisy for minutes, then "ابدأ": the sound with the word in it still goes to the model.
+    func testAWordAfterALongNoise() throws {
+        let recorder = UtteranceRecorder()
+        recorder.restart()
+        feed(recorder, seconds: 0.5, voiced: true)
+        feed(recorder, seconds: 60, voiced: false)
+        feed(recorder, seconds: 0.6, voiced: true)
+        recorder.wordsBegin()
+        feed(recorder, seconds: 0.5, voiced: false)
+        let audio = try XCTUnwrap(recorder.takeUtterance())
+        XCTAssertEqual(Double(audio.count), 5.5 * 16_000, accuracy: 600)
+        XCTAssertGreaterThan(rms(audio[(audio.count - 16_000)..<(audio.count - 9_000)]), 0.2, "the word is in it")
+    }
+
     func testUtteranceLongerThanTheModelWindowIsUnavailable() {
         let recorder = UtteranceRecorder()
         recorder.restart()

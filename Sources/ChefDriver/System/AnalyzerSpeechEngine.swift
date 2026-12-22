@@ -145,9 +145,10 @@ final class AnalyzerSpeechEngine: LiveSpeechEngine {
         let analyzer = SpeechAnalyzer(modules: [transcriber], options: Self.options)
         self.analyzer = analyzer
         readResults(of: transcriber, generation: generation)
-        let format = self.format
+        let format = self.format, expected = self.expected
         Task { [weak self] in
             do {
+                if !expected.isEmpty { try? await analyzer.setContext(Self.context(expected)) }
                 try await analyzer.prepareToAnalyze(in: format)
                 try await analyzer.start(inputSequence: stream)
             } catch {
@@ -155,6 +156,19 @@ final class AnalyzerSpeechEngine: LiveSpeechEngine {
                 self?.failIfRunning("Speech recognition stopped: \(error.localizedDescription)")
             }
         }
+    }
+
+    func expect(_ words: [String]) {
+        guard words != expected else { return }
+        expected = words
+        if let analyzer { Task { try? await analyzer.setContext(Self.context(words)) } }
+    }
+    private var expected: [String] = []
+
+    private static func context(_ words: [String]) -> AnalysisContext {
+        let context = AnalysisContext()
+        context.contextualStrings[.general] = words
+        return context
     }
 
     func end() {

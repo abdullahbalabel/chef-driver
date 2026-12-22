@@ -124,8 +124,9 @@ internal sealed partial class Listener : IDisposable
     public const int Rate = 16000;
 
     public Action<string> Heard { get; init; } = _ => { };
-    /// A finished instruction, whether it began with his name, and whether it began while he was speaking himself.
-    public Action<string, bool, bool> Finished { get; init; } = (_, _, _) => { };
+    /// A finished instruction, whether it began with his name, whether it began while he was speaking himself, and the seconds
+    /// of silence since the one before (null for the first).
+    public Action<string, bool, bool, double?> Finished { get; init; } = (_, _, _, _) => { };
     /// True while only his name counts: then the first moment of each thing said is looked at, and the rest is dropped unheard.
     public Func<bool> Asleep { get; init; } = () => false;
     /// Whether words are his name. Asked for the first moment of what is said while he sleeps, or for the last two seconds while he speaks himself.
@@ -171,6 +172,9 @@ internal sealed partial class Listener : IDisposable
     private bool taken;
     /// Numbers taken from the start of `sound` so far, so that a place in it can be found again.
     private long gone, ownEnd;
+    /// Everything taken in so far, and where in it the last finished instruction ended.
+    private long fed;
+    private long? said;
     /// Up to where his words have been looked at.
     private long seen;
     private int hush, news;
@@ -199,6 +203,7 @@ internal sealed partial class Listener : IDisposable
         Loudness(speaks ? 0 : Math.Clamp(Math.Sqrt(level) * 3 - 0.2, 0, 1));
         lock (gate)
         {
+            fed += piece.Length;
             hush = isVoice ? 0 : hush + piece.Length;
             if (speaks != own)
             {
@@ -320,6 +325,8 @@ internal sealed partial class Listener : IDisposable
             var isWhole = false;
             var heardTo = 0;
             var called = false;
+            // What his name was heard in, and where that ended: when nothing follows, a second reading ("Is she...") isn't a task.
+            var (nameIn, nameTo) = ("", 0);
             // The words began while he spoke himself; and what the last look there took for an answer.
             var over = false;
             string? maybe = null;
@@ -372,12 +379,12 @@ internal sealed partial class Listener : IDisposable
                     lock (gate)
                     {
                         if (isHim && speaks) { (taken, own, tail) = (own, false, false); Cut((int)(Math.Max(startAt, answer == "last" ? lookedTo - Rate * 13 / 10 : 0) - gone)); Restart(); (called, over, heardTo) = (true, true, 0); }
-                        else if (isHim) called = true;
+                        else if (isHim) (called, nameIn, nameTo) = (true, words, start.Length);
                         else if (!speaks) Forget(start.Length);
                         else if (isAnswer) { (maybe, news) = (null, 0); if (tail) { tail = false; Cut(sound.Count); Restart(); } }
                         else if (isLast && tail) { tail = false; Cut((int)(ownEnd - gone)); Restart(); }
                     }
-                    if (isAnswer) Finished(words, false, true);
+                    if (isAnswer) Finished(words, false, true, null);
                     if (!isHim) continue;
                 }
                 else if (speaks || !called && text.Length == 0 && Asleep()) continue;
@@ -398,10 +405,18 @@ internal sealed partial class Listener : IDisposable
                 }
                 if (end < 0) continue;
                 // Breath, or the end? A sound that is no word is forgotten sooner.
-                var enough = isWhole || early && text.Split(' ').Length >= 3 && !Unfinished().IsMatch(text) ? Math.Min(pause, 0.42) : pause;
+                // More than a few words is something longer: then only a real pause is the end.
+                var enough = isWhole || early && text.Split(' ').Length is >= 3 and <= 9 && !Unfinished().IsMatch(text) ? Math.Min(pause, 0.42) : pause;
                 if (silence < enough * Rate && length < Rate * 28) continue;
+                double? gap = null;
                 lock (gate)
                 {
+                    if (text.Length > 0 || called)
+                    {
+                        var from = fed - sound.Count;
+                        if (said is { } before) gap = Math.Max(0, (from + Math.Max(0, Loud().IndexOf(true)) * (Rate / 20) - before) / (double)Rate);
+                        said = from + end;
+                    }
                     sound.RemoveRange(0, Math.Min(sound.Count, Math.Max(end, length - Rate / 5)));
                     (voiced, lastVoice, taken) = (0, -1, false);
                 }
@@ -409,10 +424,11 @@ internal sealed partial class Listener : IDisposable
                 var (byName, wasOver) = (called, over);
                 (called, over) = (false, false);
                 if (text.Length == 0 && !byName) continue;
-                var said = text;
+                var whole = byName && !wasOver && text.Count(c => c == ' ') < 3 && end <= nameTo ? nameIn : text;
+                (nameIn, nameTo) = ("", 0);
                 (text, isWhole) = ("", false);
-                if (language == "auto" && said.Count(c => c == ' ') >= 2) tongue = Speaker.LanguageOf(said) == "ar" ? "ar" : said.Any(char.IsAsciiLetter) ? "en" : tongue;
-                Finished(said, byName, wasOver);
+                if (language == "auto" && whole.Count(c => c == ' ') >= 2) tongue = Speaker.LanguageOf(whole) == "ar" ? "ar" : whole.Any(char.IsAsciiLetter) ? "en" : tongue;
+                Finished(whole, byName, wasOver, gap);
             }
         }
         catch (OperationCanceledException) { }

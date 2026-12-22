@@ -95,6 +95,14 @@ final class LegacySpeechEngine: LiveSpeechEngine {
         beginRecognitionTask()
     }
 
+    func expect(_ words: [String]) {
+        guard words != expected else { return }
+        expected = words
+        // From the next request on; now, when nobody is in the middle of a word.
+        if running, utteranceText.isEmpty, sink?.heardVoice(within: 1) == false { beginRecognitionTask() }
+    }
+    private var expected: [String] = []
+
     func end() {
         running = false
         generation &+= 1
@@ -125,6 +133,7 @@ final class LegacySpeechEngine: LiveSpeechEngine {
         request.requiresOnDeviceRecognition = staysHere || preferOnDevice && recognizer.supportsOnDeviceRecognition
         request.addsPunctuation = true
         request.taskHint = .dictation
+        request.contextualStrings = expected
 
         let previousRequest = self.request
         let previousTask = self.task

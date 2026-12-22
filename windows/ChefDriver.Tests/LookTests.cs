@@ -160,6 +160,8 @@ public class LookTests
             answer = panel.Ask("Delete “old.zip” from Downloads? It goes to the Recycle Bin.");
             panel.Word("برتقال", "orange");
             Look("asking-word");
+            panel.Unclear();
+            Assert.True(panel.NeedsWord); // the word stays
             panel.WrongWord(false);
             Look("asking-wrong");
             panel.Answer(true);

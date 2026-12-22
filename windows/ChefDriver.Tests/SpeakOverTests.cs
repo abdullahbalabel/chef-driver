@@ -27,6 +27,25 @@ public class SpeakOverTests(ITestOutputHelper output)
         return other;
     }
 
+    /// The same words with a real breath, `pauses` seconds long, wherever the speaker stopped for a moment.
+    private static float[] Slower(float[] all, double pauses)
+    {
+        const int step = Listener.Rate / 50;
+        if (pauses == 0) return all;
+        var slow = new List<float>();
+        var quiet = 0;
+        for (var at = 0; at < all.Length; at += step)
+        {
+            var piece = all.AsSpan(at, Math.Min(step, all.Length - at));
+            var loud = false;
+            foreach (var s in piece) loud |= Math.Abs(s) > 0.02f;
+            if (loud && quiet >= 9 && at > Listener.Rate) slow.AddRange(new float[(int)(pauses * Listener.Rate)]);
+            quiet = loud ? 0 : quiet + 1;
+            slow.AddRange(piece);
+        }
+        return [.. slow];
+    }
+
     private static async Task<float[]> His(string words)
     {
         using var voice = new SpeechSynthesizer();
@@ -39,7 +58,7 @@ public class SpeakOverTests(ITestOutputHelper output)
     }
 
     /// Plays it all in real time. `echo`: how loud the microphone hears him. Returns what the brain made of it, and when he fell silent.
-    private async Task<(List<string> orders, double quiet, double his)> Play(string words, string? clip, double at, double echo, bool plan, bool busy = false)
+    private async Task<(List<string> orders, double quiet, double his)> Play(string words, string? clip, double at, double echo, bool plan, bool busy = false, bool planComes = false, double pauses = 0)
     {
         using var rig = new Rig();
         rig.Talk("mode", new() { ["always"] = true });
@@ -47,7 +66,7 @@ public class SpeakOverTests(ITestOutputHelper output)
         if (busy) rig.Talk("busy", new() { ["busy"] = true });
         var hints = await rig.Next("hints");
         (string, string) Hint(string kind) => ((string)hints[kind]![0]!, (string)hints[kind]![1]!);
-        float[] his = words.Length == 0 ? [] : await His(words), user = clip is null ? [] : Sound(File.ReadAllBytes(Path.Combine(clips!, clip)));
+        float[] his = words.Length == 0 ? [] : await His(words), user = clip is null ? [] : Slower(Sound(File.ReadAllBytes(Path.Combine(clips!, clip))), pauses);
         long now = 0, stopAt = long.MaxValue, spokeUntil = 0;
         int asked = 0, heard = 0;
         var orders = new List<string>();
@@ -78,15 +97,17 @@ public class SpeakOverTests(ITestOutputHelper output)
                 rig.Talk("whole", new() { ["id"] = id, ["text"] = text });
                 return (bool)(await Event("named", e => (int)e["id"]! == id))["called"]!;
             },
-            Finished = (text, byName, over) =>
+            Finished = (text, byName, over, gap) =>
             {
                 turn.Wait();
                 try
                 {
-                    rig.Talk("heard", new() { ["text"] = text, ["called"] = byName, ["open"] = plan || now <= awakeTo, ["chefSays"] = over ? words : null });
+                    rig.Talk("heard", new() { ["text"] = text, ["called"] = byName, ["open"] = plan || now <= awakeTo, ["chefSays"] = over ? words : null, ["gap"] = gap });
                     var p = rig.Next("order", heard++).Result;
                     awakeTo = now + (long)((double)p["awakeFor"]! * Listener.Rate);
                     output.WriteLine($"  {now / 16000.0:0.0} finished: {text} -> {(string)p["order"]!}");
+                    // The plan is on the screen before the user is done.
+                    if (planComes && (string)p["order"]! == "ask") { rig.Talk("busy", new() { ["busy"] = true }); rig.Talk("asks", new() { ["id"] = 7 + heard, ["text"] = Front.PlanQuestion }); }
                     if ((string)p["order"]! is not "ignore") { lock (orders) orders.Add(((string)p["order"]! + " " + (string?)p["text"]).Trim()); Hush(); }
                 }
                 finally { turn.Release(); }
@@ -153,6 +174,19 @@ public class SpeakOverTests(ITestOutputHelper output)
         var (orders, _, _) = await Play("تمام، خلصت.", $"{clip}-{voice}.wav", 3.5, 0.25, plan: false);
         output.WriteLine($"{clip} {voice} after: {string.Join(" | ", orders)}");
         if (clip == "room") Assert.Empty(orders); else Assert.Contains(clip == "save" ? "باسم فواتير الشهر" : "مصاريف", Assert.Single(orders));
+    }
+
+    /// A long sentence with breaths in it, and his plan comes up after the first: all of it reaches him.
+    [Theory]
+    [InlineData("hassan", 0)] [InlineData("karim", 0)] [InlineData("hassan", 1.2)] [InlineData("karim", 1.2)] [InlineData("hassan", 2)] [InlineData("karim", 2)]
+    public async Task AllOfALongSentence(string voice, double pauses)
+    {
+        if (clips is null) return;
+        var (orders, _, _) = await Play("", $"inv-{voice}.wav", 0.5, 0, plan: false, planComes: true, pauses: pauses);
+        output.WriteLine($"inv {voice} {pauses}: {string.Join(" | ", orders)}");
+        Assert.All(orders.Skip(orders[0] == "listen" ? 1 : 0), o => Assert.StartsWith("ask ", o)); // his name alone comes first
+        Assert.DoesNotContain(orders, o => o.Contains("she"));
+        foreach (var word in new[] { "كتوبر", "المكرر", "كسيل", "المشاكل" }) Assert.Contains(word, string.Join(" ", orders));
     }
 
     /// The main way he is used: he is silent, and people talk the way they do.

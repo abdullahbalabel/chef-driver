@@ -208,6 +208,30 @@ final class VoiceTranscriptionTests: XCTestCase {
     }
 }
 
+final class AnswerAudioTests: XCTestCase {
+    /// A noise minutes ago is not where "start" began: the last part, with the word in it, goes to the model.
+    func testANoiseLongBeforeTheWords() {
+        let rate: Int64 = 16_000, end = 300 * rate, oldest = end - 35 * rate
+        XCTAssertEqual(UtteranceAudioWindow.select(utteranceStart: 0, firstVoice: 10 * rate, wordsBegan: end - 2 * rate, end: end, oldestAvailable: oldest, sampleRate: Int(rate)), .samples((end - 7 * rate)..<end))
+        // The speech itself is longer than the model takes: Apple has all of it.
+        XCTAssertEqual(UtteranceAudioWindow.select(utteranceStart: 0, firstVoice: 10 * rate, wordsBegan: end - 34 * rate, end: end, oldestAvailable: oldest, sampleRate: Int(rate)), .unavailable)
+    }
+
+    func testAnAnswerWinsWhileOneIsExpected() {
+        func text(_ apple: String, _ model: String, _ asked: Bool) -> String { FinalTranscriptDecision.choose(apple: apple, model: .text(model), audioSeconds: 2, expectsAnswer: asked).text }
+        XCTAssertEqual(text("ابدأ", "عبد الله", true), "ابدأ")
+        XCTAssertEqual(text("ابدأ", "عبد الله", false), "عبد الله")
+        XCTAssertEqual(text("if that", "ابدأ", true), "ابدأ")
+        XCTAssertEqual(text("لا", "لا خليها نوفمبر أحسن", true), "لا خليها نوفمبر أحسن")
+    }
+
+    func testTheLanguageToListenIn() {
+        XCTAssertEqual(SpeechLanguage.automatic(current: "en_SA", usesArabic: true), "ar-SA")
+        XCTAssertEqual(SpeechLanguage.automatic(current: "ar_EG", usesArabic: true), "ar_EG")
+        XCTAssertEqual(SpeechLanguage.automatic(current: "en_SA", usesArabic: false), "en_SA")
+    }
+}
+
 final class SpeechPauseTests: XCTestCase {
     func testABreathIsEnoughOnlyForAWholeThought() {
         XCTAssertEqual(SpeechPause.enough(after: "open Safari", setting: 0.7, early: true), 0.7)

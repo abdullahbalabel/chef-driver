@@ -107,6 +107,45 @@ final class LongTaskTests: XCTestCase {
         XCTAssertNil(VoiceApproval(question: "Start with this plan?").word, "a plain yes is enough: nothing risky happens by it")
     }
 
+    /// The user was still talking when the plan came: it is told again with the rest, and nothing begins before the yes.
+    func testTheRestOfTheSentenceChangesThePlan() async {
+        settings.goesOnAlone = false
+        ui.holdsConfirm = true
+        controller.submit("راجع فواتير أكتوبر", source: .voice)
+        await waitUntil { session.sent.count == 1 }
+        session.reply(Self.plan)
+        await waitUntil { ui.questions.count == 1 }
+        controller.submit("واكتب تقرير بالمشاكل", source: .voice)
+        await waitUntil("the rest is sent") { session.sent.count == 2 }
+        XCTAssertTrue(session.sentTexts[1].contains("still talking and goes on"))
+        XCTAssertTrue(session.sentTexts[1].contains("hasn't agreed to your plan yet"))
+        ui.answerConfirm(false) // the old question goes away: it counts for nothing
+        session.reply("plan \"Get the invoices\" \"Put them in a table\" \"Write the report\"\n")
+        await waitUntil { ui.questions.count == 2 }
+        XCTAssertEqual(controller.place?.steps.last?.text, "Write the report")
+        XCTAssertTrue(controller.place?.task.contains("واكتب تقرير") == true)
+        XCTAssertFalse(executor.performed.contains { $0.touchesUI })
+        ui.answerConfirm(true)
+        await waitUntil { session.sent.count == 3 }
+        XCTAssertTrue(session.sentTexts[2].contains("agreed to the plan"))
+        controller.stop()
+    }
+
+    /// He stands still while somebody talks; when nothing comes of it, the plan is still asked about.
+    func testHeldBeforeThePlanWasAskedAbout() async {
+        settings.goesOnAlone = false
+        await begin()
+        session.push(.messageStart, .textDelta(Self.plan))
+        await waitUntil { controller.place?.steps.count == 3 }
+        XCTAssertTrue(controller.hold())
+        XCTAssertEqual(ui.questions, [])
+        controller.release()
+        await waitUntil { ui.questions == ["Start with this plan?"] }
+        await waitUntil { session.sent.count == 2 }
+        XCTAssertTrue(session.sentTexts[1].contains("agreed to the plan"))
+        controller.stop()
+    }
+
     func testANoToThePlanEndsTheTask() async {
         settings.goesOnAlone = false
         ui.confirmAnswer = false

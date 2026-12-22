@@ -257,10 +257,10 @@ final class AppSettings: ObservableObject {
         }
     }
 
-    /// The speech locale: the chosen one, else the system's.
+    /// The speech locale: the chosen one, else Arabic for whoever uses Arabic with Chef, else the system's.
     var speechLocale: Locale {
         let identifier = voiceLocale.trimmingCharacters(in: .whitespacesAndNewlines)
-        return identifier.isEmpty ? Locale.current : Locale(identifier: identifier)
+        return identifier.isEmpty ? Locale(identifier: SpeechLanguage.automatic(current: Locale.current.identifier, usesArabic: CalmLook.isArabic)) : Locale(identifier: identifier)
     }
 
     /// The language Cohere Transcribe should write for the speech locale; nil when Apple's text is used

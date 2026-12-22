@@ -779,7 +779,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let self else { return }
             let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !trimmed.isEmpty else { return }
-            self.conversation.finished(trimmed)
+            self.conversation.finished(trimmed, gap: self.speech.gap)
         }
         speech.onLevel = { [weak self] level in self?.panel.setVoiceLevel(level) }
         speech.onError = { [weak self] message in
@@ -791,6 +791,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         conversation.planIsArabic = { [weak self] in (self?.agent.place?.steps.first?.text).map(CalmWords.isArabic) ?? false }
         conversation.onLiveWords = { [weak self] in self?.panel.setLiveTranscript($0) }
         conversation.onAsk = { [weak self] text in
+            CalmLook.wrote(text)
             self?.panel.voiceCommitted(text)
             self?.submitToAgent(text, source: .voice)
         }
@@ -803,6 +804,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.panel.setVoiceAnswer(clickOnly ? VoiceAnswerHint(text: "That wasn't the word. Click Continue or Cancel.")
                                       : VoiceAnswerHint(text: "That wasn't the word. Say:", word: "\(word.arabic)  ·  \(word.english)"))
         }
+        conversation.onUnclear = { [weak self] in
+            guard let self, let approval = self.conversation.talk.approval else { return }
+            self.panel.setVoiceAnswer(VoiceAnswerHint.unclear(word: approval.word.map { "\($0.arabic)  ·  \($0.english)" }, plan: self.conversation.talk.asksAboutPlan))
+        }
+        conversation.onExpect = { [weak self] in self?.speech.expect($0, answer: $1) }
         conversation.onHearing = { [weak self] hearing in
             self?.panel.setListening(hearing == .listening)
             self?.panel.setWaitingForName(hearing == .waiting)
@@ -818,8 +824,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
         listensAlways = AgentOptions.alwaysListen
+        listensIn = settings.speechLocale.identifier
         NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.applyListening() }
+            MainActor.assumeIsolated { self?.applyListening(); self?.applyLanguage() }
         }
     }
 
@@ -833,6 +840,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         speech.stop()
         conversation.microphone(on: false)
         if listensAlways { startVoice() }
+    }
+
+    private var listensIn = ""
+
+    /// The user speaks, or chose, another language than he listens in: from the next words on he listens in that one.
+    private func applyLanguage() {
+        let wanted = settings.speechLocale.identifier
+        guard wanted != listensIn else { return }
+        listensIn = wanted
+        Task { [weak self] in
+            while let self, self.speech.isListening, self.speech.isHearing { try? await Task.sleep(for: .milliseconds(200)) }
+            guard let self, self.speech.isListening, self.listensIn == wanted else { return }
+            self.speech.stop()
+            self.startVoice()
+        }
     }
 
     /// Someone who uses voice (the microphone is allowed) gets the on-device model downloaded, compiled
