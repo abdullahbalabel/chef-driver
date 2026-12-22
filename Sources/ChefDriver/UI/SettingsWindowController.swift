@@ -72,6 +72,9 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
 
     func close() { window.close() }
 
+    /// For pictures of a long page.
+    func debugHeight(_ height: CGFloat) { window.setContentSize(NSSize(width: 980, height: height)) }
+
     // MARK: - NSWindowDelegate
 
     func windowWillClose(_ notification: Notification) {

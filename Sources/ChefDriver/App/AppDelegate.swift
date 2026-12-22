@@ -1111,6 +1111,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         // The calm look: dark in Arabic, light in English.
         for (tone, arabic) in [("dark", true), ("light", false)] {
+            CalmLook.preview = ["look": "classic", CalmLook.Key.tone: tone, CalmLook.Key.language: arabic ? "ar" : "en"]
+            panel.debugReset()
+            panel.applyLook()
+            panel.show()
+            await longerTasks(arabic) { state in await pause(0.9); save("classic-\(tone)-\(state)") { panel.debugSnapshot(to: $0) } }
             CalmLook.preview = ["look": "calm", CalmLook.Key.tone: tone, CalmLook.Key.language: arabic ? "ar" : "en"]
             NSApp.appearance = CalmLook.appearance
             func shot(_ state: String) async { await pause(0.9); save("calm-\(tone)-\(state)") { panel.debugSnapshot(to: $0) } }
@@ -1168,6 +1173,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             panel.debugReset()
             await shot("rest-no-notch")
             Island.noNotch = false
+            await longerTasks(arabic, shot)
+            for (i, answer) in Self.demoAnswers(arabic).enumerated() {
+                panel.answer.show(answer, on: nil, arabic: arabic, visibly: false)
+                save("answer-\(tone)-\(i)") { url in do { try panel.answer.write(to: url); return "saved" } catch { return "\(error)" } }
+            }
             for form in ["ring", "arrow"] {
                 CalmLook.preview?[CalmLook.Key.form] = form
                 save("calm-\(tone)-agent-\(form)") { OverlayController.debugCursor(name: "Basil", hue: 212, to: $0) }
@@ -1188,6 +1198,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         await pause(1.2)
         save("settings-look") { looks.debugSnapshot(to: $0) }
         looks.close()
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("chef-snapshot-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        RoutineStore.shared.use(folder)
+        for name in ["empty", "routines"] {
+            if name == "routines" { Self.demoRoutines(); }
+            let page = SettingsWindowController(settings: scratch, claudeStatus: status, permissions: permissions, autosavesFrame: false, tab: .routines)
+            page.debugHeight(name == "empty" ? 720 : 1500)
+            page.show()
+            await pause(1.4)
+            save("settings-\(name)") { page.debugSnapshot(to: $0) }
+            page.close()
+        }
+        try? FileManager.default.removeItem(at: folder)
         let pick = OnboardingWindowController(settings: scratch, claudeStatus: status, permissions: permissions, hotKeyName: scratch.hotKey.displayName, step: SetupStep.look.rawValue)
         pick.show()
         await pause(1.2)
@@ -1227,6 +1250,75 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         defaults.removePersistentDomain(forName: suite)
         exit(0)
+    }
+
+    /// For the pictures: a longer task from its plan to its end, in the look that is on.
+    private func longerTasks(_ arabic: Bool, _ shot: (String) async -> Void) async {
+        panel.debugReset()
+        var place = TaskPlace(task: arabic ? "جهز تقرير المصاريف" : "Make the expense report")
+        place.plan(arabic ? ["أجمع الفواتير من الإيميل", "أحطها في جدول", "أكتب ملخص للحسابات"] : ["Get the invoices from the mail", "Put them in one table", "Write accounting a summary"])
+        panel.agentTaskStarted(place.task)
+        panel.agentPhaseChanged(.thinking)
+        panel.agentPlace(place, aloud: place.planAloud, goesOn: false)
+        panel.agentPhaseChanged(.confirming)
+        let asked = Task { await self.panel.agentConfirm(AgentController.planQuestion) }
+        try? await Task.sleep(for: .seconds(0.2))
+        panel.setVoiceAnswer(VoiceAnswerHint(text: "Say yes or no: “أيوه” أو “لا”"))
+        await shot("steps-asked")
+        panel.debugDeclineConfirmation()
+        _ = await asked.value
+        panel.agentPhaseChanged(.acting)
+        place.finish(1, note: "6")
+        panel.agentPlace(place, aloud: "", goesOn: false)
+        panel.agentActivity("Open Numbers")
+        await shot("steps-working")
+        place.interrupted = .connection
+        panel.agentError("The connection was lost.")
+        panel.agentPhaseChanged(.error("lost"))
+        panel.agentPlace(place, aloud: "", goesOn: false)
+        await shot("steps-broken")
+        panel.agentPlace(nil, aloud: "", goesOn: false)
+        panel.debugReset()
+        let value = Task { await self.panel.askValue(arabic ? "أنهي شهر؟" : "Which month?", guess: arabic ? "ديسمبر 2026" : "December 2026") }
+        await shot("value")
+        panel.giveValue(nil)
+        _ = await value.value
+        panel.agentTaskStarted(place.task)
+        panel.agentPhaseChanged(.acting)
+        panel.agentActivity("Open Numbers")
+        panel.agentSaid(arabic ? "التقرير جاهز، والإجمالي 48,140." : "The report is ready. The total is 48,140.")
+        panel.offerToKeep(true)
+        panel.agentPhaseChanged(.idle)
+        panel.offerToKeep(true)
+        await shot("done-keep")
+        panel.debugReset()
+    }
+
+    private static func demoAnswers(_ arabic: Bool) -> [AnswerPanel] {
+        var known = KnownFacts()
+        known.add("costs.xlsx 12400 15240 20500 5216 4050 3890 62 38 26 12 6")
+        let texts = arabic ? [
+            #"{"title":"المصاريف في 3 شهور","parts":[{"kind":"bars","unit":"ر.س","labels":["أكتوبر","نوفمبر","ديسمبر"],"series":[{"name":"المصاريف","values":[12400,15240,20500]}]},{"kind":"cards","cards":[{"label":"الإجمالي","value":{"sum":[12400,15240,20500]}},{"label":"المتوسط","value":{"average":[12400,15240,20500]}}]}],"sources":[{"text":"costs.xlsx"}]}"#,
+            #"{"title":"أسعار الفنادق","parts":[{"kind":"table","columns":["الفندق","السعر"],"rows":[["ديوان","5216"],["روح","4050"],["Hilton","3890"]]},{"kind":"steps","steps":["افتح الإعدادات","اختار الصوت","زوّد السماعة"],"at":2}],"sources":[{"text":"costs.xlsx","url":"https://example.com"}]}"#,
+        ] : [
+            #"{"title":"Costs over 3 months","parts":[{"kind":"line","unit":"SAR","labels":["Oct","Nov","Dec"],"series":[{"name":"Costs","values":[12400,15240,20500]}]},{"kind":"pie","unit":"%","labels":["Travel","Office"],"series":[{"values":[62,38]}]}],"sources":[{"text":"costs.xlsx"}]}"#,
+            #"{"title":"The new office","parts":[{"kind":"drawing","shapes":[{"kind":"box","x":5,"y":8,"w":30,"h":20,"text":"Meeting","color":0},{"kind":"circle","x":62,"y":8,"w":26,"h":20,"text":"Kitchen","color":2},{"kind":"arrow","x":36,"y":18,"w":60,"h":18},{"kind":"text","x":40,"y":45,"text":"Door"}]},{"kind":"cards","cards":[{"label":"Rooms","value":"12"},{"label":"Desks","value":"26","note":"6 free"},{"label":"Rent","value":"4050"}]}],"sources":[{"text":"costs.xlsx"}]}"#,
+        ]
+        return texts.compactMap { text in do { return try AnswerPanel.read(text, known: known) } catch { print("demo answer: \(error)"); return nil } }
+    }
+
+    private static func demoRoutines() {
+        let desk = RoutineStore.shared.desk
+        var routine = Routine(name: "فواتير الشهر", task: "هات فواتير {month} من الإيميل وحطها في جدول", steps: ["أجمع الفواتير", "أحطها في جدول", "أبعت الملخص للحسابات"], asks: [.init(name: "month", question: "أنهي شهر؟", last: "نوفمبر 2026", rule: .lastMonth)])
+        routine.schedule = .init(every: .month, hour: 9, minute: 30, day: 1)
+        (routine.approval, routine.recipients, routine.maxAmount, routine.currency) = (.limits, ["accounts@company.com"], 500, "SAR")
+        desk.book?.save(routine)
+        var run = RoutineRun(routine: routine.id, at: Date().addingTimeInterval(-86400))
+        (run.ended, run.end, run.result, run.values, run.bySchedule) = (Date(), .done, "جمعت 6 فواتير، والإجمالي 18,220.", ["month": "نوفمبر 2026"], true)
+        run.steps = ["أجمع الفواتير: 6 فواتير", "أحطها في جدول: invoices.xlsx"]
+        run.approved = [.init(question: "Send the summary to accounts@company.com?", inAdvance: true)]
+        desk.book?.save(run)
+        RoutineStore.shared.load()
     }
 
     /// `ChefDriver --dump-screen`: print what the model would see for the frontmost app, then quit.

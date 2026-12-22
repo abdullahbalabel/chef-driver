@@ -162,7 +162,7 @@ private struct RoutineCard: View {
     private func setTime() {
         let parts = time.split(whereSeparator: { ":.".contains($0) }).compactMap { Int($0.trimmingCharacters(in: .whitespaces)) }
         guard routine.schedule != nil, parts.count == 2, (0..<24).contains(parts[0]), (0..<60).contains(parts[1]) else { return fill() }
-        change { ($0.schedule?.hour, $0.schedule?.minute) = (parts[0], parts[1]) }
+        change { $0.schedule?.hour = parts[0]; $0.schedule?.minute = parts[1] }
     }
 
     private func setLimits() {
