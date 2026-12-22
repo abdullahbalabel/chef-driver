@@ -25,9 +25,10 @@ public enum ClaudeModels {
     }
 
     /// The families, fastest first, and the newest model of each when this version was made. A CLI from before a
-    /// release still sends "opus" to the previous one although it can run the new one when asked by its full id.
-    static let families: [(alias: String, newest: String)] = [
-        ("haiku", "claude-haiku-5-5"), ("sonnet", "claude-sonnet-5-6"), ("opus", "claude-opus-5-6"), ("fable", "claude-fable-5-2"),
+    /// release still sends "opus" to the previous one although it can run the new one when asked by its full id. Not
+    /// so for Fable: it refuses to run with an older CLI, so there the CLI's own answer counts.
+    static let families: [(alias: String, newest: String?)] = [
+        ("haiku", "claude-haiku-5-5"), ("sonnet", "claude-sonnet-5-6"), ("opus", "claude-opus-5-6"), ("fable", nil),
     ]
 
     private static let list = OSAllocatedUnfairLock(initialState: [Known]())
@@ -79,11 +80,11 @@ public enum ClaudeModels {
     /// What to start the CLI with: an alias goes to the newest model of its family, even with a CLI that doesn't
     /// know about it yet. Everything else is passed on as it is.
     public static func launchName(_ model: String, known: [Known] = ClaudeModels.known) -> String {
-        guard let family = families.first(where: { $0.alias == model }), let newest = version(family.newest) else { return model }
+        guard let id = families.first(where: { $0.alias == model })?.newest, let newest = version(id) else { return model }
         guard let entry = known.first(where: { $0.value == model }) else { return model }
         // An unfamiliar name (another cloud's id) is the CLI's business.
         guard let current = version(entry.resolved), current.family == model else { return model }
-        return current.number.lexicographicallyPrecedes(newest.number) ? family.newest : model
+        return current.number.lexicographicallyPrecedes(newest.number) ? id : model
     }
 
     /// "claude-opus-5-6" → "Claude Opus 5.6". Names it can't read stay as they are; an alias names its model.

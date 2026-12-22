@@ -16,6 +16,7 @@ final class ClaudeModelsTests: XCTestCase {
         let old = known([("opus", "claude-opus-5-5"), ("sonnet", "claude-sonnet-5-5"), ("haiku", "claude-haiku-4-5-20251001")])
         XCTAssertEqual(ClaudeModels.launchName("opus", known: old), "claude-opus-5-6")
         XCTAssertEqual(ClaudeModels.launchName("haiku", known: old), "claude-haiku-5-5")
+        XCTAssertEqual(ClaudeModels.launchName("fable", known: known([("fable", "claude-fable-5-1")])), "fable", "an older CLI can't run the newer one")
         XCTAssertEqual(ClaudeModels.choices(known: old).map(\.title),
                        ["Claude Haiku 5.5", "Claude Sonnet 5.6", "Claude Opus 5.6", "Claude Opus 5.5", "Claude Sonnet 5.5", "Claude Haiku 4.5"])
     }
