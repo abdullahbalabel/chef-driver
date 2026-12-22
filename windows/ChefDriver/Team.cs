@@ -46,9 +46,17 @@ internal sealed class Team
     public Team(SettingsStore settings, EngineClient lead, Overlay chef, Action<bool> passThrough, Action<string> step, Func<string, string?, Task<bool>> confirm, Action<string, string> log) =>
         (this.settings, this.lead, this.chef, this.passThrough, this.step, this.confirm, this.log) = (settings, lead, chef, passThrough, step, confirm, log);
 
-    /// Whether the person asked for several agents. The same words as `TeamPlan.isWanted`.
-    public static bool IsWanted(string text) => new[] { "as a team", "team:", "with a team", "with your team", "several agents", "multiple agents", "agents together", "فريق", "كذا وكيل", "أكتر من وكيل", "الوكلاء مع بعض" }
-        .Any(w => text.Contains(w, StringComparison.OrdinalIgnoreCase));
+    /// Whether the person asked for several agents in words. The same rules as `TeamPlan.isWanted`: a team that the task is only about doesn't count.
+    public static bool IsWanted(string instruction)
+    {
+        var text = new string([.. instruction.ToLowerInvariant().Where(c => c != '\u0640' && c is < '\u064B' or > '\u0652')]).Replace('أ', 'ا').Trim();
+        bool Has(params string[] phrases) => phrases.Any(p => text.Contains(p, StringComparison.Ordinal));
+        if (Has("not as a team", "without a team", "من غير فريق", "بدون فريق", "مش كفريق", "مش عايز فريق")) return false;
+        return text.StartsWith("team:", StringComparison.Ordinal) || text.StartsWith("فريق:", StringComparison.Ordinal)
+            || Has("as a team", "work with a team", "use a team", "use your team", "with your team", "several agents", "multiple agents", "agents together",
+                   "كفريق", "اشتغلوا فريق", "اشتغل فريق", "اشتغلوا بفريق", "اشتغل بفريق", "اشتغل بالفريق", "استخدم فريق", "استخدم الفريق", "فريق وكلاء", "فريق من الوكلاء",
+                   "كذا وكيل", "اكتر من وكيل", "الوكلاء مع بعض");
+    }
 
     public void Planned(JsonObject answer) => plan.TrySetResult(answer);
 
@@ -115,6 +123,7 @@ internal sealed class Team
             await Task.Delay(stop.IsCancellationRequested ? 0 : 1600); // long enough to see how they feel about it
             foreach (var m in members)
             {
+                if (!m.Acted) m.Desktop.CloseUnused();
                 m.Desktop.End();
                 m.Overlay.Close();
                 _ = Task.Run(m.Engine.Dispose);

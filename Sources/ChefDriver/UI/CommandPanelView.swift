@@ -626,7 +626,7 @@ private struct CommandBarIconButtonStyle: ButtonStyle {
 
 /// Work as a team: the task is split between agents that work side by side.
 private struct CommandBarTeamButton: View {
-    @AppStorage(AgentOptions.Key.teamMode, store: AgentOptions.store) private var isOn = false
+    @AppStorage(AgentOptions.Key.teamNext, store: AgentOptions.store) private var isOn = false
 
     var body: some View {
         CommandBarHoverReader { hovered in

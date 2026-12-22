@@ -209,8 +209,28 @@ internal static class Apps
         Native.SetWindowPos(window, 0, place.Left - (seen.Left - full.Left), place.Top - (seen.Top - full.Top), place.Width + full.Width - seen.Width, place.Height + full.Height - seen.Height, Native.SWP_NOACTIVATE | 4);
     }
 
-    public static Task<Opened> OpenUrl(string url, CancellationToken cancel) =>
-        Launch(new ProcessStartInfo(url) { UseShellExecute = true }, url, null, cancel, url.StartsWith("http", StringComparison.OrdinalIgnoreCase) ? DefaultBrowser() : null);
+    /// The program behind a browser's window, or null when it isn't one.
+    public static string? BrowserOf(nint window) => window == 0 ? null : Of(window).Bundle switch
+    {
+        "win.msedge" => "msedge.exe", "win.chrome" => "chrome.exe", "win.brave" => "brave.exe", "win.firefox" => "firefox.exe", "win.opera" => "opera.exe", "win.vivaldi" => "vivaldi.exe", _ => null,
+    };
+
+    /// Opens a link: as a tab of the browser that `window` belongs to, else in the default browser.
+    public static async Task<Opened> OpenUrl(string url, CancellationToken cancel, nint window = 0)
+    {
+        // Only a plain web address goes on a command line.
+        if (BrowserOf(window) is { } exe && Uri.TryCreate(url, UriKind.Absolute, out var address) && address.Scheme is "http" or "https")
+            try
+            {
+                var start = new ProcessStartInfo(exe) { UseShellExecute = true };
+                start.ArgumentList.Add(address.AbsoluteUri);
+                using (Process.Start(start)) { }
+                await Task.Delay(700, cancel);
+                return new Opened($"opened {url} in a new tab", Of(window), Native.GetForegroundWindow() == window, window);
+            }
+            catch (System.ComponentModel.Win32Exception) { }
+        return await Launch(new ProcessStartInfo(url) { UseShellExecute = true }, url, null, cancel, url.StartsWith("http", StringComparison.OrdinalIgnoreCase) ? DefaultBrowser() : null);
+    }
 
     /// The bundle id of the browser that opens web links, or null when Windows doesn't say.
     private static string? DefaultBrowser()

@@ -21,7 +21,9 @@ enum AgentOptions {
         static let playfulBar = "barPlayful"
         static let windowGlow = "agentsWindowGlow"
         static let followScreen = "barFollowScreen"
-        static let teamMode = "teamMode"
+        // "teamMode" was the old name: the button switched it on for good.
+        static let splitsAlone = "teamSplitsAlone"
+        static let teamNext = "teamForNextTask"
         static let memory = "keepsMemory"
         static let startEarly = "voiceStartEarly"
         static let alwaysListen = "voiceAlwaysListen"
@@ -58,8 +60,14 @@ enum AgentOptions {
     /// The bar moves to the screen the pointer is on.
     static var followScreen: Bool { flag(Key.followScreen) }
 
-    /// New tasks go to several agents at once, when they can be split.
-    static var teamMode: Bool { flag(Key.teamMode, default: false) }
+    /// A task that can be split may go to several agents without being asked for.
+    static var splitsAlone: Bool { flag(Key.splitsAlone, default: false) }
+
+    /// The team button: only the next task.
+    static var teamNext: Bool {
+        get { flag(Key.teamNext, default: false) }
+        set { if newValue != teamNext { store.set(newValue, forKey: Key.teamNext) } }
+    }
 
     static let memoryFile = AgentMemory(file: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("ChefDriver/memory.json"))
     /// What is kept between tasks, unless the user turned that off.

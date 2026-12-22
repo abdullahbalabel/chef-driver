@@ -376,7 +376,9 @@ internal sealed class ChefApp : Application
         }
         overlay.ClearDrawings();
         overlay.Pace = Overlay.PaceOf(settings.MouseSpeed);
-        if (!busy && (settings.TeamMode || ChefDriver.Team.IsWanted(text))) StartTeam(text, spoken); else SubmitToOne(text, spoken);
+        var asTeam = settings.TeamNext || settings.SplitsAlone || ChefDriver.Team.IsWanted(text);
+        if (!busy) settings.TeamNext = false; // the button counts for one task
+        if (!busy && asTeam) StartTeam(text, spoken); else SubmitToOne(text, spoken);
     }
 
     private void SubmitToOne(string text, bool spoken)

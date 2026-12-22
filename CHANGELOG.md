@@ -54,6 +54,9 @@ All notable changes to Chef Driver are listed here. The format follows [Keep a C
 
 ### Changed
 
+- A team starts only when you ask for one: by saying "as a team" or with the three-people button, which now counts for the next task only. "Split work without asking" in Settings > Agents is a new switch, off by default; the old "Work as a team" switch no longer counts. A team that a task is only about ("mail the sales team") doesn't start one.
+- All web browsers count as one app for a team, so a web search is never split over two browsers. Each agent keeps to one window: on Windows, links open as tabs in its own browser, and an unused browser window it was given is closed at the end.
+- The frame around the window Chef works in, and the glow around the Mac's screen, no longer cover his bar.
 - The screenshot's long edge is capped at the screenshot width, so a portrait display no longer gets a picture taller than wide.
 - Live words come from Apple's SpeechAnalyzer and SpeechTranscriber on macOS 26 and later: on device, with no one-minute limit per recognition task, and a fresh analyzer for each utterance. Chef Driver downloads the language's model through the system if it is missing (and uses the older recognizer until it is there). `SFSpeechRecognizer` is still used on macOS 14 and 15, when SpeechAnalyzer doesn't support the language, and if it fails mid-session.
 - Building Chef Driver needs Swift 6.0 (Xcode 16) or later, for FluidAudio; Swift 6.2 (Xcode 26) or later for the SpeechAnalyzer engine.

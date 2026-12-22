@@ -75,6 +75,20 @@ internal sealed class Desktop
         if (App is not null) Working(own);
     }
 
+    /// The window that was opened for an agent of a team at the start, and its title then.
+    private (nint Window, string Title) given;
+
+    /// Closes the browser window it was given when nothing was done in it. Never one that was there before.
+    public void CloseUnused()
+    {
+        if (given.Window == 0 || !Native.IsWindow(given.Window) || others.Contains(given.Window) || Apps.BrowserOf(given.Window) is null || Native.Text(given.Window) != given.Title) return;
+        Native.SendMessageTimeout(given.Window, 0x10, 0, 0, 2, 1000, out _); // WM_CLOSE
+    }
+
+    /// A second window next to the one it already has: Ctrl+N in a browser. More pages are tabs.
+    internal static bool AsksForSecondWindow(string[] modifiers, string key) =>
+        key.Equals("n", StringComparison.OrdinalIgnoreCase) && modifiers.Any(m => m == "control");
+
     public void End() { working = false; stage.GiveBack(); own = 0; Working(0); }
 
     /// The window the user is working in: the front one, or the one before it while this app's own bubble has the focus.
@@ -189,6 +203,8 @@ internal sealed class Desktop
             }
             case "type": await Front(false, cancel); await InputSender.Type((string)p["text"]!, cancel); return new();
             case "press":
+                if (App is not null && Apps.BrowserOf(own) is not null && p["keys"]!.AsArray().Any(k => AsksForSecondWindow(Strings(k!["modifiers"]), (string)k["key"]!)))
+                    throw new InvalidOperationException("you already have a window of your own; press ctrl+t for a new tab in it");
                 await Front(false, cancel);
                 foreach (var key in p["keys"]!.AsArray()) await InputSender.Press(Strings(key!["modifiers"]), (string)key["key"]!, (int?)key["repeat"] ?? 1, cancel);
                 return new();
@@ -303,10 +319,13 @@ internal sealed class Desktop
     {
         if (App is not null && kind == "app" && Apps.Match(target, [App]) < 0 && Apps.Match(App, [target]) < 0) throw new InvalidOperationException($"you work in {App} only; a teammate does the rest");
         actedAt = Environment.TickCount64;
-        if (working && Background) await stage.Take(0, false, cancel);
+        var browser = kind == "url" ? Target() : 0; // a link stays in the browser he works in
+        if (App is not null && kind == "url" && target.StartsWith("http", StringComparison.OrdinalIgnoreCase) && Apps.BrowserOf(browser) is null) throw new InvalidOperationException($"web pages aren't part of {App}; a teammate does the rest");
+        if (working && Background) await stage.Take(Apps.BrowserOf(browser) is null ? 0 : browser, false, cancel);
+        var isFirst = App is not null && kind == "app" && own == 0;
         var opened = App is not null && kind == "app" && own == 0 ? await Apps.OpenNew(target, cancel) : kind switch
         {
-            "url" => await Apps.OpenUrl(target, cancel),
+            "url" => await Apps.OpenUrl(target, cancel, browser),
             "path" => await Apps.OpenPath(target, cancel),
             _ => await Apps.OpenApp(target, cancel),
         };
@@ -316,6 +335,7 @@ internal sealed class Desktop
             o["pid"] = app.Pid;
             o["app"] = app.Name;
             if (working && Background && opened.Window != 0 && (App is null || Apps.Is(opened.Window, App) || kind != "app")) Own(opened.Window);
+            if (isFirst && opened.Window != 0 && given.Window == 0 && !others.Contains(opened.Window)) given = (opened.Window, Native.Text(opened.Window));
         }
         return o;
     }

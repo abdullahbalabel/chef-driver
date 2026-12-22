@@ -483,7 +483,7 @@ private struct CalmButton: View {
 }
 
 private struct CalmTeamButton: View {
-    @AppStorage(AgentOptions.Key.teamMode, store: AgentOptions.store) private var isOn = false
+    @AppStorage(AgentOptions.Key.teamNext, store: AgentOptions.store) private var isOn = false
     let colour, chosen, fill: Color
     let name: String
     var body: some View { CalmButton(symbol: isOn ? "person.3.fill" : "person.3", colour: isOn ? chosen : colour, fill: fill, name: name) { isOn.toggle() }.accessibilityAddTraits(isOn ? .isSelected : []) }

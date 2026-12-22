@@ -11,7 +11,7 @@ namespace ChefDriver.Tests;
 /// Builds the real windows. With CHEF_RENDER=<folder> their pictures are saved there for a look.
 public class LookTests
 {
-    private static void Pump(int milliseconds)
+    internal static void Pump(int milliseconds)
     {
         var frame = new DispatcherFrame();
         var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(milliseconds) };
@@ -38,7 +38,7 @@ public class LookTests
         png.Save(file);
     }
 
-    private static void OnScreenThread(Action work)
+    internal static void OnScreenThread(Action work)
     {
         Exception? failure = null;
         var thread = new Thread(() =>

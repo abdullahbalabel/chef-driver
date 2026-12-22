@@ -27,7 +27,10 @@ internal sealed class SettingsStore
     /// instant, fast, balanced or deliberate.
     public string MouseSpeed { get; set; } = "balanced";
     public string Shortcut { get; set; } = Shortcuts.All[0].name;
-    public bool TeamMode { get; set; }
+    /// A task that can be split may go to several agents without being asked for. (`TeamMode` was the old name: a button switched it on for good.)
+    public bool SplitsAlone { get; set; }
+    /// The team button: only the next task.
+    [System.Text.Json.Serialization.JsonIgnore] public bool TeamNext { get; set; }
     /// Agents of a team get columns of the screen.
     public bool SplitScreen { get; set; } = true;
     /// The agent borrows the mouse and keyboard only for moments.

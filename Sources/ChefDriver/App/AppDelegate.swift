@@ -571,8 +571,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // Still the same breath: the words belong to the task the team was given.
             if source == .voice, Date().timeIntervalSince(teamWords.at) < 8 { text = "\(teamWords.text) \(text)" }
         }
-        if !agent.phase.isBusy, AgentOptions.teamMode || TeamPlan.isWanted(text),
-           InstantCommands.actions(for: text, frontmostBundleID: nil) == nil {
+        let asTeam = AgentOptions.teamNext || AgentOptions.splitsAlone || TeamPlan.isWanted(text)
+        if !agent.phase.isBusy { AgentOptions.teamNext = false } // the button counts for one task
+        if !agent.phase.isBusy, asTeam, InstantCommands.actions(for: text, frontmostBundleID: nil) == nil {
             startTeam(text, source: source)
             return
         }

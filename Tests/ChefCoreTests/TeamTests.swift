@@ -39,6 +39,25 @@ final class TeamTests: XCTestCase {
     func testAskedForByName() {
         XCTAssertTrue(TeamPlan.isWanted("As a team, compare two phones"))
         XCTAssertTrue(TeamPlan.isWanted("اشتغلوا فريق واعملوا جدول"))
-        XCTAssertFalse(TeamPlan.isWanted("open the Teams app"))
+        for asked in ["team: compare two phones", "اشتغلوا كفريق وهاتوا الأسعار", "اشتغلوا كـفريق", "عايز أكتر من وكيل على المهمة دي", "Use several agents for this"] { XCTAssertTrue(TeamPlan.isWanted(asked), asked) }
+        for plain in ["open the Teams app", "ابعت الملف لفريق المبيعات", "نتيجة ماتش فريق الأهلي", "Email the sales team: the meeting moved", "book a meeting with a team in Riyadh",
+                      "عايزك تدورلي على شقة في المدينة", "دور على شقة من غير فريق", "do it yourself, not as a team"] { XCTAssertFalse(TeamPlan.isWanted(plain), plain) }
+    }
+
+    func testAllBrowsersAreOneApp() throws {
+        XCTAssertNil(TeamPlan.parse("""
+        lead | Basil takes Booking, Pepper takes Agoda.
+        member | Basil | Google Chrome | Search Booking. | Booking is mine.
+        member | Pepper | Microsoft Edge | Search Agoda. | I take Agoda.
+        """, goal: "a flat"), "a web search is one agent's work")
+        let plan = try XCTUnwrap(TeamPlan.parse("""
+        member | Basil | Chrome | Search Booking. | a
+        member | Pepper | Firefox | Search Agoda. | b
+        member | Mango | Excel | Make the table. | c
+        """, goal: "a flat"))
+        XCTAssertEqual(plan.members.map(\.name), ["Basil", "Mango"])
+        XCTAssertEqual(plan.members[0].job, "Search Booking. Then: Search Agoda.")
+        XCTAssertNotEqual(TeamPlan.kind(of: "Search"), "browser")
+        XCTAssertNotEqual(TeamPlan.kind(of: "Microsoft Edge Notes Archive"), TeamPlan.kind(of: "Notes"))
     }
 }
