@@ -1170,13 +1170,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.appearance = nil
         panel.debugReset()
         panel.applyLook()
-        if CommandLine.arguments.contains("--calm-only") { NSApp.terminate(nil); return }
 
         let suite = "app.chefdriver.snapshot"
         guard let defaults = UserDefaults(suiteName: suite) else { exit(1) }
         defaults.removePersistentDomain(forName: suite)
         let scratch = AppSettings(defaults: defaults)
         let status: () async -> ClaudeStatus = { [settings] in await ClaudeCLI.status(override: settings.claudePath) }
+        let looks = SettingsWindowController(settings: scratch, claudeStatus: status, permissions: permissions, autosavesFrame: false, tab: .look)
+        looks.show()
+        await pause(1.2)
+        save("settings-look") { looks.debugSnapshot(to: $0) }
+        looks.close()
+        let pick = OnboardingWindowController(settings: scratch, claudeStatus: status, permissions: permissions, hotKeyName: scratch.hotKey.displayName, step: SetupStep.look.rawValue)
+        pick.show()
+        await pause(1.2)
+        save("setup-look") { pick.debugSnapshot(to: $0) }
+        if CommandLine.arguments.contains("--calm-only") {
+            defaults.removePersistentDomain(forName: suite)
+            exit(0)
+        }
         let cases: [(name: String, model: String, onboarding: Bool)] = [
             ("settings", "openrouter/deepseek/deepseek-v4.1-flash", false),
             ("settings-custom", "custom-openai/", false),
