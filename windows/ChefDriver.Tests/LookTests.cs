@@ -62,7 +62,7 @@ public class LookTests
         (JsonObject)JsonNode.Parse("""{"id":"deepseek-test","title":"DeepSeek API","defaultModel":"m","models":["m"],"needsKey":true,"customURL":false,"keyURL":"https://example.com","note":"Pay as you go."}""")!,
     ];
 
-    private static SettingsHost Host(string provider) => new()
+    internal static SettingsHost Host(string provider) => new()
     {
         Settings = new SettingsStore { Provider = provider }, Providers = () => providers, Reconfigure = () => { },
         Engine = new EngineClient { Handler = (_, _) => throw new NotSupportedException(), Event = (_, _) => { } },

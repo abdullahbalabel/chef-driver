@@ -16,7 +16,7 @@ All notable changes to Chef Driver are listed here. The format follows [Keep a C
 - A new six-step setup and a redesigned Settings window.
 - Windows preview: the same brain with a native Windows app. See [docs/WINDOWS.md](docs/WINDOWS.md).
 - Head start: the first app a task names opens before the model's first look. Built-in notes for Word, Excel and Finder.
-- A fresh README with the Chef Driver story, an animated banner (`assets/banner.svg`), the feature list and a call to contribute.
+- A new README with a moving Chef, a picture for every feature on Mac and Windows, and a quick start for both. Settings, commands, privacy and fixes moved to [docs/GUIDE.md](docs/GUIDE.md).
 
 - Change lists: in the same window, a screen lists only the elements that changed since the last full list the model saw (`changed:`, `added:`, `removed: #ids`), instead of every element again. Element ids now stay the same from look to look while an element stays on screen. The full list still goes out for a new task or instruction, another window, after a failed or refused step, every 8 screens, when the change list would be more than 60% of the full list, and whenever the model might no longer see the earlier full list.
 - Screenshots of a task in one window show only that window, at the same scale: the canvas becomes the front window (0,0 at its top-left corner), so clicks by coordinate still land exactly. A screen with a menu or popover over the window's edge keeps the whole display, and so does a screenshot the model asks for (`look screenshot`), which may need the Dock or a menu bar extra. Turn it off with `defaults write app.chefdriver.mac cropScreenshotsToWindow -bool NO`.
