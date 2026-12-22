@@ -287,6 +287,7 @@ internal sealed class Overlay
 
     public void Frame(nint window)
     {
+        if (Apps.IsShell(window)) window = 0; // not around the taskbar or the desktop
         framed = window;
         if (window == 0) { follow.Stop(); framedAt = default; if (frame is not null) Native.SetWindowPos(frameHandle, 0, -32000, -32000, 0, 0, Native.SWP_NOSIZE | Native.SWP_NOACTIVATE | 4); return; }
         if (frame is null)
