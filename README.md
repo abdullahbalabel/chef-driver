@@ -140,6 +140,10 @@ There is no ready-made download yet, so you build it once. You also need one bra
 
 ### On a Mac
 
+<p align="center">
+  <img src="assets/start-mac.webp" alt="Three of the six setup steps on a Mac: Screen Recording, Accessibility and ready" width="100%">
+</p>
+
 Needs macOS 14 or later and Xcode 16 or later (Xcode 26 for the newest voice engine).
 
 ```sh
@@ -150,6 +154,10 @@ open ~/Applications/ChefDriver.app
 ```
 
 ### On Windows
+
+<p align="center">
+  <img src="assets/start-win.webp" alt="Three of the four setup steps on Windows: pick a model, voice and ready" width="100%">
+</p>
 
 Needs [Swift 6.2 or later](https://www.swift.org/install/windows/), the [.NET 10 SDK](https://dotnet.microsoft.com/download) and the Visual Studio C++ build tools with a Windows SDK.
 
@@ -214,12 +222,12 @@ Addresses, custom servers and adding a provider in code: [docs/PROVIDERS.md](doc
 flowchart LR
     You(["You ask"]) --> Look["Chef reads the window"]
     Look --> Model["Your model picks the next steps"]
+    Model -- finished --> Done(["Tells you the result"])
     Model --> Check{"Risky?"}
     Check -- no --> Act["Click, type, scroll"]
     Check -- yes --> Ask["Asks you first"]
     Ask -- OK --> Act
     Act --> Look
-    Act --> Done(["Done"])
 ```
 
 He reads the names of buttons and fields first and takes a screenshot only when that is not enough, which keeps him quick. Each step runs the moment the model has written it. The whole story is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
