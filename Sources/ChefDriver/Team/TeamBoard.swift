@@ -75,6 +75,34 @@ final class TeamBoard {
         return true
     }
 
+    /// The one window the user had open in a program that a team may use. Asked again after a window turned out to be taken, it is still his.
+    func claim(usersWindowOf pid: Int32) -> Bool {
+        let place = folder.appendingPathComponent("users-\(pid)")
+        if (try? String(contentsOf: place, encoding: .utf8)) == "\(getpid())" { return true }
+        let fd = open(place.path, O_WRONLY | O_CREAT | O_EXCL, 0o600)
+        guard fd >= 0 else { return false }
+        let me = Array("\(getpid())".utf8)
+        _ = write(fd, me, me.count)
+        close(fd)
+        return true
+    }
+
+    // Windows that agents opened, also for the teams after this one. The numbers start again with the computer.
+    private static let madeFile: URL = {
+        var boot = timeval(), size = MemoryLayout<timeval>.size
+        sysctlbyname("kern.boottime", &boot, &size, nil, 0)
+        let started = boot.tv_sec / 600
+        return AgentOptions.folder.appendingPathComponent("windows-\(started).txt")
+    }()
+    func made(window: UInt32) {
+        let fd = open(Self.madeFile.path, O_WRONLY | O_CREAT | O_APPEND, 0o600)
+        guard fd >= 0 else { return }
+        let line = Array("\(window)\n".utf8)
+        _ = write(fd, line, line.count)
+        close(fd)
+    }
+    func wasMade(window: UInt32) -> Bool { (try? String(contentsOf: Self.madeFile, encoding: .utf8))?.split(separator: "\n").contains("\(window)") ?? false }
+
     func markUsed(_ name: String) { FileManager.default.createFile(atPath: folder.appendingPathComponent("used-\(name)").path, contents: nil) }
     func wasUsed(_ name: String) -> Bool { FileManager.default.fileExists(atPath: folder.appendingPathComponent("used-\(name)").path) }
 

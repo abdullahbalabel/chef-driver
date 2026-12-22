@@ -147,6 +147,10 @@ final class ConversationTests: XCTestCase {
         XCTAssertTrue(board.claim(window: 7))
         XCTAssertFalse(TeamBoard(folder: board.folder).claim(window: 7), "a teammate has it")
         XCTAssertTrue(TeamBoard(folder: board.folder).claim(window: 8))
+        XCTAssertTrue(board.claim(usersWindowOf: 1))
+        XCTAssertTrue(board.claim(usersWindowOf: 1), "still his")
+        try "99999".write(to: board.folder.appendingPathComponent("users-2"), atomically: true, encoding: .utf8)
+        XCTAssertFalse(board.claim(usersWindowOf: 2), "a teammate has the user's window of that program")
     }
 
     func testHisNameReadWrongTheSecondTimeIsNoTask() {

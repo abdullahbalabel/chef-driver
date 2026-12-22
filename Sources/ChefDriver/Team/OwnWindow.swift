@@ -15,6 +15,8 @@ enum OwnWindow {
     }
     /// It was opened for this agent: nothing of the user's is in it.
     private(set) static var opened = false
+    /// With ⌘N, in a program that ran already.
+    private static var wasAskedFor = false
     private static var board: TeamBoard?
     /// A question or panel of the program that was in front when the agent let go: it stays in front.
     private static var dialog: AXUIElement?
@@ -24,21 +26,35 @@ enum OwnWindow {
         self.board = board
         // A program that has just started shows its first window after a moment.
         for _ in 0..<(launched ? 40 : 1) {
-            if takeOpen(app) { opened = launched; return }
+            if takeOpen(app) {
+                opened = launched
+                if launched, let id = element.flatMap(number) { board.made(window: id) }
+                return
+            }
             if launched { try? await Task.sleep(for: .milliseconds(100)) }
         }
+        let before = open(app)
         guard pressNew(app) else { return }
         for _ in 0..<50 {
             try? await Task.sleep(for: .milliseconds(100))
-            if takeOpen(app) { opened = true; return }
+            if takeOpen(app, before: before) { (opened, wasAskedFor) = (true, true); return }
         }
     }
 
-    /// The first window nobody has, those in the Dock last.
-    private static func takeOpen(_ app: NSRunningApplication) -> Bool {
+    /// The first window nobody has, those in the Dock last. Of the user's own only one goes to a team; the other agents get
+    /// what agents left open before (`made`), or a new one. `before`: only one that has come since.
+    private static func takeOpen(_ app: NSRunningApplication, before: Set<CGWindowID>? = nil) -> Bool {
         let windows = (value(AXUIElementCreateApplication(app.processIdentifier), kAXWindowsAttribute) as? [AXUIElement] ?? []).filter(isOrdinary)
-        for window in windows.filter({ !isMinimized($0) }) + windows.filter(isMinimized) where take(window) { return true }
+        for window in windows.filter({ !isMinimized($0) }) + windows.filter(isMinimized) {
+            guard let id = number(window) else { continue }
+            if let before { if !before.contains(id), take(window) { board?.made(window: id); return true }; continue }
+            if board?.wasMade(window: id) == true { if take(window) { return true } } else if board?.claim(usersWindowOf: app.processIdentifier) == true { if take(window) { return true } }
+        }
         return false
+    }
+
+    private static func open(_ app: NSRunningApplication) -> Set<CGWindowID> {
+        Set((value(AXUIElementCreateApplication(app.processIdentifier), kAXWindowsAttribute) as? [AXUIElement] ?? []).compactMap(number))
     }
 
     private static func take(_ window: AXUIElement) -> Bool {
@@ -78,12 +94,12 @@ enum OwnWindow {
         if let own = element, CFEqual(own, front) { return }
         // Only a window that is newer than its own; another one the user had open isn't its business.
         guard let id = number(front), id > (element.flatMap(number) ?? .max) else { return }
-        _ = take(front)
+        if take(front) { board?.made(window: id) }
     }
 
     /// It never did anything: a window that was opened for it goes again.
     static func closeUnused() {
-        guard opened, let window = element, let button = value(window, kAXCloseButtonAttribute), CFGetTypeID(button) == AXUIElementGetTypeID() else { return }
+        guard wasAskedFor, let window = element, let button = value(window, kAXCloseButtonAttribute), CFGetTypeID(button) == AXUIElementGetTypeID() else { return }
         AXUIElementPerformAction(button as! AXUIElement, kAXPressAction as CFString)
     }
 

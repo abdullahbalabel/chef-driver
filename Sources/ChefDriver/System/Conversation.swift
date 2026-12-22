@@ -24,6 +24,8 @@ final class Conversation {
     var onHearing: (Hearing) -> Void = { _ in }
     var onLiveWords: (String?) -> Void = { _ in }
     var isBusy: () -> Bool = { false }
+    /// Several agents work: while one asks something, the others can still be told to wait.
+    var isTeam: () -> Bool = { false }
     var planIsArabic: () -> Bool = { false }
 
     private let speaker: Voice
@@ -114,7 +116,7 @@ final class Conversation {
         awakeUntil = Date() + talk.awakeFor()
         switch order {
         case .ignore, .goOn: release()
-        case .listen: if isBusy(), talk.approval == nil { hold(for: talk.waits ? 30 : 8) }
+        case .listen: if isBusy(), talk.approval == nil || isTeam() { hold(for: talk.waits ? 30 : 8) }
         case .ask(let words):
             heldUntil = nil
             if !isBusy() { begunTo = Date() + 15 }
@@ -178,6 +180,8 @@ final class Conversation {
 
     /// The user begins to write to him while he works: he waits for the rest.
     func typing() { if isBusy(), talk.approval == nil, !talk.wantsValue { hold(for: 20); if clock == nil { releaseLater() } } }
+    func waits() { if isBusy(), talk.approval == nil || isTeam() { hold(for: 30); if clock == nil { releaseLater() } } }
+    func goesOn() { release() }
     /// What was written is here.
     func wrote() { heldUntil = nil }
     /// Without the microphone nobody looks at the clock.

@@ -576,13 +576,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Sends an instruction to the agent. If Claude Code is still being located (just after launch)
     /// and is needed to start, waits for that first so the task doesn't fail with "not found".
     private func submitToAgent(_ text: String, source: InputSource) {
+        // Written while he, or his team, works: the same orders as said aloud.
+        if source == .typed, team != nil || agent.phase.isBusy, let order = SpokenOrder.written(text) {
+            switch order {
+            case .stop: return stopTask()
+            case .wait: return conversation.waits()
+            case .goOn: return conversation.goesOn()
+            default: break
+            }
+        }
         // "How far are you?" is answered from what he knows; the work isn't disturbed, not even a team's.
         if let said = agent.progress(askedWith: text) {
             uiFanout.agentSaid(said)
+            conversation.wrote()
             agent.release()
             team?.release()
             return
         }
+        conversation.wrote()
         if routed(text, source: source) { team?.release(); return }
         var text = text, asTeam = false
         if let team { // a new wish while a team works: that one starts over with it
@@ -803,6 +814,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.panel.agentError(message)
         }
         conversation.isBusy = { [weak self] in self?.agent.phase.isBusy == true || self?.team != nil }
+        conversation.isTeam = { [weak self] in self?.team != nil }
         conversation.planIsArabic = { [weak self] in (self?.agent.place?.steps.first?.text).map(CalmWords.isArabic) ?? false }
         conversation.onLiveWords = { [weak self] in self?.panel.setLiveTranscript($0) }
         conversation.onAsk = { [weak self] text in
@@ -1410,7 +1422,6 @@ extension AppDelegate: PanelDelegate {
     func panelSubmitted(_ text: String) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
-        conversation.wrote()
         submitToAgent(trimmed, source: .typed)
     }
 
