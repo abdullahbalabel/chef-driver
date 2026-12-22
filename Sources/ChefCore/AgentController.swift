@@ -729,6 +729,7 @@ public final class AgentController: ActionExecutorDelegate {
         phaseBeforeConfirm = nil
         taskAwaitsCLI = false
         executor.isPaused = false
+        if left == nil { executor.beginTask() }
         unsentTaskInstruction = instruction
         (taskInWords, lastSaid, doingNow, planIsOpen) = (instruction, "", nil, false)
         ui.agentTaskStarted(instruction)

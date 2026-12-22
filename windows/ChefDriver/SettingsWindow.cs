@@ -382,7 +382,7 @@ internal sealed class SettingsWindow
             arabic);
         yield return Card("Listening",
             Glow.Row("Language", new Glow.Menu("Language", languages, settings.VoiceLanguage, v => { settings.VoiceLanguage = v; Keep(); })),
-            Glow.Row("Accuracy", Glow.Choice("Accuracy", [.. ChefDriver.VoiceModel.All.Select(k => (k.Id, k.Title))], ChefDriver.VoiceModel.Of(settings.VoiceModel).Id, v => { settings.VoiceModel = v; Keep(); Show(); })),
+            Glow.Row("Accuracy", Glow.Choice("Accuracy", ChefDriver.VoiceModel.Choices, ChefDriver.VoiceModel.Chosen(settings.VoiceModel), v => { settings.VoiceModel = v; Keep(); Show(); })),
             Glow.Row("Speech model", new StackPanel { Orientation = Orientation.Horizontal, Children = { state, get } }),
             Glow.Row("Send after a pause of", Glow.Choice("Pause", [(0.5, "0.5 s"), (0.8, "0.8 s"), (1.2, "1.2 s"), (1.8, "1.8 s")], settings.VoicePause, v => { settings.VoicePause = v; Keep(); })),
             Glow.Switch("Start while I'm still talking", "Chef begins at your first short breath, and adds the rest of what you say while he already works.", settings.StartEarly, v => { settings.StartEarly = v; Keep(); }),

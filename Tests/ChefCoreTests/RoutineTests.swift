@@ -82,6 +82,32 @@ final class RoutineTests: XCTestCase {
         for fine in ["اعمل نسخة من الملف في نفس الفولدر", "Put both in the same sheet", "ابعتها لنفس الشخص"] { XCTAssertFalse(RoutineMaker.leansOnBefore(fine), fine) }
     }
 
+    func testAMonthIsAMonth() {
+        let ask = Routine.Ask(name: "month", question: "فواتير أنهي شهر؟", last: "أكتوبر 2026", rule: .lastMonth)
+        func fits(_ said: String) -> Bool { RoutineWords.fits(RoutineWords.value(said), ask) }
+        for month in ["نوفمبر", "شهر نوفمبر", "لنوفمبر 2026", "الشهر اللي فات", "نوفمبر اللي فات", "أكتوبر، لا، قصدي نوفمبر", "11"] { XCTAssertTrue(fits(month), month) }
+        XCTAssertEqual(RoutineWords.value("أكتوبر، لا، قصدي نوفمبر"), "نوفمبر")
+        for talk in ["طيب هنتعشى إيه النهارده يا جماعة", "احفظها باسم فواتير الشهر", "فواتير الشهر", "اعمل مقارنة بين أكتوبر ونوفمبر", "افتح فولدر فواتير أكتوبر شوف المكرر"] { XCTAssertFalse(fits(talk), talk) }
+    }
+
+    /// "تمام، ماشي" after the work, or a question that was only looked up: "save it" still means the work.
+    @MainActor func testTalkAfterTheWorkIsNotWhatIsSaved() async {
+        let desk = RoutineDesk()
+        desk.use(folder: folder.path)
+        var work = TaskPlace(task: "راجع فواتير شهر أكتوبر كلها")
+        work.plan(["أقرا الفواتير", "أعمل الشيت"])
+        desk.ended(.done, work, "خلصت", waits: false)
+        for said in ["تمام، ماشي", "شكرا", "يا شيف تمام", "مين أغلى مورد في أكتوبر؟"] {
+            var talk = TaskPlace(task: said)
+            talk.did(.open("Excel")) // whatever he did about it
+            desk.ended(.done, talk, "تمام", waits: false)
+            XCTAssertEqual(desk.lastDone?.place.task, work.task, said)
+        }
+        let reply = await desk.save(as: "فواتير الشهر") { _, _ in "{}" }
+        XCTAssertTrue(reply.contains("راجع فواتير شهر أكتوبر"), "he says what he saved: \(reply)")
+        desk.ended(.done, TaskPlace(task: "افتح شيت أكتوبر واعمل رسم"), "", waits: false)
+    }
+
     func testMakesARoutineFromTheAnswer() {
         var done = TaskPlace(task: "هات فواتير ديسمبر")
         done.plan(["أفتح الإيميل", "أجمعها"])
@@ -206,7 +232,7 @@ final class RoutineDeskTests: XCTestCase {
         desk.askValue = { asked += [$0, $1]; return RoutineDesk.answer(answers.removeFirst(), suggestion: $1) }
         let started = await desk.start(routine, rest: rest)
         XCTAssertTrue(started)
-        XCTAssertEqual(asked, ["Which month?", "December", "Which month?", "December"], "asks again when it can't be a month")
+        XCTAssertEqual(asked, ["Which month?", "December", "I didn't get that. Which month?", "December"], "asks again when it can't be a month")
         await waitUntil { session.sent.count == 2 }
         XCTAssertTrue(session.sentTexts[1].contains("collect the invoices of January</user>"))
         XCTAssertTrue(session.sentTexts[1].contains("2. collect January"))

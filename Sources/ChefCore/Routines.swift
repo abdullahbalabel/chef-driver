@@ -245,6 +245,8 @@ public enum RoutineWords {
     public static func value(_ text: String) -> String {
         let words = SpokenWords.of(text)
         let count = words.prefix { ["ل", "لشهر", "شهر", "بتاع", "بتاعه", "عن", "for", "of", "in", "from"].contains($0) }.count
+        // "أكتوبر، لا، قصدي نوفمبر": the last one.
+        if let at = words.lastIndex(where: { ["قصدي", "اقصد", "لا"].contains($0) }), at > 0, at < words.count - 1 { return value(ChefName.drop(at + 1, from: text)) }
         var value = (count < words.count ? ChefName.drop(count, from: text) : text).trimmingCharacters(in: CharacterSet(charactersIn: " .،,!؟?"))
         if count == 0, value.hasPrefix("لل") { value = "ال" + value.dropFirst(2) } else if count == 0, value.hasPrefix("ل"), value.count > 4, !value.contains(" ") { value = String(value.dropFirst()) }
         return value
@@ -258,7 +260,11 @@ public enum RoutineWords {
     /// Whether an answer can be what was asked for: where a date belongs, something like a date.
     static func fits(_ answer: String, _ ask: Routine.Ask) -> Bool {
         let wantsDate = [.thisMonth, .lastMonth, .today, .yesterday].contains(ask.rule) || isDate(ask.last)
-        return !wantsDate || isDate(answer)
+        guard wantsDate else { return true }
+        // Talk with a "today" somewhere in it, or another wish, is no month.
+        let words = SpokenWords.of(answer)
+        let known = words.filter { $0.contains(where: \.isNumber) || months.contains($0) || days.contains($0) || ["ده", "دي", "اللي", "فات", "الماضي", "الجاي", "شهر", "سنه", "يوم", "this", "last", "next", "the"].contains($0) }
+        return isDate(answer) && words.count - known.count <= 1 && !(words.count == 2 && known == ["الشهر"]) // "فواتير الشهر" is a name
     }
 
     /// The waiting task shall go on: "كمّل", also as it is often heard ("شيف، كمّلت").

@@ -10,6 +10,9 @@ public final class HostExecutor: ActionExecuting {
     public var isPaused = false { didSet { if !isPaused { resumePauseWaiters() } } }
     public private(set) var openedAppPID: Int32?
 
+    private let made = DirectWork.Made()
+    public func beginTask() { made.forget() }
+
     private let host: DesktopHost
     private let perception: HostPerception
 
@@ -268,7 +271,7 @@ public final class HostExecutor: ActionExecuting {
         case .direct(let job):
             announce(action, action.shortDescription)
             guard shortWay else { throw Failure.failed("the user turned the short way off; use the app's window") }
-            let work = DirectWork(host: self) { [weak self] question in try await self?.ask(question, gen) }
+            let work = DirectWork(host: self, made: made) { [weak self] question in try await self?.ask(question, gen) }
             do {
                 let result = try await work.run(job)
                 try Task.checkCancellation()

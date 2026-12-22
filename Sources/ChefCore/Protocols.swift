@@ -193,10 +193,13 @@ public protocol ActionExecuting: AnyObject {
     /// The pid of the app the batch's last `open` brought (or was bringing) to the front, until
     /// `takeFeedback` or `cancelAll`; nil when no `open` ran or it opened nothing with a pid.
     var openedAppPID: Int32? { get }
+    /// Another task begins.
+    func beginTask()
 }
 
 extension ActionExecuting {
     public var openedAppPID: Int32? { nil }
+    public func beginTask() {}
 }
 
 @MainActor

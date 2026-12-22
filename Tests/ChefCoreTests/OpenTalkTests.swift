@@ -210,14 +210,73 @@ final class OpenTalkTests: XCTestCase {
         XCTAssertEqual(waiting.heard("خليها بالإنجليزي", at: now + 20), .ask("خليها بالإنجليزي"))
         // While he asks: the question waits too.
         for question in ["Start with this plan?", "Send the email to Sam?", "Delete “old.zip”?"] {
+            for no in ["لا لا استنى", "لا لا، استنى أنا", "لا لا استنك", "لا لا استنك الـ", "يا شيف لا لا استنى"] {
+                let talk = atWork()
+                talk.asks(question)
+                XCTAssertEqual(talk.heard(no, at: now), .decline, "\(no): a no needs no word")
+            }
             let talk = atWork()
-            talk.asks(question)
-            XCTAssertEqual(talk.heard("لا لا استنى", at: now), .listen, question)
-            XCTAssertNotNil(talk.approval)
+            let before = talk.asks(question)
+            XCTAssertEqual(talk.heard("استنى", at: now), .listen, question)
+            XCTAssertEqual(talk.approval, before, "still open, and no try is used up")
         }
         let idle = talk()
         idle.answered(at: now)
         XCTAssertEqual(idle.heard("لا", at: now), .ask("لا"), "the answer to something he asked in his reply")
+    }
+
+    /// He works and nobody called him: "wait" still makes him stand still. Only when it is all that was said.
+    func testWaitCountsWithoutHisNameWhileHeWorks() {
+        for wait in ["استنى", "لا لا استنى", "استنى أنا", "wait"] {
+            let talk = atWork(60)
+            XCTAssertFalse(talk.isAwake(at: now))
+            XCTAssertTrue(talk.hears(wait, at: now), wait)
+            XCTAssertEqual(talk.heard(wait, called: true, at: now + 1), .listen, wait)
+            XCTAssertTrue(talk.waits)
+        }
+        let other = atWork(60)
+        XCTAssertTrue(other.hears("استنى", at: now))
+        XCTAssertEqual(other.heard("استنى يا محمد أنا جاي", called: true, at: now + 1), .ignore)
+        XCTAssertFalse(other.isAwake(at: now + 1), "and he sleeps again")
+        for not in ["كمل", "أيوه", "لا", "وقف", "ابدأ", "استنى لما أخلص الأكل"] { XCTAssertFalse(atWork(60).hears(not, at: now), not) }
+        XCTAssertFalse(talk().hears("استنى", at: now), "he does nothing")
+    }
+
+    /// "إبداع" is what the speech model makes of "ابدأ". Good enough for his plan, and for nothing else.
+    func testNearlyYesCountsForThePlanOnly() {
+        for near in ["إبداع", "ابداع.", "كمنا", "تمام. مشي.", "كمرا", "يا شيف إبداع"] {
+            let talk = atWork()
+            talk.asks("Start with this plan?")
+            XCTAssertEqual(talk.heard(near, at: now), .approve, near)
+            for question in ["Delete “old.zip”?", "Pay 300 SAR?", "Send the email to Sam?"] {
+                let risky = atWork()
+                risky.asks(question)
+                XCTAssertNotEqual(risky.heard(near, at: now), .approve, "\(near) to \(question)")
+            }
+        }
+        for not in ["أبعد", "إبداع جميل ده", "لا إبداع", "كلام"] {
+            let talk = atWork()
+            talk.asks("Start with this plan?")
+            XCTAssertNotEqual(talk.heard(not, at: now), .approve, not)
+        }
+    }
+
+    /// What the speech model is told to expect must not be something people say in that order: it writes the next word by itself.
+    func testHintsDontFollowEachOther() {
+        for hint in [SpokenOrder.hint(arabic: true), SpokenOrder.startHint(arabic: true), SpokenOrder.breakHint(arabic: true)] {
+            for said in ["لا، استنى", "لا. استنى", "استنى، كمل", "استنى. كمل", "احفظ"] { XCTAssertFalse(hint.contains(said), "\(hint): \(said)") }
+        }
+    }
+
+    /// "Which month?" is open: a no is an answer, and it gets there.
+    @MainActor func testANoToAValue() {
+        for no in ["لا لا استنى", "خلاص سيبك منها", "استنى", "لا"] {
+            let talk = talk()
+            _ = talk.hears("يا شيف", at: now)
+            talk.wantsValue = true
+            XCTAssertEqual(talk.heard(no, open: true, at: now), .ask(no))
+            XCTAssertNil(RoutineDesk.answer(no, suggestion: "نوفمبر"), no)
+        }
     }
 
     func testNeverMind() {
@@ -258,6 +317,9 @@ final class OpenTalkTests: XCTestCase {
         let talk = atWork()
         talk.asks("Start with this plan?")
         XCTAssertEqual(talk.heard("الأكل جاهز على السفرة", at: now), .unclear)
+        XCTAssertEqual(talk.heard("لا لا، المباراة الساعة تسعة", at: now), .unclear)
+        XCTAssertNotNil(talk.approval)
+        XCTAssertEqual(talk.heard("لا، نوفمبر", at: now), .ask("لا، نوفمبر"))
     }
 
     func testHisNameHalfHeardInArabicIsNear() {

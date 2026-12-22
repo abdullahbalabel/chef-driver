@@ -30,6 +30,8 @@ import os
 @MainActor
 final class ActionExecutor: ActionExecuting {
     weak var delegate: ActionExecutorDelegate?
+    private let made = DirectWork.Made()
+    func beginTask() { made.forget() }
 
     var isPaused = false {
         didSet {
@@ -462,7 +464,7 @@ final class ActionExecutor: ActionExecuting {
         case .direct(let job):
             announce(action, action.shortDescription)
             guard AgentOptions.shortWay else { throw ExecutorError.failed("the user turned the short way off; use the app's window") }
-            let work = DirectWork(host: directFiles) { [weak self] question in try await self?.askUser(question, generation: gen) }
+            let work = DirectWork(host: directFiles, made: made) { [weak self] question in try await self?.askUser(question, generation: gen) }
             do {
                 let result = try await work.run(job)
                 try Task.checkCancellation()

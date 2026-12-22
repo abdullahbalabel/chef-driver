@@ -19,6 +19,10 @@ internal static class VoiceModel
         new("best", "Best (574 MB)", "ggml-large-v3-turbo-q5_0.bin", 574041195, "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2"),
         new("light", "Light (190 MB)", "ggml-small-q5_1.bin", 190085487, "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb"),
     ];
+    /// What the settings offer. The Egyptian one is there only on a PC where it is set up.
+    public static (string id, string title)[] Choices => [.. EgyptianEars.IsHere ? [(EgyptianEars.Id, "Egyptian")] : Array.Empty<(string, string)>(), .. All.Select(k => (k.Id, k.Title))];
+    public static string Chosen(string id) => IsEgyptian(id) ? id : Of(id).Id;
+    public static bool IsEgyptian(string id) => id == EgyptianEars.Id && EgyptianEars.IsHere;
 
     /// What suits this PC: the large model needs a graphics card of its own.
     public static readonly string Suited = HasGraphics() ? "best" : "light";
@@ -35,7 +39,7 @@ internal static class VoiceModel
     }
 
     public static Kind Of(string id) => All.First(k => k.Id == (id is "best" or "light" ? id : Suited));
-    private static string Folder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Chef Driver", "voice");
+    internal static string Folder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Chef Driver", "voice");
     private static string PathOf(Kind kind) => Path.Combine(Folder, kind.File);
     public static bool IsHere(string id) => File.Exists(PathOf(Of(id)));
 
@@ -59,7 +63,10 @@ internal static class VoiceModel
             // CHEF_VOICE_CPU=1 leaves the graphics card alone.
             if (Environment.GetEnvironmentVariable("CHEF_VOICE_CPU") == "1") Whisper.net.LibraryLoader.RuntimeOptions.RuntimeLibraryOrder = [Whisper.net.LibraryLoader.RuntimeLibrary.Cpu];
             var kind = Of(id);
-            if (loaded is not null && loadedId == kind.Id) return loaded;
+            var egyptian = IsEgyptian(id);
+            if (!egyptian) EgyptianEars.End();
+            if (loaded is not null && loadedId == kind.Id) { if (egyptian) { Say("Preparing…", true); await EgyptianEars.Start(); Say("Ready", false); } return loaded; }
+            var second = egyptian ? EgyptianEars.Start() : Task.FromResult(true);
             if (!IsHere(id)) await Download(kind, cancel);
             Say("Preparing…", true);
             loaded?.Dispose();
@@ -69,6 +76,7 @@ internal static class VoiceModel
             // The first run sets up the graphics card; better now than on the first words.
             await using (var processor = loaded.CreateBuilder().WithLanguage("en").Build())
                 await foreach (var _ in processor.ProcessAsync(new float[16000 * 2], cancel)) { }
+            await second;
             Say("Ready", false);
             return loaded;
         }
@@ -84,7 +92,7 @@ internal static class VoiceModel
         await Task.Delay(TimeSpan.FromMinutes(4));
         if (mine != use) return;
         await gate.WaitAsync();
-        try { if (mine == use) { loaded?.Dispose(); loaded = null; } } finally { gate.Release(); }
+        try { if (mine == use) { loaded?.Dispose(); loaded = null; EgyptianEars.End(); } } finally { gate.Release(); }
     }
 
     private static async Task Download(Kind kind, CancellationToken cancel)
@@ -309,21 +317,33 @@ internal sealed partial class Listener : IDisposable
                     almost |= near && t == "ar" && words.TrimStart().FirstOrDefault() is >= '\u0621' and <= '\u064A'; // "chief" is somebody else
                     if (!called && near && own) half = "name"; // the rest of it may be in what comes next
                     if (!called) continue;
-                    if (language == "auto") tongue = t == "ar" && words.TrimStart().FirstOrDefault() is 'ي' or 'إ' or 'أ' ? "ar" : "en";
+                    // "شيف" alone is what "Hey Chef" sounds like in Arabic, too: it says nothing about the language.
+                    if (language == "auto" && t == "en") tongue = "en";
+                    else if (language == "auto" && words.Any(c => c is >= '\u0621' and <= '\u064A') && !(words.Trim(' ', '.', '،', '؟') is "شيف" or "شف")) tongue = "ar";
                     return (true, answer, words);
                 }
                 return (false, half, "");
             }
             // Something short is read in the language spoken last, with what is likely now in mind.
-            async Task<string> Words(float[] piece)
+            // The Egyptian model reads what is Arabic or English, once somebody pauses: while they still speak it would be too slow.
+            var egyptian = VoiceModel.IsEgyptian(model) && (language is "auto" or "ar" or "en");
+            async Task<string> Words(float[] piece, bool paused)
             {
+                if (egyptian && paused && await EgyptianEars.Read(piece, language is "en" ? "English" : language is "ar" || piece.Length < Rate * 4 && tongue is not "en" ? "Arabic" : null) is { } read) return Tidy(read, piece.Length / (double)Rate);
                 var (arabic, english) = ShortHint();
-                if (language is "auto" or "ar" or "en" && piece.Length < Rate * ShortFor() && arabic.Length > 0 && (tongue ?? "ar") is var t) return await Read(looks.For(t, t == "ar" ? arabic : english, slow ? 640 : 0), piece);
-                return await Read(quick is not null && piece.Length < Rate * 11 ? quick : processor, piece);
+                if (language is "auto" or "ar" or "en" && piece.Length < Rate * ShortFor() && arabic.Length > 0 && (tongue ?? "ar") is var t) return await Read(looks.For(t, t == "ar" ? arabic : english, slow ? 640 : 0, once: true), piece);
+                var words = await Read(quick is not null && piece.Length < Rate * 11 ? quick : processor, piece);
+                if (language != "auto" || words.Length == 0) return words;
+                // Something short in Arabic comes back as Czech or Portuguese, or as a word or two of English. He is spoken to in Arabic or
+                // English; which of them, the words before say better than two words of something new.
+                var isSure = readAs is "ar" or "en" && (tongue is null || readAs == tongue || words.Count(c => c == ' ') >= 3);
+                return isSure ? words : await Read(looks.For(tongue ?? "ar", "", slow ? 640 : 0, once: true), piece);
             }
             var text = "";
             var isWhole = false;
             var heardTo = 0;
+            // The last look was only Whisper's, while somebody was still speaking.
+            var rough = false;
             var called = false;
             // What his name was heard in, and where that ended: when nothing follows, a second reading ("Is she...") isn't a task.
             var (nameIn, nameTo) = ("", 0);
@@ -338,6 +358,7 @@ internal sealed partial class Listener : IDisposable
                 waiting = false;
                 while (more.CurrentCount > 0) await more.WaitAsync(stop.Token);
                 float[]? piece = null;
+                var paused = false;
                 float[]? start = null;
                 bool speaks, isLast = false, isOver = false;
                 long startAt = 0, lookedTo = 0;
@@ -389,17 +410,21 @@ internal sealed partial class Listener : IDisposable
                 }
                 else if (speaks || !called && text.Length == 0 && Asleep()) continue;
                 int silence, spoken, length, end;
+                // "لا" and "أيوه" are that short. While one is expected, a tenth of a second is enough; noise is never read as one of them.
+                var least = ShortHint().arabic.Length > 0 ? Rate / 10 : Rate / 5 + 1;
                 lock (gate)
                 {
                     (length, end, spoken) = (sound.Count, lastVoice, voiced);
                     silence = end < 0 ? 0 : length - end;
                     // Something was said, and there is news since the last look.
-                    if (spoken > Rate / 5 && end > heardTo && (end - heardTo > Rate * 6 / 10 && !slow || silence > Rate / 4)) piece = [.. sound.Take(Math.Min(length, end + Rate / 4))];
+                    paused = silence > Rate / 4;
+                    if (spoken >= least && (rough && paused || end > heardTo) && (end - heardTo > Rate * 6 / 10 && !slow || silence > Rate / 4)) piece = [.. sound.Take(Math.Min(length, end + Rate / 4))];
                 }
                 if (piece is not null)
                 {
                     heardTo = end;
-                    var now = await Words(piece);
+                    rough = egyptian && !paused;
+                    var now = await Words(piece, paused);
                     if (now != text) { text = now; Heard(text); isWhole = text.Length > 0 && text.Count(c => c == ' ') < 6 && await IsWhole(text); }
                     continue;
                 }
@@ -420,7 +445,7 @@ internal sealed partial class Listener : IDisposable
                     sound.RemoveRange(0, Math.Min(sound.Count, Math.Max(end, length - Rate / 5)));
                     (voiced, lastVoice, taken) = (0, -1, false);
                 }
-                heardTo = 0;
+                (heardTo, rough) = (0, false);
                 var (byName, wasOver) = (called, over);
                 (called, over) = (false, false);
                 if (text.Length == 0 && !byName) continue;
@@ -454,12 +479,15 @@ internal sealed partial class Listener : IDisposable
         public async ValueTask DisposeAsync() { foreach (var (_, reader) in made.Values) await reader.DisposeAsync(); }
     }
 
+    /// The language the last thing was read in.
+    private string? readAs;
+
     private async Task<string> Read(WhisperProcessor processor, float[] piece)
     {
         // The model wants at least a second.
         if (piece.Length < Rate * 11 / 10) Array.Resize(ref piece, Rate * 11 / 10);
         var parts = new List<string>();
-        await foreach (var part in processor.ProcessAsync(piece, stop.Token)) parts.Add(part.Text.Trim());
+        await foreach (var part in processor.ProcessAsync(piece, stop.Token)) { parts.Add(part.Text.Trim()); readAs = part.Language; }
         return Tidy(string.Join(' ', parts), piece.Length / (double)Rate);
     }
 
@@ -476,7 +504,7 @@ internal sealed partial class Listener : IDisposable
         if (words.Length / Math.Max(seconds, 0.5) > 8) return "";
         for (int i = 1, run = 1; i < words.Length; i++) if ((run = words[i] == words[i - 1] ? run + 1 : 1) >= 5) return "";
         var line = string.Join(' ', words);
-        return line is "thank you" or "thanks for watching" or "you" or "thank you for watching" or "شكرا" or "شكرا للمشاهدة" or "اشتركوا في القناة" or "ترجمة نانسي قنقر" or "نانسي قنقر" ? "" : text;
+        return line is "thank you" or "thanks for watching" or "you" or "thank you for watching" or "شكرا" or "شكرا للمشاهدة" or "اشتركوا في القناة" or "ترجمة نانسي قنقر" or "نانسي قنقر" or "موسيقى" or "المترجمات لكثير من الوصف" ? "" : text;
     }
 
     public void Dispose() => stop.Cancel();

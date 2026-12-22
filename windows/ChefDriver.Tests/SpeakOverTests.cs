@@ -81,7 +81,7 @@ public class SpeakOverTests(ITestOutputHelper output)
         var turn = new SemaphoreSlim(1, 1);
         using var ears = new Listener("", "auto", 0.9, true)
         {
-            Asleep = () => !plan && now > awakeTo, Speaking = Talking, NameHint = () => Hint("name"), ShortHint = () => plan ? Hint("start") : ("", ""), ShortFor = () => plan ? 4 : 2.5,
+            Asleep = () => !plan && now > awakeTo, Speaking = Talking, NameHint = () => Hint("name"), ShortHint = () => plan ? Hint("start") : busy ? Hint("orders") : ("", ""), ShortFor = () => plan ? 4 : 2.5,
             Called = () => { output.WriteLine($"  {now / 16000.0:0.0} called"); awakeTo = now + 8 * Listener.Rate; Hush(); },
             IsName = async (text, own) =>
             {
@@ -174,6 +174,22 @@ public class SpeakOverTests(ITestOutputHelper output)
         var (orders, _, _) = await Play("تمام، خلصت.", $"{clip}-{voice}.wav", 3.5, 0.25, plan: false);
         output.WriteLine($"{clip} {voice} after: {string.Join(" | ", orders)}");
         if (clip == "room") Assert.Empty(orders); else Assert.Contains(clip == "save" ? "باسم فواتير الشهر" : "مصاريف", Assert.Single(orders));
+    }
+
+    /// Short answers to his plan and short orders while he works, by two voices: what was said and nothing that he was only told to expect.
+    [Theory]
+    [InlineData("start", true, "approve")] [InlineData("yes", true, "approve")] [InlineData("cont", true, "approve")] [InlineData("no", true, "decline")] [InlineData("nono", true, "decline")] [InlineData("drop", true, "decline")]
+    [InlineData("nono", false, "listen")] [InlineData("drop", false, "stop")] [InlineData("wait", false, "listen")] [InlineData("room4", true, "unclear")] [InlineData("ok", true, "approve")]
+    public async Task ShortWords(string clip, bool plan, string wanted)
+    {
+        if (clips is null) return;
+        foreach (var voice in new[] { "hassan", "karim" })
+        {
+            if (!File.Exists(Path.Combine(clips, $"{clip}-{voice}.wav"))) continue;
+            var (orders, _, _) = await Play("", $"{clip}-{voice}.wav", 0.5, 0, plan, busy: true);
+            output.WriteLine($"{clip} {voice}: {string.Join(" | ", orders)}");
+            Assert.Equal([wanted], orders);
+        }
     }
 
     /// A long sentence with breaths in it, and his plan comes up after the first: all of it reaches him.

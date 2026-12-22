@@ -97,6 +97,19 @@ public final class DirectWork {
     nonisolated static let mark: Character = "\u{2}"
     nonisolated static let maxText = 6000, maxFound = 40, maxRead = 4_000_000
 
+    /// Files that he made himself in this task, and when he last wrote them. As long as nobody else touched one, there is nothing
+    /// of the user's in it, so he doesn't ask before he fills it in again.
+    @MainActor public final class Made {
+        private var files: [String: Date] = [:]
+        public init() {}
+        public func forget() { files = [:] }
+        private static func date(_ file: URL) -> Date? { (try? FileManager.default.attributesOfItem(atPath: file.path))?[.modificationDate] as? Date }
+        func has(_ file: URL) -> Bool { files[file.path.lowercased()].map { $0 == Self.date(file) } ?? false }
+        /// `isNew`: it wasn't there before. Only such a file, or one he had already, is his.
+        func wrote(_ file: URL, isNew: Bool) { if isNew || files[file.path.lowercased()] != nil { files[file.path.lowercased()] = Self.date(file) } }
+    }
+
+    private let made: Made
     private weak var host: DirectHost?
     /// Asks the user; throws when the answer is no.
     private let ask: @MainActor (String) async throws -> Void
@@ -104,8 +117,9 @@ public final class DirectWork {
     /// The folders "Desktop", "Documents"… stand for.
     private let places: [String: URL]
 
-    public init(host: DirectHost, home: URL? = nil, ask: @escaping @MainActor (String) async throws -> Void) {
+    public init(host: DirectHost, home: URL? = nil, made: Made? = nil, ask: @escaping @MainActor (String) async throws -> Void) {
         self.host = host
+        self.made = made ?? Made()
         self.ask = ask
         let files = FileManager.default
         let base = Self.followed(home ?? files.homeDirectoryForCurrentUser) // the long name of a short one, too
@@ -145,12 +159,14 @@ public final class DirectWork {
         case let .write(raw, text):
             let file = try place(raw, writing: true)
             guard !Self.documents.contains(file.pathExtension.lowercased()) else { throw DirectFailure("file write makes plain text files only, not .\(file.pathExtension); use the app for that") }
-            if files.fileExists(atPath: file.path) {
+            let isNew = !files.fileExists(atPath: file.path), isOwn = made.has(file)
+            if !isNew {
                 try needs(file, folder: false)
-                try await ask("Replace what is in “\(file.lastPathComponent)” (\(Self.shown(file.deletingLastPathComponent())))?")
+                if !isOwn { try await ask("Replace what is in “\(file.lastPathComponent)” (\(Self.shown(file.deletingLastPathComponent())))?") }
             }
             try files.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
             try Data(text.utf8).write(to: file, options: .atomic)
+            made.wrote(file, isNew: isNew || isOwn)
             return "wrote \(Self.shown(file)) (\(text.count) characters)"
 
         case let .add(raw, text):
@@ -167,7 +183,9 @@ public final class DirectWork {
                 startsLine = try handle.read(upToCount: 1) == Data([10])
             }
             try handle.seekToEnd()
+            let isOwn = made.has(file)
             try handle.write(contentsOf: Data(((startsLine ? "" : "\n") + text).utf8))
+            if isOwn { made.wrote(file, isNew: true) }
             return "added \(text.count) characters to \(Self.shown(file))"
 
         case let .copy(from, to), let .move(from, to):
@@ -217,9 +235,14 @@ public final class DirectWork {
             }
             let clear = try SheetDates.clean(text)
             guard let host else { throw DirectFailure("the app went away") }
-            let filled = try await host.writeCells(file.path, at: at, text: clear.text, onlyCount: true).filled
-            if filled > 0 { try await ask("Replace \(filled) filled \(filled == 1 ? "cell" : "cells") from \(at) in “\(file.lastPathComponent)”?") }
-            return try await host.writeCells(file.path, at: at, text: clear.text, onlyCount: false).note + (clear.note.map { "; \($0)" } ?? "")
+            let isNew = !files.fileExists(atPath: file.path)
+            let (filled, state) = try await host.writeCells(file.path, at: at, text: clear.text, onlyCount: true)
+            // One that is open in Excel may have something in it by now that isn't saved.
+            let isOwn = made.has(file) && state != "open"
+            if filled > 0, !isOwn { try await ask("Replace \(filled) filled \(filled == 1 ? "cell" : "cells") from \(at) in “\(file.lastPathComponent)”?") }
+            let written = try await host.writeCells(file.path, at: at, text: clear.text, onlyCount: false).note
+            made.wrote(file, isNew: isNew || isOwn)
+            return written + (clear.note.map { "; \($0)" } ?? "")
         }
     }
 

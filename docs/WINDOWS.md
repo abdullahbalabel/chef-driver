@@ -113,6 +113,7 @@ The app turns speech into text; the engine decides what the text means. App to e
 | `mode` (`always`) | whether he waits for his name; answered with `hints`, the words the speech model should expect (`name`, `orders`, `words`, `start`, `break`, each in Arabic and English) |
 | `head` (`id`, `text`, `chefSays`) | the first moments of something said while he waits; answered with `named` (`id`, `called`, and `near` when a second look is worth it) |
 | `whole` (`id`, `text`) | whether words are a short order or answer that needs nothing more ("stop"), so that he doesn't wait for the rest; answered with `named` (`id`, `called`) |
+| `value` (`asks`) | he asks for a value, so a "no" is an answer too |
 | `called`, `quiet`, `sleep` | called by a click; done speaking, so the user may go on; back to waiting |
 | `heard` (`text`, `called`, `open`, `chefSays`, `gap`) | a finished phrase, and the seconds of silence since the one before: within one breath it still belongs to it, also when a question came up in between; answered with `order` |
 | `asks` (`id`, `text`), `answered` | a question is on the screen; answered with `approval` (`id`, and `arabic` and `english` when it takes a word) |
