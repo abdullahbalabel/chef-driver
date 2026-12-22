@@ -111,4 +111,25 @@ public class DesktopTests
         foreach (var key in "a z 0 9 - = [ ] ; ' , . / ` return tab space delete forwarddelete escape home end pageup pagedown left right up down f1 f12 f20".Split(' '))
             Assert.NotNull(InputSender.KeyCode(key));
     }
+
+    /// Keys a person presses are told apart from Chef's own by the "injected" mark, so the test hands them to the hook itself.
+    [Fact]
+    public async Task TwoEscapesFromAPersonStopAndChefsOwnDoNot()
+    {
+        var stops = 0;
+        var watcher = new InputWatcher { TookOver = () => { }, Idle = () => { }, DoubleEscape = () => Interlocked.Increment(ref stops) };
+        var hook = typeof(InputWatcher).GetMethod("Key", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+        async Task<int> Press(int flags)
+        {
+            var info = System.Runtime.InteropServices.Marshal.AllocHGlobal(32);
+            foreach (var (at, value) in new[] { (0, 0x1B), (4, 1), (8, flags), (12, 0) }) System.Runtime.InteropServices.Marshal.WriteInt32(info, at, value);
+            System.Runtime.InteropServices.Marshal.WriteInt64(info, 16, 0);
+            for (var i = 0; i < 2; i++) hook.Invoke(watcher, [0, (nint)0x100, info]);
+            await Task.Delay(200);
+            System.Runtime.InteropServices.Marshal.FreeHGlobal(info);
+            return stops;
+        }
+        Assert.Equal(0, await Press(0x10));
+        Assert.Equal(1, await Press(0));
+    }
 }
