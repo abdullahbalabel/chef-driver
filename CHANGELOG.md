@@ -6,6 +6,8 @@ All notable changes to Chef Driver are listed here. The format follows [Keep a C
 
 ### Added
 
+- Mac: a speech model made for Egyptian Arabic (QwenCleo-ASR) reads what you said, on this Mac only (Settings > Voice > Listens with: Egyptian, or Apple). It takes the place of Cohere Transcribe. A sentence takes 0.2 to 0.7 seconds on an M6. Download it once in Settings (2.5 GB).
+- Mac: the answer card stays 30 seconds, 1 or 3 minutes or until you close it, small, medium or large, on the left, in the middle or on the right, and is as see-through as the calm bar. Drawings on the screen can be turned off, or stay 10 or 30 seconds or until you clear them (“Clear the Card and Drawings” in the menu).
 - Open conversation: "Hey Chef" or "يا شيف" starts it, and you can interrupt, change the task and approve by voice. Paying and deleting take a word shown on the screen. Off until you turn it on in Settings > Voice; what is said before his name never leaves the computer.
 - Talk to him while he works, the way people talk: a new condition or a correction in the same breath ("October, no, I mean November") changes the rest and keeps what is done, "um…" makes him wait for the rest, "no no wait" holds him, "never mind" ends it, and "how far are you?" is answered without disturbing the work. Talk in the room without his name does nothing.
 - A long sentence with breaths in it reaches him whole: he stands still while you go on, and when his plan is on the screen already, it is told again with the rest. When he hears something while a question is open and can't make sense of it, he says so on the screen.

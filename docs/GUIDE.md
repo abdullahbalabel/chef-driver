@@ -245,15 +245,15 @@ Settings has eight pages: General, Look, Behavior, Routines, Agents, Voice, Conn
 - **Custom instructions**: preferences added to the system prompt, such as "I use Arc, not Safari".
 - **Claude Code CLI > CLI path** (shown while Claude Code is the selected provider): leave empty to detect it automatically. Chef Driver looks in `~/.local/bin`, `~/.claude/local`, `/opt/homebrew/bin`, `/usr/local/bin` and your `PATH`.
 - **Voice**: recognition language (empty means the system language) and the pause length that sends your words (0.7 s by default).
-- **Voice accuracy**: Best (Cohere Transcribe on your Mac, the default) or Apple only. With Best, the voice model's state shows below: "Downloading voice model… 42%", "Preparing…" (the first load compiles the model for the Neural Engine, about 15 seconds on an M5 and longer on older Macs, also after each update of Chef Driver), "Ready", or an error with Retry. The model covers English, French, German, Spanish, Italian, Portuguese, Dutch, Polish, Greek, Arabic, Japanese, Chinese, Korean and Vietnamese; for other languages Apple's text is sent. If you have used voice before (the microphone is allowed), Chef Driver prepares the model in the background at launch; otherwise the first time you talk.
+- **Listens with**: Egyptian (recommended) or Apple. The first is a model made for Egyptian Arabic, also with English words in between, that reads what you said again when you pause. It runs on your Mac only. Download it once below (2.5 GB); it takes about 2.7 GB of memory while you talk and for ten minutes after. Until it is there, when it isn't sure, and for other languages than Arabic and English, the words of Apple's speech recognition count, which always shows the live words and listens for his name.
 - **Listen**: only after a click, or always for "Hey Chef". See [Open conversation](#open-conversation).
 - **Take the short way**, **Say what he is doing**: see [The short way](#the-short-way).
-- **Longer tasks**, **Tell me by voice how far he is**, **Show answers in a panel**: see [Longer tasks](#longer-tasks) and [Answers to look at](#answers-to-look-at).
+- **Longer tasks**, **Tell me by voice how far he is**: see [Longer tasks](#longer-tasks) and [Answers to look at](#answers-to-look-at).
 - **Routines**: see [Routines](#routines).
 - **Start while I'm still talking**: a short breath is enough for Chef to begin; what you say next is added to the task. On by default.
 - **Speak replies**: read the model's messages aloud.
 - **Shortcut**: ⌃⌥Space, ⌃Space, ⌥Space or ⇧⌘Space.
-- **Keep drawings**: leave drawings on screen after a task ends, until the next task or `clear`.
+- **Cards and drawings on the screen**: whether answers come as a card (see [Answers to look at](#answers-to-look-at)), how long it stays (30 seconds, 1 minute, 3 minutes or until you close it), its size and its side of the screen; whether he draws circles and arrows, and how long those stay after a task (10 seconds, 30 seconds or until you clear them or start another task). “Clear the Card and Drawings” in Chef's menu takes both away.
 - **Pause when I use the mouse or keyboard**: on by default.
 - **Run simple requests instantly**: "open Safari", "go to github.com", "new tab", "undo", "scroll down", "page down" and similar requests run at once, without asking the model; "again" or "more" shortly after an instant scroll repeats it. Shortcuts that mean different things in different apps only run instantly where they mean what you asked: "reload", "go back" and "go forward" in browsers, tab shortcuts in browsers, Finder and the terminals. Anything else, anything longer, or an `open` that fails, goes to the model as usual. On by default.
 - **Remember between tasks**: see [Memory](#memory).
@@ -305,7 +305,7 @@ Chef Driver has no server. What it sends, and where, depends only on the provide
 | Ollama, LM Studio | Nobody. The server runs on your Mac and the data stays there (unless you point the base URL at another machine). |
 | Custom endpoints | Whatever server you entered. If you change a custom provider's base URL later, the saved key goes to the new server. |
 
-**Speech** is turned into text on your Mac wherever possible. On macOS 26 and later the live words come from Apple's on-device SpeechAnalyzer (macOS downloads its model for your language once, from Apple). On earlier versions, or for a language SpeechAnalyzer doesn't support, they come from Apple's older recognizer, which works on your Mac when the language is installed and otherwise uses Apple's speech service. With Voice accuracy set to Best, the final text comes from Cohere Transcribe 2.0 Nano, which runs on your Mac: its model files (about 600 MB, Apache-2.0) are downloaded once from Hugging Face (`FluidInference/cohere-transcribe-2.0-nano-coreml`) to `~/Library/Application Support/ChefDriver/Models`, and no audio or text is sent anywhere to transcribe. Chef Driver keeps the last 35 seconds of microphone audio in memory while the microphone is on, only to transcribe the utterance you just finished; it is never written to disk. Audio is never sent to a model provider.
+**Speech** is turned into text on your Mac wherever possible. On macOS 26 and later the live words come from Apple's on-device SpeechAnalyzer (macOS downloads its model for your language once, from Apple). On earlier versions, or for a language SpeechAnalyzer doesn't support, they come from Apple's older recognizer, which works on your Mac when the language is installed and otherwise uses Apple's speech service. With the Egyptian model chosen, the final text comes from QwenCleo-ASR, which runs on your Mac: its files (2.5 GB, Apache-2.0) are downloaded once from Hugging Face (`bluewake-labs/QwenCleo-ASR-GGUF`, made from `mohammedaly22/QwenCleo-ASR`) to `~/Library/Application Support/ChefDriver/Models/QwenCleo-ASR` when you ask for it, and no audio or text is sent anywhere to transcribe. Chef Driver keeps the last 35 seconds of microphone audio in memory while the microphone is on, only to transcribe the utterance you just finished; it is never written to disk. Audio is never sent to a model provider.
 
 **Listening for his name.** With "Always, for “Hey Chef”" the microphone stays open. What is said before his name is held in memory for a moment, looked at on your computer only, and dropped: it is not written down, not logged and not sent. Only what follows his name becomes a task. The microphone closes while the computer is locked.
 
@@ -378,7 +378,7 @@ Settings > AI provider > **Test connection** shows the provider's own error. The
 ## Project layout
 
 ```
-Package.swift          The package; Package@swift-6.2.swift is the same for Swift 6.2+.
+Package.swift          The package.
 Sources/
   ChefCore/           Pure logic with no AppKit, covered by unit tests:
                        the action language parser, the agent loop, the risk gate,
@@ -401,7 +401,7 @@ Sources/
     UI/                Command bar (CommandPanel*), on-screen drawings, the menu-bar item,
                        settings and onboarding windows.
     System/            Keychain, voice input (SpeechListener with the SpeechAnalyzer and
-                       SFSpeechRecognizer engines, VoiceModelStore for Cohere Transcribe),
+                       SFSpeechRecognizer engines, VoiceModelStore and EgyptianEars for the final text),
                        spoken replies, global shortcut, permissions, detection of your own
                        mouse and keyboard use.
   ChefEngineKit/, ChefEngine/   The same brain as a separate process, used by the Windows app.
@@ -423,7 +423,7 @@ docs/
 
 ## Development
 
-Chef Driver is a Swift Package. Its one dependency is [FluidAudio](https://github.com/FluidInference/FluidAudio) (Apache-2.0), which runs Cohere Transcribe on the Neural Engine; it is pinned to a commit in `Package.swift`. With Swift 6.2 or later `Package@swift-6.2.swift` is used instead, which builds only FluidAudio's speech recognition (no text-to-speech, diarization or text-normalization binary). Keep the two manifests in sync.
+Chef Driver is a Swift Package without dependencies. The Egyptian speech model runs on [llama.cpp](https://github.com/ggml-org/llama.cpp) (MIT): `scripts/build_ears.sh` fetches one pinned version, checks it and builds it with `Ears/ears.cpp` into `build/ears/libchefears.a`, which becomes part of the app where `CHEF_EARS` names that folder. `scripts/build_app.sh` does both; a plain `swift build` leaves it out and listens with Apple's speech recognition only.
 
 ```sh
 swift build        # debug build of everything
@@ -477,12 +477,11 @@ swift run ChefDriver --show-setup 2 --demo-permissions
 swift run ChefDriver --show-settings agents
 
 # Compare speech engines on recorded clips (never the microphone): every .wav/.aiff in the folder with
-# a sibling .txt reference is transcribed by Apple SpeechAnalyzer (file mode), Cohere Transcribe 2.0
-# Nano and, for comparison only, Parakeet TDT v3; prints word error rates and warm per-clip times
-# (first-load times separately). Downloads the models the first time. --live [n] also plays n clips in
+# a sibling .txt reference is transcribed by Apple SpeechAnalyzer (file mode) and the Egyptian model; prints word error rates,
+# warm per-clip times and how sure the model is. Downloads nothing. --live [n] also plays n clips in
 # real time through the app's own live path (SpeechAnalyzer's live words, the audio buffer and the
-# voice model with its 0.8 s deadline).
-swift run ChefDriver --transcribe-bench ~/voice-clips --locale en-US --live 12
+# voice model with its time limit).
+scripts/build_ears.sh && CHEF_EARS="$PWD/build/ears" swift run ChefDriver --transcribe-bench ~/voice-clips --locale ar-EG --live 12
 
 # Print the element list the model would see for the frontmost app.
 swift run ChefDriver --dump-screen

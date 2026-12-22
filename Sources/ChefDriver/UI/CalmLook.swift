@@ -164,17 +164,19 @@ struct CalmPalette {
 }
 
 /// The bar's surface: its colour, and as much of what is behind it as the user likes, blurred so that the words stay easy to read.
-private struct CalmGlass: View {
+struct CalmGlass: View {
     let palette: CalmPalette
     let dark: Bool
     let radius: CGFloat
+    /// The answer card is round at the top, too.
+    var isRoundAbove = false
     @AppStorage(CalmLook.Key.seeThrough, store: AgentOptions.store) private var chosen = "little"
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.commandBarDebugBackdrop) private var isPicture
 
     /// How much of the bar's own colour lies over the blur.
-    private var cover: Double {
-        guard !reduceTransparency, !isPicture else { return 1 }
+    private var cover: Double { reduceTransparency || isPicture ? 1 : Self.cover(chosen, dark: dark) }
+    static func cover(_ chosen: String, dark: Bool) -> Double {
         switch chosen {
         case "none": return 1
         case "more": return dark ? 0.34 : 0.4
@@ -184,7 +186,7 @@ private struct CalmGlass: View {
 
     var body: some View {
         ZStack {
-            if cover < 1 { CalmBlur(dark: dark, radius: radius).allowsHitTesting(false) }
+            if cover < 1 { CalmBlur(dark: dark, radius: radius, isRoundAbove: isRoundAbove).allowsHitTesting(false) }
             palette.bar.opacity(cover)
         }
     }
@@ -194,6 +196,7 @@ private struct CalmGlass: View {
 private struct CalmBlur: NSViewRepresentable {
     let dark: Bool
     let radius: CGFloat
+    let isRoundAbove: Bool
 
     func makeNSView(context: Context) -> NSVisualEffectView {
         let view = NSVisualEffectView()
@@ -206,19 +209,19 @@ private struct CalmBlur: NSViewRepresentable {
         view.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         guard context.coordinator.radius != radius else { return }
         context.coordinator.radius = radius
-        view.maskImage = Self.mask(radius)
+        view.maskImage = Self.mask(radius, isRoundAbove)
     }
 
     final class Coordinator { var radius: CGFloat = -1 }
     func makeCoordinator() -> Coordinator { Coordinator() }
 
-    /// Straight at the top, where the bar meets the edge of the screen; round below.
-    private static func mask(_ radius: CGFloat) -> NSImage {
+    /// The bar is straight at the top, where it meets the edge of the screen, and round below.
+    private static func mask(_ radius: CGFloat, _ isRoundAbove: Bool) -> NSImage {
         let side = radius * 2 + 1
         let image = NSImage(size: NSSize(width: side, height: side), flipped: false) { rect in
             NSColor.black.setFill()
             NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
-            NSRect(x: 0, y: radius, width: side, height: radius + 1).fill()
+            if !isRoundAbove { NSRect(x: 0, y: radius, width: side, height: radius + 1).fill() }
             return true
         }
         image.capInsets = NSEdgeInsets(top: radius, left: radius, bottom: radius, right: radius)
@@ -272,6 +275,7 @@ struct CalmBarView: View {
         .frame(maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .top)
         .contextMenu {
             Button("New Conversation") { model.onNewConversation() }
+            Button("Clear the Card and Drawings") { model.onClearScreen() }
             Button("Settings…") { model.onSettings() }
         }
     }

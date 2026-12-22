@@ -294,7 +294,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         uiFanout.onTaskStarted = { [weak self] in self?.taskStarted() }
 
         wireSpeech()
-        prepareVoiceModelIfVoiceIsUsed()
         wireActivityMonitor()
         registerHotKey()
         observeSettings()
@@ -305,6 +304,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             onShowPanel: { [weak self] in self?.showPanel() },
             onStopTask: { [weak self] in self?.stopTask() },
             onNewConversation: { [weak self] in self?.newConversation() },
+            onClearScreen: { [weak self] in self?.clearScreen() },
             onListen: { AgentOptions.store.set(!AgentOptions.alwaysListen, forKey: AgentOptions.Key.alwaysListen) },
             onSettings: { [weak self] in self?.settingsWindow.show() },
             onSetup: { [weak self] in self?.showOnboarding() },
@@ -394,6 +394,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// it is the app's only non-activating panel.
     private var panelIsKey: Bool {
         NSApp.windows.contains { $0.isKeyWindow && $0.styleMask.contains(.nonactivatingPanel) }
+    }
+
+    /// Takes the answer card and the drawings off the screen.
+    private func clearScreen() {
+        overlay.clearAnnotations()
+        panel.answer.close()
     }
 
     private func newConversation() {
@@ -758,12 +764,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         overlay.clearAnnotations()
     }
 
-    /// With "keep drawings" off, drawings fade a few seconds after the task ends.
+    /// Drawings go some time after the task, as chosen, or stay until they are cleared or another task begins.
     private func scheduleAnnotationFadeIfNeeded() {
         annotationFadeTask?.cancel()
-        guard !settings.keepAnnotations else { return }
+        let stay = AgentOptions.drawingsStay
+        guard stay > 0 else { return }
         annotationFadeTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 8_000_000_000)
+            try? await Task.sleep(for: .seconds(stay))
             guard !Task.isCancelled else { return }
             self?.overlay.clearAnnotations()
         }
@@ -809,6 +816,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.panel.setVoiceAnswer(VoiceAnswerHint.unclear(word: approval.word.map { "\($0.arabic)  ·  \($0.english)" }, plan: self.conversation.talk.asksAboutPlan))
         }
         conversation.onExpect = { [weak self] in self?.speech.expect($0, answer: $1) }
+        speech.wantsWord = { [weak self] in self?.conversation.wantsWord ?? false }
         conversation.onHearing = { [weak self] hearing in
             self?.panel.setListening(hearing == .listening)
             self?.panel.setWaitingForName(hearing == .waiting)
@@ -824,9 +832,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
         listensAlways = AgentOptions.alwaysListen
-        listensIn = settings.speechLocale.identifier
+        listensIn = listens
         NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.applyListening(); self?.applyLanguage() }
+            MainActor.assumeIsolated { self?.applyListening(); self?.applyLanguage(); self?.panel.answer.dress() }
         }
     }
 
@@ -843,10 +851,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private var listensIn = ""
+    /// The language, and what reads it.
+    private var listens: String { settings.speechLocale.identifier + " " + settings.voiceAccuracy.rawValue }
 
-    /// The user speaks, or chose, another language than he listens in: from the next words on he listens in that one.
+    /// The user speaks, or chose, another language than he listens in, or another model: it counts from the next words on.
     private func applyLanguage() {
-        let wanted = settings.speechLocale.identifier
+        let wanted = listens
         guard wanted != listensIn else { return }
         listensIn = wanted
         Task { [weak self] in
@@ -855,14 +865,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.speech.stop()
             self.startVoice()
         }
-    }
-
-    /// Someone who uses voice (the microphone is allowed) gets the on-device model downloaded, compiled
-    /// and warmed up in the background now, so their first sentence doesn't wait for it. Never blocks.
-    private func prepareVoiceModelIfVoiceIsUsed() {
-        guard settings.voiceModelLanguage != nil,
-              AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else { return }
-        VoiceModelStore.shared.prepare()
     }
 
     private func toggleVoice() {
@@ -968,18 +970,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             .store(in: &cancellables)
 
-        // Choosing "Best" voice accuracy in Settings gets the model ready at once.
-        settings.$voiceAccuracy
-            .dropFirst()
-            .removeDuplicates()
-            .sink { [weak self] _ in
-                // @Published fires before the stored value changes; read it on the next tick.
-                DispatchQueue.main.async {
-                    guard let self, self.settings.voiceModelLanguage != nil else { return }
-                    VoiceModelStore.shared.prepare()
-                }
-            }
-            .store(in: &cancellables)
     }
 
     // MARK: Debug
@@ -1402,6 +1392,8 @@ extension AppDelegate: PanelDelegate {
     func panelToggledVoice() {
         toggleVoice()
     }
+
+    func panelRequestedClearScreen() { clearScreen() }
 
     func panelRequestedNewConversation() {
         newConversation()

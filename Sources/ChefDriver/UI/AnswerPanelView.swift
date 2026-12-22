@@ -6,20 +6,54 @@ import ChefCore
 /// answer changes it in place. It goes away by itself unless the user keeps it.
 @MainActor
 final class AnswerPanelController {
-    /// How long it stays when nobody points at it or asks about it.
-    private static let stays = 180
     /// Over the glow around the screen and the controlled window (`OverlayController`), like the bar.
     static let level = NSWindow.Level.statusBar
     private var window: NSPanel?
     private let model = AnswerPanelModel()
     private var watch: Task<Void, Never>?
     private var quiet = 0
+    /// The size, place and time it was last shown with.
+    private var worn = ""
     var onClosed: () -> Void = {}
 
     var isOpen: Bool { window?.isVisible == true }
 
     /// The conversation goes on: it stays a while longer.
     func stay() { quiet = 0 }
+
+    /// The size, place and time the user chose; an open card takes them at once.
+    func dress() {
+        let chosen = "\(AgentOptions.cardSize) \(AgentOptions.cardPlace) \(AgentOptions.cardStays)"
+        guard chosen != worn else { return }
+        worn = chosen
+        quiet = 0
+        model.scale = AgentOptions.cardScale
+        if isOpen, let screen = window?.screen ?? NSScreen.main { place(in: screen.visibleFrame, asChosen: true) }
+    }
+
+    /// Where a card of this size goes on this part of the screen.
+    static func frame(_ size: CGSize, in area: CGRect, place: String) -> CGRect {
+        let x = switch place {
+        case "left": area.minX + 4
+        case "middle": area.midX - size.width / 2
+        default: area.maxX - size.width - 4
+        }
+        return onScreen(CGRect(x: x, y: area.midY - size.height / 2, width: size.width, height: size.height), area)
+    }
+
+    private static func onScreen(_ frame: CGRect, _ area: CGRect) -> CGRect {
+        CGRect(x: frame.minX, y: min(max(frame.minY, area.minY), max(area.minY, area.maxY - frame.height)), width: frame.width, height: frame.height)
+    }
+
+    private func place(in area: CGRect, asChosen: Bool) {
+        guard let window else { return }
+        model.maxHeight = area.height * 0.8
+        window.contentView?.layoutSubtreeIfNeeded()
+        let size = window.contentView?.fittingSize ?? .zero
+        // It grows and shrinks around its middle; where the user dragged it, it stays.
+        let now = window.frame
+        window.setFrame(asChosen ? Self.frame(size, in: area, place: AgentOptions.cardPlace) : Self.onScreen(CGRect(x: now.midX - size.width / 2, y: now.midY - size.height / 2, width: size.width, height: size.height), area), display: true)
+    }
 
     func show(_ panel: AnswerPanel, on screen: NSScreen?, arabic: Bool, visibly: Bool = true) {
         model.isArabic = panel.title.contains(where: \.isLetter) ? CalmWords.isArabic(panel.title) : arabic
@@ -28,15 +62,11 @@ final class AnswerPanelController {
         quiet = 0
         let window = self.window ?? make()
         self.window = window
+        dress()
         window.appearance = CalmLook.isOn ? CalmLook.appearance : nil
         guard visibly, let area = (screen ?? NSScreen.main)?.visibleFrame else { return }
-        model.maxHeight = area.height * 0.8
-        window.contentView?.layoutSubtreeIfNeeded()
-        let size = window.contentView?.fittingSize ?? .zero
         let isNew = !window.isVisible
-        // It grows and shrinks around its middle; where the user dragged it, it stays.
-        let middle = isNew ? CGPoint(x: area.maxX - size.width / 2 - 4, y: area.midY) : CGPoint(x: window.frame.midX, y: window.frame.midY)
-        window.setFrame(CGRect(x: middle.x - size.width / 2, y: min(max(middle.y - size.height / 2, area.minY), max(area.minY, area.maxY - size.height)), width: size.width, height: size.height), display: true)
+        place(in: area, asChosen: isNew)
         guard isNew else { return }
         model.isKept = false
         window.alphaValue = 0
@@ -49,7 +79,8 @@ final class AnswerPanelController {
                 guard let self, !Task.isCancelled else { return }
                 if self.model.isKept || self.model.isHovered { self.quiet = 0; continue }
                 self.quiet += 1
-                if self.quiet > Self.stays { self.close() }
+                let stays = AgentOptions.cardStays
+                if stays > 0, self.quiet > stays { self.close() }
             }
         }
     }
@@ -111,6 +142,7 @@ final class AnswerPanelModel: ObservableObject {
     @Published var saved: String?
     @Published var isKept = false
     @Published var maxHeight: CGFloat = 800
+    @Published var scale = 1.0
     var isHovered = false
     var onKeep: () -> Void = {}
     var onClose: () -> Void = {}
@@ -125,10 +157,15 @@ struct AnswerPanelCard: View {
     @State private var height: CGFloat = 0
 
     private var ar: Bool { model.isArabic }
+    /// Small, medium or large: everything in it grows together, and stays sharp.
+    private var k: Double { isPicture ? 1 : model.scale }
+    @AppStorage(CalmLook.Key.seeThrough, store: AgentOptions.store) private var seeThrough = "little"
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    private var isSolid: Bool { isPicture || reduceTransparency || CalmGlass.cover(seeThrough, dark: scheme == .dark) == 1 }
     private var p: CalmPalette { CalmPalette(dark: scheme == .dark, aroundNotch: false) }
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: 20 * k, style: .continuous)
         Group {
             if isPicture { page } else {
                 ScrollView { page.onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { height = $0 } }
@@ -136,8 +173,11 @@ struct AnswerPanelCard: View {
                     .frame(maxHeight: model.maxHeight).fixedSize(horizontal: false, vertical: true)
             }
         }
-        .frame(width: 440)
-        .background(shape.fill(p.bar).shadow(color: .black.opacity(isPicture ? 0 : 0.32), radius: 16, y: 8))
+        .frame(width: 440 * k)
+        .background {
+            // As see-through as the bar. A shadow lies under the whole card, and would show through it.
+            if isSolid { shape.fill(p.bar).shadow(color: .black.opacity(isPicture ? 0 : 0.32), radius: 16, y: 8) } else { CalmGlass(palette: p, dark: scheme == .dark, radius: 20 * k, isRoundAbove: true).clipShape(shape) }
+        }
         .clipShape(shape.inset(by: isPicture ? 0 : -40))
         .overlay { shape.strokeBorder(p.line, lineWidth: 1).allowsHitTesting(false) }
         .padding(isPicture ? 0 : 26)
@@ -148,30 +188,30 @@ struct AnswerPanelCard: View {
     private var page: some View {
         VStack(alignment: .leading, spacing: 0) {
             if let panel = model.panel {
-                HStack(alignment: .top, spacing: 4) {
-                    text(panel.title, 16, p.ink, bold: true).padding(.top, 3)
+                HStack(alignment: .top, spacing: 4 * k) {
+                    text(panel.title, 16, p.ink, bold: true).padding(.top, 3 * k)
                     if !isPicture {
-                        AnswerButton(symbol: "square.and.arrow.down", name: CalmWords.of("Keep", ar), p: p) { model.onKeep() }
-                        AnswerButton(symbol: "xmark", name: CalmWords.of("Close", ar), p: p) { model.onClose() }
+                        AnswerButton(symbol: "square.and.arrow.down", name: CalmWords.of("Keep", ar), p: p, k: k) { model.onKeep() }
+                        AnswerButton(symbol: "xmark", name: CalmWords.of("Close", ar), p: p, k: k) { model.onClose() }
                     }
                 }
                 ForEach(Array(panel.parts.enumerated()), id: \.offset) { _, part in
-                    if let title = part.title, !title.isEmpty { text(title, 12.5, p.soft).padding(.top, 12).padding(.bottom, -4) }
-                    body(of: part).padding(.top, 12)
+                    if let title = part.title, !title.isEmpty { text(title, 12.5, p.soft).padding(.top, 12 * k).padding(.bottom, -4 * k) }
+                    body(of: part).padding(.top, 12 * k)
                 }
-                sources(panel).padding(.top, 14)
-                if let saved = model.saved, !isPicture { text(saved, 12, p.accent).padding(.top, 8) }
+                sources(panel).padding(.top, 14 * k)
+                if let saved = model.saved, !isPicture { text(saved, 12, p.accent).padding(.top, 8 * k) }
             }
         }
         .foregroundStyle(p.ink)
-        .padding(EdgeInsets(top: 16, leading: 20, bottom: 16, trailing: 16))
+        .padding(EdgeInsets(top: 16 * k, leading: 20 * k, bottom: 16 * k, trailing: 16 * k))
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// A text on its own side: Arabic from the right, English from the left, whatever the panel's language.
     private func text(_ text: String, _ size: CGFloat, _ colour: Color, bold: Bool = false) -> some View {
         Text((text.contains(where: \.isLetter) ? CalmWords.isArabic(text) : ar) ? "\u{200F}" + text : text)
-            .font(.system(size: size, weight: bold ? .semibold : .regular)).foregroundStyle(colour).lineSpacing(3)
+            .font(.system(size: size * k, weight: bold ? .semibold : .regular)).foregroundStyle(colour).lineSpacing(3 * k)
             .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
     }
 
@@ -193,12 +233,12 @@ struct AnswerPanelCard: View {
 
     private func chart(_ part: AnswerPanel.Part) -> some View {
         let names = part.kind == .pie ? zip(part.labels, part.series[0].values).map { "\($0)  \(AnswerChart.number($1 ?? 0))\(unit(part))" } : part.series.count > 1 ? part.series.map(\.name) : []
-        return VStack(alignment: .leading, spacing: 8) {
-            AnswerChart(part: part, isTurned: ar, p: p, isStill: isPicture).frame(height: part.kind == .pie ? 170 : 190)
+        return VStack(alignment: .leading, spacing: 8 * k) {
+            AnswerChart(part: part, isTurned: ar, p: p, isStill: isPicture, k: k).frame(height: (part.kind == .pie ? 170 : 190) * k)
             if !names.isEmpty {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 120), alignment: .leading)], alignment: .leading, spacing: 4) {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 120 * k), alignment: .leading)], alignment: .leading, spacing: 4 * k) {
                     ForEach(Array(names.enumerated()), id: \.offset) { i, name in
-                        HStack(spacing: 6) { Circle().fill(colour(i)).frame(width: 8, height: 8); Text(name).font(.system(size: 12.5)).foregroundStyle(p.soft).lineLimit(1) }
+                        HStack(spacing: 6 * k) { Circle().fill(colour(i)).frame(width: 8 * k, height: 8 * k); Text(name).font(.system(size: 12.5 * k)).foregroundStyle(p.soft).lineLimit(1) }
                     }
                 }
             }
@@ -206,9 +246,9 @@ struct AnswerPanelCard: View {
     }
 
     private func table(_ part: AnswerPanel.Part) -> some View {
-        Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 0) {
+        Grid(alignment: .leading, horizontalSpacing: 10 * k, verticalSpacing: 0) {
             ForEach(Array(([part.columns] + part.rows).enumerated()), id: \.offset) { i, row in
-                GridRow { ForEach(Array(row.enumerated()), id: \.offset) { j, cell in text(cell, 13, i == 0 ? p.soft : p.ink, bold: i > 0 && j == 0).monospacedDigit().padding(.vertical, 7) } }
+                GridRow { ForEach(Array(row.enumerated()), id: \.offset) { j, cell in text(cell, 13, i == 0 ? p.soft : p.ink, bold: i > 0 && j == 0).monospacedDigit().padding(.vertical, 7 * k) } }
                 Rectangle().fill(p.line).frame(height: 1).gridCellColumns(max(1, part.columns.count))
             }
         }
@@ -216,26 +256,26 @@ struct AnswerPanelCard: View {
 
     private func cards(_ part: AnswerPanel.Part) -> some View {
         let small = part.cards.count == 3 || part.cards.count > 4
-        let columns = Array(repeating: GridItem(.flexible(), spacing: 8, alignment: .top), count: part.cards.count == 1 ? 1 : small ? 3 : 2)
-        return LazyVGrid(columns: columns, alignment: .leading, spacing: 8) {
+        let columns = Array(repeating: GridItem(.flexible(), spacing: 8 * k, alignment: .top), count: part.cards.count == 1 ? 1 : small ? 3 : 2)
+        return LazyVGrid(columns: columns, alignment: .leading, spacing: 8 * k) {
             ForEach(Array(part.cards.enumerated()), id: \.offset) { _, card in
                 VStack(alignment: .leading, spacing: 1) {
                     text(card.label, 12, p.soft)
                     text(card.value + unit(part), small ? 17 : 21, p.ink, bold: true)
                     if let note = card.note, !note.isEmpty { text(note, 12, p.soft) }
                 }
-                .padding(.horizontal, 12).padding(.vertical, 9)
-                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(p.fill))
+                .padding(.horizontal, 12 * k).padding(.vertical, 9 * k)
+                .background(RoundedRectangle(cornerRadius: 12 * k, style: .continuous).fill(p.fill))
             }
         }
     }
 
     private func steps(_ part: AnswerPanel.Part) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 10 * k) {
             ForEach(Array(part.steps.enumerated()), id: \.offset) { i, step in
-                HStack(alignment: .top, spacing: 11) {
-                    Text("\(i + 1)").font(.system(size: 12, weight: .semibold)).foregroundStyle(i + 1 == part.at ? p.bar : p.soft).frame(width: 24, height: 24).background(Circle().fill(i + 1 == part.at ? p.accent : p.fill))
-                    text(step, 14, p.ink, bold: i + 1 == part.at).padding(.top, 3)
+                HStack(alignment: .top, spacing: 11 * k) {
+                    Text("\(i + 1)").font(.system(size: 12 * k, weight: .semibold)).foregroundStyle(i + 1 == part.at ? p.bar : p.soft).frame(width: 24 * k, height: 24 * k).background(Circle().fill(i + 1 == part.at ? p.accent : p.fill))
+                    text(step, 14, p.ink, bold: i + 1 == part.at).padding(.top, 3 * k)
                 }
             }
         }
@@ -284,7 +324,7 @@ struct AnswerPanelCard: View {
         }
         if panel.computed { words += AttributedString((panel.sources.isEmpty ? "" : "  ·  ") + CalmWords.of("Worked out here", ar)) }
         return VStack(alignment: .leading, spacing: 2) {
-            if !words.characters.isEmpty { Text(words).font(.system(size: 12)).foregroundStyle(p.soft).tint(p.accent).fixedSize(horizontal: false, vertical: true) }
+            if !words.characters.isEmpty { Text(words).font(.system(size: 12 * k)).foregroundStyle(p.soft).tint(p.accent).fixedSize(horizontal: false, vertical: true) }
             if panel.fromPicture { text(CalmWords.of("Read from a picture of the screen, so please check", ar), 12, p.amber) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -294,10 +334,11 @@ struct AnswerPanelCard: View {
 private struct AnswerButton: View {
     let symbol, name: String
     let p: CalmPalette
+    let k: Double
     let action: () -> Void
     @State private var isOver = false
     var body: some View {
-        Button(action: action) { Image(systemName: symbol).font(.system(size: 12.5, weight: .medium)).foregroundStyle(p.soft).frame(width: 28, height: 28).background(Circle().fill(isOver ? p.fill : .clear)).contentShape(Circle()) }
+        Button(action: action) { Image(systemName: symbol).font(.system(size: 12.5 * k, weight: .medium)).foregroundStyle(p.soft).frame(width: 28 * k, height: 28 * k).background(Circle().fill(isOver ? p.fill : .clear)).contentShape(Circle()) }
             .buttonStyle(.plain).onHover { isOver = $0 }.help(name).accessibilityLabel(name)
     }
 }
@@ -308,6 +349,7 @@ struct AnswerChart: View {
     let isTurned: Bool
     let p: CalmPalette
     var isStill = false
+    var k = 1.0
     @State private var grown = 0.0
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -316,7 +358,7 @@ struct AnswerChart: View {
     static func number(_ v: Double) -> String { abs(v) >= 1e6 ? AnswerPanel.shown(v / 1e6) + "M" : AnswerPanel.shown(v) }
 
     var body: some View {
-        AnswerChartShape(part: part, isTurned: isTurned, p: p, dark: scheme == .dark, grown: isStill || reduceMotion ? 1 : grown)
+        AnswerChartShape(part: part, isTurned: isTurned, p: p, dark: scheme == .dark, grown: isStill || reduceMotion ? 1 : grown, k: k)
             .environment(\.layoutDirection, .leftToRight)
             .onAppear { withAnimation(.easeOut(duration: 0.7)) { grown = 1 } }
             .accessibilityElement()
@@ -330,9 +372,18 @@ private struct AnswerChartShape: View, Animatable {
     let p: CalmPalette
     let dark: Bool
     var grown: Double
+    var k = 1.0
     var animatableData: Double { get { grown } set { grown = newValue } }
 
-    var body: some View { Canvas { c, size in part.kind == .pie ? ring(c, size) : bars(c, size) } }
+    /// Drawn in the card's own measure, and as large as the card is shown.
+    var body: some View {
+        Canvas { c, size in
+            var c = c
+            c.scaleBy(x: k, y: k)
+            let size = CGSize(width: size.width / k, height: size.height / k)
+            if part.kind == .pie { ring(c, size) } else { bars(c, size) }
+        }
+    }
 
     private func words(_ c: GraphicsContext, _ text: String, _ size: CGFloat, _ colour: Color, at point: CGPoint, room: CGFloat = 0, anchor: UnitPoint = .top) {
         var text = text

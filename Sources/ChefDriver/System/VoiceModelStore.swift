@@ -1,178 +1,212 @@
-import CoreML
-import FluidAudio
-import Foundation
 import ChefCore
+import CryptoKit
+import Foundation
 import os
 
-/// Cohere Transcribe 2.0 Nano (Apache-2.0) on this Mac, through FluidAudio: downloads the model once
-/// (from Hugging Face, about 600 MB), loads it on the Neural Engine, warms it up, then rewrites each finished
-/// utterance. Audio never leaves the Mac.
-///
-/// The first load of a Core ML model makes macOS compile it for the Neural Engine, which can take
-/// minutes; it happens in the background and listening never waits for it (Apple's text is used
-/// until the model is `ready`).
+/// The recommended speech model on this Mac (`EgyptianEars`): gets it once, starts it when somebody talks, and reads each
+/// finished sentence again. Until it is ready, and whenever it can't be used, Apple's text counts. Sound never leaves the Mac.
 @MainActor
 final class VoiceModelStore: ObservableObject {
     static let shared = VoiceModelStore()
 
     @Published private(set) var state: VoiceModelState
 
-    nonisolated static let model: CohereAsrConfig.Model = .transcribe2Nano
-    /// For Settings and the docs.
-    nonisolated static let approximateDownloadSize = "about 600 MB"
+    nonisolated static let downloadSize = "2.5 GB"
+    /// How long it stays in memory after the microphone went off.
+    private static let keepsFor: Duration = .seconds(600)
 
     private let log = Logger(subsystem: "app.chefdriver", category: "voice-model")
-    private let pipeline = CoherePipeline()
-    private var models: CoherePipeline.LoadedModels?
-    private var preparation: Task<Void, Never>?
+    private let folder: URL
+    private let ears: EgyptianEars
+    private var work: Task<Void, Never>?
+    private var release: Task<Void, Never>?
+    /// Sentences in a row it gave no answer to.
+    private var failures = 0
 
-    init() {
-        state = Self.isDownloaded ? .notLoaded : .notDownloaded
+    init(folder: URL = VoiceModelStore.folder, program: URL? = nil) {
+        self.folder = folder
+        ears = EgyptianEars(folder: folder, program: program)
+        state = Self.stateOnDisk(folder)
     }
 
-    var isReady: Bool { models != nil }
+    /// ~/Library/Application Support/ChefDriver/Models/QwenCleo-ASR. The older model beside it is left alone.
+    nonisolated static var folder: URL { AgentOptions.folder.appendingPathComponent("Models/QwenCleo-ASR", isDirectory: true) }
 
-    // MARK: - Files
-
-    /// ~/Library/Application Support/ChefDriver/Models.
-    nonisolated static var modelsRoot: URL {
-        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-            ?? URL(fileURLWithPath: NSTemporaryDirectory())
-        return support.appendingPathComponent("ChefDriver/Models", isDirectory: true)
+    nonisolated private static func stateOnDisk(_ folder: URL) -> VoiceModelState {
+        !EgyptianEars.isBuiltIn ? .failed("Not in this build. Apple's speech recognition is used.") : EgyptianModel.isComplete(in: folder) ? .notLoaded : .notDownloaded
     }
 
-    /// Where FluidAudio puts the model's files: <root>/cohere-transcribe-2.0-nano/q8.
-    nonisolated static var modelDirectory: URL {
-        modelsRoot.appendingPathComponent(model.repo.folderName, isDirectory: true)
-    }
-
-    /// Written after a complete download (FluidAudio resumes partial ones).
-    private nonisolated static var completionMarker: URL {
-        modelDirectory.appendingPathComponent(".glide-download-complete")
-    }
-
-    /// The files `CoherePipeline.loadModels` uses for the 2.0 models: the v3 encoder and the v5 decoder
-    /// with its cross-attention K/V model (the fixed re-exports, FluidAudio #1242 and #1237).
-    private nonisolated static let requiredFiles = [
-        ModelNames.CohereTranscribe.encoderV3CompiledFile,
-        ModelNames.CohereTranscribe.decoderCacheExternalV5CompiledFile,
-        ModelNames.CohereTranscribe.crossKVCompiledFile,
-        ModelNames.CohereTranscribe.vocab,
-    ]
-
-    nonisolated static var isDownloaded: Bool {
-        let fm = FileManager.default
-        guard fm.fileExists(atPath: completionMarker.path) else { return false }
-        return requiredFiles.allSatisfy { fm.fileExists(atPath: modelDirectory.appendingPathComponent($0).path) }
-    }
-
-    /// Downloads the model's files unless they are complete on disk. `progress` gets 0...1 (any thread).
-    nonisolated static func downloadIfNeeded(progress: @escaping @Sendable (Double) -> Void) async throws {
-        guard !isDownloaded else { return }
-        try FileManager.default.createDirectory(at: modelsRoot, withIntermediateDirectories: true)
-        try await ModelHub.download(model.repo, to: modelsRoot) { update in
-            if case .downloading = update.phase {
-                progress(VoiceModelState.downloadFraction(fromRepoProgress: update.fractionCompleted))
-            }
-        }
-        FileManager.default.createFile(atPath: completionMarker.path, contents: Data())
-    }
-
-    /// Loads the downloaded model on the Neural Engine (FluidAudio's default compute units: the
-    /// encoder must never run under `.all`, which materialises its weights on the GPU, ~10 GB).
-    nonisolated static func loadModels() async throws -> CoherePipeline.LoadedModels {
-        let directory = modelDirectory
-        return try await CoherePipeline.loadModels(
-            encoderDir: directory, decoderDir: directory, vocabDir: directory,
-            model: model, wordTimestamps: false)
-    }
+    var isReady: Bool { state == .ready }
 
     // MARK: - Preparing
 
-    /// Downloads, loads and warms up the model in the background, unless that is done or under way.
+    /// Starts the model in the background when it is on this Mac. It is never downloaded without being asked for.
     func prepare() {
-        guard models == nil, preparation == nil else { return }
-        preparation = Task { [weak self] in
-            await self?.runPreparation()
-            self?.preparation = nil
+        release?.cancel()
+        guard work == nil, state != .ready, EgyptianEars.isBuiltIn, EgyptianModel.isComplete(in: folder) else { return }
+        work = Task {
+            await start()
+            work = nil
         }
     }
 
-    /// Settings' Retry button.
-    func retry() {
-        if case .failed = state { prepare() }
-    }
-
-    private func runPreparation() async {
-        do {
-            if !Self.isDownloaded {
-                state = .downloading(0)
-                try await Self.downloadIfNeeded { [weak self] fraction in
-                    Task { @MainActor in self?.downloadProgressed(fraction) }
-                }
-            }
-            state = .preparing
-            let started = ContinuousClock.now
-            let loaded = try await Self.loadModels()
-            // The first prediction finishes the Neural Engine setup; do it now rather than on the
-            // user's first sentence.
-            let silence = [Float](repeating: 0, count: UtteranceRecorder.sampleRate)
+    /// Settings' buttons.
+    func download() {
+        guard work == nil, EgyptianEars.isBuiltIn else { return }
+        work = Task {
             do {
-                _ = try await pipeline.transcribe(audio: silence, models: loaded, language: .english,
-                                                  transcriptMode: .clean)
+                state = .downloading(0)
+                try await EgyptianDownload.run(into: folder) { part in Task { @MainActor in self.downloaded(part) } }
+                await start()
             } catch {
-                log.error("Voice model warm-up failed: \(error.localizedDescription, privacy: .public)")
+                log.error("Voice model download failed: \(error.localizedDescription, privacy: .public)")
+                state = .failed("Couldn't download the voice model: \(Self.describe(error))")
             }
-            models = loaded
-            state = .ready
-            log.info("Voice model ready in \(String(describing: ContinuousClock.now - started), privacy: .public)")
-        } catch {
-            log.error("Voice model unavailable: \(error.localizedDescription, privacy: .public)")
-            state = .failed("Couldn't prepare the voice model: \(Self.describe(error))")
+            work = nil
         }
     }
 
-    private func downloadProgressed(_ fraction: Double) {
+    func retry() { if EgyptianModel.isComplete(in: folder) { prepare() } else { download() } }
+
+    private func start() async {
+        state = .preparing
+        let started = ContinuousClock.now
+        guard await ears.start() else {
+            state = .failed("The voice model didn't start. Apple's speech recognition is used.")
+            return
+        }
+        state = .ready
+        log.info("Voice model ready in \(String(describing: ContinuousClock.now - started), privacy: .public)")
+    }
+
+    /// The microphone is off: the memory is given back after a while.
+    func releaseLater() {
+        release?.cancel()
+        guard work != nil || state == .ready else { return }
+        release = Task {
+            try? await Task.sleep(for: Self.keepsFor)
+            guard !Task.isCancelled, state == .ready else { return }
+            end()
+        }
+    }
+
+    func end() {
+        ears.end()
+        state = Self.stateOnDisk(folder)
+    }
+
+    private func downloaded(_ part: Double) {
         // Updates can arrive out of order; only ever move forward, in whole percent.
-        guard case .downloading(let current) = state else { return }
-        let next = max(current, fraction)
-        if Int(next * 100) != Int(current * 100) { state = .downloading(next) }
+        guard case .downloading(let current) = state, Int(part * 100) > Int(current * 100) else { return }
+        state = .downloading(part)
     }
 
     private static func describe(_ error: Error) -> String {
-        if let urlError = error as? URLError, urlError.code == .notConnectedToInternet {
-            return "you're offline. Connect to the internet and retry."
-        }
+        if let urlError = error as? URLError, urlError.code == .notConnectedToInternet { return "you're offline. Connect to the internet and retry." }
         return (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
     }
 
-    // MARK: - Transcribing
+    // MARK: - Reading
 
-    /// The model's text for one utterance (16 kHz mono, at most 35 s) in `language` (ISO 639-1, one of
-    /// `VoiceModelLanguages.supported`), in clean mode (fillers and repeats dropped). Gives up after
-    /// `FinalTranscriptDecision.deadline`. Runs off the main actor; never blocks it.
-    func transcribe(_ samples: [Float], language: String) async -> ModelTranscriptOutcome {
-        guard let models else {
-            // A failed preparation is retried when listening starts again or from Settings, not on every
-            // utterance (offline, each one would start another download and flip Settings back to 0%).
+    /// The model's text for one utterance (16 kHz mono, at most 35 s). Gives up after `FinalTranscriptDecision.wait`.
+    /// `forWord`: one certain word is asked for, so a less sure reading is good enough.
+    func transcribe(_ samples: [Float], forWord: Bool = false) async -> ModelTranscriptOutcome {
+        guard state == .ready else {
+            // One that failed is started again when listening begins or from Settings, not on every sentence.
             if case .failed = state { return .notReady }
             prepare()
             return .notReady
         }
-        guard let cohereLanguage = CohereAsrConfig.Language(rawValue: language) else {
-            return .failed("unsupported language \(language)")
+        let ears = self.ears
+        let seconds = Double(samples.count) / Double(UtteranceRecorder.sampleRate)
+        guard let heard = await firstResult(within: FinalTranscriptDecision.wait(audioSeconds: seconds), { await ears.hear(samples) }) else { return .timedOut }
+        guard let heard else {
+            failures += 1
+            // It isn't started again and again for nothing; Settings has a button for that.
+            state = failures < 3 ? Self.stateOnDisk(folder) : .failed("The voice model stopped working. Apple's speech recognition is used.")
+            return .failed("no answer")
         }
-        let pipeline = self.pipeline
-        let outcome = await firstResult(within: FinalTranscriptDecision.deadline) { () -> ModelTranscriptOutcome in
+        failures = 0
+        return heard.sure >= (forWord ? EgyptianEars.sureOfTheWord : EgyptianEars.sure) ? .text(heard.text) : .failed("not sure of the words (\(heard.sure))")
+    }
+}
+
+/// Gets the model's files, goes on where a lost connection stopped it, and keeps nothing but the exact files.
+private final class EgyptianDownload: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
+    struct Problem: LocalizedError { let errorDescription: String? }
+    private static let tries = 6
+
+    private let progress: @Sendable (Int64) -> Void
+    private let kept: URL
+    private var done: CheckedContinuation<Void, Error>?
+    private var failure: Error?
+
+    private init(kept: URL, progress: @escaping @Sendable (Int64) -> Void) { (self.kept, self.progress) = (kept, progress) }
+
+    static func run(into folder: URL, progress: @escaping @Sendable (Double) -> Void) async throws {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let all = EgyptianModel.files.reduce(0) { $0 + $1.bytes }
+        if let free = try? folder.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage, free < all + 1_000_000_000 {
+            throw Problem(errorDescription: "it needs \(VoiceModelStore.downloadSize) of free space.")
+        }
+        var before: Int64 = 0
+        for file in EgyptianModel.files {
+            let place = folder.appendingPathComponent(file.name), part = folder.appendingPathComponent(file.name + ".part"), start = before
+            before += file.bytes
+            if (try? FileManager.default.attributesOfItem(atPath: place.path)[.size] as? Int64) == file.bytes { continue }
+            try await get(EgyptianModel.source.appendingPathComponent(file.name), to: part) { progress(Double(start + $0) / Double(all)) }
+            guard try await Task.detached(operation: { try Self.fingerprint(part) }).value == file.sha256 else {
+                try? FileManager.default.removeItem(at: part)
+                throw Problem(errorDescription: "the file that came isn't the right one.")
+            }
+            _ = try? FileManager.default.removeItem(at: place)
+            try FileManager.default.moveItem(at: part, to: place)
+        }
+    }
+
+    private static func get(_ url: URL, to part: URL, progress: @escaping @Sendable (Int64) -> Void) async throws {
+        var rest: Data?
+        for attempt in 1...tries {
+            let one = EgyptianDownload(kept: part, progress: progress)
+            let session = URLSession(configuration: .ephemeral, delegate: one, delegateQueue: nil)
+            defer { session.finishTasksAndInvalidate() }
             do {
-                let result = try await pipeline.transcribe(audio: samples, models: models, language: cohereLanguage,
-                                                           transcriptMode: .clean)
-                if result.cappedWindows > 0 { return .failed("ran out of decoding steps") }
-                return .text(result.text)
+                return try await withCheckedThrowingContinuation { done in
+                    one.done = done
+                    (rest.map { session.downloadTask(withResumeData: $0) } ?? session.downloadTask(with: url)).resume()
+                }
             } catch {
-                return .failed(error.localizedDescription)
+                rest = (error as? URLError)?.downloadTaskResumeData
+                guard attempt < tries, error is URLError, !Task.isCancelled else { throw error }
+                try await Task.sleep(for: .seconds(2 * attempt))
             }
         }
-        return outcome ?? .timedOut
+    }
+
+    static func fingerprint(_ url: URL) throws -> String {
+        let file = try FileHandle(forReadingFrom: url)
+        defer { try? file.close() }
+        var hash = SHA256()
+        while try autoreleasepool(invoking: {
+            guard let piece = try file.read(upToCount: 8 << 20), !piece.isEmpty else { return false }
+            hash.update(data: piece)
+            return true
+        }) {}
+        return hash.finalize().map { String(format: "%02x", $0) }.joined()
+    }
+
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData: Int64, totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) { progress(totalBytesWritten) }
+
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
+        do {
+            if let answer = downloadTask.response as? HTTPURLResponse, !(200..<300).contains(answer.statusCode) { throw Problem(errorDescription: "the server answered \(answer.statusCode).") }
+            _ = try? FileManager.default.removeItem(at: kept)
+            try FileManager.default.moveItem(at: location, to: kept)
+        } catch { failure = error }
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        if let error = error ?? failure { done?.resume(throwing: error) } else { done?.resume() }
+        done = nil
     }
 }

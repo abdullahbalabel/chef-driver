@@ -129,6 +129,8 @@ protocol PanelDelegate: AnyObject {
     func panelRequestedStop()
     func panelToggledVoice()
     func panelRequestedNewConversation()
+    /// The answer card and the drawings go.
+    func panelRequestedClearScreen()
     func panelRequestedSettings()
     func panelSelectedModel(_ modelID: String)
 }

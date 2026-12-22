@@ -188,6 +188,9 @@ final class Conversation {
         show()
     }
 
+    /// Paying or deleting waits for the word on the screen.
+    var wantsWord: Bool { talk.approval?.word != nil }
+
     private func show() {
         if talk.expected != expected { expected = talk.expected; onExpect(expected, talk.expectsAnswer) }
         let now: Hearing = !microphoneIsOn ? .off : isAwake || called || open ? .listening : .waiting

@@ -9,14 +9,9 @@ final class VoiceTranscriptionTests: XCTestCase {
         XCTAssertEqual(VoiceModelLanguages.language(forLocaleIdentifier: "en-US"), "en")
         XCTAssertEqual(VoiceModelLanguages.language(forLocaleIdentifier: "en_IN"), "en")
         XCTAssertEqual(VoiceModelLanguages.language(forLocaleIdentifier: "en_IN@rg=inzzzz"), "en")
-        XCTAssertEqual(VoiceModelLanguages.language(forLocaleIdentifier: "pt-BR"), "pt")
-        XCTAssertEqual(VoiceModelLanguages.language(forLocaleIdentifier: "zh-Hans-CN"), "zh")
-        XCTAssertEqual(VoiceModelLanguages.language(forLocaleIdentifier: "JA"), "ja")
-        XCTAssertEqual(VoiceModelLanguages.language(forLocaleIdentifier: " de "), "de")
-        XCTAssertNil(VoiceModelLanguages.language(forLocaleIdentifier: "hi-IN"), "Hindi isn't covered")
-        XCTAssertNil(VoiceModelLanguages.language(forLocaleIdentifier: "yue-HK"))
-        XCTAssertNil(VoiceModelLanguages.language(forLocaleIdentifier: ""))
-        XCTAssertEqual(VoiceModelLanguages.supported.count, 14)
+        XCTAssertEqual(VoiceModelLanguages.language(forLocaleIdentifier: "ar-SA"), "ar")
+        XCTAssertEqual(VoiceModelLanguages.language(forLocaleIdentifier: " AR_EG "), "ar")
+        for other in ["pt-BR", "ja", "zh-Hans-CN", "hi-IN", "yue-HK", ""] { XCTAssertNil(VoiceModelLanguages.language(forLocaleIdentifier: other), "Apple's text is used for \(other)") }
     }
 
     // MARK: Which text wins
@@ -77,8 +72,9 @@ final class VoiceTranscriptionTests: XCTestCase {
             of: "Very very good", apple: "very very good", audioSeconds: 2))
     }
 
-    func testDeadlineIsAboutEightHundredMilliseconds() {
-        XCTAssertEqual(FinalTranscriptDecision.deadline, .milliseconds(800))
+    func testALongerSentenceGetsMoreTime() {
+        XCTAssertEqual(FinalTranscriptDecision.wait(audioSeconds: 0), .milliseconds(1200))
+        XCTAssertEqual(FinalTranscriptDecision.wait(audioSeconds: 8), .milliseconds(2800))
     }
 
     // MARK: Words and WER
@@ -179,14 +175,12 @@ final class VoiceTranscriptionTests: XCTestCase {
         XCTAssertEqual(VoiceModelState.ready.statusText, "Ready")
         XCTAssertTrue(VoiceModelState.preparing.isBusy)
         XCTAssertFalse(VoiceModelState.failed("x").isBusy)
-        XCTAssertEqual(VoiceModelState.downloadFraction(fromRepoProgress: 0.21), 0.42, accuracy: 1e-9)
-        XCTAssertEqual(VoiceModelState.downloadFraction(fromRepoProgress: 0.9), 1)
     }
 
     func testAccuracyDefaultsAndNames() {
         XCTAssertEqual(VoiceAccuracy(rawValue: "best"), .best)
-        XCTAssertEqual(VoiceAccuracy.best.displayName, "Best (Cohere Transcribe on your Mac)")
-        XCTAssertEqual(VoiceAccuracy.appleOnly.displayName, "Apple only")
+        XCTAssertEqual(VoiceAccuracy.best.displayName, "Egyptian (recommended)")
+        XCTAssertEqual(VoiceAccuracy.appleOnly.displayName, "Apple")
     }
 
     // MARK: Deadline

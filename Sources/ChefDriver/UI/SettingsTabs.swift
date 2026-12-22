@@ -134,6 +134,42 @@ struct SettingsMemorySection: View {
     }
 }
 
+// MARK: - The card with an answer, and the drawings
+
+struct SettingsCardSection: View {
+    @AppStorage(AgentOptions.Key.visualAnswers, store: AgentOptions.store) private var showsCard = true
+    @AppStorage(AgentOptions.Key.cardStays, store: AgentOptions.store) private var cardStays = 180
+    @AppStorage(AgentOptions.Key.cardSize, store: AgentOptions.store) private var cardSize = "medium"
+    @AppStorage(AgentOptions.Key.cardPlace, store: AgentOptions.store) private var cardPlace = "right"
+    @AppStorage(AgentOptions.Key.showDrawings, store: AgentOptions.store) private var showDrawings = true
+    @AppStorage(AgentOptions.Key.drawingsStay, store: AgentOptions.store) private var drawingsStay = AgentOptions.drawingsStayBefore(AgentOptions.store)
+
+    var body: some View {
+        Section("Cards and drawings on the screen") {
+            SettingsToggleRow(title: "Show answers in a card",
+                              detail: "When an answer is easier to see, Chef shows a chart, a table, numbers, steps or a drawing next to his words. Every number says where it is from.",
+                              isOn: $showsCard)
+            if showsCard {
+                GlowChoice(title: "The card stays", selection: $cardStays, options: [(30, "30 s"), (60, "1 min"), (180, "3 min"), (0, "Until I close it")])
+                GlowChoice(title: "Size", selection: $cardSize, options: [("small", "Small"), ("medium", "Medium"), ("large", "Large")])
+                GlowChoice(title: "Place", selection: $cardPlace, options: [("left", "Left"), ("middle", "Middle"), ("right", "Right")])
+                small("The time starts again when you point at the card or ask about it. “Keep” also saves it as a picture. It is as see-through as the calm bar.")
+            }
+            SettingsToggleRow(title: "Draw on the screen",
+                              detail: "Chef may circle something or point at it with an arrow.",
+                              isOn: $showDrawings)
+            if showDrawings {
+                GlowChoice(title: "Drawings stay", selection: $drawingsStay, options: [(10, "10 s"), (30, "30 s"), (0, "Until I clear them")])
+            }
+            small("To clear the card and the drawings, choose “Clear the Card and Drawings” in Chef's menu at the top of the screen. A new task clears the drawings as well.")
+        }
+    }
+
+    private func small(_ text: String) -> some View {
+        Text(text).font(.system(size: 11.5)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+    }
+}
+
 // MARK: - Agents tab
 
 struct SettingsAgentsTab: View {

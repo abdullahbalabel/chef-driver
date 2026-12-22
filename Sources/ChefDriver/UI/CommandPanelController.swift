@@ -265,6 +265,7 @@ final class CommandPanelController: PanelPresenting {
         }
         model.onToggleVoice = { [weak self] in self?.delegate?.panelToggledVoice() }
         model.onNewConversation = { [weak self] in self?.delegate?.panelRequestedNewConversation() }
+        model.onClearScreen = { [weak self] in self?.delegate?.panelRequestedClearScreen() }
         model.onSettings = { [weak self] in self?.delegate?.panelRequestedSettings() }
         model.onRetry = { [weak self] in
             guard let self, let instruction = self.model.retryInstruction else { return }

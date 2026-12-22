@@ -447,7 +447,8 @@ final class ActionExecutor: ActionExecuting {
 
         case .annotate(let annotation):
             announce(action, action.shortDescription)
-            overlay.showAnnotation(try resolveAnnotation(annotation))
+            let drawing = try resolveAnnotation(annotation)
+            if AgentOptions.showDrawings { overlay.showAnnotation(drawing) }
 
         case .clearAnnotations:
             announce(action, action.shortDescription)

@@ -1,25 +1,20 @@
 import AVFoundation
-import CoreML
-import FluidAudio
 import Foundation
 import ChefCore
 import Speech
 
-/// `ChefDriver --transcribe-bench <dir> [--locale <id>] [--no-parakeet] [--verbose]`: compares speech engines
+/// `ChefDriver --transcribe-bench <dir> [--locale <id>] [--model <folder>] [--no-apple] [--verbose]`: compares speech engines
 /// on recorded clips, never the microphone. Every `.wav` / `.aiff` / `.aif` / `.caf` / `.m4a` in `dir`
 /// with a sibling `.txt` (the reference transcript) is transcribed by
-///   - Apple SpeechAnalyzer + SpeechTranscriber in file mode (macOS 26+), the live engine's model,
-///   - Cohere Transcribe 2.0 Nano (clean mode), the final-text model Chef Driver ships, and
-///   - Parakeet TDT v3, for comparison only (Chef Driver doesn't offer it),
-/// and the word error rate and per-clip time of each are printed. Times are warm: each engine first
-/// transcribes the first clip once untimed, and that first-call time (Neural Engine compile, model
-/// load) is reported separately, as are download and load times. Models download on first use: Cohere
-/// to ~/Library/Application Support/ChefDriver/Models (the app's own copy), Parakeet to FluidAudio's cache.
+///   - Apple SpeechAnalyzer + SpeechTranscriber in file mode (macOS 26+), the live engine's model, and
+///   - the Egyptian model, which writes the final text (its folder is the app's own, or `--model`),
+/// and the word error rate and per-clip time of each are printed, and how sure the model is of each clip. Times are warm.
+/// Nothing is downloaded here.
 ///
 /// `--live [count]` then plays the first `count` clips (default 12), in real time and each followed by
 /// 1.2 s of quiet (noise at the clip's own floor), through the app's own live path: `SpeechAudioSink` and `UtteranceRecorder`, the
 /// SpeechAnalyzer engine's volatile results, and at each pause a commit that sends the recorded audio
-/// to `VoiceModelStore` with its 800 ms deadline. Only the microphone and the commit timer are left out.
+/// to `VoiceModelStore` with its own time limit. Only the microphone and the commit timer are left out.
 @MainActor
 enum TranscribeBench {
     struct Clip {
@@ -41,10 +36,10 @@ enum TranscribeBench {
     static func run(arguments: [String]) async -> Int32 {
         setvbuf(stdout, nil, _IOLBF, 0)
         guard let path = DebugOptions.value(after: "--transcribe-bench", in: arguments) else {
-            print("usage: ChefDriver --transcribe-bench <dir> [--locale en-US] [--no-parakeet] [--verbose] [--live [count]]")
+            print("usage: ChefDriver --transcribe-bench <dir> [--locale ar-EG] [--model <folder>] [--no-apple] [--verbose] [--live [count]]")
             return 2
         }
-        let localeID = DebugOptions.value(after: "--locale", in: arguments) ?? "en-US"
+        let localeID = DebugOptions.value(after: "--locale", in: arguments) ?? "ar-EG"
         let verbose = arguments.contains("--verbose")
         let clips: [Clip]
         do {
@@ -62,16 +57,14 @@ enum TranscribeBench {
         print("Machine: \(machineDescription())\n")
 
         var runs: [EngineRun] = []
-        runs.append(await runApple(clips, locale: Locale(identifier: localeID)))
-        runs.append(await runCohere(clips, localeID: localeID))
-        if !arguments.contains("--no-parakeet") {
-            runs.append(await runParakeet(clips))
-        }
+        if !arguments.contains("--no-apple") { runs.append(await runApple(clips, locale: Locale(identifier: localeID))) }
+        let folder = DebugOptions.value(after: "--model", in: arguments).map { URL(fileURLWithPath: $0, isDirectory: true) } ?? VoiceModelStore.folder
+        runs.append(await runEgyptian(clips, folder: folder))
         report(clips: clips, runs: runs, verbose: verbose)
 
         if arguments.contains("--live") {
             let count = Int(DebugOptions.value(after: "--live", in: arguments) ?? "") ?? 12
-            await simulateLive(clips: Array(clips.prefix(count)), locale: Locale(identifier: localeID))
+            await simulateLive(clips: Array(clips.prefix(count)), locale: Locale(identifier: localeID), folder: folder)
         }
         return 0
     }
@@ -83,16 +76,24 @@ enum TranscribeBench {
         let files = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
             .filter { audioExtensions.contains($0.pathExtension.lowercased()) }
             .sorted { $0.lastPathComponent < $1.lastPathComponent }
-        let converter = AudioConverter()
         var clips: [Clip] = []
         for url in files {
             let referenceURL = url.deletingPathExtension().appendingPathExtension("txt")
             guard let reference = try? String(contentsOf: referenceURL, encoding: .utf8) else { continue }
-            let samples = try converter.resampleAudioFile(url)
+            let samples = try samples(of: url)
             clips.append(Clip(name: url.deletingPathExtension().lastPathComponent, url: url,
                               reference: reference.trimmingCharacters(in: .whitespacesAndNewlines), samples: samples))
         }
         return clips
+    }
+
+    private static func samples(of url: URL) throws -> [Float] {
+        let file = try AVAudioFile(forReading: url)
+        guard let whole = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(file.length)) else { return [] }
+        try file.read(into: whole)
+        let converter = StreamingAudioConverter(outputFormat: AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: Double(UtteranceRecorder.sampleRate), channels: 1, interleaved: false)!)
+        guard let converted = converter.convert(whole), let data = converted.floatChannelData else { return [] }
+        return Array(UnsafeBufferPointer(start: data[0], count: Int(converted.frameLength)))
     }
 
     // MARK: - Engines
@@ -156,82 +157,38 @@ enum TranscribeBench {
     }
     #endif
 
-    private static func runCohere(_ clips: [Clip], localeID: String) async -> EngineRun {
-        var run = EngineRun(name: "Cohere Transcribe 2.0 Nano")
-        let code = VoiceModelLanguages.language(forLocaleIdentifier: localeID) ?? "en"
-        guard let language = CohereAsrConfig.Language(rawValue: code) else {
-            run.unavailable = "language \(code) not supported"
+    private static func runEgyptian(_ clips: [Clip], folder: URL) async -> EngineRun {
+        var run = EngineRun(name: "Egyptian model")
+        guard EgyptianEars.isBuiltIn, EgyptianModel.isComplete(in: folder) else {
+            run.unavailable = EgyptianEars.isBuiltIn ? "it isn't in \(folder.path)" : "not in this build (scripts/build_ears.sh)"
             return run
         }
-        do {
-            if !VoiceModelStore.isDownloaded {
-                print("Cohere Transcribe 2.0 Nano: downloading to \(VoiceModelStore.modelDirectory.path)…")
-                let started = ContinuousClock.now
-                let lastPrinted = PercentPrinter()
-                try await VoiceModelStore.downloadIfNeeded { fraction in lastPrinted.print(fraction) }
-                run.setupNotes.append("download \(format(ContinuousClock.now - started)), \(directorySize(VoiceModelStore.modelDirectory))")
-            }
-            print("Cohere Transcribe 2.0 Nano: loading (the first load compiles for the Neural Engine)…")
-            let load = try await timed { try await VoiceModelStore.loadModels() }
-            run.setupNotes.append("load \(format(load.seconds))")
-            run.setupNotes.append("encoder \(CoherePipeline.describe(load.value.encoderComputeUnits)), decoder \(CoherePipeline.describe(load.value.decoderComputeUnits)) \(load.value.decoderVariant)")
-            let pipeline = CoherePipeline()
-            let first = try await timed {
-                try await pipeline.transcribe(audio: clips[0].samples, models: load.value, language: language, transcriptMode: .clean)
-            }
-            run.setupNotes.append("first call \(format(first.seconds))")
-            for clip in clips {
-                let result = try await timed {
-                    try await pipeline.transcribe(audio: clip.samples, models: load.value, language: language, transcriptMode: .clean)
-                }
-                run.texts.append(result.value.text)
-                run.seconds.append(result.seconds)
-            }
-        } catch {
-            run.unavailable = "failed: \(error.localizedDescription)"
+        let ears = EgyptianEars(folder: folder)
+        let start = await timed { await ears.start() }
+        run.setupNotes.append("\(start.value ? "ready" : "didn't start") after \(format(start.seconds))")
+        print("clip | sure | text")
+        for clip in clips {
+            let result = await timed { await ears.hear(clip.samples) }
+            guard let heard = result.value else { run.unavailable = "no answer for \(clip.name)"; break }
+            print("\(clip.name) | \(heard.sure) | \(heard.text)")
+            run.texts.append(heard.text)
+            run.seconds.append(result.seconds)
         }
-        return run
-    }
-
-    private static func runParakeet(_ clips: [Clip]) async -> EngineRun {
-        var run = EngineRun(name: "Parakeet TDT v3 (comparison)")
-        do {
-            print("Parakeet TDT v3: downloading if needed and loading…")
-            let load = try await timed { try await AsrModels.downloadAndLoad(version: .v3) }
-            run.setupNotes.append("download+load \(format(load.seconds))")
-            let manager = AsrManager(config: .default)
-            try await manager.loadModels(load.value)
-            let layers = await manager.decoderLayerCount
-            var warmState = TdtDecoderState.make(decoderLayers: layers)
-            let first = try await timed { try await manager.transcribe(clips[0].samples, decoderState: &warmState) }
-            run.setupNotes.append("first call \(format(first.seconds))")
-            for clip in clips {
-                var state = TdtDecoderState.make(decoderLayers: layers)
-                let result = try await timed { try await manager.transcribe(clip.samples, decoderState: &state) }
-                run.texts.append(result.value.text)
-                run.seconds.append(result.seconds)
-            }
-        } catch {
-            run.unavailable = "failed: \(error.localizedDescription)"
-        }
+        ears.end()
         return run
     }
 
     // MARK: - Live path
 
     /// See the type's documentation (`--live`).
-    private static func simulateLive(clips: [Clip], locale: Locale) async {
+    private static func simulateLive(clips: [Clip], locale: Locale, folder: URL) async {
         print("\nLive path (\(clips.count) clips played in real time through SpeechAudioSink, SpeechAnalyzer and VoiceModelStore):")
         #if compiler(>=6.2)
         guard #available(macOS 26, *) else {
             print("needs macOS 26")
             return
         }
-        guard let language = VoiceModelLanguages.language(forLocaleIdentifier: locale.identifier) else {
-            print("the model doesn't cover \(locale.identifier)")
-            return
-        }
-        let store = VoiceModelStore.shared
+        let store = VoiceModelStore(folder: folder)
         store.prepare()
         let waitStarted = ContinuousClock.now
         while !store.isReady, ContinuousClock.now - waitStarted < .seconds(600) {
@@ -243,13 +200,11 @@ enum TranscribeBench {
         }
         print("VoiceModelStore ready after \(format(ContinuousClock.now - waitStarted)) (load and warm-up in this process)")
 
-        let engine: AnalyzerSpeechEngine
+        // Not for Arabic: then the clips go the same way without Apple's words.
+        let engine: AnalyzerSpeechEngine?
         do {
-            guard let made = try await AnalyzerSpeechEngine.make(locale: locale, waitForModel: true) else {
-                print("SpeechAnalyzer can't serve \(locale.identifier)")
-                return
-            }
-            engine = made
+            engine = try await AnalyzerSpeechEngine.make(locale: locale, waitForModel: true)
+            if engine == nil { print("SpeechAnalyzer can't serve \(locale.identifier)") }
         } catch {
             print("SpeechAnalyzer failed: \(error.localizedDescription)")
             return
@@ -258,12 +213,12 @@ enum TranscribeBench {
         let sink = SpeechAudioSink(recorder: recorder, levelHandler: { _ in })
         var liveText = ""
         var partials = 0
-        engine.onText = { text in
+        engine?.onText = { text in
             liveText = text
             partials += 1
         }
-        engine.onFailure = { message in print("engine failure: \(message)") }
-        engine.attach(sink)
+        engine?.onFailure = { message in print("engine failure: \(message)") }
+        engine?.attach(sink)
         recorder.restart()
 
         var appleErrors = 0, finalErrors = 0, words = 0, fromModel = 0
@@ -281,10 +236,10 @@ enum TranscribeBench {
             let apple = liveText
             let audio = recorder.takeUtterance()
             liveText = ""
-            engine.startNextUtterance()
+            engine?.startNextUtterance()
             let started = ContinuousClock.now
             var outcome = ModelTranscriptOutcome.audioUnavailable
-            if let audio { outcome = await store.transcribe(audio, language: language) }
+            if let audio { outcome = await store.transcribe(audio) }
             let modelSeconds = seconds(ContinuousClock.now - started)
             let audioSeconds = Double(audio?.count ?? 0) / Double(UtteranceRecorder.sampleRate)
             let choice = FinalTranscriptDecision.choose(apple: apple, model: outcome, audioSeconds: audioSeconds)
@@ -308,7 +263,8 @@ enum TranscribeBench {
             cells.append("live: " + apple)
             print(cells.joined(separator: " | "))
         }
-        engine.end()
+        engine?.end()
+        store.end()
         let totalWords = max(1, words)
         let rate: (Int) -> String = { errors in
             let percent = Double(errors) / Double(totalWords) * 100
@@ -462,18 +418,6 @@ enum TranscribeBench {
         seconds >= 10 ? String(format: "%.1f s", seconds) : String(format: "%.0f ms", seconds * 1000)
     }
 
-    private static func directorySize(_ url: URL) -> String {
-        let keys: [URLResourceKey] = [.totalFileAllocatedSizeKey, .isRegularFileKey]
-        var bytes: Int64 = 0
-        if let enumerator = FileManager.default.enumerator(at: url, includingPropertiesForKeys: keys) {
-            for case let file as URL in enumerator {
-                let values = try? file.resourceValues(forKeys: Set(keys))
-                if values?.isRegularFile == true { bytes += Int64(values?.totalFileAllocatedSize ?? 0) }
-            }
-        }
-        return ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file) + " on disk"
-    }
-
     private static func machineDescription() -> String {
         var size = 0
         sysctlbyname("machdep.cpu.brand_string", nil, &size, nil, 0)
@@ -482,20 +426,5 @@ enum TranscribeBench {
         let chip = String(cString: chars)
         let memory = ByteCountFormatter.string(fromByteCount: Int64(ProcessInfo.processInfo.physicalMemory), countStyle: .memory)
         return "\(chip), \(memory), macOS \(ProcessInfo.processInfo.operatingSystemVersionString)"
-    }
-}
-
-/// Prints download progress in steps of 10%.
-private final class PercentPrinter: @unchecked Sendable {
-    private let lock = NSLock()
-    private var last = -1
-
-    func print(_ fraction: Double) {
-        let step = Int(fraction * 10)
-        lock.lock()
-        defer { lock.unlock() }
-        guard step > last else { return }
-        last = step
-        Swift.print("  \(step * 10)%")
     }
 }

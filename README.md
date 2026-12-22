@@ -131,7 +131,7 @@ What is different:
 | Status | Main version | Preview |
 | System | macOS 14 or later, Apple Silicon or Intel | Tested on Windows 11, 64-bit |
 | Call Chef | Control + Option + Space | Ctrl + Alt + Space |
-| Speech to text | Apple's recognizer and Cohere Transcribe | Whisper |
+| Speech to text | Apple's recognizer and an Egyptian Arabic model | Whisper |
 | API keys are kept in | Keychain | Credential Manager |
 
 ## Quick start
@@ -264,6 +264,6 @@ MIT. See [LICENSE](LICENSE).
 
 Chef Driver grew from [Glide](https://github.com/kendrekaran/glide) (MIT). The original licence and copyright notice stay in `LICENSE`, and we are grateful to its author. The icon is "Play" from [Icons8](https://icons8.com).
 
-Voice on the Mac uses [FluidAudio](https://github.com/FluidInference/FluidAudio) (Apache-2.0). The Windows app uses [Whisper.net](https://github.com/sandrohanea/whisper.net) and [whisper.cpp](https://github.com/ggml-org/whisper.cpp) with OpenAI's Whisper models, and [Vortice.Windows](https://github.com/amerkoleci/Vortice.Windows), all MIT.
+Voice on the Mac uses [QwenCleo-ASR](https://huggingface.co/mohammedaly22/QwenCleo-ASR) (Apache-2.0) through [llama.cpp](https://github.com/ggml-org/llama.cpp) (MIT). The Windows app uses [Whisper.net](https://github.com/sandrohanea/whisper.net) and [whisper.cpp](https://github.com/ggml-org/whisper.cpp) with OpenAI's Whisper models, and [Vortice.Windows](https://github.com/amerkoleci/Vortice.Windows), all MIT.
 
 Chef Driver was inspired by OpenAI's Skydive. It is not affiliated with OpenAI, Anthropic or any model provider.

@@ -1,8 +1,10 @@
 // swift-tools-version:5.9
 import PackageDescription
 
-// Toolchains from Swift 6.2 read Package@swift-6.2.swift instead, which is this manifest plus FluidAudio's
-// trait opt-out (ASR only: no TTS, diarizer or text-normalization engine). Keep the two in sync.
+// The Egyptian speech model's runtime (llama.cpp) is built once by scripts/build_ears.sh and is part of the app where
+// CHEF_EARS says where it is; scripts/build_app.sh does both. A plain `swift build` needs nothing but Swift, and then
+// listens with Apple's speech recognition only.
+let ears = Context.environment["CHEF_EARS"] ?? ""
 
 let package = Package(
     name: "ChefDriver",
@@ -10,25 +12,31 @@ let package = Package(
     products: [
         .executable(name: "ChefDriver", targets: ["ChefDriver"]),
     ],
-    dependencies: [
-        // On-device speech recognition (Cohere Transcribe 2.0 Nano on the Neural Engine). Apache-2.0.
-        // Pinned to the commit that adds the 2.0 v5 decoder with precomputed cross-attention K/V (#1237),
-        // on top of the v3 encoder / v4 decoder `x * x` re-exports (#1242) of v0.18.7.
-        .package(url: "https://github.com/FluidInference/FluidAudio.git", revision: "e2097ea7cca9e1457c927d16e3aea97053f0e3b0"),
-    ],
     targets: [
         // Pure logic: action language, Claude stream protocol, prompt, agent loop. No AppKit.
         .target(
             name: "ChefCore",
             path: "Sources/ChefCore"
         ),
+        // QwenCleo-ASR through llama.cpp, or stand-ins that say it isn't here.
+        .target(
+            name: "CEars",
+            path: "Ears",
+            exclude: ["ears.cpp"],
+            sources: ["absent.c"],
+            cSettings: ears.isEmpty ? [] : [.define("CHEF_EARS")],
+            linkerSettings: ears.isEmpty ? [] : [
+                .unsafeFlags(["\(ears)/libchefears.a"]),
+                .linkedLibrary("c++"),
+                .linkedFramework("Accelerate"),
+                .linkedFramework("Metal"),
+                .linkedFramework("MetalKit"),
+            ]
+        ),
         // The macOS app: perception (AX + ScreenCaptureKit), actuation (CGEvent), overlay, panel, voice.
         .executableTarget(
             name: "ChefDriver",
-            dependencies: [
-                "ChefCore",
-                .product(name: "FluidAudio", package: "FluidAudio"),
-            ],
+            dependencies: ["ChefCore", "CEars"],
             path: "Sources/ChefDriver",
             linkerSettings: [
                 .linkedFramework("AppKit"),
@@ -38,7 +46,6 @@ let package = Package(
                 .linkedFramework("AVFoundation"),
                 .linkedFramework("Carbon"),
                 .linkedFramework("CoreImage"),
-                .linkedFramework("CoreML"),
             ]
         ),
         .testTarget(
@@ -57,9 +64,8 @@ let package = Package(
 )
 
 // Windows: only the shared brain, the engine process around it, and their tests. The Windows app itself is the
-// C# project in windows/, which starts `chef-engine`. The macOS app and FluidAudio need Apple frameworks.
+// C# project in windows/, which starts `chef-engine`. The macOS app needs Apple frameworks.
 #if os(Windows)
-package.dependencies = []
 package.products = [.executable(name: "chef-engine", targets: ["ChefEngine"])]
 package.targets = package.targets.filter { ["ChefCore", "ChefCoreTests"].contains($0.name) } + [
     .target(name: "ChefEngineKit", dependencies: ["ChefCore"], path: "Sources/ChefEngineKit"),
