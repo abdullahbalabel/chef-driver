@@ -141,7 +141,7 @@ public class TeamTests(ITestOutputHelper output)
             top.Show();
             bar = new WindowInteropHelper(top).Handle;
             var panel = new AnswerWindow(new SettingsStore());
-            panel.Show(new JsonObject { ["title"] = "Prices", ["parts"] = new JsonArray(new JsonObject { ["kind"] = "text", ["text"] = "One is cheaper." }) });
+            panel.Show(new JsonObject { ["title"] = "Prices", ["parts"] = new JsonArray(new JsonObject { ["kind"] = "steps", ["steps"] = new JsonArray("Open it", "Read it"), ["at"] = 1 }) });
             var overlay = new Overlay();
             try
             {
