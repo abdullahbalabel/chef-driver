@@ -68,7 +68,7 @@ public enum ClaudeModels {
     /// The menu: the newest of each family, then the other current models. `selected` always appears.
     public static func choices(selected: String? = nil, known: [Known] = ClaudeModels.known) -> [Choice] {
         var choices = families.filter { family in known.isEmpty ? family.alias != "fable" : known.contains { $0.value == family.alias } }
-            .map { Choice(id: $0.alias, title: title(launchName($0.alias, known: known))) }
+            .map { Choice(id: $0.alias, title: title(launchName($0.alias, known: known), known: known)) }
         for model in known where !model.isOlder && !choices.contains(where: { $0.title == title(model.resolved) }) {
             choices.append(Choice(id: model.resolved, title: title(model.resolved)))
         }
@@ -87,7 +87,7 @@ public enum ClaudeModels {
     }
 
     /// "claude-opus-5-6" → "Claude Opus 5.6". Names it can't read stay as they are; an alias names its model.
-    public static func title(_ model: String) -> String {
+    public static func title(_ model: String, known: [Known] = ClaudeModels.known) -> String {
         if families.contains(where: { $0.alias == model }) {
             let resolved = known.first { $0.value == model }?.resolved
             if let resolved, version(resolved) != nil { return title(resolved) }

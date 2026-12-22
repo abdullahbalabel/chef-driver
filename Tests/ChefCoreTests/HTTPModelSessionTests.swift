@@ -515,7 +515,7 @@ final class HTTPModelConfigAndHistoryTests: XCTestCase {
         XCTAssertEqual(ModelPreset.minimax.models, ["DeepSeek-Flash", "MiniMax-M3.1-Flash", "MiniMax-M3"])
         XCTAssertEqual(ModelPreset.minimax.defaultModel, "DeepSeek-Flash")
         XCTAssertEqual(ModelPreset.anthropic.defaultModel, "claude-haiku-5-5")
-        XCTAssertEqual(ModelPreset.anthropic.models, ["claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5"])
+        XCTAssertEqual(ModelPreset.anthropic.models, ["claude-haiku-5-5", "claude-sonnet-5-6", "claude-opus-5-6"])
         XCTAssertEqual(ModelPreset.ollama.backend, .ollama)
         XCTAssertEqual(ModelPreset.ollama.models, [])
         XCTAssertFalse(ModelPreset.ollama.needsAPIKey)
