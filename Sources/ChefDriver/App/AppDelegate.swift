@@ -322,6 +322,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         Task { await refreshClaudeStatus() }
+        Task { await settings.refreshClaudeModels() }
 
         // Spawn the Claude Code process now so the first instruction doesn't pay its startup cost
         // (or as soon as the background lookup finds the binary). This sends nothing to the model

@@ -495,13 +495,15 @@ enum HTTPModelWire {
 
     /// How to ask an Anthropic-compatible model not to think. Most models (DeepSeek-Flash, MiniMax, Claude
     /// Haiku 5.5) take `thinking: {type: "disabled"}`; Claude Sonnet 5.5 rejects that and uses
-    /// `between_tools`; Claude Opus 5.5 / Fable / Mythos can't turn thinking off, so the lowest effort is
-    /// requested instead. Unknown models that reject `disabled` are retried without it automatically.
+    /// `between_tools`; Claude Opus 5.5 / Fable / Mythos, and Opus and Sonnet from 5.6 on, can't turn thinking
+    /// off, so the lowest effort is requested instead. Unknown models that reject `disabled` are retried without it automatically.
     /// Dotted ids (OpenRouter's `anthropic/claude-opus-5.5`) match like hyphenated ones.
     static func noThinkingSettings(model: String) -> (thinking: String?, effort: String?) {
         let id = model.lowercased().replacingOccurrences(of: ".", with: "-")
         if id.contains("opus-5-5") || id.contains("fable") || id.contains("mythos") { return (nil, "low") }
         if id.contains("sonnet-5-5") { return ("between_tools", nil) }
+        if let version = ClaudeModels.version(id.split(separator: "/").last.map(String.init) ?? id),
+           ["opus", "sonnet"].contains(version.family), [5, 5].lexicographicallyPrecedes(version.number) { return (nil, "low") }
         return ("disabled", nil)
     }
 

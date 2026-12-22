@@ -101,6 +101,7 @@ private struct SettingsView: View {
     /// Closes the window (Done button, Esc).
     var onDone: () -> Void = {}
     @State var tab: SettingsTab
+    @State private var customModel = ""
 
     private static let efforts = ["low", "medium", "high"]
     private static let screenshotWidths = [1024, 1280, 1568]
@@ -158,6 +159,7 @@ private struct SettingsView: View {
         }
         .scrollIndicators(.never)
         .onAppear(perform: resetProviderState)
+        .task { await settings.refreshClaudeModels() }
         .onChange(of: settings.providerID) { _, _ in resetProviderState() }
     }
 
@@ -170,6 +172,13 @@ private struct SettingsView: View {
                 UIProviderSetup(preset: preset, settings: settings, keys: keys, state: providerState)
             } else {
                 GlowMenu(title: "Model", selection: $settings.model, options: claudeChoices.map { ($0.id, $0.menuTitle) })
+                LabeledContent("Custom model") {
+                    HStack(spacing: 8) {
+                        TextField("Custom model", text: $customModel, prompt: Text("Type any Claude model name"))
+                            .labelsHidden().multilineTextAlignment(.leading).textFieldStyle(GlowFieldStyle()).onSubmit(useCustomModel)
+                        Button("Use", action: useCustomModel).disabled(customModelName.isEmpty)
+                    }
+                }
                 GlowChoice(title: "Effort", selection: $settings.effort, options: efforts.map { ($0, $0.capitalized) })
             }
         } header: {
@@ -314,8 +323,20 @@ private struct SettingsView: View {
 
     private var permissionsReady: Bool { PermissionKind.allCases.filter(\.isRequired).allSatisfy { permissions.state($0) == .granted } }
 
+    /// One word: a space or a slash would name something else.
+    private var customModelName: String {
+        let name = customModel.trimmingCharacters(in: .whitespacesAndNewlines)
+        return name.contains(where: { $0.isWhitespace || $0 == "/" }) || name.hasPrefix("-") ? "" : name
+    }
+
+    private func useCustomModel() {
+        guard !customModelName.isEmpty else { return }
+        settings.model = customModelName
+        customModel = ""
+    }
+
     private var claudeChoices: [ModelChoice] {
-        ModelChoice.claude.contains { $0.id == settings.model } ? ModelChoice.claude : ModelChoice.claude + [ModelChoice.named(settings.model)]
+        ModelChoice.claude(including: settings.model)
     }
 
     private var efforts: [String] {

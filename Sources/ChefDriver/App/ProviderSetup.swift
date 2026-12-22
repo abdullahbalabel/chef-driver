@@ -28,8 +28,7 @@ extension AppSettings {
     /// Usable = a key is saved, or none is needed and the provider was used before (so an Ollama nobody
     /// installed doesn't show up). The selected model always appears, even if its provider isn't set up.
     func modelMenuSections(keys: APIKeyStore) -> [ModelMenuSection] {
-        var claude = ModelChoice.claude
-        if apiPreset == nil, !claude.contains(where: { $0.id == model }) { claude.append(ModelChoice.named(model)) }
+        let claude = ModelChoice.claude(including: apiPreset == nil ? model : nil)
         var sections = [ModelMenuSection(id: Self.claudeProviderID, title: "Claude Code", choices: claude)]
         for preset in ModelPreset.all where preset.backend != .claudeCode {
             let selected = apiPreset?.id == preset.id

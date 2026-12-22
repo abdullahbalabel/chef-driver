@@ -245,7 +245,10 @@ internal sealed class ChefApp : Application
     private static string ShortTitle(JsonObject p) => ((string?)p["title"] ?? "").Split(" (")[0];
     private string ModelOf(string id) => settings.Models.GetValueOrDefault(id) is { Length: > 0 } m ? m : (string?)Provider(id)?["defaultModel"] ?? "";
 
-    private void ShowModel() { if (Provider(settings.Provider) is { } p) panel.ModelTitle = $"{ShortTitle(p)} · {ModelOf(settings.Provider)}"; }
+    /// "Claude Opus 5.6" for "opus"; other providers' models go by their id.
+    private static string TitleOf(JsonObject p, string model) => (string?)p["titles"]?[model] ?? model;
+
+    private void ShowModel() { if (Provider(settings.Provider) is { } p) panel.ModelTitle = $"{ShortTitle(p)} · {TitleOf(p, ModelOf(settings.Provider))}"; }
 
     private IEnumerable<(string, bool, Action)> ModelChoices()
     {
@@ -255,7 +258,7 @@ internal sealed class ChefApp : Application
             var ready = id == "claude" || id == settings.Provider || settings.Models.ContainsKey(id) && ((bool?)p["needsKey"] != true || KeyStore.Read(id) is not null);
             if (!ready) continue;
             foreach (var name in p["models"]!.AsArray().Select(m => (string)m!).Append(ModelOf(id)).Distinct())
-                yield return ($"{ShortTitle(p)} · {name}", id == settings.Provider && name == ModelOf(id), () =>
+                yield return ($"{ShortTitle(p)} · {TitleOf(p, name)}", id == settings.Provider && name == ModelOf(id), () =>
                 {
                     settings.Provider = id;
                     settings.Models[id] = name;

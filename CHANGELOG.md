@@ -6,6 +6,8 @@ All notable changes to Chef Driver are listed here. The format follows [Keep a C
 
 ### Added
 
+- New Claude models show up by themselves: the model menus read Claude Code's own list (Opus 5.6 and Sonnet 5.6 today). "Smartest" and "Balanced" always mean the newest Opus and Sonnet, even with a Claude Code from before their release, and any model name can be typed in Settings.
+- With an API key saved, a provider's model list loads as soon as its settings are shown.
 - Teams: a task that can be split goes to two to four agents, each in its own app. They agree on the plan on screen, pass each other results as cards, and take turns with the keyboard. The button in the bar, "as a team" in the request, or Settings > Agents turns it on. New commands `tell` and `hear`, and `--team` for the command line.
 - Chef as a furry 3D character with six moods and a mouth that moves when he talks. His fur bends with the motion.
 - A new six-step setup and a redesigned Settings window.

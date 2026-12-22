@@ -266,7 +266,7 @@ struct UIProviderSetup: View {
             modelListStatus
             Spacer(minLength: 0)
         }
-        .onAppear(perform: autoRefreshIfLocal)
+        .onAppear(perform: autoRefresh)
     }
 
     @ViewBuilder
@@ -326,9 +326,10 @@ struct UIProviderSetup: View {
         }
     }
 
-    /// Local servers are free and fast to ask, so their list loads as soon as they are shown.
-    private func autoRefreshIfLocal() {
-        guard preset.isLocal, state.fetchedModels.isEmpty, !state.refreshing, state.listError == nil else { return }
+    /// The list loads as soon as it is shown, so new models are there without asking. OpenRouter's hundreds wait
+    /// for the button.
+    private func autoRefresh() {
+        guard preset.isLocal || hasKey && canList && preset.id != ModelPreset.openrouter.id, state.fetchedModels.isEmpty, !state.refreshing, state.listError == nil else { return }
         refreshModels()
     }
 

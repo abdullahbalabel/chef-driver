@@ -66,11 +66,17 @@ struct ModelChoice: Identifiable, Hashable {
     let detail: String
 
     /// Models run by the local Claude Code CLI (your Claude subscription).
-    static let claude: [ModelChoice] = [
-        ModelChoice(id: "haiku", name: "Fastest", detail: "Claude Haiku 5.5 — lowest latency"),
-        ModelChoice(id: "sonnet", name: "Balanced", detail: "Claude Sonnet 5.5 — smarter, still quick"),
-        ModelChoice(id: "opus", name: "Smartest", detail: "Claude Opus 5.5 — best for hard tasks"),
-    ]
+    /// The list comes from the CLI (`ClaudeModels`), so new models appear by themselves.
+    static func claude(including selected: String? = nil) -> [ModelChoice] {
+        ClaudeModels.choices(selected: selected).map { model in
+            switch model.id {
+            case "haiku": ModelChoice(id: model.id, name: "Fastest", detail: "\(model.title) — lowest latency")
+            case "sonnet": ModelChoice(id: model.id, name: "Balanced", detail: "\(model.title) — smarter, still quick")
+            case "opus": ModelChoice(id: model.id, name: "Smartest", detail: "\(model.title) — best for hard tasks")
+            default: ModelChoice(id: model.id, name: model.title, detail: model.title)
+            }
+        }
+    }
 
     /// API models with a friendlier name than their model id.
     private static let friendly: [ModelChoice] = [
@@ -83,7 +89,7 @@ struct ModelChoice: Identifiable, Hashable {
     static func apiID(preset: ModelPreset, model: String) -> String { "\(preset.id)/\(model)" }
 
     static func named(_ id: String) -> ModelChoice {
-        if let known = claude.first(where: { $0.id == id }) ?? friendly.first(where: { $0.id == id }) { return known }
+        if let known = claude().first(where: { $0.id == id }) ?? friendly.first(where: { $0.id == id }) { return known }
         if let preset = apiPreset(for: id) {
             let model = apiModel(for: id)
             let cost = preset.backend == .openCode
@@ -92,7 +98,8 @@ struct ModelChoice: Identifiable, Hashable {
             return ModelChoice(id: id, name: shortName(model: model, preset: preset),
                                detail: "\(model.isEmpty ? "No model chosen" : model) on \(preset.title) — \(cost)")
         }
-        return ModelChoice(id: id, name: id, detail: id)
+        let title = ClaudeModels.title(id)
+        return ModelChoice(id: id, name: title, detail: title)
     }
 
     /// The text of the model's menu item: "Fastest — Claude Haiku 5.5" for Claude Code, the friendly name
@@ -206,6 +213,17 @@ final class AppSettings: ObservableObject {
     @Published var pauseOnUserInput: Bool { didSet { defaults.set(pauseOnUserInput, forKey: Keys.pauseOnInput) } }
     /// Simple requests ("open Safari", "new tab") run at once, without a model turn.
     @Published var instantCommands: Bool { didSet { defaults.set(instantCommands, forKey: Keys.instantCommands) } }
+    /// Claude Code's own list of models, kept so the menus are right from the first moment.
+    @Published private(set) var claudeModels: [ClaudeModels.Known] = []
+
+    /// Asks the CLI again; an empty answer (not installed, offline) keeps the last list.
+    func refreshClaudeModels() async {
+        let answer = await ClaudeModels.ask(claudePath: claudePath)
+        guard !answer.isEmpty, answer != claudeModels else { return }
+        ClaudeModels.known = answer
+        claudeModels = answer
+        defaults.set(try? JSONEncoder().encode(answer), forKey: Keys.claudeModels)
+    }
     @Published var hasCompletedOnboarding: Bool { didSet { defaults.set(hasCompletedOnboarding, forKey: Keys.onboarded) } }
 
     init(defaults: UserDefaults = .standard) {
@@ -233,6 +251,10 @@ final class AppSettings: ObservableObject {
         pauseOnUserInput = defaults.object(forKey: Keys.pauseOnInput) as? Bool ?? true
         instantCommands = defaults.object(forKey: Keys.instantCommands) as? Bool ?? true
         hasCompletedOnboarding = defaults.bool(forKey: Keys.onboarded)
+        if let saved = defaults.data(forKey: Keys.claudeModels), let models = try? JSONDecoder().decode([ClaudeModels.Known].self, from: saved) {
+            claudeModels = models
+            ClaudeModels.known = models
+        }
     }
 
     /// The speech locale: the chosen one, else the system's.
@@ -253,7 +275,7 @@ final class AppSettings: ObservableObject {
 
     /// The snapshot the agent loop reads at the start of every turn.
     var agentSettings: AgentSettings {
-        AgentSettings(model: model, effort: effort, maxStepsPerTask: maxStepsPerTask,
+        AgentSettings(model: ClaudeModels.launchName(model), effort: effort, maxStepsPerTask: maxStepsPerTask,
                       screenshotPolicy: screenshotPolicy, customInstructions: customInstructions,
                       claudePath: claudePath, instantCommands: instantCommands,
                       headStart: instantCommands && TargetApp.query == nil)
@@ -272,7 +294,7 @@ final class AppSettings: ObservableObject {
         guard id != providerID else { return }
         if id == Self.claudeProviderID {
             let last = providerModels[Self.claudeProviderID] ?? ""
-            model = ModelChoice.claude.contains { $0.id == last } ? last : "haiku"
+            model = last.isEmpty ? "haiku" : last
         } else if let preset = ModelPreset.preset(id: id), preset.backend != .claudeCode {
             model = ModelChoice.apiID(preset: preset, model: providerModels[id] ?? preset.defaultModel)
         }
@@ -410,5 +432,6 @@ final class AppSettings: ObservableObject {
         static let pauseOnInput = "pauseOnUserInput"
         static let instantCommands = "instantCommands"
         static let onboarded = "hasCompletedOnboarding"
+        static let claudeModels = "claudeModels"
     }
 }

@@ -36,7 +36,7 @@ public struct EngineSettings: Equatable, Sendable {
     /// The settings the agent loop reads. API models are named "<provider>/<model>", so a change of provider
     /// counts as a change of model.
     var agent: AgentSettings {
-        let name = preset.map { "\($0.id)/\(model.isEmpty ? $0.defaultModel : model)" } ?? (model.isEmpty ? "haiku" : model)
+        let name = preset.map { "\($0.id)/\(model.isEmpty ? $0.defaultModel : model)" } ?? ClaudeModels.launchName(model.isEmpty ? "haiku" : model)
         return AgentSettings(model: name, effort: effort, maxStepsPerTask: maxSteps, screenshotPolicy: screenshots,
                              customInstructions: customInstructions, claudePath: claudePath, instantCommands: instantCommands)
     }

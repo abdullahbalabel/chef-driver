@@ -39,7 +39,9 @@ public final class Engine: AgentUI {
         case "prewarm": controller.prewarm()
         case "userTookOver": controller.userTookOver()
         case "userResumed": controller.userResumed()
-        case "providers": host.notify("providers", ["providers": Self.providers()])
+        case "providers":
+            host.notify("providers", ["providers": Self.providers()])
+            await refreshClaudeModels()
         case "test": await test(EngineSettings(json: message))
         case "models": await listModels(EngineSettings(json: message))
         case "shutdown": controller.stop()
@@ -47,10 +49,20 @@ public final class Engine: AgentUI {
         }
     }
 
+    /// Claude Code's own list. The host gets the providers again when it says something new.
+    private func refreshClaudeModels() async {
+        let models = await ClaudeModels.ask(claudePath: settings.claudePath)
+        guard !models.isEmpty, models != ClaudeModels.known else { return }
+        ClaudeModels.known = models
+        host.notify("providers", ["providers": Self.providers()])
+        controller.settingsChanged()
+    }
+
     static func providers() -> [[String: Any]] {
+        let choices = ClaudeModels.choices()
         let claude: [String: Any] = [
             "id": "claude", "title": "Claude Code (your Claude subscription)", "defaultModel": "haiku",
-            "models": ["haiku", "sonnet", "opus"], "needsKey": false, "customURL": false, "local": false,
+            "models": choices.map(\.id), "titles": Dictionary(uniqueKeysWithValues: choices.map { ($0.id, $0.title) }), "needsKey": false, "customURL": false, "local": false,
             "note": "Install Claude Code, run claude once in a terminal and sign in. No API key needed.",
         ]
         return [claude] + ModelPreset.all.map { preset in
@@ -82,7 +94,7 @@ public final class Engine: AgentUI {
 
     private func listModels(_ settings: EngineSettings) async {
         do {
-            var models: [String] = []
+            var models = settings.preset == nil ? ClaudeModels.choices().map(\.id) : []
             if let preset = settings.preset, let config = settings.apiConfig(), config.backend != .openCode {
                 models = config.backend == .ollama ? await HTTPModelSession.ollamaModels(baseURL: config.baseURL)
                     : try await HTTPModelSession.listModels(config, modelsURL: preset.modelsURL)

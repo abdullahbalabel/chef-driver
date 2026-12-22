@@ -199,7 +199,7 @@ Open Settings from the menu-bar icon. Under **AI provider**, pick one, paste its
 | Other Anthropic-compatible API | Your provider | you enter it | Any server that speaks the Anthropic Messages API. |
 | Other OpenAI-compatible API | Your provider | you enter it | Any server that speaks OpenAI Chat Completions. Key optional for servers on this Mac or your local network (localhost, `*.local`, 192.168.x.x, 10.x.x.x and so on); required for any other host. |
 
-Provider model lineups change often. The model field always accepts any model name, and **Refresh models** asks the provider for its current list. The command bar's model menu lists models under their provider and shows the selected one by its short name (`kimi-k3`). Internally, and in the debug modes, an API model has an id of the form `<provider id>/<model>`: the provider id from the presets table in [docs/PROVIDERS.md](docs/PROVIDERS.md#presets) plus the model name shown in Settings, for example `deepseek/deepseek-flash` or `openrouter/moonshotai/kimi-k3`.
+Provider model lineups change often. The model field always accepts any model name, and the list loads when you open the provider's settings with a key saved (**Refresh models** asks again; OpenRouter only asks when you click it). The command bar's model menu lists models under their provider and shows the selected one by its short name (`kimi-k3`). Internally, and in the debug modes, an API model has an id of the form `<provider id>/<model>`: the provider id from the presets table in [docs/PROVIDERS.md](docs/PROVIDERS.md#presets) plus the model name shown in Settings, for example `deepseek/deepseek-flash` or `openrouter/moonshotai/kimi-k3`.
 
 Which one to pick:
 
@@ -279,7 +279,7 @@ Settings has six pages: General, Behavior, Agents, Voice, Connections and Permis
 
 - **AI provider**: Claude Code or one of the API and local providers above, with its API key, model, base URL (for custom and local servers), **Refresh models** and **Test connection**. Test connection sends one tiny request and reports the time to the first token, or the same error a real task would show. To remove a saved key, click **Remove key** next to "Saved in your Keychain".
 - **Image input** (API providers): Automatic sends screenshots unless the model is marked text-only; On always sends them, even to a model marked text-only; Off never does.
-- **Model**: for Claude Code, Fastest (Haiku 5.5), Balanced (Sonnet 5.5) or Smartest (Opus 5.5). The command bar's model menu switches between these and your configured API models.
+- **Model**: for Claude Code, Fastest (Haiku), Balanced (Sonnet), Smartest (Opus), always the newest of each, and the other current models. The list comes from your Claude Code, so new models appear by themselves; **Custom model** takes any name. The command bar's model menu switches between these and your configured API models.
 - **Effort**: how much thinking Claude Code does per turn. Low by default.
 - **Mouse speed**: how quickly the pointer glides before a click, from Instant to Deliberate.
 - **Screenshots**: Auto (when the element list isn't enough, or the model asks), Always or Never, and the screenshot width (1024, 1280 or 1568 pixels).

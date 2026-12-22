@@ -94,6 +94,7 @@ final class CommandPanelController: PanelPresenting {
         Publishers.MergeMany(
             settings.$model.map { _ in () }.eraseToAnyPublisher(),
             settings.$providerBaseURLs.map { _ in () }.eraseToAnyPublisher(),
+            settings.$claudeModels.map { _ in () }.eraseToAnyPublisher(),
             APIKeyStore.shared.$revision.map { _ in () }.eraseToAnyPublisher()
         )
         .receive(on: DispatchQueue.main)

@@ -344,7 +344,7 @@ enum ClaudeProcessRunner {
     /// Runs `executable` synchronously and returns its output, or nil if it couldn't be started.
     /// Blocks the calling thread for at most about `timeout` + 2.5 s; never call it on the main thread.
     static func run(_ executable: String, _ arguments: [String], environment: [String: String]? = nil,
-                    workingDirectory: String? = nil, timeout: TimeInterval) -> ClaudeProcessOutput? {
+                    workingDirectory: String? = nil, timeout: TimeInterval, input: String? = nil) -> ClaudeProcessOutput? {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: executable)
         process.arguments = arguments
@@ -352,7 +352,9 @@ enum ClaudeProcessRunner {
         if let workingDirectory { process.currentDirectoryURL = URL(fileURLWithPath: workingDirectory, isDirectory: true) }
         let stdoutPipe = Pipe()
         let stderrPipe = Pipe()
-        process.standardInput = FileHandle.nullDevice
+        // A short text: it fits in the pipe, so writing it can't block.
+        let inputPipe = input.map { _ in Pipe() }
+        process.standardInput = inputPipe ?? FileHandle.nullDevice
         process.standardOutput = stdoutPipe
         process.standardError = stderrPipe
 
@@ -363,6 +365,10 @@ enum ClaudeProcessRunner {
         } catch {
             claudeCLILog.error("Couldn't run \(executable, privacy: .public): \(error.localizedDescription, privacy: .public)")
             return nil
+        }
+        if let input, let handle = inputPipe?.fileHandleForWriting {
+            try? handle.write(contentsOf: Data(input.utf8))
+            try? handle.close()
         }
         let stdout = ClaudePipeCollector(stdoutPipe.fileHandleForReading)
         let stderr = ClaudePipeCollector(stderrPipe.fileHandleForReading)
