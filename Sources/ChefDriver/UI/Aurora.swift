@@ -93,10 +93,11 @@ private struct Tilt: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
-        content
+        let sideways = Double(at.x - 0.5) * 2 * degrees, upwards = Double(0.5 - at.y) * 2 * degrees
+        return content
             .onGeometryChange(for: CGSize.self, of: { $0.size }) { size = $0 }
-            .rotation3DEffect(.degrees((at.x - 0.5) * 2 * degrees), axis: (x: 0, y: 1, z: 0), perspective: 0.5)
-            .rotation3DEffect(.degrees((0.5 - at.y) * 2 * degrees), axis: (x: 1, y: 0, z: 0), perspective: 0.5)
+            .rotation3DEffect(.degrees(sideways), axis: (x: 0, y: 1, z: 0), perspective: 0.5)
+            .rotation3DEffect(.degrees(upwards), axis: (x: 1, y: 0, z: 0), perspective: 0.5)
             .animation(.spring(response: 0.35, dampingFraction: 0.7), value: at)
             .onContinuousHover { phase in
                 guard !reduceMotion else { return }

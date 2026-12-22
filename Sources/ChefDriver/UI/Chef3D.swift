@@ -203,18 +203,29 @@ final class Chef3D {
         // Gentle patches of light and length, without edges between them.
         func patches(_ cells: Int) -> [Double] {
             let grid = (0..<cells * cells).map { _ in random.next01() }
-            return (0..<hairs * hairs).map { at in
-                let x = Double(at % hairs) * Double(cells) / Double(hairs), y = Double(at / hairs) * Double(cells) / Double(hairs)
-                let fx = x - x.rounded(.down), fy = y - y.rounded(.down), sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy)
+            return (0..<hairs * hairs).map { (at: Int) -> Double in
+                let x: Double = Double(at % hairs) * Double(cells) / Double(hairs)
+                let y: Double = Double(at / hairs) * Double(cells) / Double(hairs)
+                let fx: Double = x - x.rounded(.down), fy: Double = y - y.rounded(.down)
+                let sx: Double = fx * fx * (3 - 2 * fx), sy: Double = fy * fy * (3 - 2 * fy)
                 func g(_ i: Int, _ j: Int) -> Double { grid[(Int(y) + j) % cells * cells + (Int(x) + i) % cells] }
-                return (g(0, 0) * (1 - sx) + g(1, 0) * sx) * (1 - sy) + (g(0, 1) * (1 - sx) + g(1, 1) * sx) * sy
+                let above: Double = g(0, 0) * (1 - sx) + g(1, 0) * sx
+                let below: Double = g(0, 1) * (1 - sx) + g(1, 1) * sx
+                return above * (1 - sy) + below * sy
             }
         }
         let longer = patches(9), lighter = patches(13)
         struct Hair { var x = 0.0, y = 0.0, end = 0.0, light = 0.0 }
-        let coat = (0..<hairs * hairs).map { at in
-            Hair(x: 0.3 + 0.4 * random.next01(), y: 0.3 + 0.4 * random.next01(), end: (0.72 + 0.28 * longer[at]) * (0.7 + 0.32 * random.next01()),
-                 light: (0.88 + 0.2 * lighter[at]) * (0.93 + 0.14 * random.next01()))
+        // Step by step with written-out types: older compilers give up on one long expression.
+        let coat = (0..<hairs * hairs).map { (at: Int) -> Hair in
+            var hair = Hair()
+            hair.x = 0.3 + 0.4 * random.next01()
+            hair.y = 0.3 + 0.4 * random.next01()
+            let length: Double = 0.72 + 0.28 * longer[at]
+            hair.end = length * (0.7 + 0.32 * random.next01())
+            let light: Double = 0.88 + 0.2 * lighter[at]
+            hair.light = light * (0.93 + 0.14 * random.next01())
+            return hair
         }
         let shells = Chef3D.shells, solidShells = Chef3D.solidShells, bytes = side * side * 4
         let pictures = UnsafeMutablePointer<UInt8>.allocate(capacity: shells * bytes)
@@ -229,13 +240,16 @@ final class Chef3D {
                 for y in 0..<side {
                     for x in 0..<side {
                         let hair = coat[y / dot * hairs + x / dot]
-                        let left = (hair.end - height) / hair.end
+                        let left: Double = (hair.end - height) / hair.end
                         if left <= 0 { continue }
-                        let dx = (Double(x % dot) + 0.5) / Double(dot) - hair.x, dy = (Double(y % dot) + 0.5) / Double(dot) - hair.y
-                        let radius = 0.2 + 0.36 * left.squareRoot()
-                        let alpha = min(max((radius - (dx * dx + dy * dy).squareRoot()) * 5, 0), 1) * (solid ? 1 : 0.4 + 0.6 * min(1, left * 2))
+                        let dx: Double = (Double(x % dot) + 0.5) / Double(dot) - hair.x
+                        let dy: Double = (Double(y % dot) + 0.5) / Double(dot) - hair.y
+                        let radius: Double = 0.2 + 0.36 * left.squareRoot()
+                        let away: Double = (dx * dx + dy * dy).squareRoot()
+                        let dense: Double = solid ? 1 : 0.4 + 0.6 * min(1, left * 2)
+                        let alpha: Double = min(max((radius - away) * 5, 0), 1) * dense
                         if alpha <= 0 { continue }
-                        let bright = (0.46 + 0.62 * height) * hair.light, at = (y * side + x) * 4
+                        let bright: Double = (0.46 + 0.62 * height) * hair.light, at = (y * side + x) * 4
                         let gray = UInt8(min(max(bright, 0), 1) * alpha * 255)
                         pixels[at] = gray
                         pixels[at + 1] = gray
