@@ -47,11 +47,15 @@ internal sealed class Desktop
         Remember(Native.GetForegroundWindow());
     }
 
+    /// Which agent of a team has which window. Two of them can work in the same browser, and never take each other's.
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<nint, Desktop> taken = new();
+    private bool IsTeammates(nint window) => App is not null && taken.TryGetValue(window, out var who) && who != this;
+
     private void Remember(nint h)
     {
         if (h == 0 || Native.Pid(h) == Environment.ProcessId) return;
         lastFront = Native.GetAncestor(h, Native.GA_ROOT);
-        if (!working || !Background || lastFront == own || Apps.IsShell(lastFront) || Stage.Returned(lastFront)) return;
+        if (!working || !Background || lastFront == own || Apps.IsShell(lastFront) || Stage.Returned(lastFront) || IsTeammates(lastFront)) return;
         // Its own dialogs and new windows, and what its last step opened; not where the person went.
         var acted = Environment.TickCount64 - actedAt < 1500;
         if (App is not null ? acted && Apps.Is(lastFront, App) : own != 0 && acted && (Native.Pid(lastFront) == Native.Pid(own) || Stage.Untouched() > 1500)) Own(lastFront);
@@ -59,8 +63,9 @@ internal sealed class Desktop
 
     private void Own(nint window)
     {
-        if (window == 0 || own == window) return;
+        if (window == 0 || own == window || IsTeammates(window)) return;
         own = window;
+        if (App is not null) taken[window] = this;
         ownPid = Native.Pid(window);
         shared = App is not null && others.Contains(window);
         // A window the user had open stays where it is.
@@ -122,7 +127,7 @@ internal sealed class Desktop
     internal static bool AsksForSecondWindow(string[] modifiers, string key) =>
         key.Equals("n", StringComparison.OrdinalIgnoreCase) && modifiers.Any(m => m == "control");
 
-    public void End() { working = false; stage.GiveBack(); own = 0; Working(0); }
+    public void End() { foreach (var (window, who) in taken) if (who == this) taken.TryRemove(window, out _); working = false; stage.GiveBack(); own = 0; Working(0); }
 
     /// The window the user is working in: the front one, or the one before it while this app's own bubble has the focus.
     public nint Target()
@@ -131,7 +136,7 @@ internal sealed class Desktop
         {
             if (own != 0 && Native.IsWindow(own) && Native.IsWindowVisible(own) && !Native.IsIconic(own)) return own;
             // Closed, or a start screen that made room for the real window: the program's next one, front to back.
-            if (own != 0 && ownPid != 0 && Apps.Windows().FirstOrDefault(h => Native.Pid(h) == ownPid && !Native.IsIconic(h) && (shared || App is null || !others.Contains(h))) is var next && next != 0) { Own(next); return next; }
+            if (own != 0 && ownPid != 0 && Apps.Windows().FirstOrDefault(h => Native.Pid(h) == ownPid && !Native.IsIconic(h) && (shared || App is null || !others.Contains(h)) && !IsTeammates(h)) is var next && next != 0) { Own(next); return next; }
             if (App is not null) { own = 0; return 0; }
         }
         var front = Native.GetForegroundWindow();

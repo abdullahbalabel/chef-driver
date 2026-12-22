@@ -266,6 +266,9 @@ internal static class Apps
     public static Task<Opened> OpenUrl(string url, CancellationToken cancel) =>
         Launch(new ProcessStartInfo(url) { UseShellExecute = true }, url, null, cancel, url.StartsWith("http", StringComparison.OrdinalIgnoreCase) ? DefaultBrowser() : null);
 
+    /// The browser a team shares: the one that opens the user's links, when a second window of it can be asked for.
+    public static string UsualBrowser() => DefaultBrowser() switch { "win.chrome" => "Google Chrome", "win.firefox" => "Firefox", _ => "Microsoft Edge" };
+
     /// The bundle id of the browser that opens web links, or null when Windows doesn't say.
     private static string? DefaultBrowser()
     {

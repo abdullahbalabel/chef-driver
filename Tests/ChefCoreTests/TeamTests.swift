@@ -60,6 +60,26 @@ final class TeamTests: XCTestCase {
         XCTAssertFalse(plan.members[1].job.contains("Pepper") || plan.members[1].line.contains("Pepper") || plan.opening.contains("Pepper"), "nobody waits for someone who isn't there")
     }
 
+    /// Where each agent gets a window of its own, several search at once, all in one browser. Other apps stay one agent each.
+    func testSeveralSearchInOneBrowser() throws {
+        let plan = try XCTUnwrap(TeamPlan.parse("""
+        lead | Each of you takes one site.
+        member | Basil | Google Chrome | Search Booking, then wait for Pepper and Mango. | On it.
+        member | Pepper | Microsoft Edge | Search Agoda and tell Basil. | Me too.
+        member | Mango | Chrome | Search Gathern and tell Basil. | And me.
+        """, goal: "x", sharesBrowser: true))
+        XCTAssertEqual(plan.members.map(\.name), ["Basil", "Pepper", "Mango"])
+        XCTAssertEqual(Set(plan.members.map(\.app)), ["Google Chrome"])
+        XCTAssertTrue(plan.rules(for: "Pepper", windowIsReady: true).contains("a window of its own"))
+        XCTAssertNil(TeamPlan.parse("member | Basil | Excel | a | b\nmember | Pepper | excel | c | d", goal: "x", sharesBrowser: true))
+        for asked in [true, false] {
+            let prompt = TeamPlan.plannerPrompt(browser: "Google Chrome", asked: asked)
+            XCTAssertTrue(prompt.contains("one browser: Google Chrome") && prompt.contains("one agent for each website"))
+            XCTAssertFalse(prompt.contains("never give two agents a browser each") || prompt.contains("reply solo, also when"), "every rule was found and changed")
+            XCTAssertEqual(prompt.contains("find a way to divide it"), asked)
+        }
+    }
+
     func testOneWindowForEachAgent() throws {
         let plan = try XCTUnwrap(TeamPlan.parse(reply, goal: "compare"))
         let ready = plan.rules(for: "Basil", windowIsReady: true)

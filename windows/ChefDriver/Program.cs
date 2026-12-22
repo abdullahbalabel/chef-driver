@@ -2,6 +2,7 @@ using System.IO;
 using System.Text.Json.Nodes;
 using System.Windows;
 using System.Windows.Interop;
+using System.Windows.Threading;
 using Forms = System.Windows.Forms;
 
 namespace ChefDriver;
@@ -116,7 +117,14 @@ internal sealed class ChefApp : Application
         StartEngine();
         if (task is null) UseConnector();
         if (task is null && settings.AlwaysListen) StartTalk();
+        if (task is null) earsWatch.Tick += (_, _) => { if (settings.AlwaysListen && listener is null && setup is null && Environment.TickCount64 > earsAgain && !Desktop.Locked()) StartTalk(); };
+        if (task is null) earsWatch.Start();
     }
+
+    /// While he is to listen for his name, he does: whatever turned the microphone off, it comes back.
+    private readonly DispatcherTimer earsWatch = new() { Interval = TimeSpan.FromSeconds(1.5) };
+    private long earsAgain;
+    private int earsFailed;
 
     // Other apps send tasks
 
@@ -365,7 +373,7 @@ internal sealed class ChefApp : Application
     private (string text, long at) teamWords;
 
     /// Splits the task between several agents; when one is enough, it goes the usual way.
-    private async void StartTeam(string text, bool spoken, bool goesOn = false)
+    private async void StartTeam(string text, bool spoken, bool goesOn = false, bool asked = false)
     {
         if (EngineClient.FindEngine() is null) return;
         teamWords = (text, spoken ? Environment.TickCount64 : -60000);
@@ -377,7 +385,7 @@ internal sealed class ChefApp : Application
         panel.Status(goesOn ? "Getting the team back together" : "Putting a team together");
         panel.Feel(Mood.Thinking);
         var (outcome, result) = (ChefDriver.Team.Outcome.Failed, "");
-        try { (outcome, result) = await mine.Run(text, goesOn); }
+        try { (outcome, result) = await mine.Run(text, goesOn, asked); }
         catch (Exception e) { Log("team", e.ToString()); result = "The team stopped: " + e.Message; }
         if (team != mine) return;
         team = null;
@@ -506,7 +514,8 @@ internal sealed class ChefApp : Application
         overlay.ClearDrawings();
         overlay.Pace = Overlay.PaceOf(settings.MouseSpeed);
         // One agent, unless a team was asked for: in words, with the button (for one task), or once and for all in Settings.
-        if (!busy && (settings.TakeTeamNext() || asTeam || settings.SplitsAlone || ChefDriver.Team.IsWanted(text))) StartTeam(text, spoken); else SubmitToOne(text, spoken);
+        var asked = !busy && settings.TakeTeamNext() || asTeam || ChefDriver.Team.IsWanted(text);
+        if (!busy && (asked || settings.SplitsAlone)) StartTeam(text, spoken, asked: asked); else SubmitToOne(text, spoken);
     }
 
     private void SubmitToOne(string text, bool spoken)
@@ -549,7 +558,16 @@ internal sealed class ChefApp : Application
     {
         if (listener is not null) EndTalk();
         Tell("mode", new() { ["always"] = settings.AlwaysListen });
+        (earsAgain, earsFailed) = (0, 0);
         if (settings.AlwaysListen) StartTalk();
+    }
+
+    /// Another language, model or pause was chosen: it counts at once, also while the microphone is on.
+    private void UseVoice()
+    {
+        if (listener is null) return;
+        EndTalk();
+        StartTalk();
     }
 
     private void StartTalk()
@@ -577,7 +595,7 @@ internal sealed class ChefApp : Application
                 Tell("heard", new() { ["text"] = text, ["called"] = byName, ["open"] = awake, ["chefSays"] = over ? speaker.Value.Words : null, ["gap"] = gap });
             }),
             Loudness = level => Do(() => panel.Loudness(level)),
-            Failed = text => Do(() => { if (listener != ears) return; EndTalk(); panel.Finish(PanelState.Trouble, "I can't hear you", text); }),
+            Failed = text => Do(() => { if (listener != ears) return; EndTalk(); earsAgain = Environment.TickCount64 + 20000; panel.Finish(PanelState.Trouble, "I can't hear you", text); }),
             Asleep = () => settings.AlwaysListen && !awake,
             IsName = IsName,
             NameHint = () => Hint("name"),
@@ -601,10 +619,13 @@ internal sealed class ChefApp : Application
     private bool OpenMicrophone()
     {
         var ears = listener!;
-        try { microphone = tape is null ? new MicrophoneInput(piece => ears.Feed(piece)) : new TapeInput(tape, piece => ears.Feed(piece)); return true; }
+        try { microphone = tape is null ? new MicrophoneInput(piece => ears.Feed(piece)) : new TapeInput(tape, piece => ears.Feed(piece)); earsFailed = 0; return true; }
         catch (InvalidOperationException e)
         {
             EndTalk();
+            // Closed a moment ago, or another app has it for now: he tries again by himself before he says so.
+            earsAgain = Environment.TickCount64 + (++earsFailed < 4 ? 1000 : 30000);
+            if (settings.AlwaysListen && earsFailed != 4) return false;
             panel.Finish(PanelState.Trouble, "I can't hear you", Microphone.Allowed ? e.Message : "The microphone is turned off for desktop apps. Turn it on in Windows Settings > Privacy & security > Microphone.");
             return false;
         }
@@ -877,7 +898,7 @@ internal sealed class ChefApp : Application
         ShowModel();
     }
 
-    private SettingsHost Host => new() { Settings = settings, Engine = engine, Providers = () => providers, Reconfigure = Reconfigure, UseShortcut = UseShortcut, UseConnector = UseConnector, UseListening = UseListening, UseLook = UseLook, UseCard = () => { answer?.Dress(); if (!settings.ShowDrawings) overlay.ClearDrawings(); }, RunRoutine = (id, name) => RunRoutine(id, name) };
+    private SettingsHost Host => new() { Settings = settings, Engine = engine, Providers = () => providers, Reconfigure = Reconfigure, UseShortcut = UseShortcut, UseConnector = UseConnector, UseListening = UseListening, UseVoice = UseVoice, UseLook = UseLook, UseCard = () => { answer?.Dress(); if (!settings.ShowDrawings) overlay.ClearDrawings(); }, RunRoutine = (id, name) => RunRoutine(id, name) };
 
     /// The user chose another look, or how the calm one looks. Whatever is going on goes on in it.
     private void UseLook()

@@ -130,7 +130,8 @@ internal sealed class Team
     }
 
     /// `goesOn`: the parts that weren't finished before a break.
-    public async Task<(Outcome, string)> Run(string task, bool goesOn = false)
+    /// `asked`: the user wants a team for this very task.
+    public async Task<(Outcome, string)> Run(string task, bool goesOn = false, bool asked = false)
     {
         Native.GetCursorPos(out var mouse);
         var area = Native.WorkArea(Native.MonitorFromPoint(mouse, 2));
@@ -138,7 +139,7 @@ internal sealed class Team
         _ = chef.MoveTo((area.Left + area.Right) / 2 - 40, (area.Top + area.Bottom) / 2 - 220);
         // The script's distances are for a Mac's points; a dense screen needs them larger.
         var scale = Native.GetDpiForSystem() / 96.0;
-        lead.Send("plan", new() { ["text"] = task, ["goesOn"] = goesOn, ["screen"] = new JsonArray(area.Left / scale, area.Top / scale, area.Width / scale, area.Height / scale) });
+        lead.Send("plan", new() { ["text"] = task, ["goesOn"] = goesOn, ["asked"] = asked, ["browser"] = Apps.UsualBrowser(), ["screen"] = new JsonArray(area.Left / scale, area.Top / scale, area.Width / scale, area.Height / scale) });
         JsonObject answer;
         try { answer = await plan.Task.WaitAsync(TimeSpan.FromSeconds(45)); }
         catch (OperationCanceledException) { return (broken.Length > 0 ? Outcome.Broken : Outcome.Stopped, ""); }

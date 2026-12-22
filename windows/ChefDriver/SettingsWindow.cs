@@ -22,6 +22,8 @@ internal sealed class SettingsHost
     public Func<string?> UseConnector { get; init; } = () => null;
     /// Starts or ends listening for his name.
     public Action UseListening { get; init; } = () => { };
+    /// How he listens, as it was just chosen.
+    public Action UseVoice { get; init; } = () => { };
     /// Shows the chosen look at once.
     public Action UseLook { get; init; } = () => { };
     /// The answer card and the drawings, as they were just chosen.
@@ -348,7 +350,7 @@ internal sealed class SettingsWindow
     private IEnumerable<FrameworkElement> Agents()
     {
         yield return Card("Working together",
-            Glow.Switch("Split work without asking", "Off: one agent does your task, and a team starts only when you say “as a team” or press the three-people button, which counts for the next task only. On: a task that needs several apps may go to several agents by itself.", settings.SplitsAlone, v => { settings.SplitsAlone = v; Keep(); }),
+            Glow.Switch("Split work without asking", "Off: one agent does your task, and a team starts only when you say “as a team” or press the three-people button, which counts for the next task only. On: a task with several parts, like a search on three websites, goes to several agents by itself. Quick requests stay with one.", settings.SplitsAlone, v => { settings.SplitsAlone = v; Keep(); }),
             Glow.Switch("Share the screen between agents", "When several agents work at the same time, each one gets its own part of the screen, so they never get in each other's way.", settings.SplitScreen, v => { settings.SplitScreen = v; Keep(); }),
             Glow.Switch("Work in the background", "Chef works in his own window and borrows your mouse and keyboard only for a moment, when your hands are still. You can go on in another app. Turn it off and any move you make pauses him.", settings.Background, v => { settings.Background = v; Keep(); }),
             Small("These take effect for the next task."));
@@ -391,11 +393,11 @@ internal sealed class SettingsWindow
             Small("Say “Hey Chef”, then what you want. While he works: “Hey Chef, wait”, “make it March”, “go on” or “stop”. A plain yes is enough to send something; for paying and deleting, say the word that he shows on the screen."),
             arabic);
         yield return Card("Listening",
-            Glow.Row("Language", new Glow.Menu("Language", languages, settings.VoiceLanguage, v => { settings.VoiceLanguage = v; Keep(); })),
-            Glow.Row("Listens with", Glow.Choice("Listens with", ChefDriver.VoiceModel.Choices, ChefDriver.VoiceModel.Chosen(settings.VoiceModel), v => { settings.VoiceModel = v; Keep(); Show(); })),
+            Glow.Row("Language", new Glow.Menu("Language", languages, settings.VoiceLanguage, v => { settings.VoiceLanguage = v; Keep(); host.UseVoice(); })),
+            Glow.Row("Listens with", Glow.Choice("Listens with", ChefDriver.VoiceModel.Choices, ChefDriver.VoiceModel.Chosen(settings.VoiceModel), v => { settings.VoiceModel = v; Keep(); Show(); host.UseVoice(); })),
             Glow.Row("Speech model", new StackPanel { Orientation = Orientation.Horizontal, Children = { state, get } }),
-            Glow.Row("Send after a pause of", Glow.Choice("Pause", [(0.5, "0.5 s"), (0.8, "0.8 s"), (1.2, "1.2 s"), (1.8, "1.8 s")], settings.VoicePause, v => { settings.VoicePause = v; Keep(); })),
-            Glow.Switch("Start while I'm still talking", "Chef begins at your first short breath, and adds the rest of what you say while he already works.", settings.StartEarly, v => { settings.StartEarly = v; Keep(); }),
+            Glow.Row("Send after a pause of", Glow.Choice("Pause", [(0.5, "0.5 s"), (0.8, "0.8 s"), (1.2, "1.2 s"), (1.8, "1.8 s")], settings.VoicePause, v => { settings.VoicePause = v; Keep(); host.UseVoice(); })),
+            Glow.Switch("Start while I'm still talking", "Chef begins at your first short breath, and adds the rest of what you say while he already works.", settings.StartEarly, v => { settings.StartEarly = v; Keep(); host.UseVoice(); }),
             Small("Your voice is turned into text on this PC and is never sent anywhere." + (ChefDriver.VoiceModel.Choices.Any(c => c.title.Contains("English only")) ? " What comes with Windows knows only English on this PC; the recommended one knows Arabic and English." : "")));
         yield return Card("Answering",
             Glow.Switch("Speak replies", "Chef reads his answers out loud, with the voices of Windows." + (Speaker.HasVoice("ar") ? "" : " For Arabic, add an Arabic voice in Windows Settings > Time & language > Speech."), settings.SpeakReplies, v => { settings.SpeakReplies = v; Keep(); }));
