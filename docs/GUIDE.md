@@ -155,11 +155,13 @@ You can measure your own setup with `--bench` (see [Development](#development)).
 
 ## A team of agents
 
-Turn on the three-people button in the bar, or start with "as a team", and a task that can be split goes to two to four agents at once, each in its own app:
+Chef works alone, unless you ask for a team: start with "as a team" (كفريق, اشتغلوا فريق, بالفريق), or press the three-people button in the bar. The button counts for your next task only. Then a task that can be split goes to two to four agents at once, each in its own app:
 
 > As a team: find the heights of two towers on Wikipedia in Safari, put them in an Excel table and write one sentence comparing them in TextEdit.
 
 Chef splits the task and calls the others together. They agree on the plan on screen, fly to their part of it, and pass each other what they find as little cards you can see. They take turns with the keyboard, a fraction of a second each, so nobody types into somebody else's window. When one agent is enough, one does it.
+
+All browsers count as one app, so searching the web or comparing websites is always done by one agent, in one browser. Each agent has one window; pages open in its tabs. At the end the windows with results stay, and an empty one that nobody needed is closed. Windows you had open are not touched. Settings > Agents > "Split work by himself when it pays" (off) lets Chef form a team without being asked.
 
 Risky steps still ask you, one clear question at a time. Moving a file to the Trash, for example, asks once and names the file that is really selected. If you say no, only that agent stops: its teammates finish their own part, and the summary says which step you didn't approve.
 
@@ -253,7 +255,7 @@ Settings has eight pages: General, Look, Behavior, Routines, Agents, Voice, Conn
 - **Pause when I use the mouse or keyboard**: on by default.
 - **Run simple requests instantly**: "open Safari", "go to github.com", "new tab", "undo", "scroll down", "page down" and similar requests run at once, without asking the model; "again" or "more" shortly after an instant scroll repeats it. Shortcuts that mean different things in different apps only run instantly where they mean what you asked: "reload", "go back" and "go forward" in browsers, tab shortcuts in browsers, Finder and the terminals. Anything else, anything longer, or an `open` that fails, goes to the model as usual. On by default.
 - **Remember between tasks**: see [Memory](#memory).
-- **Agents**: work as a team, share the screen between agents (halves or quarters), work in the background, speech bubbles, and how agents appear and leave. Tasks started from the command line follow them too.
+- **Agents**: split work by himself when it pays (off), share the screen between agents (halves or quarters), work in the background, speech bubbles, and how agents appear and leave. Tasks started from the command line follow them too.
 - **App notes**: short tips about common apps (⌘L in browsers, ⇧⌘G in Finder, Return sends in Slack) are added to what the model sees. Add your own, or hide a built-in one with an empty string, in `~/Library/Application Support/ChefDriver/AppNotes.json`, keyed by bundle id: `{"com.apple.Safari": "I keep work tabs pinned on the left"}`. Read at launch.
 
 ## Memory

@@ -44,7 +44,7 @@ like on the Mac.
   your hands are still. Then your window and pointer go back to where you had them. Browsers stop drawing a page nobody can see, so a
   fully covered browser comes to the front for a moment when Chef needs a picture of it. With Settings > Agents > Work in the
   background off, he uses the window in front and waits while you use the mouse or keyboard.
-- **Teams.** "As a team: …", the button in the bubble, or Settings > Agents. Each agent has its own engine, app, colour and pointer;
+- **Teams.** "As a team: …", or the button in the bubble for the next task. Each agent has its own engine, app, colour and pointer;
   they share the screen in columns and pass results with `tell` and `hear`.
 - **Voice.** The microphone button. Whisper runs on this PC (Whisper.net, with Vulkan when there is a graphics card), and the model is
   downloaded once to `%LOCALAPPDATA%\Chef Driver\voice` and checked. No audio leaves the PC. Replies can be read out with the voices of
@@ -88,6 +88,7 @@ which must always be answered:
 | `trash`, `documentText` | put a file in the Recycle Bin; the text of a docx, xlsx or pptx file |
 | `readCells`, `writeCells` | cells of an Excel workbook, by tabs and lines; `onlyCount` tells how many filled cells would be replaced |
 | `askValue` | one value for a routine (`question`, `suggestion`); answered with `text`, or nothing when the user doesn't want to |
+| `frontApp` | also says `fresh` when the window was opened for an agent and is still empty: his first page needs no new tab |
 | `confirm` | the user's yes or no; anything but `approved: true` is a no |
 
 `activity` and `confirm` carry their `text`, and `arabic` with the same in Arabic when the engine has words for it.

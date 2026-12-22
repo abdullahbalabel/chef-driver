@@ -20,7 +20,7 @@ All notable changes to Chef Driver are listed here. The format follows [Keep a C
 - Windows: Chef's real fur and faces, the new bubble, Setup and Settings, voice in and out on the PC, teams, work behind your own windows, and the connector (`--mcp-stdio`, `/v1/…`).
 - New Claude models show up by themselves: the model menus read Claude Code's own list (Opus 5.6 and Sonnet 5.6 today). "Smartest" and "Balanced" always mean the newest Opus and Sonnet, even with a Claude Code from before their release, and any model name can be typed in Settings.
 - With an API key saved, a provider's model list loads as soon as its settings are shown.
-- Teams: a task that can be split goes to two to four agents, each in its own app. They agree on the plan on screen, pass each other results as cards, and take turns with the keyboard. The button in the bar, "as a team" in the request, or Settings > Agents turns it on. New commands `tell` and `hear`, and `--team` for the command line.
+- Teams: a task that can be split goes to two to four agents, each in its own app. They agree on the plan on screen, pass each other results as cards, and take turns with the keyboard. "As a team" in the request, or the button in the bar, turns it on. New commands `tell` and `hear`, and `--team` for the command line.
 - Chef as a furry 3D character with six moods and a mouth that moves when he talks. His fur bends with the motion.
 - A new six-step setup and a redesigned Settings window.
 - Windows preview: the same brain with a native Windows app. See [docs/WINDOWS.md](docs/WINDOWS.md).
@@ -57,6 +57,8 @@ All notable changes to Chef Driver are listed here. The format follows [Keep a C
 
 ### Changed
 
+- One agent does a task unless you ask for a team in words or with the three-people button, which now counts for the next task only. The old switch could stay on for good and sent every task to several agents; it is replaced by Settings > Agents > "Split work by himself when it pays", off. "فريق" in an ordinary request (لفريق المبيعات) no longer starts a team.
+- All browsers count as one app, so a web search is never split between Chrome and Edge. Links open in the browser that is open, in a new tab, instead of the default browser, and an agent of a team stays in its one window. Empty windows a team opened and never used are closed at the end.
 - The screenshot's long edge is capped at the screenshot width, so a portrait display no longer gets a picture taller than wide.
 - Live words come from Apple's SpeechAnalyzer and SpeechTranscriber on macOS 26 and later: on device, with no one-minute limit per recognition task, and a fresh analyzer for each utterance. Chef Driver downloads the language's model through the system if it is missing (and uses the older recognizer until it is there). `SFSpeechRecognizer` is still used on macOS 14 and 15, when SpeechAnalyzer doesn't support the language, and if it fails mid-session.
 - Building Chef Driver needs Swift 6.0 (Xcode 16) or later, for FluidAudio; Swift 6.2 (Xcode 26) or later for the SpeechAnalyzer engine.
