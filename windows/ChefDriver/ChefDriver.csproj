@@ -25,6 +25,7 @@
     <PackageReference Include="Whisper.net.Runtime" Version="1.9.6" />
     <PackageReference Include="Whisper.net.Runtime.Vulkan" Version="1.9.6" />
     <Resource Include="Assets\chef.png" />
+    <Content Include="Ears\egyptian-ears.py" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <EmbeddedResource Include="Chef.hlsl" LogicalName="Chef.hlsl" />
     <Using Remove="System.Windows.Forms" />
     <Using Remove="System.Drawing" />

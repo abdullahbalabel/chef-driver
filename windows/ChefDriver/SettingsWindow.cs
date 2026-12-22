@@ -328,6 +328,7 @@ internal sealed class SettingsWindow
         more.Children.Add(Card("The calm look",
             Glow.Row("Agents on the screen", Glow.Choice("Agents on the screen", [("ring", "Ring"), ("arrow", "Pointer"), ("chef", "Chef")], settings.AgentForm, v => { settings.AgentForm = v; Keep(); host.UseLook(); })),
             Glow.Row("Light", Glow.Choice("Light", [("system", "Like Windows"), ("dark", "Dark"), ("light", "Light")], settings.Tone, v => { settings.Tone = v; Keep(); host.UseLook(); })),
+            Glow.Row("See-through bar", Glow.Choice("See-through bar", [("none", "Off"), ("little", "A little"), ("more", "More")], settings.SeeThrough, v => { settings.SeeThrough = v; Keep(); host.UseLook(); })),
             Glow.Row("Words in the bar", Glow.Choice("Words in the bar", [("auto", "As I write"), ("ar", "العربية"), ("en", "English")], settings.BarLanguage, v => { settings.BarLanguage = v; Keep(); host.UseLook(); })),
             Small("Drag the bar to move it along the lower edge of any screen.")));
         more.Visibility = settings.Style == "calm" ? Visibility.Visible : Visibility.Collapsed;
@@ -381,7 +382,7 @@ internal sealed class SettingsWindow
             arabic);
         yield return Card("Listening",
             Glow.Row("Language", new Glow.Menu("Language", languages, settings.VoiceLanguage, v => { settings.VoiceLanguage = v; Keep(); })),
-            Glow.Row("Accuracy", Glow.Choice("Accuracy", [.. ChefDriver.VoiceModel.All.Select(k => (k.Id, k.Title))], ChefDriver.VoiceModel.Of(settings.VoiceModel).Id, v => { settings.VoiceModel = v; Keep(); Show(); })),
+            Glow.Row("Accuracy", Glow.Choice("Accuracy", ChefDriver.VoiceModel.Choices, ChefDriver.VoiceModel.Chosen(settings.VoiceModel), v => { settings.VoiceModel = v; Keep(); Show(); })),
             Glow.Row("Speech model", new StackPanel { Orientation = Orientation.Horizontal, Children = { state, get } }),
             Glow.Row("Send after a pause of", Glow.Choice("Pause", [(0.5, "0.5 s"), (0.8, "0.8 s"), (1.2, "1.2 s"), (1.8, "1.8 s")], settings.VoicePause, v => { settings.VoicePause = v; Keep(); })),
             Glow.Switch("Start while I'm still talking", "Chef begins at your first short breath, and adds the rest of what you say while he already works.", settings.StartEarly, v => { settings.StartEarly = v; Keep(); }),

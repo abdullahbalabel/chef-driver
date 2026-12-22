@@ -12,7 +12,9 @@ All notable changes to Chef Driver are listed here. The format follows [Keep a C
 - Mac: a word after a long noise is no longer lost, he listens in Arabic for whoever uses Arabic with him (unless a language is chosen in Settings), and "ابدأ", "أيوه", "لا" and "كمل" are expected while he asks.
 - With spoken replies off he is silent in everything, also after a task given by voice, and no chime when he asks.
 - Dates in a sheet are real dates now and never another one: "05/10/2026" used to become 10 May on some computers. They go in as year-month-day, the other dates of the column show which number is the day, and when nothing shows it, nothing is written and he asks.
+- When you no longer want what his plan is for, saying so in any words ends it; the plan isn't asked about again and again.
 - A question in between ("what time is it?") no longer ends the task, and a changed plan is always asked about again before anything is done.
+- Windows: where the Egyptian speech model (QwenCleo-ASR) is set up, it reads what was said (Settings > Voice > Accuracy: Egyptian). It runs on this PC only.
 - Short words are heard better: "لا" and "أيوه" in a tenth of a second, only in Arabic or English, and without words nobody said. "إبداع" counts as "ابدأ" for his plan, never for paying or deleting.
 - "لا لا استنى" and "خلاص سيبك منها" are a no to any question and use up no try; "استنى" makes him stand still while he works, also without his name.
 - He fills in a sheet or a text file he made himself in the same task again without asking, as long as nobody else changed it.
@@ -68,6 +70,7 @@ All notable changes to Chef Driver are listed here. The format follows [Keep a C
 
 ### Changed
 
+- The calm bar lets a little of what is behind it show through. Settings > Look: off, a little or more.
 - One agent does a task unless you ask for a team in words or with the three-people button, which now counts for the next task only. The old switch could stay on for good and sent every task to several agents; it is replaced by Settings > Agents > "Split work without asking", off. "فريق" in an ordinary request (لفريق المبيعات) no longer starts a team.
 - All browsers count as one app, so a web search is never split between Chrome and Edge. Links open in the browser that is open, in a new tab, instead of the default browser, and an agent of a team stays in its one window. Empty windows a team opened and never used are closed at the end.
 - While Chef speaks, a short yes or no to the plan he is reading out counts, and “Hey Chef, …” is heard to its end. Before, the words were lost. Paying and deleting still need the word on the screen.

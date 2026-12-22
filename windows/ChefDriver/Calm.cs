@@ -8,13 +8,20 @@ namespace ChefDriver;
 internal sealed class CalmTone
 {
     public readonly SolidColorBrush Bar = new(), Ink = new(), Soft = new(), Line = new(), Fill = new(), Track = new(), Accent = new(), Amber = new();
+    /// The bar's own surface: like `Bar`, but what is behind it may show through.
+    public readonly SolidColorBrush Glass = new();
     public bool Dark { get; private set; }
 
     public CalmTone(bool dark) => Show(dark, false);
 
-    public void Show(bool dark, bool animated = true)
+    private string seeThrough = "none";
+
+    public void Show(bool dark, bool animated = true) => Show(dark, seeThrough, animated);
+
+    /// `through`: none, little or more.
+    public void Show(bool dark, string through, bool animated)
     {
-        Dark = dark;
+        (Dark, seeThrough) = (dark, through);
         void Set(SolidColorBrush brush, uint onDark, uint onLight)
         {
             var v = dark ? onDark : onLight;
@@ -22,6 +29,8 @@ internal sealed class CalmTone
             if (animated) brush.BeginAnimation(SolidColorBrush.ColorProperty, new ColorAnimation(colour, TimeSpan.FromMilliseconds(400))); else brush.Color = colour;
         }
         Set(Bar, 0xFF17191C, 0xFFFDFDFC);
+        // Light needs more of itself: dark words over a dark window behind it would be hard to read.
+        Set(Glass, (uint)(through switch { "more" => 0xA6, "little" => 0xC4, _ => 0xFF }) << 24 | 0x17191C, (uint)(through switch { "more" => 0xB3, "little" => 0xD6, _ => 0xFF }) << 24 | 0xFDFDFC);
         Set(Ink, 0xFFF1F2F2, 0xFF1A1C1F);
         Set(Soft, 0xFFA1A7AD, 0xFF62676E);
         Set(Line, 0x1FFFFFFF, 0x2114181C);
@@ -33,6 +42,10 @@ internal sealed class CalmTone
 
     /// An agent's colour: Chef's own green, or his teammate's, quieter than in the other look.
     public static Color Of(double hue, bool dark) => hue == Chef3D.ChefHue ? (dark ? Color.FromRgb(0xA5, 0xDF, 0xAE) : Color.FromRgb(0x2C, 0x8A, 0x5A)) : dark ? Look.FromHue(hue, 0.36, 0.92) : Look.FromHue(hue, 0.68, 0.68);
+
+    /// How much shows through the bar: as the user chose, and nothing while Windows' own transparency effects are off.
+    public static string Through(SettingsStore settings) =>
+        Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "EnableTransparency", 1) is 0 || SystemParameters.HighContrast ? "none" : settings.SeeThrough;
 
     /// Dark or light, as the user chose or as Windows is.
     public static bool IsDark(SettingsStore settings) => settings.Tone switch
