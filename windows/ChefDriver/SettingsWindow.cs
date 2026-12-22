@@ -328,6 +328,7 @@ internal sealed class SettingsWindow
         more.Children.Add(Card("The calm look",
             Glow.Row("Agents on the screen", Glow.Choice("Agents on the screen", [("ring", "Ring"), ("arrow", "Pointer"), ("chef", "Chef")], settings.AgentForm, v => { settings.AgentForm = v; Keep(); host.UseLook(); })),
             Glow.Row("Light", Glow.Choice("Light", [("system", "Like Windows"), ("dark", "Dark"), ("light", "Light")], settings.Tone, v => { settings.Tone = v; Keep(); host.UseLook(); })),
+            Glow.Row("See-through bar", Glow.Choice("See-through bar", [("none", "Off"), ("little", "A little"), ("more", "More")], settings.SeeThrough, v => { settings.SeeThrough = v; Keep(); host.UseLook(); })),
             Glow.Row("Words in the bar", Glow.Choice("Words in the bar", [("auto", "As I write"), ("ar", "العربية"), ("en", "English")], settings.BarLanguage, v => { settings.BarLanguage = v; Keep(); host.UseLook(); })),
             Small("Drag the bar to move it along the lower edge of any screen.")));
         more.Visibility = settings.Style == "calm" ? Visibility.Visible : Visibility.Collapsed;

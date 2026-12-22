@@ -10,6 +10,7 @@ enum CalmLook {
         static let style = "look"
         static let form = "calmAgentForm"
         static let tone = "calmTone"
+        static let seeThrough = "calmSeeThrough"
         static let language = "calmLanguage"
         static let wroteArabic = "calmWroteArabic"
     }
@@ -22,8 +23,10 @@ enum CalmLook {
     static var isOn: Bool { choice(Key.style, "classic") == "calm" }
     /// "ring", "arrow" or "chef".
     static var form: String { choice(Key.form, "ring") }
+    /// How much of what is behind it shows through the bar: "none", "little" or "more".
+    static var seeThrough: String { choice(Key.seeThrough, "little") }
     /// Everything that changes how it looks, to notice a change.
-    static var signature: String { [choice(Key.style, "classic"), form, choice(Key.tone, "system"), choice(Key.language, "auto"), "\(isArabic)"].joined(separator: " ") }
+    static var signature: String { [choice(Key.style, "classic"), form, choice(Key.tone, "system"), seeThrough, choice(Key.language, "auto"), "\(isArabic)"].joined(separator: " ") }
 
     /// nil follows the Mac.
     static var appearance: NSAppearance? {
@@ -160,6 +163,70 @@ struct CalmPalette {
     }
 }
 
+/// The bar's surface: its colour, and as much of what is behind it as the user likes, blurred so that the words stay easy to read.
+private struct CalmGlass: View {
+    let palette: CalmPalette
+    let dark: Bool
+    let radius: CGFloat
+    @AppStorage(CalmLook.Key.seeThrough, store: AgentOptions.store) private var chosen = "little"
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.commandBarDebugBackdrop) private var isPicture
+
+    /// How much of the bar's own colour lies over the blur.
+    private var cover: Double {
+        guard !reduceTransparency, !isPicture else { return 1 }
+        switch chosen {
+        case "none": return 1
+        case "more": return dark ? 0.34 : 0.4
+        default: return dark ? 0.58 : 0.62
+        }
+    }
+
+    var body: some View {
+        ZStack {
+            if cover < 1 { CalmBlur(dark: dark, radius: radius).allowsHitTesting(false) }
+            palette.bar.opacity(cover)
+        }
+    }
+}
+
+/// What is behind the window, blurred. It has to be cut to the bar's shape itself: a clip around it doesn't reach the blur.
+private struct CalmBlur: NSViewRepresentable {
+    let dark: Bool
+    let radius: CGFloat
+
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let view = NSVisualEffectView()
+        (view.material, view.blendingMode, view.state) = (.hudWindow, .behindWindow, .active)
+        updateNSView(view, context: context)
+        return view
+    }
+
+    func updateNSView(_ view: NSVisualEffectView, context: Context) {
+        view.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        guard context.coordinator.radius != radius else { return }
+        context.coordinator.radius = radius
+        view.maskImage = Self.mask(radius)
+    }
+
+    final class Coordinator { var radius: CGFloat = -1 }
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    /// Straight at the top, where the bar meets the edge of the screen; round below.
+    private static func mask(_ radius: CGFloat) -> NSImage {
+        let side = radius * 2 + 1
+        let image = NSImage(size: NSSize(width: side, height: side), flipped: false) { rect in
+            NSColor.black.setFill()
+            NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
+            NSRect(x: 0, y: radius, width: side, height: radius + 1).fill()
+            return true
+        }
+        image.capInsets = NSEdgeInsets(top: radius, left: radius, bottom: radius, right: radius)
+        image.resizingMode = .stretch
+        return image
+    }
+}
+
 struct CalmBarView: View {
     @ObservedObject var model: CommandPanelModel
     let meter: CommandPanelVoiceMeter
@@ -183,10 +250,16 @@ struct CalmBarView: View {
                     .id(moment)
                     .transition(reduceMotion ? .opacity : .asymmetric(insertion: .modifier(active: CalmSwap(y: 7), identity: CalmSwap(y: 0)), removal: .modifier(active: CalmSwap(y: -5), identity: CalmSwap(y: 0))))
             }
-            .background { palette.bar.contentShape(Rectangle()).onTapGesture { model.onRowClicked() } }
+            .background { CalmGlass(palette: palette, dark: scheme == .dark, radius: moment == .rest ? 16 : 22).contentShape(Rectangle()).onTapGesture { model.onRowClicked() } }
             .clipShape(shape)
             .overlay { shape.strokeBorder(palette.line, lineWidth: 1).allowsHitTesting(false) }
-            .background { shape.fill(palette.bar).shadow(color: .black.opacity(0.32), radius: 9, y: 4) }
+            .background {
+                // The shadow lies around the bar, not under it: there it would darken what shows through.
+                shape.fill(.black).shadow(color: .black.opacity(0.32), radius: 9, y: 4)
+                    .overlay { shape.fill(.black).blendMode(.destinationOut) }
+                    .compositingGroup()
+                    .allowsHitTesting(false)
+            }
         }
         .foregroundStyle(palette.ink)
         .environment(\.layoutDirection, ar ? .rightToLeft : .leftToRight)
@@ -680,6 +753,7 @@ struct SettingsLookTab: View {
     @AppStorage(CalmLook.Key.form, store: AgentOptions.store) private var form = "ring"
     @AppStorage(CalmLook.Key.tone, store: AgentOptions.store) private var tone = "system"
     @AppStorage(CalmLook.Key.language, store: AgentOptions.store) private var language = "auto"
+    @AppStorage(CalmLook.Key.seeThrough, store: AgentOptions.store) private var seeThrough = "little"
 
     var body: some View {
         Section {
@@ -691,6 +765,7 @@ struct SettingsLookTab: View {
             Section("The calm look") {
                 GlowChoice(title: "Agents on the screen", selection: $form, options: [("ring", "Ring"), ("arrow", "Pointer"), ("chef", "Chef")])
                 GlowChoice(title: "Light", selection: $tone, options: [("system", "Like macOS"), ("dark", "Dark"), ("light", "Light")])
+                GlowChoice(title: "See-through bar", selection: $seeThrough, options: [("none", "Off"), ("little", "A little"), ("more", "More")])
                 GlowChoice(title: "Words in the bar", selection: $language, options: [("auto", "As I write"), ("ar", "العربية"), ("en", "English")])
             }
         }
