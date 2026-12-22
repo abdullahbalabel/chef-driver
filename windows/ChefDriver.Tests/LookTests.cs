@@ -29,7 +29,7 @@ public class LookTests
         using (var context = backdrop.RenderOpen())
         {
             context.DrawRectangle(new SolidColorBrush(Color.FromRgb(0x5A, 0x66, 0x78)), null, new Rect(size));
-            context.DrawRectangle(new VisualBrush(visual) { Stretch = Stretch.None, AlignmentX = AlignmentX.Left, AlignmentY = AlignmentY.Top, ViewboxUnits = BrushMappingMode.Absolute, Viewbox = new Rect(0, 0, visual.ActualWidth, visual.ActualHeight) }, null, new Rect(new Point(visual.Margin.Left, visual.Margin.Top), new Size(visual.ActualWidth, visual.ActualHeight)));
+            context.DrawRectangle(new VisualBrush(visual) { Stretch = Stretch.None, AlignmentX = AlignmentX.Left, AlignmentY = AlignmentY.Top, ViewboxUnits = BrushMappingMode.Absolute, Viewbox = new Rect(visual.Margin.Left, visual.Margin.Top, visual.ActualWidth, visual.ActualHeight) }, null, new Rect(new Point(visual.Margin.Left, visual.Margin.Top), new Size(visual.ActualWidth, visual.ActualHeight)));
         }
         var picture = new RenderTargetBitmap((int)(size.Width * 1.5), (int)(size.Height * 1.5), 144, 144, PixelFormats.Pbgra32);
         picture.Render(backdrop);
@@ -327,6 +327,10 @@ public class LookTests
                 bar.Finish(PanelState.Done, "Done");
                 Look("done-keep");
                 bar.Steps(Place(2, "connection", !arabic));
+                Assert.False(bar.IsInterrupted, "the answer on the screen is read first");
+                bar.Finish(PanelState.Idle, "");
+                bar.ShowBreak();
+                Assert.True(bar.IsInterrupted);
                 Look("interrupted-task");
                 bar.Steps(null);
                 var month = bar.AskValue(arabic ? "أنهي شهر؟" : "Which month?", arabic ? "نوفمبر 2026" : "November 2026");
