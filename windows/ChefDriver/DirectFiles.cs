@@ -95,6 +95,7 @@ internal static partial class DirectFiles
         private readonly HashSet<int> dates = [];
         private readonly List<(string name, string part)> sheets = [];
         private readonly string path;
+        private readonly int early; // days, in a workbook that counts from 1904
 
         public IEnumerable<string> Sheets => sheets.Select(s => s.name);
 
@@ -110,7 +111,9 @@ internal static partial class DirectFiles
                 foreach (var style in styles.Element(sheet + "cellXfs")?.Elements() ?? []) { if ((int?)style.Attribute("numFmtId") is { } id && (id is >= 14 and <= 22 or >= 45 and <= 47 || own.Contains(id))) dates.Add(i); i++; }
             }
             var targets = Part(zip, "xl/_rels/workbook.xml.rels")?.Root?.Elements().ToDictionary(r => (string)r.Attribute("Id")!, r => (string)r.Attribute("Target")!) ?? [];
-            foreach (var s in Part(zip, "xl/workbook.xml")?.Root?.Element(sheet + "sheets")?.Elements() ?? [])
+            var root = Part(zip, "xl/workbook.xml")?.Root;
+            early = (string?)root?.Element(sheet + "workbookPr")?.Attribute("date1904") is "1" or "true" ? 1462 : 0;
+            foreach (var s in root?.Element(sheet + "sheets")?.Elements() ?? [])
                 if (targets.TryGetValue((string?)s.Attribute(links + "id") ?? "", out var target)) sheets.Add(((string)s.Attribute("name")!, target.StartsWith('/') ? target[1..] : "xl/" + target));
         }
 
@@ -128,7 +131,7 @@ internal static partial class DirectFiles
                 if (kind == "s" && int.TryParse(value, out var at) && at < shared.Count) value = shared[at];
                 else if (kind == "inlineStr") value = string.Concat(cell.Descendants(sheet + "t").Select(t => t.Value));
                 else if (kind == "b") value = value == "1" ? "TRUE" : "FALSE";
-                else if (kind is null or "n" && dates.Contains((int?)cell.Attribute("s") ?? -1) && double.TryParse(value, CultureInfo.InvariantCulture, out var day) && day is > 0 and < 2_900_000) value = Show(DateTime.FromOADate(day));
+                else if (kind is null or "n" && dates.Contains((int?)cell.Attribute("s") ?? -1) && double.TryParse(value, CultureInfo.InvariantCulture, out var day) && day is > 0 and < 2_900_000) value = Show(DateTime.FromOADate(day + early));
                 if (value.Length > 0 && Reference((string?)cell.Attribute("r") ?? "") is { } where) cells[where] = value;
             }
             return cells;
@@ -227,7 +230,7 @@ internal static partial class DirectFiles
         if (text.StartsWith('=')) return text;
         var isPlain = Regex.IsMatch(text, @"^-?(0|[1-9]\d{0,14})(\.\d+)?$");
         if (isPlain && double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var number)) return number;
-        return text.Length > 0 && ("+-@'".Contains(text[0]) || char.IsDigit(text[0]) && text.All(c => char.IsDigit(c) || c is '.' or ',')) ? "'" + text : text;
+        return text.Length > 0 && ("+-@'".Contains(text[0]) || CellDates.WouldTurn(text) || char.IsDigit(text[0]) && text.All(c => char.IsDigit(c) || c is '.' or ',')) ? "'" + text : text;
     }
 
     private static JsonObject WriteCells(string path, string at, string text, bool onlyCount)
@@ -258,8 +261,17 @@ internal static partial class DirectFiles
         }
         var values = new object[height, width];
         for (var r = 0; r < height; r++) for (var c = 0; c < width; c++) values[r, c] = c < rows[r].Length ? Value(rows[r][c]) : "";
-        void Fill(dynamic book) => Page(book).Range[area].Formula = values;
-        if (open is not null) return Busy(() => { Fill(open); return new JsonObject { ["note"] = $"filled in {area} in the workbook that is open in Excel; it is not saved yet" }; });
+        // Fills in the cells and gives what the model has to know about them, on lines of their own.
+        string Fill(dynamic book)
+        {
+            var page = Page(book);
+            var (dates, notes) = CellDates.Find(rows, (r, c) => Name(from.row + r, from.column + c), c => Texts(page, from.column + c));
+            Date(book, page, from, dates, values);
+            page.Range[area].Formula = values;
+            Widen(page, from, dates);
+            return string.Concat(notes.Take(12).Select(n => "\n" + n));
+        }
+        if (open is not null) return Busy(() => { var more = Fill(open); return new JsonObject { ["note"] = $"filled in {area} in the workbook that is open in Excel; it is not saved yet{more}" }; });
 
         // Not open: an Excel of its own, out of sight, that is closed again.
         var type = Type.GetTypeFromProgID("Excel.Application") ?? throw new InvalidOperationException("Excel isn't installed on this PC");
@@ -270,19 +282,69 @@ internal static partial class DirectFiles
             (excel.Visible, excel.DisplayAlerts, excel.ScreenUpdating) = (false, false, false);
             excel.AutomationSecurity = 3; // macros stay off
             var isNew = !File.Exists(path);
+            var more = "";
             dynamic book = isNew ? excel.Workbooks.Add() : excel.Workbooks.Open(path, 0);
             try
             {
                 if (!isNew && (bool)book.ReadOnly) throw new InvalidOperationException("that workbook is in use or read-only, so nothing was written");
                 if (isNew && name.Length > 0) book.Worksheets[1].Name = name;
-                Fill(book);
+                more = Fill(book);
                 if (isNew) { Directory.CreateDirectory(Path.GetDirectoryName(path)!); book.SaveAs(path, 51); } else book.Save();
             }
             finally { book.Close(false); }
-            return new() { ["note"] = $"filled in {area} of {Path.GetFileName(path)} and saved it" };
+            return new() { ["note"] = $"filled in {area} of {Path.GetFileName(path)} and saved it{more}" };
         }
         catch (COMException e) { throw new InvalidOperationException("Excel says: " + e.Message); }
         finally { excel.Quit(); Marshal.FinalReleaseComObject(excel); _ = Leave(process); }
+    }
+
+    /// The text in a column of a sheet.
+    private static IEnumerable<string> Texts(dynamic page, int column)
+    {
+        dynamic? part = page.Application.Intersect(page.UsedRange, page.Columns[column]);
+        object? values = part?.Value;
+        return values is object?[,] many ? many.OfType<string>() : values is string one ? [one] : [];
+    }
+
+    /// Puts the dates into `values` as the numbers Excel keeps them in, and gives their cells the look of a date. A look for dates that is there already stays.
+    private static void Date(dynamic book, dynamic page, (int row, int column) from, CellDates.Cell[,] dates, object[,] values)
+    {
+        var early = (bool)book.Date1904 ? 1462 : 0;
+        foreach (var (top, bottom, c, hasTime) in Runs(dates))
+        {
+            var isShown = true;
+            void Look(int first, int last)
+            {
+                dynamic part = page.Range[$"{Name(from.row + first, from.column + c)}:{Name(from.row + last, from.column + c)}"];
+                if ((object?)part.NumberFormat is string look) { if (!CellDates.Shows(look)) part.NumberFormat = hasTime ? "yyyy-mm-dd hh:mm" : "yyyy-mm-dd"; }
+                else { var middle = (first + last) / 2; Look(first, middle); Look(middle + 1, last); }
+            }
+            try { Look(top, bottom); } catch (COMException e) when ((uint)e.HResult == 0x800A03EC) { isShown = false; } // a protected sheet: Excel gives the look itself
+            for (var r = top; r <= bottom; r++) values[r, c] = isShown ? dates[r, c].Date!.Value.ToOADate() - early : Show(dates[r, c].Date);
+        }
+    }
+
+    /// Dates that would only show as ###.
+    private static void Widen(dynamic page, (int row, int column) from, CellDates.Cell[,] dates)
+    {
+        foreach (var (top, bottom, c, _) in Runs(dates))
+            try
+            {
+                if (((string?)page.Cells[from.row + top, from.column + c].Text)?.StartsWith('#') == true) page.Range[$"{Name(from.row + top, from.column + c)}:{Name(from.row + bottom, from.column + c)}"].Columns.AutoFit();
+            }
+            catch (COMException e) when ((uint)e.HResult == 0x800A03EC) { } // protected
+    }
+
+    private static IEnumerable<(int top, int bottom, int column, bool hasTime)> Runs(CellDates.Cell[,] dates)
+    {
+        for (var c = 0; c < dates.GetLength(1); c++)
+            for (var r = 0; r < dates.GetLength(0); r++)
+            {
+                if (dates[r, c].Date is null) continue;
+                var top = r;
+                while (r + 1 < dates.GetLength(0) && dates[r + 1, c].Date is not null && dates[r + 1, c].HasTime == dates[top, c].HasTime) r++;
+                yield return (top, r, c, dates[top, c].HasTime);
+            }
     }
 
     /// The Excel started here sometimes stays behind without a window. Never one that shows something.

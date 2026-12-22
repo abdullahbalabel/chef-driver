@@ -90,6 +90,7 @@ public final class DirectWork {
         excel read "Documents/costs.xlsx" "Sheet1!A1:D20"     without a range: everything
         excel write "Documents/costs.xlsx" "B2" "12\\t30\\n14\\t28"    cells by \\t, rows by \\n; formulas start with =
         excel write "Documents/costs.xlsx" "Summary!A1" "Total\\t=SUM(Sheet1!B:B)"    a sheet that isn't there yet is added
+        - Dates in cells always as yyyy-MM-dd ("2026-10-05"), whatever the source looks like: 05/10/2026 on an Arabic or European paper is 5 October. When the source doesn't show which is the day, say so to the user; don't guess.
         """
 
     /// Starts a result with many lines, which goes to the model as they are (see `lines(of:)`).
@@ -217,7 +218,8 @@ public final class DirectWork {
             guard let host else { throw DirectFailure("the app went away") }
             let filled = try await host.writeCells(file.path, at: at, text: text, onlyCount: true).filled
             if filled > 0 { try await ask("Replace \(filled) filled \(filled == 1 ? "cell" : "cells") from \(at) in “\(file.lastPathComponent)”?") }
-            return try await host.writeCells(file.path, at: at, text: text, onlyCount: false).note
+            let note = try await host.writeCells(file.path, at: at, text: text, onlyCount: false).note
+            return note.contains("\n") ? "\(Self.mark)\(note)" : note // what is to know about the cells has lines of its own
         }
     }
 
