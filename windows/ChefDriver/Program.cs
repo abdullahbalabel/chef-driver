@@ -298,11 +298,13 @@ internal sealed class ChefApp : Application
     }
 
     private Team? team;
+    private (string text, long at) teamWords;
 
     /// Splits the task between several agents; when one is enough, it goes the usual way.
     private async void StartTeam(string text, bool spoken)
     {
         if (EngineClient.FindEngine() is null) return;
+        teamWords = (text, spoken ? Environment.TickCount64 : -60000);
         var mine = team = new Team(settings, engine, overlay, panel.PassThrough, step => { if (team is not null) panel.Status(step); },
             async question => { Feel(Mood.Asking); try { return await panel.Ask(question); } finally { Feel(Mood.Focused); } }, (who, what) => Log(who, what));
         panel.Asked(text);
@@ -334,7 +336,15 @@ internal sealed class ChefApp : Application
     {
         if (Desktop.Locked()) { panel.Finish(PanelState.Trouble, "Something needs attention", "This PC is locked. Unlock it, then ask me again."); if (task is not null) Quit(4); return; }
         outside = sending;
-        if (team is not null) { team.Stop(); team = null; busy = false; panel.Busy(false); } // a new wish while a team works: start over with it
+        if (team is not null)
+        {
+            // A new wish while a team works: start over with it. In the same breath it belongs to the team's task.
+            team.Stop();
+            team = null;
+            busy = false;
+            panel.Busy(false);
+            if (spoken && Environment.TickCount64 - teamWords.at < 8000) text = $"{teamWords.text} {text}";
+        }
         overlay.ClearDrawings();
         overlay.Pace = Overlay.PaceOf(settings.MouseSpeed);
         if (!busy && (settings.TeamMode || ChefDriver.Team.IsWanted(text))) StartTeam(text, spoken); else SubmitToOne(text, spoken);

@@ -140,6 +140,7 @@ private struct SettingsView: View {
                 customInstructionsSection
             case .behavior:
                 behaviorSection
+                SettingsMemorySection()
             case .agents:
                 SettingsAgentsTab()
             case .voice:
@@ -220,6 +221,8 @@ private struct SettingsView: View {
         }
     }
 
+    @AppStorage(AgentOptions.Key.startEarly, store: AgentOptions.store) private var startEarly = true
+
     private var voiceSection: some View {
         Section {
             GlowMenu(title: "Language", selection: $settings.voiceLocale, options: languages.map { ($0.id, $0.name) })
@@ -237,6 +240,9 @@ private struct SettingsView: View {
                         .frame(width: 52, alignment: .trailing)
                 }
             }
+            SettingsToggleRow(title: "Start while I'm still talking",
+                              detail: "Chef begins at your first short breath, and adds the rest of what you say while he already works.",
+                              isOn: $startEarly)
             SettingsToggleRow(title: "Speak replies", detail: "Chef reads his answers out loud.", isOn: $settings.speakReplies)
         } header: {
             Text("Listening and answering")

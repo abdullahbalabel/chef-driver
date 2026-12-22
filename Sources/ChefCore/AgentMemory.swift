@@ -106,6 +106,21 @@ public struct AgentMemory: Sendable {
         return lines.joined(separator: "\n")
     }
 
+    /// A task for the planner of a team, with what the user wants remembered.
+    public func withNotes(_ task: String) -> String {
+        let notes = load().notes
+        return notes.isEmpty ? task : "The user asked you to remember:\n" + notes.map { "- \($0.text)" }.joined(separator: "\n") + "\n\nThe task: " + task
+    }
+
+    /// Removes one note exactly as it is listed, for the settings.
+    public func remove(_ note: Note) {
+        var content = load()
+        content.notes.removeAll { $0 == note }
+        save(content)
+    }
+
+    public func clear() { try? FileManager.default.removeItem(at: file) }
+
     /// One line, not too long, and nothing that could pass for one of the app's own tags.
     static func tidy(_ text: String) -> String {
         let line = text.split(whereSeparator: \.isWhitespace).joined(separator: " ").replacingOccurrences(of: "<", with: "‹")

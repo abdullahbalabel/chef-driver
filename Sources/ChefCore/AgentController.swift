@@ -148,6 +148,10 @@ public final class AgentController: ActionExecutorDelegate {
 
     /// What is kept between tasks; nil when the user turned it off. The app sets it.
     public var memory: @MainActor () -> AgentMemory? = { nil }
+    /// When the last spoken words arrived; more within `sameBreath` seconds belong to them.
+    private var lastVoiceAt: Date?
+    private var steerGoesOn = false
+    static let sameBreath: TimeInterval = 8
     /// The model has read the memory in this conversation.
     private var memoryIsKnown = false
     /// The running task in the user's words, and the last thing said about it.
@@ -197,8 +201,11 @@ public final class AgentController: ActionExecutorDelegate {
         guard !text.isEmpty else { return }
         if phase.isBusy {
             taskInWords = taskInWords.map { "\($0); \(text)" }
+            steerGoesOn = source == .voice && lastVoiceAt.map { Date().timeIntervalSince($0) < Self.sameBreath } ?? false
+            lastVoiceAt = source == .voice ? Date() : nil
             steer(text)
         } else {
+            lastVoiceAt = source == .voice ? Date() : nil
             startTask(text)
         }
     }
@@ -785,7 +792,7 @@ public final class AgentController: ActionExecutorDelegate {
             guard let instruction = pendingSteer else { return }
             lastScreenFingerprint = ScreenFingerprint.of(observation)
             let screen = screenText(observation, feedback: executor.takeFeedback(), forceFull: true)
-            text = TurnMessage.steer(instruction, observation: screen)
+            text = TurnMessage.steer(instruction, observation: screen, goesOn: steerGoesOn)
         case let .continuation(extraFeedback):
             // A step failed or was refused: the model may have misread the screen, so it gets the whole list.
             let stepFailed = drainedFailure != nil

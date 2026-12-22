@@ -207,3 +207,15 @@ final class VoiceTranscriptionTests: XCTestCase {
         XCTAssertLessThan(ContinuousClock.now - started, .milliseconds(400))
     }
 }
+
+final class SpeechPauseTests: XCTestCase {
+    func testABreathIsEnoughOnlyForAWholeThought() {
+        XCTAssertEqual(SpeechPause.enough(after: "open Safari", setting: 0.7, early: true), 0.7)
+        XCTAssertEqual(SpeechPause.enough(after: "open the calculator now", setting: 0.7, early: true), 0.42)
+        XCTAssertEqual(SpeechPause.enough(after: "open the calculator and", setting: 0.7, early: true), 0.7)
+        XCTAssertEqual(SpeechPause.enough(after: "افتح الآلة الحاسبة وبعدين", setting: 0.7, early: true), 0.7)
+        XCTAssertEqual(SpeechPause.enough(after: "افتح الآلة الحاسبة", setting: 0.7, early: true), 0.42)
+        XCTAssertEqual(SpeechPause.enough(after: "open the calculator now", setting: 0.7, early: false), 0.7)
+        XCTAssertEqual(SpeechPause.enough(after: "open the calculator now", setting: 0.3, early: true), 0.3)
+    }
+}

@@ -155,8 +155,10 @@ public enum TurnMessage {
     }
 
     /// A new instruction that arrives while the agent is mid-task.
-    public static func steer(_ instruction: String, observation: String) -> String {
-        "\(observation)\n\nNew instruction while you were working (follow it):\n<user>\(instruction)</user>"
+    /// `goesOn`: the user was still talking when the work began, so the words belong to the task.
+    public static func steer(_ instruction: String, observation: String, goesOn: Bool = false) -> String {
+        "\(observation)\n\n" + (goesOn ? "The user was still talking and goes on (this adds to the task or corrects it; keep what is done and continue):" : "New instruction while you were working (follow it):")
+            + "\n<user>\(instruction)</user>"
     }
 
     /// Automatic follow-up after a batch of commands ran.

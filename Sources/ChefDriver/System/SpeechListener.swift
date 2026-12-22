@@ -342,7 +342,7 @@ final class SpeechListener: SpeechListening {
 
     private func scheduleCommit() {
         commitTimer?.cancel()
-        let pause = max(Tuning.minimumCommitPause, settings.voiceCommitPause)
+        let pause = max(Tuning.minimumCommitPause, SpeechPause.enough(after: uncommittedText, setting: settings.voiceCommitPause, early: AgentOptions.startEarly))
         commitTimer = Task { [weak self] in
             try? await Task.sleep(for: .seconds(pause))
             // Live results lag the audio. If the microphone still hears speech, the user has

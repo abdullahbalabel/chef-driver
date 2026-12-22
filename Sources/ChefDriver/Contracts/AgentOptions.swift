@@ -1,3 +1,4 @@
+import ChefCore
 import Foundation
 
 /// The on/off choices for how agents look and behave on screen, plus the connector for other apps.
@@ -21,6 +22,8 @@ enum AgentOptions {
         static let windowGlow = "agentsWindowGlow"
         static let followScreen = "barFollowScreen"
         static let teamMode = "teamMode"
+        static let memory = "keepsMemory"
+        static let startEarly = "voiceStartEarly"
         static let connectorEnabled = "connectorEnabled"
         static let connectorPort = "connectorPort"
     }
@@ -54,6 +57,13 @@ enum AgentOptions {
 
     /// New tasks go to several agents at once, when they can be split.
     static var teamMode: Bool { flag(Key.teamMode, default: false) }
+
+    static let memoryFile = AgentMemory(file: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("ChefDriver/memory.json"))
+    /// What is kept between tasks, unless the user turned that off.
+    static var memory: AgentMemory? { flag(Key.memory) ? memoryFile : nil }
+
+    /// A short breath is enough to begin; what the user says after it is added while the agent works.
+    static var startEarly: Bool { flag(Key.startEarly) }
 
     static var connectorEnabled: Bool { flag(Key.connectorEnabled, default: false) }
 

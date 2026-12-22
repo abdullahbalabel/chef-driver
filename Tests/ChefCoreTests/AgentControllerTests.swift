@@ -116,6 +116,17 @@ final class AgentControllerTests: XCTestCase {
         XCTAssertEqual(memory.load().tasks.last?.result, "stopped by the user")
     }
 
+    func testSpokenWordsThatGoOnBelongToTheTask() async {
+        controller.submit("open the calculator now", source: .voice)
+        await waitUntil("first message") { session.sent.count == 1 }
+        session.push(.messageStart, .textDelta("click #1\n"))
+        controller.submit("and add two and two", source: .voice)
+        session.push(.result(.interrupted))
+        await waitUntil("the rest") { session.sent.count == 2 }
+        XCTAssertTrue(session.sentTexts[1].contains("The user was still talking and goes on"))
+        XCTAssertTrue(session.sentTexts[1].hasSuffix("<user>and add two and two</user>"))
+    }
+
     func testHeadStartOpensTheFirstAppBeforeTheFirstLook() async {
         settings.headStart = true
         controller.submit("open Notes and write a list", source: .voice)

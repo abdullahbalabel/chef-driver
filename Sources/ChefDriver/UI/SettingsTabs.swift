@@ -81,6 +81,55 @@ struct SettingsCodeBlock: View {
     }
 }
 
+// MARK: - Memory
+
+/// The switch, and what is kept now: every note can be removed, or everything at once.
+struct SettingsMemorySection: View {
+    @AppStorage(AgentOptions.Key.memory, store: AgentOptions.store) private var isOn = true
+    @State private var content = AgentOptions.memoryFile.load()
+    @State private var confirmClear = false
+
+    var body: some View {
+        Section("Memory") {
+            SettingsToggleRow(
+                title: "Remember between tasks",
+                detail: "Chef keeps what you ask him to remember, and your last tasks, so “the same as last time” works. It stays in a file on this Mac and goes to your AI model with a task. Passwords and codes are never kept.",
+                isOn: $isOn)
+            ForEach(Array(content.notes.enumerated()), id: \.offset) { _, note in
+                HStack(spacing: 10) {
+                    Text(note.text).font(.system(size: 12.5)).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
+                    Button {
+                        AgentOptions.memoryFile.remove(note)
+                        content = AgentOptions.memoryFile.load()
+                    } label: { Image(systemName: "xmark").font(.system(size: 10, weight: .semibold)) }
+                        .buttonStyle(.borderless)
+                        .help("Forget this")
+                        .accessibilityLabel("Forget: \(note.text)")
+                }
+            }
+            HStack {
+                Text(summary).font(.system(size: 11.5)).foregroundStyle(.secondary)
+                Spacer()
+                if !content.notes.isEmpty || !content.tasks.isEmpty { Button("Forget everything") { confirmClear = true } }
+            }
+        }
+        .onAppear { content = AgentOptions.memoryFile.load() }
+        .confirmationDialog("Forget everything?", isPresented: $confirmClear) {
+            Button("Forget everything", role: .destructive) {
+                AgentOptions.memoryFile.clear()
+                content = AgentOptions.memoryFile.load()
+            }
+        } message: {
+            Text("Chef's notes and your last tasks are deleted from this Mac.")
+        }
+    }
+
+    private var summary: String {
+        if content.notes.isEmpty && content.tasks.isEmpty { return "Nothing yet. Say for example “remember that my reports go in Excel”." }
+        return content.tasks.isEmpty ? "" : content.tasks.count == 1 ? "And your last task with its result." : "And your last \(content.tasks.count) tasks with their results."
+    }
+}
+
 // MARK: - Agents tab
 
 struct SettingsAgentsTab: View {

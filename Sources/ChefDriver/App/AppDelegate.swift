@@ -254,6 +254,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             makeOpenCode: { [weak self] in OpenCodeSession(configProvider: { [weak self] in self?.httpSessionConfig() }) })
         agent = AgentController(session: session, perception: perception, executor: executor, ui: uiFanout,
                                 settings: { settings.agentSettings })
+        agent.memory = { AgentOptions.memory }
         // Instant shortcuts go to the app in front. When that is Chef Driver itself (after Settings), the
         // keys would land here: nil sends the request to the model, which hands activation back first.
         agent.frontmostBundleID = {
@@ -559,9 +560,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Sends an instruction to the agent. If Claude Code is still being located (just after launch)
     /// and is needed to start, waits for that first so the task doesn't fail with "not found".
     private func submitToAgent(_ text: String, source: InputSource) {
+        var text = text
         if let team { // a new wish while a team works: that one starts over with it
             team.stop()
             self.team = nil
+            // Still the same breath: the words belong to the task the team was given.
+            if source == .voice, Date().timeIntervalSince(teamWords.at) < 8 { text = "\(teamWords.text) \(text)" }
         }
         if !agent.phase.isBusy, AgentOptions.teamMode || TeamPlan.isWanted(text),
            InstantCommands.actions(for: text, frontmostBundleID: nil) == nil {
@@ -572,11 +576,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private var team: TeamRun?
+    private var teamWords = (text: "", at: Date.distantPast)
 
     /// Splits the task between several agents; when one is enough, it goes the usual way.
     private func startTeam(_ text: String, source: InputSource) {
         let run = TeamRun(task: text, modelID: settings.model, settings: settings, overlay: overlay)
         team = run
+        teamWords = (text, source == .voice ? Date() : .distantPast)
         uiFanout.agentTaskStarted(text)
         panel.agentPhaseChanged(.thinking)
         panel.agentActivity("Putting a team together")
@@ -601,9 +607,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             switch outcome {
             case .solo: self.submitToOne(text, source: source)
             case let .finished(result):
+                AgentOptions.memory?.finished(text, result: result)
                 self.uiFanout.agentSaid(result)
                 self.panel.agentPhaseChanged(.idle)
             case let .failed(problem):
+                AgentOptions.memory?.finished(text, result: "failed: \(problem)")
                 self.uiFanout.agentError(problem)
                 self.panel.agentPhaseChanged(.error(problem))
             case .stopped: self.panel.agentPhaseChanged(.idle)

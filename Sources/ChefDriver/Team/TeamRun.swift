@@ -52,7 +52,7 @@ final class TeamRun {
             ChefFeelings.feel(mood)
         }
         let reply: String
-        do { reply = try await ask(TeamPlan.plannerPrompt, task) } catch {
+        do { reply = try await ask(TeamPlan.plannerPrompt, AgentOptions.memory?.withNotes(task) ?? task) } catch {
             overlay.hideAgentCursor()
             if !isStopped { mood = .sorry }
             return isStopped ? .stopped : .failed("I couldn't plan this: \(error.localizedDescription)")
