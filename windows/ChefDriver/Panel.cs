@@ -14,6 +14,9 @@ namespace ChefDriver;
 /// What the bubble is showing.
 internal enum PanelState { Idle, Working, Asking, Done, Stopped, Trouble }
 
+/// What the microphone does: off, waiting for his name, or listening to the user.
+internal enum Hearing { Off, Waiting, Listening }
+
 /// The floating Chef icon and the bubble next to it: one line to ask in, and as much more as the moment needs. While he
 /// works it shows the step and a Stop button; then his answer; and his questions with Cancel and Continue.
 internal sealed class Panel
@@ -49,6 +52,9 @@ internal sealed class Panel
     private Native.POINT dragStart, iconStart;
     private bool pressed, dragged;
 
+    /// On Chef himself whenever the microphone is on, also while the bubble is closed.
+    private readonly Border ear = new() { Width = 24, Height = 24, CornerRadius = new(12), BorderThickness = new(2), BorderBrush = Brushes.White, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Margin = new(0, 0, 6, 6), Visibility = Visibility.Collapsed, IsHitTestVisible = false, RenderTransformOrigin = new(0.5, 0.5), RenderTransform = new ScaleTransform(1, 1) };
+
     // The bubble
     private readonly BubbleSlab slab;
     private readonly Grid lead = new() { Width = 22, Height = 22, VerticalAlignment = VerticalAlignment.Center };
@@ -69,6 +75,8 @@ internal sealed class Panel
     private readonly StackPanel lines = new();
     private readonly ScrollViewer body;
     private readonly TextBlock questionText = new() { FontSize = 14, FontWeight = FontWeights.Medium, TextWrapping = TextWrapping.Wrap, LineHeight = 20, Margin = new(34, 2, 12, 2) };
+    private readonly Border wordCard = new() { CornerRadius = new(10), Background = Look.Brush(orange, 0.16), Padding = new(12, 7, 12, 8), Margin = new(34, 6, 12, 2) };
+    private readonly TextBlock wordHint = new() { FontSize = 12, Opacity = 0.7, TextWrapping = TextWrapping.Wrap }, wordText = new() { FontSize = 20, FontWeight = FontWeights.Bold };
     private readonly StackPanel answers = new() { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new(0, 8, 4, 4) };
     private Action? talk;
     private Action<bool>? team;
@@ -90,6 +98,9 @@ internal sealed class Panel
         var ink = Look.Brush(Look.Ink);
         chef = new Chef3D(118) { Margin = new(-19), Effect = new DropShadowEffect { BlurRadius = 10, ShadowDepth = 5, Direction = 300, Opacity = 0.45 } };
         face.Children.Add(chef);
+        ear.Child = Glow.Icon("\uE720", 12, Brushes.White);
+        ear.ToolTip = "The microphone is on";
+        face.Children.Add(ear);
         icon.Content = face;
 
         // What he does, or what is wrong
@@ -139,8 +150,9 @@ internal sealed class Panel
         foreach (var b in new[] { openSettings, cancel, retry, go }) answers.Children.Add(b);
 
         var content = new Grid { Width = BubbleWidth - 20 };
-        for (var i = 0; i < 5; i++) content.RowDefinitions.Add(new() { Height = GridLength.Auto });
-        foreach (var (part, row) in new (UIElement, int)[] { (statusRow, 0), (body, 1), (questionText, 2), (answers, 3), (inputRow, 4) }) { Grid.SetRow(part, row); content.Children.Add(part); }
+        wordCard.Child = new StackPanel { Children = { wordHint, wordText } };
+        for (var i = 0; i < 6; i++) content.RowDefinitions.Add(new() { Height = GridLength.Auto });
+        foreach (var (part, row) in new (UIElement, int)[] { (statusRow, 0), (body, 1), (questionText, 2), (wordCard, 3), (answers, 4), (inputRow, 5) }) { Grid.SetRow(part, row); content.Children.Add(part); }
         content.Children.Add(lead);
         lead.HorizontalAlignment = HorizontalAlignment.Left;
         lead.VerticalAlignment = VerticalAlignment.Top;
@@ -344,7 +356,7 @@ internal sealed class Panel
     {
         if (!open || (pendingAnswer is not null && !force)) return;
         open = false;
-        if (listening) talk?.Invoke();
+        if (listening && !settings.AlwaysListen) talk?.Invoke();
         if (bubble.IsActive) ReturnFocus();
         await slab.Unfold(false, above);
         if (open) return;
@@ -380,7 +392,7 @@ internal sealed class Panel
         var asks = idle || engaged || state == PanelState.Trouble && engaged;
         See(statusRow, !idle);
         See(inputRow, asks);
-        Grid.SetRow(inputRow, idle ? 0 : 4);
+        Grid.SetRow(inputRow, idle ? 0 : 5);
         See(small, idle || state == PanelState.Working && status.Text == "Thinking…");
         See(spinner, state == PanelState.Working && status.Text != "Thinking…");
         (sign.Text, sign.Foreground) = state switch
@@ -399,6 +411,7 @@ internal sealed class Panel
         See(((Grid)micFace.Child).Children[0], !listening);
         micFace.Background = listening ? Look.Brush(orange, 0.16) : null;
         See(questionText, state == PanelState.Asking);
+        See(wordCard, state == PanelState.Asking && hearing != Hearing.Off);
         See(cancel, state == PanelState.Asking);
         See(go, state == PanelState.Asking);
         See(openSettings, state == PanelState.Trouble && !idle);
@@ -481,7 +494,7 @@ internal sealed class Panel
     public void Forget() { talkSoFar.Clear(); taskStart = 0; lastAsked = ""; if (!busy) state = PanelState.Idle; Lay(); }
 
     /// The step he is at.
-    public void Status(string text) { status.Text = text; Lay(); }
+    public void Status(string text) { status.Text = settings.ShowSteps || text is "Thinking…" or "Listening to you…" ? text : "Working…"; Lay(); }
 
     public string ModelTitle { set { modelText.Text = value; Glow.Named(model, "Model: " + value); } }
 
@@ -511,6 +524,7 @@ internal sealed class Panel
         Answer(false);
         pendingAnswer = new(TaskCreationOptions.RunContinuationsAsynchronously);
         questionText.Text = text;
+        ShowWord(word = null, "");
         questionText.FlowDirection = Look.Direction(text);
         state = PanelState.Asking;
         status.Text = "Needs your OK";
@@ -532,14 +546,45 @@ internal sealed class Panel
         pending.TrySetResult(approved);
     }
 
+    public bool IsAsking => pendingAnswer is not null;
+
+    private string? word;
+
+    /// How the question can be answered by voice: with this word, or with a plain yes. The word is only ever shown, never said.
+    public void Word(string? arabic, string? english) => ShowWord(word = arabic is null ? null : $"{arabic}  ·  {english}", arabic is null ? "Say yes or no: “أيوه” أو “لا”" : "To approve by voice, say this word:");
+
+    private void ShowWord(string? text, string hint)
+    {
+        wordHint.Text = hint;
+        wordText.Text = text ?? "";
+        wordText.Visibility = text is null ? Visibility.Collapsed : Visibility.Visible;
+        wordCard.Opacity = hint.Length > 0 ? 1 : 0;
+    }
+
+    /// Something else was said.
+    public void WrongWord(bool clickOnly)
+    {
+        if (!IsAsking) return;
+        ShowWord(clickOnly ? null : word, clickOnly ? "That wasn't the word. Click Continue or Cancel." : "That wasn't the word. Say:");
+    }
+
     // Voice
 
-    public void Listening(bool on)
+    private Hearing hearing;
+
+    /// What the microphone does. Waiting for his name shows on Chef only; listening also in the bubble.
+    public void Ears(Hearing now)
     {
-        listening = on;
-        if (!on) waves.Level(0);
+        if (hearing == now) return;
+        hearing = now;
+        ear.Visibility = now == Hearing.Off ? Visibility.Collapsed : Visibility.Visible;
+        ear.Background = now == Hearing.Listening ? Look.Brush(orange) : Look.Brush(Color.FromRgb(0x3A, 0x44, 0x34));
+        var beat = now == Hearing.Listening && !settings.CalmMotion ? new DoubleAnimation(1, 1.16, TimeSpan.FromSeconds(0.55)) { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever } : null;
+        foreach (var side in new[] { ScaleTransform.ScaleXProperty, ScaleTransform.ScaleYProperty }) ((ScaleTransform)ear.RenderTransform).BeginAnimation(side, beat);
+        listening = now == Hearing.Listening;
+        if (!listening) waves.Level(0);
         Lay();
-        if (on) Open(focus: false);
+        if (listening) Open(focus: false);
     }
 
     private string preparing = "";

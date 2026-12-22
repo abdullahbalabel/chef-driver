@@ -22,9 +22,10 @@ internal sealed class ChefApp : Application
     private MicrophoneInput? microphone;
     private readonly Lazy<Speaker> speaker = new();
     private bool Talking => speaker.IsValueCreated && speaker.Value.Speaking;
+    private bool Speaking => speaker.IsValueCreated && speaker.Value.Busy;
     private SettingsWindow? settingsWindow;
     private SetupWindow? setup;
-    private readonly string? page, hear;
+    private readonly string? page, hear, bench;
     private HwndSource? keys;
     private List<JsonObject> providers = [];
     private bool busy, hotkeyWorks, taskRan, prewarmed;
@@ -41,9 +42,9 @@ internal sealed class ChefApp : Application
         var task = Option("--run-task");
         using var single = new Mutex(true, "Local\\ChefDriver", out var first);
         using var show = new EventWaitHandle(false, EventResetMode.AutoReset, "Local\\ChefDriver.Show");
-        if (task is null && Option("--hear") is null && !first) { show.Set(); return 0; } // already running: bring its bubble up
+        if (task is null && Option("--hear") is null && Option("--wake-bench") is null && !first) { show.Set(); return 0; } // already running: bring its bubble up
         using var log = Option("--log") is { } path ? new StreamWriter(path) { AutoFlush = true } : null;
-        var app = new ChefApp(task, log, Option("--page"), Option("--hear"));
+        var app = new ChefApp(task, log, Option("--page"), Option("--hear"), Option("--wake-bench"));
         if (task is null) ThreadPool.RegisterWaitForSingleObject(show, (_, _) => app.Dispatcher.BeginInvoke(() => app.panel.Open(focus: true)), null, -1, false);
         // With CHEF_CAPTURABLE=1 (tests and recordings) a task can come from ask.txt in the settings folder.
         using var ask = new EventWaitHandle(false, EventResetMode.AutoReset, "Local\\ChefDriver.Ask");
@@ -52,9 +53,9 @@ internal sealed class ChefApp : Application
         return app.Run();
     }
 
-    private ChefApp(string? task, TextWriter? log, string? page, string? hear)
+    private ChefApp(string? task, TextWriter? log, string? page, string? hear, string? bench)
     {
-        (this.task, this.log, this.page, this.hear) = (task, log, page, hear);
+        (this.task, this.log, this.page, this.hear, this.bench) = (task, log, page, hear, bench);
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
         DispatcherUnhandledException += (_, e) => { Log("crash", e.Exception.ToString()); e.Handled = true; panel?.Finish(PanelState.Trouble, "Something went wrong", e.Exception.Message); };
     }
@@ -75,7 +76,7 @@ internal sealed class ChefApp : Application
         desktop.ShowClick = (_, _) => Dispatcher.BeginInvoke(overlay.Click);
         desktop.PassThrough = panel.PassThrough;
         desktop.Working = window => Dispatcher.BeginInvoke(() => { if (settings.WindowGlow || window == 0) overlay.Frame(window); });
-        desktop.Confirm = text => { Log("confirm", text); return Dispatcher.InvokeAsync(() => panel.Ask(text)).Task.Unwrap(); };
+        desktop.Confirm = text => { Log("confirm", text); return Dispatcher.InvokeAsync(() => AskUser(text)).Task.Unwrap(); };
         watcher = new InputWatcher
         {
             TookOver = () => { if (!settings.PauseOnUserInput || settings.Background || team is not null) return; Log("user", "took over"); engine.Send("userTookOver"); }, Idle = () => { if (!settings.PauseOnUserInput || settings.Background || team is not null) return; Log("user", "idle"); engine.Send("userResumed"); },
@@ -87,10 +88,12 @@ internal sealed class ChefApp : Application
         keys.AddHook((nint h, int message, nint w, nint l, ref bool handled) => { if (message == 0x312) { panel.Toggle(); handled = true; } return 0; });
         UseShortcut();
         if (hear is not null) { _ = HearFile(hear).ContinueWith(t => { if (t.Exception is { } x) Log("failed", x.ToString()); }); return; }
+        if (bench is not null) { StartEngine(); _ = WakeBench(bench).ContinueWith(t => { if (t.Exception is { } x) { Log("failed", x.ToString()); Dispatcher.BeginInvoke(() => Quit(1)); } }); return; }
         if (task is null) MakeTray();
         Apps.Prewarm();
         StartEngine();
         if (task is null) UseConnector();
+        if (task is null && settings.AlwaysListen) StartTalk();
     }
 
     // Other apps send tasks
@@ -146,6 +149,9 @@ internal sealed class ChefApp : Application
         var menu = new Forms.ContextMenuStrip();
         menu.Items.Add("Ask Chef", null, (_, _) => panel.Open(focus: true));
         menu.Items.Add("New conversation", null, (_, _) => { panel.Forget(); engine.Send("newConversation"); });
+        var ears = new Forms.ToolStripMenuItem("Listen for “Hey Chef”", null, (_, _) => { settings.AlwaysListen = !settings.AlwaysListen; settings.Save(); UseListening(); });
+        menu.Items.Add(ears);
+        menu.Opening += (_, _) => ears.Checked = settings.AlwaysListen;
         menu.Items.Add("Settings…", null, (_, _) => OpenSettings());
         menu.Items.Add(new Forms.ToolStripSeparator());
         menu.Items.Add("Quit Chef Driver", null, (_, _) => Quit(0));
@@ -182,6 +188,7 @@ internal sealed class ChefApp : Application
         engine.Start(path);
         engine.Send("configure", settings.ForEngine());
         engine.Send("providers");
+        Tell("mode", new() { ["always"] = settings.AlwaysListen });
     }
 
     private static string Brief(string method, JsonObject answer) => method == "observe"
@@ -192,6 +199,9 @@ internal sealed class ChefApp : Application
         Log("engine", "ended: " + tail);
         chefWorked = false;
         SetBusy(false);
+        held = 0;
+        foreach (var (_, wait) in names) wait.TrySetResult(false);
+        names.Clear();
         Feel(Mood.Sorry);
         panel.Answer(false);
         if (task is not null) { Quit(3); return; }
@@ -203,7 +213,7 @@ internal sealed class ChefApp : Application
     private void OnEvent(string name, JsonObject p)
     {
         var text = (string?)p["text"] ?? "";
-        if (name is not ("providers" or "models")) Log(name, p.ToJsonString());
+        if (name is not ("providers" or "models" or "named" or "order" or "approval")) Log(name, p.ToJsonString());
         switch (name)
         {
             case "providers":
@@ -212,7 +222,7 @@ internal sealed class ChefApp : Application
                 setup?.Hear(name, p);
                 settingsWindow?.Hear(name, p);
                 if (task is not null && !taskRan) { taskRan = true; Submit(task); }
-                else if (task is null && setup is null && !greeted) { greeted = true; if (page is not null) OpenPage(page); else if (!settings.Welcomed) OpenSetup(); else if (!hotkeyWorks) panel.Finish(PanelState.Trouble, "Something needs attention", $"The shortcut {settings.Shortcut} is used by another app. Pick another one in Settings, or click me."); }
+                else if (task is null && bench is null && setup is null && !greeted) { greeted = true; if (page is not null) OpenPage(page); else if (!settings.Welcomed) OpenSetup(); else if (!hotkeyWorks) panel.Finish(PanelState.Trouble, "Something needs attention", $"The shortcut {settings.Shortcut} is used by another app. Pick another one in Settings, or click me."); }
                 break;
             case "phase":
             {
@@ -228,7 +238,7 @@ internal sealed class ChefApp : Application
                 if (task is not null && taskRan && phase is "idle" or "error") _ = FinishTask(phase == "idle" ? 0 : 1);
                 break;
             }
-            case "activity": if (text.Length > 0) panel.Status(text); break;
+            case "activity": if (text.Length > 0 && held == 0) panel.Status(text); break;
             case "taskStarted": chefWorked = true; firstAction = null; break;
             case "plan": team?.Planned(p); break;
             case "metrics": firstAction ??= (int?)p["firstActionMs"]; break;
@@ -240,6 +250,7 @@ internal sealed class ChefApp : Application
                     p["points"]?.AsArray().Select(v => v!.AsArray().Select(n => (double)n!).ToArray()).ToList() ?? [], (string?)p["label"], (string?)p["color"]);
                 break;
             case "clearAnnotations": overlay.ClearDrawings(); break;
+            case "named" or "order" or "approval": OnTalk(name, p); break;
             case "cancelInput": desktop.CancelInput(); panel.Answer(false); break;
         }
     }
@@ -274,6 +285,8 @@ internal sealed class ChefApp : Application
         busy = now;
         if (!now) idleSince = Environment.TickCount64;
         watcher.Active = now;
+        Tell("busy", new() { ["busy"] = now });
+        if (!now) { held = 0; _ = AnswerIsNext(); }
         if (!now) desktop.End();
         panel.Busy(now);
         if (now) stopped = false;
@@ -306,7 +319,7 @@ internal sealed class ChefApp : Application
         if (EngineClient.FindEngine() is null) return;
         teamWords = (text, spoken ? Environment.TickCount64 : -60000);
         var mine = team = new Team(settings, engine, overlay, panel.PassThrough, step => { if (team is not null) panel.Status(step); },
-            async question => { Feel(Mood.Asking); try { return await panel.Ask(question); } finally { Feel(Mood.Focused); } }, (who, what) => Log(who, what));
+            async question => { Feel(Mood.Asking); try { return await AskUser(question); } finally { Feel(Mood.Focused); } }, (who, what) => Log(who, what));
         panel.Asked(text);
         sending = false;
         SetBusy(true);
@@ -371,40 +384,189 @@ internal sealed class ChefApp : Application
 
     // Voice
 
-    /// The microphone stays on between instructions, until it is clicked again or nobody speaks for a while.
+    /// Tells the brain about the conversation; it decides what words mean.
+    private void Tell(string what, JsonObject? more = null) { more ??= []; more["what"] = what; engine?.Send("talk", more); }
+
+    /// The microphone button. When he always listens for his name, a click calls him, or lets him go again.
     private void ToggleTalk()
     {
-        if (listener is not null) { EndTalk(); return; }
-        if (speaker.IsValueCreated) speaker.Value.Stop();
+        if (listener is null) { StartTalk(); return; }
+        if (!settings.AlwaysListen) { EndTalk(); return; }
+        if (awake) { Tell("sleep"); LetGo(); Wake(false); } else { Tell("called"); OnCalled(); }
+    }
+
+    /// Settings or the menu turned listening for his name on or off.
+    private void UseListening()
+    {
+        if (listener is not null) EndTalk();
+        Tell("mode", new() { ["always"] = settings.AlwaysListen });
+        if (settings.AlwaysListen) StartTalk();
+    }
+
+    private void StartTalk()
+    {
+        if (speaker.IsValueCreated && !settings.AlwaysListen) speaker.Value.Stop();
         void Do(Action act) => Dispatcher.BeginInvoke(act);
         Listener ears = null!;
         listener = ears = new Listener(settings.VoiceModel, settings.VoiceLanguage, settings.VoicePause, settings.StartEarly)
         {
-            Words = text => Do(() => { if (listener != ears) return; lastWords = Environment.TickCount64; panel.Heard(text); }),
-            Finished = text => Do(() => { if (listener != ears) return; Log("heard", text); panel.Heard(""); Submit(text, spoken: true); }),
+            Words = text => Do(() =>
+            {
+                if (listener != ears) return;
+                lastWords = Environment.TickCount64;
+                panel.Heard(text);
+                // Somebody speaks up while he works. In the same breath as the task it only adds to it.
+                if (busy && !panel.IsAsking && Environment.TickCount64 - lastAsked > 8000) Hold(20);
+            }),
+            Finished = (text, byName) => Do(() => { if (listener != ears) return; panel.Heard(""); Tell("heard", new() { ["text"] = text, ["called"] = byName, ["open"] = awake }); }),
             Loudness = level => Do(() => panel.Loudness(level)),
-            Failed = text => Do(() => { EndTalk(); panel.Finish(PanelState.Trouble, "I can't hear you", text); }),
-            Deaf = () => Talking,
+            Failed = text => Do(() => { if (listener != ears) return; EndTalk(); panel.Finish(PanelState.Trouble, "I can't hear you", text); }),
+            Asleep = () => settings.AlwaysListen && !awake,
+            IsName = IsName,
+            Called = () => Do(() => { if (listener == ears) OnCalled(); }),
+            Speaking = () => Talking,
         };
-        try { microphone = new MicrophoneInput(piece => ears.Feed(piece)); }
-        catch (InvalidOperationException e) { EndTalk(); panel.Finish(PanelState.Trouble, "I can't hear you", Microphone.Allowed ? e.Message : "The microphone is turned off for desktop apps. Turn it on in Windows Settings > Privacy & security > Microphone."); return; }
+        speaker.Value.Wait = () => listener?.InSpeech == true && awake;
+        Wake(!settings.AlwaysListen);
+        if (!OpenMicrophone()) return;
         lastWords = Environment.TickCount64;
-        panel.Listening(true);
         ShowVoiceState();
         VoiceModel.Changed += ShowVoiceState;
-        _ = EndWhenQuiet(ears);
+        _ = WatchTalk(ears);
     }
 
-    private long lastWords;
+    private bool OpenMicrophone()
+    {
+        var ears = listener!;
+        try { microphone = new MicrophoneInput(piece => ears.Feed(piece)); return true; }
+        catch (InvalidOperationException e)
+        {
+            EndTalk();
+            panel.Finish(PanelState.Trouble, "I can't hear you", Microphone.Allowed ? e.Message : "The microphone is turned off for desktop apps. Turn it on in Windows Settings > Privacy & security > Microphone.");
+            return false;
+        }
+    }
+
+    private long lastWords, lastAsked;
+    /// Words count without his name now.
+    private volatile bool awake;
+    private int nameAsked, askings;
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<int, TaskCompletionSource<bool>> names = new();
+    /// Until when he stands still for somebody who spoke up; 0 when he doesn't.
+    private long held;
+
+    private async Task<bool> IsName(string words)
+    {
+        var id = Interlocked.Increment(ref nameAsked);
+        var answer = names[id] = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        var question = new JsonObject { ["id"] = id, ["text"] = words };
+        if (Talking) question["chefSays"] = speaker.Value.Words;
+        Tell("head", question);
+        try { return await answer.Task.WaitAsync(TimeSpan.FromSeconds(2)); }
+        catch (TimeoutException) { return false; }
+        finally { names.TryRemove(id, out _); }
+    }
+
+    private void Wake(bool on)
+    {
+        awake = on;
+        panel.Ears(listener is null ? Hearing.Off : on ? Hearing.Listening : Hearing.Waiting);
+        if (tray is not null) tray.Text = listener is null ? "Chef Driver" : on ? "Chef Driver: listening to you" : "Chef Driver: the microphone waits for “Hey Chef”";
+    }
+
+    private void OnCalled()
+    {
+        Log("called", "");
+        lastWords = Environment.TickCount64;
+        if (speaker.IsValueCreated) speaker.Value.Stop();
+        awakeTo = lastWords + 8000;
+        Wake(true);
+        if (busy && !panel.IsAsking) Hold(8);
+        else if (!busy) Feel(Mood.Asking);
+    }
+
+    /// He stands still and listens; when nothing comes he goes on from the same place.
+    private void Hold(int seconds)
+    {
+        if (held == 0) { if (team is not null) return; Tell("hold"); desktop.CancelInput(); }
+        held = Math.Max(held, Environment.TickCount64 + seconds * 1000);
+        panel.Status("Listening to you…");
+    }
+
+    private void LetGo() { if (held == 0) return; held = 0; Tell("goOn"); }
+
+    /// What the brain makes of what was heard.
+    private void OnTalk(string name, JsonObject p)
+    {
+        if (name == "named") { if (names.TryGetValue((int)p["id"]!, out var wait)) wait.TrySetResult((bool?)p["called"] == true); return; }
+        if (name == "approval") { if ((int?)p["id"] == askings) panel.Word((string?)p["arabic"], (string?)p["english"]); return; }
+        var order = (string?)p["order"];
+        var text = (string?)p["text"] ?? "";
+        // What isn't for him is not kept, not even in a log.
+        if (order != "ignore") Log("heard", $"{order} {text}");
+        if (order is not ("ignore" or "listen" or "tryAgain")) held = order == "goOn" ? held : 0;
+        switch (order)
+        {
+            case "listen": if (busy && !panel.IsAsking) Hold((bool?)p["wait"] == true ? 30 : 8); break;
+            case "ask": lastAsked = Environment.TickCount64; Submit(text, spoken: true); break;
+            case "stop": StopWork(); break;
+            case "goOn": LetGo(); break;
+            case "approve": panel.Answer(true); break;
+            case "decline": panel.Answer(false); break;
+            case "tryAgain": panel.WrongWord((bool?)p["clickOnly"] == true); break;
+            default: LetGo(); break;
+        }
+        awakeTo = Environment.TickCount64 + (long)((double?)p["awakeFor"] * 1000 ?? 0);
+        if (listener is not null) Wake((bool?)p["awake"] == true);
+    }
+
+    /// His question, on the screen and for the conversation. Deleting and paying get a word that has to be said.
+    private async Task<bool> AskUser(string text)
+    {
+        var mine = ++askings;
+        var answer = panel.Ask(text);
+        Tell("asks", new() { ["id"] = mine, ["text"] = text });
+        if (listener is not null) Wake(true);
+        if (listener is not null && settings.SpeakReplies) speaker.Value.Say(text);
+        try { return await answer; }
+        finally { if (mine == askings) Tell("answered"); }
+    }
+
+    /// Once he is done, and quiet, the user can go on without his name.
+    private async Task AnswerIsNext()
+    {
+        await Task.Delay(300);
+        while (Speaking) await Task.Delay(100);
+        if (busy || listener is null) return;
+        Tell("quiet");
+        (awakeTo, lastWords) = (Environment.TickCount64 + 8000, Environment.TickCount64);
+        Wake(true);
+    }
+
+    /// Until when he is awake, unless somebody is still speaking.
+    private long awakeTo;
     private void ShowVoiceState() => Dispatcher.BeginInvoke(() => panel.Preparing(listener is not null && VoiceModel.Busy ? VoiceModel.State : ""));
 
-    private async Task EndWhenQuiet(Listener mine)
+    /// Goes back to waiting for his name after a silence, or turns the microphone off when the user had turned it on. While
+    /// the PC is locked he hears nothing.
+    private async Task WatchTalk(Listener mine)
     {
         while (listener == mine)
         {
-            await Task.Delay(1000);
-            if (busy || Talking || VoiceModel.Busy) lastWords = Environment.TickCount64;
-            if (listener == mine && Environment.TickCount64 - lastWords > 25000) EndTalk();
+            await Task.Delay(300);
+            if (listener != mine) return;
+            var now = Environment.TickCount64;
+            if (held != 0 && now > held && !mine.InSpeech) LetGo();
+            var locked = Desktop.Locked();
+            if (locked && microphone is not null) { microphone.Dispose(); microphone = null; Wake(false); panel.Ears(Hearing.Off); }
+            else if (!locked && microphone is null) { if (!OpenMicrophone()) return; Wake(!settings.AlwaysListen); }
+            if (settings.AlwaysListen)
+            {
+                if (awake && !panel.IsAsking && !mine.InSpeech && !Speaking && held == 0 && now > awakeTo) Wake(false);
+                continue;
+            }
+            if (busy || Speaking || VoiceModel.Busy) lastWords = now;
+            if (now - lastWords > 25000) EndTalk();
         }
     }
 
@@ -414,10 +576,11 @@ internal sealed class ChefApp : Application
         microphone?.Dispose();
         listener?.Dispose();
         (microphone, listener) = (null, null);
+        LetGo();
         VoiceModel.ReleaseLater();
         panel.Preparing("");
         panel.Heard("");
-        panel.Listening(false);
+        Wake(false);
     }
 
     /// `--hear <file.wav>`: listens to a recording (16 kHz, one channel) as if it was the microphone. For tests.
@@ -429,7 +592,7 @@ internal sealed class ChefApp : Application
         await VoiceModel.Get(settings.VoiceModel);
         Log("voice", $"model ready after {clock.ElapsedMilliseconds} ms");
         using var ears = new Listener(settings.VoiceModel, settings.VoiceLanguage, settings.VoicePause, settings.StartEarly)
-        { Words = t => Log("words", $"{clock.ElapsedMilliseconds} ms {t}"), Finished = t => Log("heard", $"{clock.ElapsedMilliseconds} ms {t}"), Failed = t => { Log("failed", t); ended.TrySetResult(); } };
+        { Words = t => Log("words", $"{clock.ElapsedMilliseconds} ms {t}"), Finished = (t, _) => Log("heard", $"{clock.ElapsedMilliseconds} ms {t}"), Failed = t => { Log("failed", t); ended.TrySetResult(); } };
         clock.Restart();
         var sound = new float[(bytes.Length - 44) / 2 + Listener.Rate * 5 / 2];
         for (var i = 0; i < (bytes.Length - 44) / 2; i++) sound[i] = BitConverter.ToInt16(bytes, 44 + i * 2) / 32768f;
@@ -440,6 +603,40 @@ internal sealed class ChefApp : Application
             if (wait > 0) await Task.Delay((int)wait);
         }
         await Task.Delay(4000);
+        Quit(0);
+    }
+
+    /// `--wake-bench <folder>`: every recording in it goes through the same ears as the microphone's sound, as fast as they can
+    /// follow, waiting for his name. Prints a line per recording. For measuring missed and false calls; nothing is kept.
+    private async Task WakeBench(string folder)
+    {
+        await VoiceModel.Get(settings.VoiceModel);
+        Tell("mode", new() { ["always"] = true });
+        var calls = 0;
+        foreach (var file in Directory.GetFiles(folder, "*.wav").Order())
+        {
+            calls = 0;
+            string first = "", said = "";
+            using (var ears = new Listener(settings.VoiceModel, settings.VoiceLanguage, settings.VoicePause, false)
+            {
+                Asleep = () => true, IsName = async words => { first += (first.Length > 0 ? " | " : "") + words; return await IsName(words); }, Called = () => calls++, Finished = (text, _) => said += text + " ", Failed = text => Log("failed", text),
+            })
+            {
+                var bytes = await File.ReadAllBytesAsync(file);
+                var at = 12;
+                while (System.Text.Encoding.ASCII.GetString(bytes, at, 4) != "data") at += 8 + BitConverter.ToInt32(bytes, at + 4);
+                at += 8;
+                var sound = new float[8000 + (bytes.Length - at) / 2 + Listener.Rate * 3 / 2];
+                for (var i = 0; i < (bytes.Length - at) / 2; i++) sound[8000 + i] = BitConverter.ToInt16(bytes, at + i * 2) / 32768f;
+                for (var i = 0; i + 800 <= sound.Length; i += 800)
+                {
+                    while (!ears.CaughtUp) await Task.Delay(1);
+                    ears.Feed(sound.AsSpan(i, 800));
+                }
+                while (!ears.CaughtUp) await Task.Delay(1);
+            }
+            Log("wake", $"{Path.GetFileName(file)}\t{calls}\t{first}\t{said.Trim()}");
+        }
         Quit(0);
     }
 
@@ -479,7 +676,7 @@ internal sealed class ChefApp : Application
         ShowModel();
     }
 
-    private SettingsHost Host => new() { Settings = settings, Engine = engine, Providers = () => providers, Reconfigure = Reconfigure, UseShortcut = UseShortcut, UseConnector = UseConnector };
+    private SettingsHost Host => new() { Settings = settings, Engine = engine, Providers = () => providers, Reconfigure = Reconfigure, UseShortcut = UseShortcut, UseConnector = UseConnector, UseListening = UseListening };
 
     private void OpenSettings(string? page = null)
     {

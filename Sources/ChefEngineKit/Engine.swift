@@ -70,19 +70,20 @@ public final class Engine: AgentUI {
         case "busy": openTalk.busy = message["busy"] as? Bool ?? false
         // The first second of something said while he sleeps: is it his name?
         case "head":
-            let called = ChefName.called(text)
+            let called = openTalk.hears(text, chefSays: message["chefSays"] as? String)
             host.notify("named", ["id": JSON.int(message["id"]) ?? 0, "called": called])
         case "asks":
             var params: [String: Any] = ["id": JSON.int(message["id"]) ?? 0]
             if let word = openTalk.asks(text).word { (params["arabic"], params["english"]) = (word.arabic, word.english) }
             host.notify("approval", params)
+        case "called": _ = openTalk.hears("يا شيف") // by a click
         case "answered": openTalk.askedNoMore()
         case "quiet": openTalk.answered()
         case "sleep": openTalk.sleep()
         case "hold": controller.hold()
         case "goOn": controller.release()
         case "heard":
-            let order = openTalk.heard(text, called: message["called"] as? Bool ?? false, chefSays: message["chefSays"] as? String)
+            let order = openTalk.heard(text, called: message["called"] as? Bool ?? false, open: message["open"] as? Bool ?? false, chefSays: message["chefSays"] as? String)
             var params: [String: Any] = [:]
             switch order {
             case .ignore: params["order"] = "ignore"
@@ -95,6 +96,8 @@ public final class Engine: AgentUI {
             case .tryAgain(let clickOnly): (params["order"], params["clickOnly"]) = ("tryAgain", clickOnly)
             }
             params["awake"] = openTalk.isAwake()
+            params["awakeFor"] = openTalk.awakeFor()
+            if openTalk.waits { params["wait"] = true }
             host.notify("order", params)
         default: break
         }

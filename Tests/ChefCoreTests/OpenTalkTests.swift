@@ -166,6 +166,11 @@ final class OpenTalkTests: XCTestCase {
 
     func testHisNameGetsThroughWhileHeSpeaks() {
         let talk = talk()
+        XCTAssertTrue(talk.hears("الملف فيه تلات يا شيف استنى", chefSays: "الملف فيه تلات صفحات", at: now))
+        XCTAssertTrue(talk.isAwake(at: now + 2))
+        XCTAssertFalse(talk.hears("the chef cooks", chefSays: "It is about how the chef cooks", at: now))
+        XCTAssertFalse(talk.hears("a page about a chef", chefSays: "It is a page about food", at: now))
+        XCTAssertFalse(talk.hears("الملف فيه تلات يا شيف استنى", at: now), "only while he speaks may it be in the middle")
         XCTAssertEqual(talk.heard("يا شيف استنى", chefSays: "الملف فيه تلات صفحات", at: now), .listen, "nothing runs: just be quiet")
         XCTAssertTrue(talk.isAwake(at: now + 2))
         XCTAssertEqual(talk.heard("يا شيف افتح الملف", chefSays: "لقيت تلات نتايج", at: now), .ask("افتح الملف"))

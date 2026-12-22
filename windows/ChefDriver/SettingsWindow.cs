@@ -20,6 +20,8 @@ internal sealed class SettingsHost
     public Func<bool> UseShortcut { get; init; } = () => true;
     /// Opens, moves or closes the connector's door; what is wrong with it, or null.
     public Func<string?> UseConnector { get; init; } = () => null;
+    /// Starts or ends listening for his name.
+    public Action UseListening { get; init; } = () => { };
 }
 
 /// Settings: Chef and the pages on the left, glass cards over moving light on the right. Saved as you go.
@@ -251,6 +253,8 @@ internal sealed class SettingsWindow
             Glow.Row("Max steps per task", new StackPanel { Orientation = Orientation.Horizontal, Children = { Glow.Button("−", () => Step(-5)), steps, Glow.Button("+", () => Step(5)) } }),
             Glow.Switch("Pause when I use the mouse or keyboard", "If you touch the mouse or keyboard while Chef works with the real pointer, he stops so you never fight over it.", settings.PauseOnUserInput, v => { settings.PauseOnUserInput = v; Keep(); }),
             Glow.Switch("Run simple requests instantly", "Requests like “open Edge”, “new tab” or “scroll down” run straight away, without asking the AI model first.", settings.InstantCommands, v => { settings.InstantCommands = v; KeepAndTell(); }),
+            Glow.Switch("Take the short way", "Chef works on files and Excel sheets directly, without opening windows, and uses the mouse only for the rest. Deleting a file or replacing what is in one always asks you first.", settings.ShortWay, v => { settings.ShortWay = v; KeepAndTell(); }),
+            Glow.Switch("Say what he is doing", "A line in the bubble shows the step Chef is at. Without it, the bubble only says that he works. He asks before sending, paying or deleting either way.", settings.ShowSteps, v => { settings.ShowSteps = v; Keep(); }),
             Glow.Switch("Keep drawings after a task", "The circles and arrows Chef draws on the screen stay after the task instead of fading away.", settings.KeepDrawings, v => { settings.KeepDrawings = v; Keep(); }));
         yield return Card("Memory", Memory());
         yield return Card("On this PC",
@@ -337,6 +341,15 @@ internal sealed class SettingsWindow
         ChefDriver.VoiceModel.Changed += Tell;
         state.Unloaded += (_, _) => ChefDriver.VoiceModel.Changed -= Tell;
         Show();
+        var way = Small("");
+        void Explain() => way.Text = settings.AlwaysListen
+            ? "The microphone stays on and waits for his name, on this PC only. What is said before his name is not kept and goes nowhere. A small microphone on Chef shows it all the time. The speech model stays in memory."
+            : "The microphone is off until you click it. Then everything you say is for Chef, and it goes off by itself when nobody speaks.";
+        Explain();
+        yield return Card("Talking with Chef",
+            Glow.Row("Listen", Glow.Choice("Listen", [(false, "When I click"), (true, "Always, for “Hey Chef”")], settings.AlwaysListen, v => { settings.AlwaysListen = v; Keep(); Explain(); host.UseListening(); })),
+            way,
+            Small("Say “يا شيف” or “Hey Chef”, then what you want. While he works: “يا شيف، استنى”, “خليها شهر مارس”, “كمل” or “وقف”. A plain yes is enough to send something; for paying and deleting, say the word that he shows on the screen."));
         yield return Card("Listening",
             Glow.Row("Language", new Glow.Menu("Language", languages, settings.VoiceLanguage, v => { settings.VoiceLanguage = v; Keep(); })),
             Glow.Row("Accuracy", Glow.Choice("Accuracy", [.. ChefDriver.VoiceModel.All.Select(k => (k.Id, k.Title))], ChefDriver.VoiceModel.Of(settings.VoiceModel).Id, v => { settings.VoiceModel = v; Keep(); Show(); })),
@@ -424,7 +437,7 @@ internal sealed class SettingsWindow
         yield return Card("On this PC",
             Line("\uE7B3", "See the screen", "Reads the front window, and takes a picture when the text isn't enough.", "On", true),
             Line("\uE8B0", "Mouse and keyboard", "Clicks and types for you. Password fields always ask first.", "On", true),
-            Line("\uE720", "Microphone", "Only while you talk to Chef. Your speech is turned into text on this PC.", ears ? "On" : "Off", ears, () => Open("privacy-microphone"), "Open Settings"));
+            Line("\uE720", "Microphone", settings.AlwaysListen ? "Always on, waiting for his name. Nothing leaves this PC." : "Only while you talk to Chef. Your speech is turned into text on this PC.", ears ? "On" : "Off", ears, () => Open("privacy-microphone"), "Open Settings"));
         yield return Card("Good to know", Small("Windows doesn't let Chef click in apps that run as administrator, on the lock screen, or in its own permission questions. That is on purpose, and Chef doesn't work around it."));
     }
 

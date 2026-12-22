@@ -103,11 +103,11 @@ public class LookTests
             panel.Finish(PanelState.Trouble, "Couldn't finish", "The free usage limit is reached for now. Try again later, or pick another provider in Settings.");
             Look("trouble");
             panel.Finish(PanelState.Idle, "");
-            panel.Listening(true);
+            panel.Ears(Hearing.Listening);
             panel.Loudness(0.7);
             panel.Heard("open my calendar and");
             Look("listening");
-            panel.Listening(false);
+            panel.Ears(Hearing.Off);
             panel.Close(force: true);
 
             var overlay = new Overlay();

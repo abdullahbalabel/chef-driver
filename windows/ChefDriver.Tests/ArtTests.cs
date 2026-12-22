@@ -112,14 +112,14 @@ public class ArtTests
             panel.Busy(false);
             panel.Forget();
             panel.Finish(PanelState.Idle, "");
-            panel.Listening(true);
+            panel.Ears(Hearing.Listening);
             foreach (var (words, name) in new[] { ("open Excel and make me a budget for", "listening"), ("افتح إكسل واعمللي ميزانية لشهر", "listening-ar") })
             {
                 for (var i = 0; i < 12; i++) { panel.Loudness(0.35 + 0.6 * Math.Abs(Math.Sin(i * 1.7))); Pump(40); }
                 panel.Heard(words);
                 Look(name);
             }
-            panel.Listening(false);
+            panel.Ears(Hearing.Off);
             panel.Close(force: true);
 
             BrainPane.Claude = (System.Text.Json.Nodes.JsonObject)System.Text.Json.Nodes.JsonNode.Parse("""{"installed":true,"signedIn":true,"path":"C:\\Users\\you\\.local\\bin\\claude.exe","version":"2.1.355"}""")!;

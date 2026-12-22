@@ -29,10 +29,10 @@ enum SpokenWords {
 public enum ChefName {
     private static let arabic: Set<String> = ["شيف", "شف", "شيفا", "شيفه", "شيفي", "شييف"]
     private static let latin: Set<String> = ["chef", "shef", "sheff", "schef", "shif", "shiff", "schiff", "sjef"]
-    private static let calls: Set<String> = ["يا", "ي", "يه", "ايه", "هي", "هاي", "هيه", "hey", "hi", "hei", "hej", "ya"]
+    private static let calls: Set<String> = ["يا", "ي", "يه", "ايه", "هي", "هاي", "هيه", "يش", "hey", "hi", "hei", "hej", "ya"]
     /// The call and the name heard as one word.
     private static let joined: Set<String> = Set(arabic.flatMap { ["ي" + $0, "يا" + $0] })
-        .union(["اشيف", "هيشف", "هيشيف", "هايشف", "هايشيف", "yashif", "yeshif", "yashef", "yachef", "heychef"])
+        .union(["اشيف", "هشف", "هشيف", "هيشف", "هيشيف", "هايشف", "هايشيف", "yashif", "yeshif", "yashef", "yachef", "heychef", "heyshif", "heyshef"])
     /// Too close to other words to count unless nothing else was said.
     private static let alone: Set<String> = ["شيف", "chef"]
 
@@ -46,6 +46,12 @@ public enum ChefName {
     }
 
     public static func called(_ text: String) -> Bool { length(in: SpokenWords.of(text)) > 0 }
+
+    /// His name somewhere in it: while he speaks, his own words come before it.
+    static func isInside(_ text: String) -> Bool {
+        let words = SpokenWords.of(text)
+        return words.indices.contains { i in length(in: Array(words[i...])) > (i > 0 && words.count - i == 1 && alone.contains(words[i]) ? 1 : 0) }
+    }
 
     /// What was said after the name; nil when he wasn't called.
     public static func after(_ text: String) -> String? {
@@ -215,6 +221,8 @@ public final class OpenTalk {
     public var busy = false
     public private(set) var approval: VoiceApproval?
     private var awakeUntil = Date.distantPast
+    /// He was told to wait, so he waits longer than for a name alone.
+    public private(set) var waits = false
     private var lastWord: String?
 
     /// How long he goes on listening without his name: after an answer, and in the same breath while he works.
@@ -225,8 +233,21 @@ public final class OpenTalk {
     /// Whether words count without the name now.
     public func isAwake(at now: Date = Date()) -> Bool { !always || approval != nil || now < awakeUntil }
 
+    /// Seconds he stays awake from now on.
+    public func awakeFor(at now: Date = Date()) -> TimeInterval { max(0, awakeUntil.timeIntervalSince(now)) }
+
     /// Chef finished, or finished speaking: the user may answer without calling him again.
     public func answered(at now: Date = Date()) { awakeUntil = max(awakeUntil, now + Self.afterAnswer) }
+
+    /// The first moment of something said while he sleeps, or while he speaks himself (`chefSays`): is it his name?
+    public func hears(_ start: String, chefSays: String? = nil, at now: Date = Date()) -> Bool {
+        let called = chefSays.map { ChefName.isInside(start) && !Self.mentionsHim($0) } ?? ChefName.called(start)
+        if called { awakeUntil = now + Self.afterName }
+        return called
+    }
+
+    /// Whether Chef is saying his own name aloud.
+    private static func mentionsHim(_ spoken: String) -> Bool { SpokenWords.of(spoken).contains { $0.hasSuffix("شيف") || $0 == "chef" } }
 
     public func sleep() { awakeUntil = .distantPast }
 
@@ -247,8 +268,10 @@ public final class OpenTalk {
     }
 
     /// `called`: the name was already heard at the start of these words, even if the final text spells it differently.
+    /// `open`: he was awake when these words began.
     /// `chefSays`: what Chef is saying aloud right now, or said until a moment ago; nil when he is quiet.
-    public func heard(_ text: String, called: Bool = false, chefSays: String? = nil, at now: Date = Date()) -> Order {
+    public func heard(_ text: String, called: Bool = false, open: Bool = false, chefSays: String? = nil, at now: Date = Date()) -> Order {
+        waits = false
         let rest = ChefName.after(text)
         let named = rest != nil || called
         let words = (rest ?? text).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -259,7 +282,7 @@ public final class OpenTalk {
             awakeUntil = now + Self.afterName
             if approval != nil { return .listen }
         }
-        guard named || isAwake(at: now) else { return .ignore }
+        guard named || open || isAwake(at: now) else { return .ignore }
         let plain = SpokenWords.of(words)
         guard !plain.isEmpty else {
             guard named else { return .ignore }
@@ -283,7 +306,7 @@ public final class OpenTalk {
         awakeUntil = now + (busy ? Self.sameBreath : Self.afterAnswer)
         switch SpokenOrder.of(plain, asked: false) {
         case .stop where busy: return .stop
-        case .wait where busy: awakeUntil = now + 30; return .listen
+        case .wait where busy: (awakeUntil, waits) = (now + 30, true); return .listen
         case .goOn where busy: return .goOn
         case .stop, .wait: return chefSays == nil ? .ignore : .listen // "wait" to somebody who only talks: be quiet
         default: return .ask(words)
@@ -294,8 +317,8 @@ public final class OpenTalk {
     static func isEcho(_ heard: String, of spoken: String) -> Bool {
         let words = SpokenWords.of(heard)
         guard !words.isEmpty else { return true }
-        let own = SpokenWords.of(spoken), known = Set(own)
-        if ChefName.length(in: words) > 0, !own.indices.contains(where: { ChefName.length(in: Array(own[$0...].prefix(2))) > 0 || own[$0] == "شيف" || own[$0] == "chef" }) { return false }
+        if ChefName.length(in: words) > 0, !mentionsHim(spoken) { return false }
+        let known = Set(SpokenWords.of(spoken))
         return Double(words.filter(known.contains).count) / Double(words.count) >= 0.6
     }
 }

@@ -43,6 +43,12 @@ internal sealed class SettingsStore
     /// Begins at the first short breath, and adds the rest while it works.
     public bool StartEarly { get; set; } = true;
     public bool SpeakReplies { get; set; }
+    /// The microphone always waits for his name; otherwise it is on only after a click.
+    public bool AlwaysListen { get; set; }
+    /// Files and Excel directly, without the mouse.
+    public bool ShortWay { get; set; } = true;
+    /// The bubble says what he does at each moment.
+    public bool ShowSteps { get; set; } = true;
     /// Simple, flat movements. Also on when Windows' own animations are off.
     public bool ReduceMotion { get; set; }
     [System.Text.Json.Serialization.JsonIgnore] public bool CalmMotion => ReduceMotion || !System.Windows.SystemParameters.ClientAreaAnimation;
@@ -82,7 +88,7 @@ internal sealed class SettingsStore
     {
         ["provider"] = provider, ["model"] = model, ["baseURL"] = baseUrl, ["apiKey"] = key, ["screenshots"] = Screenshots, ["customInstructions"] = CustomInstructions,
         ["effort"] = Effort, ["maxSteps"] = MaxSteps, ["instantCommands"] = InstantCommands, ["claudePath"] = ClaudePath, ["screenshotWidth"] = ScreenshotWidth,
-        ["memoryFile"] = Memory ? MemoryFile.FilePath : "",
+        ["shortWay"] = ShortWay, ["memoryFile"] = Memory ? MemoryFile.FilePath : "",
     };
 }
 

@@ -124,11 +124,22 @@ internal sealed partial class Listener : IDisposable
     public const int Rate = 16000;
 
     public Action<string> Words { get; init; } = _ => { };
-    public Action<string> Finished { get; init; } = _ => { };
+    /// A finished instruction, and whether it began with his name.
+    public Action<string, bool> Finished { get; init; } = (_, _) => { };
+    /// True while only his name counts: then the first moment of each thing said is looked at, and the rest is dropped unheard.
+    public Func<bool> Asleep { get; init; } = () => false;
+    /// Whether words are his name. Asked for the first moment of what is said while he sleeps, or for the last two seconds while he speaks himself.
+    public Func<string, Task<bool>> IsName { get; init; } = _ => Task.FromResult(false);
+    /// He was called.
+    public Action Called { get; init; } = () => { };
     public Action<double> Loudness { get; init; } = _ => { };
     public Action<string> Failed { get; init; } = _ => { };
-    /// While true, what comes in is ignored (Chef himself is speaking).
-    public Func<bool> Deaf { get; init; } = () => false;
+    /// While true Chef himself is speaking: only his name gets through.
+    public Func<bool> Speaking { get; init; } = () => false;
+    /// Somebody is in the middle of saying something that may be for him.
+    public bool InSpeech { get { lock (gate) return lastVoice >= 0 && !skipping && !own; } }
+    /// Everything so far has been looked at (for tests, which feed faster than anybody speaks).
+    internal bool CaughtUp => waiting && more.CurrentCount == 0;
 
     private readonly string model, language;
     private readonly double pause;
@@ -139,6 +150,12 @@ internal sealed partial class Listener : IDisposable
     private double floor = 0.004;
     private int voiced, lastVoice = -1;
     private bool slow;
+    /// The rest of something that didn't begin with his name: dropped until the next pause.
+    private bool skipping;
+    /// What is in `sound` was heard while he spoke himself.
+    private bool own;
+    private int hush, news;
+    private volatile bool waiting;
     private readonly SemaphoreSlim more = new(0);
 
     /// `language`: "auto" or a code like "ar". `pause`: seconds of silence that end an instruction. `early`: a short
@@ -155,19 +172,61 @@ internal sealed partial class Listener : IDisposable
         double sum = 0;
         foreach (var s in piece) sum += s * s;
         var level = Math.Sqrt(sum / Math.Max(1, piece.Length));
-        if (Deaf()) { Loudness(0); lock (gate) { sound.Clear(); (voiced, lastVoice) = (0, -1); } return; }
+        var speaks = Speaking();
         // Quiet rooms and noisy ones: the floor follows the background slowly up and quickly down.
         floor = level < floor ? floor * 0.8 + level * 0.2 : Math.Min(0.03, floor * 1.004 + 0.000002);
-        var isVoice = level > Math.Max(0.007, floor * 3);
-        Loudness(Math.Clamp(Math.Sqrt(level) * 3 - 0.2, 0, 1));
+        var isVoice = IsVoice(level);
+        Loudness(speaks ? 0 : Math.Clamp(Math.Sqrt(level) * 3 - 0.2, 0, 1));
         lock (gate)
         {
+            // His own voice and the user's are never one utterance.
+            if (speaks != own) { sound.Clear(); (voiced, lastVoice, news, skipping, own) = (0, -1, 0, false, speaks); }
+            if (speaks)
+            {
+                sound.AddRange(piece);
+                if (sound.Count > Rate * 2) sound.RemoveRange(0, sound.Count - Rate * 2);
+                if (isVoice) news += piece.Length;
+                more.Release();
+                return;
+            }
+            hush = isVoice ? 0 : hush + piece.Length;
+            if (skipping)
+            {
+                if (hush < Rate / 4 && Asleep()) return;
+                skipping = false;
+                sound.Clear();
+                (voiced, lastVoice) = (0, -1);
+            }
             sound.AddRange(piece);
             if (isVoice) { voiced += piece.Length; lastVoice = sound.Count; }
             // Silence before the first word is kept only for a moment.
             else if (lastVoice < 0 && sound.Count > Rate * 4 / 10) sound.RemoveRange(0, sound.Count - Rate * 4 / 10);
         }
         more.Release();
+    }
+
+    private bool IsVoice(double level) => level > Math.Max(0.007, floor * 3);
+
+    /// Drops what turned out not to be for him: `looked` numbers of it, and the rest up to the next pause. What was said
+    /// after a pause while he was looking stays; it may be his name.
+    private void Forget(int looked)
+    {
+        const int step = Rate / 20, pause = 5; // 50 ms, 250 ms
+        var loud = new List<bool>();
+        for (var at = 0; at + step <= sound.Count; at += step)
+        {
+            double sum = 0;
+            for (var i = at; i < at + step; i++) sum += sound[i] * sound[i];
+            loud.Add(IsVoice(Math.Sqrt(sum / step)));
+        }
+        var from = -1;
+        for (int i = Math.Max(0, looked / step - pause), quiet = 0; i < loud.Count && from < 0; i++) { quiet = loud[i] ? 0 : quiet + 1; if (quiet == pause) from = i + 1; }
+        (voiced, lastVoice, skipping) = (0, -1, from < 0);
+        if (from < 0) { sound.Clear(); return; }
+        for (var i = from; i < loud.Count; i++) if (loud[i]) { voiced += step; lastVoice = (i + 1) * step; }
+        var cut = Math.Min(sound.Count, Math.Max(0, (from - pause) * step));
+        sound.RemoveRange(0, cut);
+        if (lastVoice >= 0) lastVoice -= cut;
     }
 
     private async Task Work()
@@ -180,13 +239,52 @@ internal sealed partial class Listener : IDisposable
             // Without a graphics card, short pieces get a shorter look: several times faster.
             slow = Whisper.net.LibraryLoader.RuntimeOptions.LoadedLibrary is Whisper.net.LibraryLoader.RuntimeLibrary.Cpu or Whisper.net.LibraryLoader.RuntimeLibrary.CpuNoAvx;
             await using var quick = slow ? builder.WithAudioContextSize(640).Build() : null;
+            // Short looks for his name, first in the language it is most likely called in. One is enough without a graphics card.
+            var names = new List<WhisperProcessor>();
+            foreach (var tongue in (language is "en" ? new[] { "en", "ar" } : ["ar", "en"]).Take(slow ? 1 : 2))
+                names.Add(factory.CreateBuilder().WithLanguage(tongue).WithThreads(Math.Clamp(Environment.ProcessorCount / 2, 2, 8)).WithNoContext().WithAudioContextSize(640).Build());
+            async Task<bool> Named(float[] start)
+            {
+                foreach (var look in names) if (await Read(look, start) is { Length: > 0 } words && await IsName(words)) return true;
+                return false;
+            }
             var text = "";
             var heardTo = 0;
+            var called = false;
             while (true)
             {
+                waiting = true;
                 await more.WaitAsync(stop.Token);
+                waiting = false;
                 while (more.CurrentCount > 0) await more.WaitAsync(stop.Token);
                 float[]? piece = null;
+                float[]? start = null;
+                bool speaks;
+                lock (gate)
+                {
+                    speaks = own;
+                    var quiet = lastVoice < 0 ? 0 : sound.Count - lastVoice;
+                    if (own) { if (news >= Rate * 7 / 10 && sound.Count >= Rate) { start = [.. sound]; news = 0; } }
+                    else if (!called && !skipping && text.Length == 0 && Asleep())
+                    {
+                        if (voiced >= Rate / 5 && (quiet >= Rate / 4 || sound.Count >= Rate * 17 / 10)) start = [.. sound];
+                        // A click or a cough.
+                        else if (lastVoice >= 0 && quiet >= Rate / 2) { sound.Clear(); (voiced, lastVoice) = (0, -1); }
+                    }
+                }
+                if (start is not null)
+                {
+                    var isHim = await Named(start);
+                    if (isHim) Called();
+                    lock (gate)
+                    {
+                        if (speaks) { if (isHim) { sound.Clear(); news = 0; } }
+                        else if (isHim) called = true;
+                        else Forget(start.Length);
+                    }
+                    if (!isHim || speaks) continue;
+                }
+                else if (speaks || !called && text.Length == 0 && Asleep()) continue;
                 int silence, spoken, length, end;
                 lock (gate)
                 {
@@ -212,10 +310,12 @@ internal sealed partial class Listener : IDisposable
                     (voiced, lastVoice) = (0, -1);
                 }
                 heardTo = 0;
-                if (text.Length == 0) continue;
+                var byName = called;
+                called = false;
+                if (text.Length == 0 && !byName) continue;
                 var said = text;
                 text = "";
-                Finished(said);
+                Finished(said, byName);
             }
         }
         catch (OperationCanceledException) { }
@@ -335,7 +435,12 @@ internal sealed class Speaker : IDisposable
     private int running, turn;
     private long quietFrom;
 
-    public bool Speaking => running > 0 || Environment.TickCount64 < quietFrom;
+    public bool Speaking => sounding || Environment.TickCount64 < quietFrom;
+    private volatile bool sounding;
+    /// What he says now, or said a moment ago.
+    public string Words { get; private set; } = "";
+    /// He doesn't talk over somebody.
+    public Func<bool> Wait { get; set; } = () => false;
 
     public Speaker()
     {
@@ -366,6 +471,9 @@ internal sealed class Speaker : IDisposable
                 if ((voices.FirstOrDefault(v => v.Language == "ar-EG" && language == "ar") ?? voices.FirstOrDefault(v => v.Language.StartsWith(language, StringComparison.OrdinalIgnoreCase))) is not { } chosen) continue;
                 voice.Voice = chosen;
                 using var sound = await voice.SynthesizeTextToStreamAsync(text);
+                for (var i = 0; i < 60 && mine == turn && Wait(); i++) await Task.Delay(100);
+                if (mine != turn) break;
+                (Words, sounding) = (text, true);
                 var done = new TaskCompletionSource();
                 void End(Windows.Media.Playback.MediaPlayer p, object? _) => done.TrySetResult();
                 void Broken(Windows.Media.Playback.MediaPlayer p, Windows.Media.Playback.MediaPlayerFailedEventArgs _) => done.TrySetResult();
@@ -377,12 +485,17 @@ internal sealed class Speaker : IDisposable
                 player.MediaEnded -= End;
                 player.MediaFailed -= Broken;
                 player.Pause();
+                quietFrom = Environment.TickCount64 + 300;
+                sounding = false;
             }
         }
         catch (Exception) { /* no sound device: the text is on the screen */ }
-        finally { quietFrom = Environment.TickCount64 + 300; Interlocked.Exchange(ref running, 0); }
+        finally { quietFrom = sounding ? Environment.TickCount64 + 300 : quietFrom; sounding = false; Interlocked.Exchange(ref running, 0); }
         if (!waiting.IsEmpty && Interlocked.Exchange(ref running, 1) == 0) _ = Task.Run(Play);
     }
+
+    /// Something is being said or waits to be.
+    public bool Busy => running > 0;
 
     public void Stop() { turn++; waiting.Clear(); }
     public void Dispose() { Stop(); player.Dispose(); voice.Dispose(); }
