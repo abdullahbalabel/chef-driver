@@ -274,7 +274,7 @@ public enum AppNotes {
         "win.msedge": "ctrl+l focuses the address bar; ctrl+t opens a tab; type a URL then Return to load it",
         "win.chrome": "ctrl+l focuses the address bar; ctrl+t opens a tab; type a URL then Return to load it",
         "win.firefox": "ctrl+l focuses the address bar; ctrl+t opens a tab",
-        "win.explorer": "ctrl+l focuses the path bar (type a path then Return); F2 renames; Delete moves the selection to the Recycle Bin (destructive)",
+        "win.explorer": "ctrl+l focuses the path bar (type a path then Return); F2 renames, and only the visible part of the name is typed: when the list shows \"notes\" for notes.txt, type the new name without .txt; Delete moves the selection to the Recycle Bin (destructive)",
         "win.outlook": "ctrl+n starts a message; alt+s and ctrl+enter send it (needs confirmation)",
         "win.olk": "ctrl+n starts a message; ctrl+enter sends it (needs confirmation)",
         "win.slack": "ctrl+k jumps to a channel or person; Return sends a message; shift+enter adds a line break",

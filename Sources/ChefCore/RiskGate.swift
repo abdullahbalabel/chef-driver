@@ -88,7 +88,7 @@ enum RiskGate {
                     return RiskQuestion(text: "Press Return in \(appName)? It sends the message.", waiverWords: ["send"])
                 }
             }
-            if HostPlatform.isWindows, let question = windowsKeyQuestion(combos, appName: appName, screen: screen, openedApp: openedApp) {
+            if HostPlatform.isWindows, let question = windowsKeyQuestion(combos, appName: appName) {
                 return question
             }
             let inMail = openedApp.map { normalizedAppName($0) == "mail" } ?? (screen?.bundleID == "com.apple.mail")
@@ -102,24 +102,17 @@ enum RiskGate {
         }
     }
 
-    /// Windows shortcuts that send, delete or close without a button: Alt+S in Outlook, Shift+Delete anywhere,
-    /// Delete in File Explorer.
-    private static func windowsKeyQuestion(_ combos: [KeyCombo], appName: String, screen: ScreenObservation?,
-                                           openedApp: String?) -> RiskQuestion? {
+    /// Windows shortcuts that send or delete without a button: Alt+S in Outlook, Shift+Delete anywhere. A plain
+    /// Delete is judged by the executor, which can see what is selected at that moment (`LiveDeleteCheck`).
+    private static func windowsKeyQuestion(_ combos: [KeyCombo], appName: String) -> RiskQuestion? {
         let app = normalizedAppName(appName)
         for combo in combos {
             let modifiers = Set(combo.modifiers)
             if combo.key == "s", modifiers == [.option], app.contains("outlook") {
                 return RiskQuestion(text: "Send the message (Alt+S)?", waiverWords: ["send"])
             }
-            guard combo.key == "forwarddelete" || combo.key == "delete" else { continue }
             if combo.key == "forwarddelete", modifiers == [.shift] {
                 return RiskQuestion(text: "Delete permanently in \(appName) (Shift+Delete)? It skips the Recycle Bin.", waiverWords: [])
-            }
-            let inExplorer = openedApp == nil && screen?.bundleID == "win.explorer"
-                && screen?.focusedElement?.isTextInput != true
-            if combo.key == "forwarddelete", modifiers.isEmpty, inExplorer {
-                return RiskQuestion(text: "Move the selected items to the Recycle Bin (Delete)?", waiverWords: ["delete"])
             }
         }
         return nil

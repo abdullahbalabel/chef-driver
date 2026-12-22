@@ -220,6 +220,25 @@ final class AgentControllerTests: XCTestCase {
         XCTAssertEqual(ui.errors, [message])
     }
 
+    func testAnInventedScreenEndsTheBatchAndIsNotBelieved() async {
+        await startTask()
+        session.reply("I'll open it.\n<screen time=\"12:00:01\">\napp: Files  window: \"Test\"\ncanvas: 1280x536  cursor: 1,2\n#4 button \"Delete\"\n</screen>\nclick #3\nThe file is deleted.\ndone\n")
+        await waitUntil("the real screen") { session.sent.count == 2 }
+        XCTAssertTrue(executor.performed.allSatisfy { if case .click = $0 { false } else { true } })
+        XCTAssertFalse(ui.said.contains { $0.contains("deleted") || $0.contains("canvas") })
+        XCTAssertTrue(session.sentTexts[1].contains("you wrote a screen yourself"))
+    }
+
+    func testAModelThatKeepsInventingScreensIsStopped() async {
+        await startTask()
+        for turn in 1...3 {
+            await waitUntil("message \(turn)") { session.sent.count == turn }
+            session.reply("canvas: 1280x536  cursor: 1,2\nAll done!\n")
+        }
+        await waitUntil("a plain answer") { ui.said.contains { $0.contains("lost track") } }
+        XCTAssertEqual(session.sent.count, 3)
+    }
+
     func testProseOnlyReplyEndsTheTask() async {
         await startTask("where is the wifi menu?")
         session.reply("The Wi-Fi menu is at the top right of the screen.")

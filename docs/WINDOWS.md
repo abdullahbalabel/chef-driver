@@ -55,7 +55,7 @@ which must always be answered:
 | `resolve` | where an element is now, whether it is enabled, and what covers it |
 | `click`, `move`, `drag`, `scroll`, `type`, `press` | one input step |
 | `focusedField`, `focusElement` | the control that gets the keys, and whether it is a password field (`secure` missing = unknown) |
-| `keyTarget` | what Return or Space would press |
+| `keyTarget` | what Return, Space or Delete would act on; in File Explorer also the names that are `selected` |
 | `frontApp`, `open` | the app in front; open a link, a path or an app |
 | `confirm` | the user's yes or no; anything but `approved: true` is a no |
 

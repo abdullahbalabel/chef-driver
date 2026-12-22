@@ -176,4 +176,55 @@ final class EngineTests: XCTestCase {
         XCTAssertNotNil(RiskGate.dangerousShellText(#"del /s /q C:\work"#))
         XCTAssertNil(RiskGate.dangerousShellText("dir C:\\work"))
     }
+
+    // MARK: Delete
+
+    private func selection(_ names: [String], bundle: String = "win.explorer", role: String = "AXRow") {
+        host.answers["keyTarget"] = { _ in ["app": "File Explorer", "bundle": bundle, "selected": names,
+                                            "focused": ["role": role, "label": names.first ?? "", "frame": [0, 0, 10, 10]]] }
+    }
+    private func keys(_ text: String) -> Action { .key(text.split(separator: " ").compactMap { KeyCodes.parseCombo(String($0)) }) }
+
+    func testDeleteIsTheDeleteKeyAndBackspaceIsBackspace() {
+        XCTAssertEqual(KeyCodes.parseCombo("delete")?.key, "forwarddelete")
+        XCTAssertEqual(KeyCodes.parseCombo("backspace")?.key, "delete")
+        XCTAssertEqual(KeyCodes.parseCombo("delete")?.displayName, "Delete")
+        XCTAssertEqual(KeyCodes.parseCombo("backspace")?.displayName, "Backspace")
+    }
+
+    func testDeletingAFileAsksOnceAndNamesIt() async {
+        selection(["old.txt"])
+        for key in ["delete", "ctrl+d"] {
+            asker.questions = []
+            _ = await run(keys(key))
+            XCTAssertEqual(asker.questions, ["Move “old.txt” to the Recycle Bin?"], key)
+            XCTAssertEqual(host.methods.last, "press")
+        }
+    }
+
+    func testANoKeepsTheFile() async {
+        selection(["old.txt"])
+        asker.answer = false
+        _ = await run(keys("delete"))
+        XCTAssertEqual(asker.questions.count, 1)
+        XCTAssertFalse(host.methods.contains("press"))
+    }
+
+    func testAnApprovedConfirmCoversOnlyTheFilesItNames() async {
+        selection(["old.txt"])
+        _ = await run(.confirm("Delete old.txt?"), keys("delete"))
+        XCTAssertEqual(asker.questions, ["Delete old.txt?"])
+        asker.questions = []
+        selection(["old.txt", "taxes.pdf"])
+        _ = await run(.confirm("Delete old.txt?"), keys("delete"))
+        XCTAssertEqual(asker.questions, ["Delete old.txt?", "Move 2 items to the Recycle Bin: “old.txt”, “taxes.pdf”?"])
+    }
+
+    func testDeleteInTextDoesNotAsk() async {
+        selection([], role: "AXTextField")
+        _ = await run(keys("delete"))
+        selection([], bundle: "win.excel")
+        _ = await run(keys("delete"))
+        XCTAssertEqual(asker.questions, [])
+    }
 }

@@ -486,6 +486,21 @@ internal sealed class ScreenReader
         return o;
     });
 
+    /// The names of what is selected in the list that has the focus (files in File Explorer or on the desktop).
+    public Task<JsonArray> SelectedNames() => Exclusive(() =>
+    {
+        var names = new JsonArray();
+        try
+        {
+            if (Focused() is not { } focused) return names;
+            var list = new[] { focused }.Concat(Ancestors(focused)).Take(8).Select(e => e.GetCurrentPattern(10001) as IUIAutomationSelectionPattern).FirstOrDefault(p => p is not null);
+            if (list?.GetCurrentSelection() is not { } chosen) return names;
+            for (var i = 0; i < Math.Min(chosen.Length, 200); i++) names.Add(Clean(chosen.GetElement(i).CurrentName ?? ""));
+        }
+        catch (COMException) { }
+        return names;
+    });
+
     private string TextInside(IUIAutomationElement e, int limit)
     {
         try

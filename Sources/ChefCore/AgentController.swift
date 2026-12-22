@@ -37,6 +37,8 @@ public final class AgentController: ActionExecutorDelegate {
     private var generation = 0
     private var stepCount = 0
     private var formatRetries = 0
+    /// How often this task's replies went on with a <screen> the model made up.
+    private var inventedScreens = 0
     /// Progress tracking within a task: the screen the last commands acted on, those commands, and how many
     /// batches in a row repeated the previous one without changing the screen.
     private var lastScreenFingerprint: Int?
@@ -396,6 +398,7 @@ public final class AgentController: ActionExecutorDelegate {
         let gen = generation
         stepCount = 0
         formatRetries = 0
+        inventedScreens = 0
         resetProgressTracking()
         clearSteer()
         phaseBeforeConfirm = nil
@@ -563,6 +566,7 @@ public final class AgentController: ActionExecutorDelegate {
         let gen = generation
         stepCount = 0
         formatRetries = 0
+        inventedScreens = 0
         resetProgressTracking()
 
         if let unsent = unsentTaskInstruction {
@@ -929,6 +933,16 @@ public final class AgentController: ActionExecutorDelegate {
                 agentLog.info("Ignored a line after \(closedBy, privacy: .public)")
                 continue
             }
+            if let line = result.unrunLine, ActionParser.looksLikeInventedScreen(line) {
+                // The model went on with a screen of its own making: whatever follows, "done" and "it worked"
+                // included, is about things that never happened. Stop here and show it the real one.
+                inventedScreens += 1
+                turn.hadValidOutput = true
+                turn.sawLook = true
+                turn.closedBy = "an invented screen"
+                turn.invalid.append("you wrote a screen yourself; only the app sends <screen>. Nothing after that point ran or happened. Go by the real screen below, and end a batch with look when you need to see one")
+                continue
+            }
             switch result {
             case .action(.done):
                 turn.hadValidOutput = true
@@ -1091,6 +1105,11 @@ public final class AgentController: ActionExecutorDelegate {
             lastTaskHitStepLimit = true
             // "keep going" should still hear what the last batch did.
             finishTask(keepFeedback: true)
+            return
+        }
+        guard inventedScreens < 3 else {
+            ui.agentSaid("The AI model lost track of the real screen, so I stopped. Please check what was done, or try a smarter model.")
+            finishTask()
             return
         }
         stepCount += 1

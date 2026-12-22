@@ -480,6 +480,13 @@ public final class HostExecutor: ActionExecuting {
                     try await checkLiveKey(combo.key, gen)
                 }
                 pending.append(KeyCombo(modifiers: combo.modifiers, key: combo.key))
+            } else if LiveDeleteCheck.isGuarded(combo) {
+                try await press(pending)
+                pending.removeAll()
+                for _ in 0..<max(1, combo.repeatCount) {
+                    try await checkLiveDelete(combo, gen)
+                    try await press([KeyCombo(modifiers: combo.modifiers, key: combo.key)])
+                }
             } else {
                 pending.append(combo)
             }
@@ -499,6 +506,16 @@ public final class HostExecutor: ActionExecuting {
         }
         try await ask(question.text, gen)
         lastExactApproval = nil
+    }
+
+    /// Asks before Delete when it would remove files or messages, and names them.
+    private func checkLiveDelete(_ combo: KeyCombo, _ gen: Int) async throws {
+        try await Task.sleep(for: .milliseconds(80)) // a click right before needs a moment to select
+        let answer = try await call("keyTarget", ["key": combo.key])
+        let question = LiveDeleteCheck.question(combo: combo, bundle: answer["bundle"] as? String, focused: JSON.element(answer["focused"]),
+                                                selected: answer["selected"] as? [String] ?? [], confirm: precedingConfirm)
+        precedingConfirm = nil // One approval, one deletion.
+        if let question { try await ask(question, gen) }
     }
 
     /// Refuses keys while an opened app hasn't come to the front, so they don't land in the previous one.

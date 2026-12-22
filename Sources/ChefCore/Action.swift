@@ -58,7 +58,8 @@ public struct KeyCombo: Equatable, Sendable {
             case .function: return "Fn"
             }
         }
-        let base = (mods + (key.isEmpty ? [] : [key.prefix(1).uppercased() + key.dropFirst()])).joined(separator: "+")
+        let name = key == "delete" ? "backspace" : key == "forwarddelete" ? "delete" : key
+        let base = (mods + (name.isEmpty ? [] : [name.prefix(1).uppercased() + name.dropFirst()])).joined(separator: "+")
         return repeatCount > 1 ? "\(base)×\(repeatCount)" : base
     }
 }

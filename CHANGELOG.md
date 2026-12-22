@@ -66,6 +66,9 @@ All notable changes to Chef Driver are listed here. The format follows [Keep a C
 
 ### Fixed
 
+- A reply that goes on with a made-up screen is cut off there: nothing after it runs, and its "done" is not believed.
+- Windows: Delete is the Delete key, not Backspace. In File Explorer it asks once and names what is selected.
+- Windows: tabbing through Excel cells no longer asks about a possible password field, and renaming a file keeps its ending right.
 - Moving a file to the Trash asks one question instead of two, and names the file that is really selected.
 - A step you decline is reported as declined, and Chef no longer looks proud afterwards.
 - English text typed into Word while an Arabic keyboard is active is no longer laid out from right to left.

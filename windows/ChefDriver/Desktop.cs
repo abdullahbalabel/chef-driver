@@ -106,17 +106,19 @@ internal sealed class Desktop
                 FocusTarget();
                 foreach (var key in p["keys"]!.AsArray()) await InputSender.Press(Strings(key!["modifiers"]), (string)key["key"]!, (int?)key["repeat"] ?? 1, cancel);
                 return new();
-            case "focusedField": FocusTarget(); return await reader.FocusedField(Element());
+            case "focusedField": FocusTarget(); return await FocusedField(Element(), cancel);
             case "focusElement":
                 FocusTarget();
                 await reader.Focus((int)p["element"]!);
                 await Task.Delay(30, cancel);
-                return await reader.FocusedField(Element());
+                return await FocusedField(Element(), cancel);
             case "keyTarget":
             {
                 var target = FocusTarget();
                 var answer = await reader.KeyTarget(target);
-                answer["app"] = Apps.Of(target).Name;
+                var app = Apps.Of(target);
+                (answer["app"], answer["bundle"]) = (app.Name, app.Bundle);
+                if (app.Bundle == "win.explorer") answer["selected"] = await reader.SelectedNames();
                 return answer;
             }
             case "frontApp":
@@ -127,6 +129,18 @@ internal sealed class Desktop
             case "open": return await Open((string)p["kind"]!, (string)p["target"]!, cancel);
             case "confirm": return new() { ["approved"] = await Confirm((string)p["text"]!) };
             default: throw new InvalidOperationException($"unknown request {method}");
+        }
+    }
+
+    /// While the focus moves (Tab in Excel), the window itself has it for a moment and the answer is unknown:
+    /// wait a little for the real control before the user is asked about a possible password field.
+    private async Task<JsonObject> FocusedField(int? element, CancellationToken cancel)
+    {
+        for (var look = 0; ; look++)
+        {
+            var answer = await reader.FocusedField(element);
+            if (answer.ContainsKey("secure") || look == 8) return answer;
+            await Task.Delay(50, cancel);
         }
     }
 

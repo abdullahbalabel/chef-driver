@@ -626,3 +626,22 @@ public struct StreamingActionParser: Sendable {
     /// Text received but not yet terminated by a newline.
     public var pending: String { buffer }
 }
+
+extension ParseResult {
+    /// The text of a line that is no command.
+    var unrunLine: String? {
+        switch self {
+        case let .prose(line), let .invalid(line, _): return line
+        case .action: return nil
+        }
+    }
+}
+
+extension ActionParser {
+    /// Whether a line is part of a `<screen>` block. Only the app writes those; a small model sometimes goes on
+    /// with one of its own and then reports success on it.
+    static func looksLikeInventedScreen(_ line: String) -> Bool {
+        let line = line.trimmingCharacters(in: .whitespaces)
+        return line.range(of: #"^(</?screen\b|app: .+ window: |canvas: \d+x\d+|running apps: |elements: )"#, options: .regularExpression) != nil
+    }
+}

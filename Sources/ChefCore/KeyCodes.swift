@@ -74,6 +74,8 @@ public enum KeyCodes {
     /// Canonical key name for a raw token (after alias resolution), or nil if unknown.
     public static func canonicalKey(_ raw: String) -> String? {
         let lower = raw.lowercased()
+        // On a PC keyboard "Delete" is the key that removes what is selected; the Mac's ⌫ is called Backspace.
+        if HostPlatform.isWindows, lower == "delete" { return "forwarddelete" }
         if codes[lower] != nil { return lower }
         if let a = aliases[lower], codes[a] != nil { return a }
         return nil
