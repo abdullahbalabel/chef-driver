@@ -182,6 +182,11 @@ public enum SpokenOrder: Equatable, Sendable {
     public static func startHint(arabic: Bool) -> String { arabic ? "كمل. ابدأ. أيوه. استنى. لا." : "Go on. Start. Yes. Wait. No." }
 
     private static let noes: Set<String> = ["لا", "لاء", "لاا", "no", "nope"]
+    /// "الكلمة هي مفتاح", "yes, orange": said with the word that approves, it is still only the word.
+    static func goesWithTheWord(_ word: String) -> Bool {
+        yesWords.contains(word) || ["الكلمه", "كلمه", "السر", "هي", "هو", "يا", "شيف", "chef", "the", "word", "is", "its", "it"].contains(word)
+    }
+
     static func isOnlyNo(_ words: [String]) -> Bool { !words.isEmpty && words.allSatisfy(noes.contains) }
 
     /// "خلاص سيبك منها": the task isn't wanted any more.
@@ -222,6 +227,15 @@ public enum SpokenOrder: Equatable, Sendable {
     /// Nothing but "wait": counts while he works, also when nobody called him first.
     static func isOnlyWait(_ words: [String]) -> Bool { of(words, asked: false) == .wait && words.contains { $0.hasPrefix("استن") || $0 == "wait" || $0 == "انتظر" } }
 
+    /// What is written to him while he works, when it is only an order.
+    public static func written(_ text: String) -> SpokenOrder? {
+        let words = SpokenWords.of(ChefName.without(text))
+        return letsGo(words) ? .stop : of(words, asked: false)
+    }
+
+    /// "Stop" to a question that isn't about his plan: not only a no, he is to stop with everything. "Cancel" is a no.
+    static func stopsAll(_ words: [String]) -> Bool { isOnlyStop(words) && Set(["cancel", "الغي", "الغيه", "الغاء"]).isDisjoint(with: words) }
+
     /// Nothing but "stop", the same way.
     static func isOnlyStop(_ words: [String]) -> Bool { of(words, asked: false) == .stop }
 
@@ -235,7 +249,8 @@ public enum SpokenOrder: Equatable, Sendable {
 
     /// `asked`: Chef waits for a yes or no, so "كمل" and "go ahead" are a yes.
     static func of(_ all: [String], asked: Bool) -> SpokenOrder? {
-        let words = waiting(all.filter { !fillers.contains($0) })
+        // "يا بطل" is a friendly word, "بطل" is an order.
+        let words = waiting(all.enumerated().filter { !fillers.contains($1) || $1 == "بطل" && ($0 == 0 || all[$0 - 1] != "يا") }.map(\.element))
         guard !words.isEmpty, words.count <= 6 else { return nil }
         func only(_ set: Set<String>) -> Bool { words.allSatisfy(set.contains) }
         if asked {
@@ -349,7 +364,8 @@ public struct VoiceApproval: Equatable, Sendable {
         let others = words.filter { !Self.isWord($0, word) }
         let isGuess = Self.words.contains { other in other.english != word.english && others.contains { Self.isWord($0, other) } }
         let found = others.count < words.count || words.count <= 3 && Self.isWord(words.joined(), word)
-        if found, !isGuess, SpokenOrder.refusals.isDisjoint(with: words), others.count <= 3 { return .yes }
+        // Any other word around it, and it may be talk in the room ("مفتاح العربية فين"): he asks for it again.
+        if found, !isGuess, SpokenOrder.refusals.isDisjoint(with: words), others.count == words.count || others.allSatisfy(SpokenOrder.goesWithTheWord) { return .yes }
         if words.count > 4, !found { return .instead }
         // Only another of the words is a try at guessing. Anything else can't be right anyway: heard badly, or talk in the room.
         guard isGuess else { return .wrongWord }
@@ -358,14 +374,15 @@ public struct VoiceApproval: Equatable, Sendable {
     }
 
     private static func isWord(_ said: String, _ word: (arabic: String, english: String)) -> Bool {
-        same(said, SpokenWords.of(word.arabic)[0]) || same(said, word.english) || (alsoWritten[word.english] ?? []).contains { same(said, $0) }
+        same(said, SpokenWords.of(word.arabic)[0]) || same(said, word.english) || (alsoWritten[word.english] ?? []).contains(said)
     }
 
     /// The same word, with "ال" or one wrong letter in a longer word forgiven.
     static func same(_ said: String, _ wanted: String) -> Bool {
         let said = said.hasPrefix("ال") && said.count > 4 ? String(said.dropFirst(2)) : said
         if said == wanted { return true }
-        guard wanted.count >= 5, abs(said.count - wanted.count) <= 1 else { return false }
+        // Another word is one letter away from these: "came in", "hair", "مدرس".
+        guard wanted.count >= 5, !["camel", "chair", "مدرسه"].contains(wanted), abs(said.count - wanted.count) <= 1 else { return false }
         return distance(Array(said), Array(wanted)) <= 1
     }
 
@@ -596,6 +613,7 @@ public final class OpenTalk {
             (awakeUntil, waits) = (now + 30, true)
             return .listen
         }
+        if busy, approval != nil, !asksAboutPlan, SpokenOrder.stopsAll(plain) { approval = nil; awakeUntil = now + Self.afterAnswer; return .stop }
         if var question = approval {
             let answer = question.answer(words)
             approval = question

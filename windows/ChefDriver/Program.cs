@@ -231,6 +231,7 @@ internal sealed class ChefApp : Application
     {
         Log("engine", "ended: " + tail);
         chefWorked = false;
+        if (team is not null) { team.Stop(); team = null; } // nobody would hear about them any more
         SetBusy(false);
         held = 0;
         foreach (var (_, wait) in names) wait.TrySetResult((false, false, null));
@@ -427,7 +428,13 @@ internal sealed class ChefApp : Application
             }
         }
         // "How far are you?" is answered from what he knows; the work isn't disturbed, not even a team's.
-        else if (task is null && (string?)(await Route(text))?["kind"] is "progress" or "handled") { held = 0; team?.Release(); return; } // also "save it as…" for when he is done
+        else if (task is null) switch ((string?)(await Route(text))?["kind"])
+        {
+            case "progress" or "handled": held = 0; team?.Release(); return; // also "save it as…" for when he is done
+            case "stop": StopWork(); return;
+            case "wait": if (!panel.IsAsking || team is not null) Hold(30); return;
+            case "onWithIt": LetGo(); return;
+        }
         Start(text, spoken);
     }
 
@@ -435,7 +442,7 @@ internal sealed class ChefApp : Application
     {
         var id = ++routed;
         var wait = routes[id] = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        engine.Send("route", new() { ["id"] = id, ["text"] = text });
+        engine.Send("route", new() { ["id"] = id, ["text"] = text, ["busy"] = busy || team is not null });
         try { return await wait.Task.WaitAsync(TimeSpan.FromSeconds(2)); }
         catch (TimeoutException) { routes.Remove(id); return null; }
     }
@@ -720,7 +727,7 @@ internal sealed class ChefApp : Application
         if (order is not ("ignore" or "listen" or "tryAgain" or "unclear")) held = order == "goOn" ? held : 0;
         switch (order)
         {
-            case "listen": if (busy && !panel.IsAsking) Hold((bool?)p["wait"] == true ? 30 : 8); break;
+            case "listen": if (busy && (!panel.IsAsking || team is not null)) Hold((bool?)p["wait"] == true ? 30 : 8); break;
             case "ask":
                 if (!busy) begunTo = Environment.TickCount64 + 15000;
                 Submit(text, spoken: true);

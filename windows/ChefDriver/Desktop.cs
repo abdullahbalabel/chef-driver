@@ -61,6 +61,7 @@ internal sealed class Desktop : IDisposable
     /// An agent of a team is done for good. On the thread that made it.
     public void Dispose()
     {
+        Free();
         if (hook == 0 || Native.UnhookWinEvent(hook)) lock (watching) watching.Remove(foregroundChanged);
     }
 
@@ -71,7 +72,9 @@ internal sealed class Desktop : IDisposable
         if (!working || !Background || lastFront == own || Apps.IsShell(lastFront) || Stage.Returned(lastFront) || IsTeammates(lastFront)) return;
         // Its own dialogs and new windows, and what its last step opened; not where the person went.
         var acted = Environment.TickCount64 - actedAt < 1500;
-        if (App is not null ? acted && Apps.Is(lastFront, App) && (!stage.AnotherWorks || own != 0 && Native.GetWindow(lastFront, 4) == own) : own != 0 && acted && (Native.Pid(lastFront) == Native.Pid(own) || Stage.Untouched() > 1500)) Own(lastFront);
+        var isPartOfOwn = own != 0 && Native.GetWindow(lastFront, 4) == own;
+        // What the user had open, and goes to now, isn't the agent's.
+        if (App is not null ? acted && Apps.Is(lastFront, App) && (isPartOfOwn || !stage.AnotherWorks && !others.Contains(lastFront)) : own != 0 && acted && (Native.Pid(lastFront) == Native.Pid(own) || Stage.Untouched() > 1500)) Own(lastFront);
     }
 
     private void Own(nint window)
@@ -88,17 +91,20 @@ internal sealed class Desktop : IDisposable
     }
 
     // The windows this agent of a team opened, with the title each had while it was empty, and those it did something in.
-    private readonly Dictionary<nint, string> opened = [];
-    private readonly HashSet<nint> used = [];
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<nint, string> opened = new();
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<nint, bool> used = new();
+    /// Every window an agent ever opened: nothing in them was the user's when they came, so later agents can have all of them.
+    private static readonly HashSet<nint> made = [];
 
     private async void Opened(nint window)
     {
+        lock (made) made.Add(window);
         if (!opened.TryAdd(window, "")) return;
         await Task.Delay(1500); // "Untitled" becomes "New Tab"
         opened[window] = Native.Text(window);
     }
 
-    private void Used() { if (own != 0) used.Add(own); }
+    private void Used() { if (own != 0) used[own] = true; }
 
     /// Which of the windows an agent opened are still as empty as they came: not used, not changed by the user since, and not there before.
     internal static IEnumerable<nint> Empty(IReadOnlyDictionary<nint, string> opened, IReadOnlySet<nint> used, IReadOnlySet<nint> before, Func<nint, string> titleNow) =>
@@ -107,7 +113,7 @@ internal sealed class Desktop : IDisposable
     /// Closes the windows it opened and never needed. Everything else stays: the result is in there, or it is the user's.
     public int CloseEmpty()
     {
-        var windows = Empty(opened, used, others, h => Native.IsWindow(h) && Native.IsWindowVisible(h) ? Native.Text(h) : "").ToList();
+        var windows = Empty(opened, used.Keys.ToHashSet(), others, h => Native.IsWindow(h) && Native.IsWindowVisible(h) ? Native.Text(h) : "").ToList();
         foreach (var window in windows) Native.PostMessage(window, 0x10, 0, 0);
         opened.Clear();
         return windows.Count;
@@ -125,13 +131,22 @@ internal sealed class Desktop : IDisposable
         if (App is not null) Working(own);
     }
 
-    /// The window of its program that is open already, for the first agent who needs one; 0 when there is none left. The others
-    /// get new ones.
+    /// The window of its program that is open already, for the first agent who needs one; 0 when there is none left. Of the
+    /// user's own only one is taken, so the others get those that agents left open, or new ones.
     private nint OpenAlready()
     {
-        var open = Apps.Windows().Where(h => Apps.Is(h, App!) && Apps.CanWorkIn(h) && !Skip(h)).OrderBy(Native.IsIconic).FirstOrDefault(h => taken.TryAdd(h, this));
-        return open;
+        if (taken.FirstOrDefault(t => t.Value == this && Native.IsWindowVisible(t.Key)).Key is not 0 and var mine) return mine; // chosen before, and then interrupted
+        lock (made)
+        {
+            var hasUsers = taken.Any(t => t.Value != this && t.Value.App == App && !made.Contains(t.Key));
+            var open = Apps.Windows().Where(h => Apps.Is(h, App!) && Apps.CanWorkIn(h) && !Skip(h) && (!hasUsers || made.Contains(h))).OrderBy(Native.IsIconic).FirstOrDefault(h => taken.TryAdd(h, this));
+            if (open != 0) others = [.. others, open]; // it was there before, whenever that was: it is never closed
+            return open;
+        }
     }
+
+    /// Before the team begins, one after the other: so it is the first agent who gets the open window.
+    public void Choose() => OpenAlready();
 
     /// Goes on in the window it had before a break. False when that is gone, or is another program's by now.
     public bool TakeBack(nint window)
@@ -148,7 +163,10 @@ internal sealed class Desktop : IDisposable
     internal static bool AsksForSecondWindow(string[] modifiers, string key) =>
         key.Equals("n", StringComparison.OrdinalIgnoreCase) && modifiers.Any(m => m == "control");
 
-    public void End() { foreach (var (window, who) in taken) if (who == this) taken.TryRemove(window, out _); working = false; stage.GiveBack(); own = 0; Working(0); }
+    private void Free() { foreach (var (window, who) in taken) if (who == this) taken.TryRemove(window, out _); }
+
+    /// Its work is over. A window with a result in it stays its own until the whole team is done (`Dispose`).
+    public void End() { if (App is null) Free(); working = false; stage.GiveBack(); own = 0; Working(0); }
 
     /// The window the user is working in: the front one, or the one before it while this app's own bubble has the focus.
     public nint Target()
@@ -287,7 +305,7 @@ internal sealed class Desktop : IDisposable
             case "frontApp":
             {
                 var app = Apps.Of(Target());
-                return new() { ["app"] = app.Name, ["bundle"] = app.Bundle, ["pid"] = app.Pid, ["fresh"] = opened.ContainsKey(own) && !used.Contains(own) };
+                return new() { ["app"] = app.Name, ["bundle"] = app.Bundle, ["pid"] = app.Pid, ["fresh"] = opened.ContainsKey(own) && !used.ContainsKey(own) };
             }
             case "open": return await Open((string)p["kind"]!, (string)p["target"]!, cancel);
             case "confirm": return new() { ["approved"] = await Confirm((string)p["text"]!, (string?)p["arabic"]) };
@@ -324,9 +342,8 @@ internal sealed class Desktop : IDisposable
             if (cover == ScreenCapture.Cover.All && Native.Class(window).StartsWith("Chrome_WidgetWin"))
             {
                 // Browsers stop drawing a page nobody can see: show it for a moment.
-                await stage.Take(window, false, cancel);
-                await Task.Delay(150, cancel);
-                stage.GiveBackSoon(() => false);
+                try { await stage.Take(window, false, cancel); await Task.Delay(150, cancel); }
+                finally { stage.GiveBackSoon(() => false); }
             }
             else if (cover != ScreenCapture.Cover.None) only = pieces;
         }

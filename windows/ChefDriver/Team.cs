@@ -183,7 +183,8 @@ internal sealed class Team
             // Windows from before a break first, so that nobody else takes them.
             var back = members.Where(m => m.Desktop.TakeBack(m.Before)).ToHashSet();
             foreach (var m in back) log(m.Name, "goes on in its window");
-            var ready = members.Where(m => !back.Contains(m)).Select(OpenApp).ToList(); // while they talk, so that everybody can start at once
+            foreach (var m in members) if (!back.Contains(m)) m.Desktop.Choose();
+            var ready = members.Where(m => !back.Contains(m)).Select(m => Task.Run(() => OpenApp(m))).ToList(); // while they talk, so that everybody can start at once
             await Agree(answer, Seat(answer["lead"]));
             await Task.WhenAll(ready);
             await WhilePaused();
@@ -221,7 +222,8 @@ internal sealed class Team
             await Task.Delay(stop.IsCancellationRequested ? 0 : 1600); // long enough to see how they feel about it
             foreach (var m in members)
             {
-                if (m.Desktop.CloseEmpty() is > 0 and var closed) log(m.Name, $"closed {closed} empty window(s) it had opened");
+                try { if (m.Desktop.CloseEmpty() is > 0 and var closed) log(m.Name, $"closed {closed} empty window(s) it had opened"); }
+                catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { log(m.Name, "not closed: " + e.Message); }
                 m.Desktop.End();
                 m.Desktop.Dispose();
                 m.Overlay.Close();
