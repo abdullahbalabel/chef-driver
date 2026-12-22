@@ -132,12 +132,12 @@ public struct VoiceApproval: Equatable, Sendable {
         ("تمساح", "crocodile"), ("فراشة", "butterfly"), ("تليفون", "telephone"), ("فانوس", "lantern"), ("بالونة", "balloon"), ("شمسية", "umbrella"), ("سفينة", "ship"), ("بطريق", "penguin"),
     ]
 
-    /// Beginnings of English words, and roots anywhere in an Arabic one ("هدفع", "الحذف").
     /// What the speech model is told to expect while he asks: all the words, never which one is right.
     public static func hint(arabic: Bool) -> String {
         words.map { arabic ? $0.arabic : $0.english }.joined(separator: arabic ? "، " : ", ") + (arabic ? "، " : ". ") + SpokenOrder.hint(arabic: arabic)
     }
 
+    /// Beginnings of English words, and roots anywhere in an Arabic one ("هدفع", "الحذف").
     private static let riskyStems = ["pay", "buy", "purchas", "checkout", "transfer", "money", "delet", "eras", "remov", "discard", "trash", "empty", "uninstall", "overwrit", "replac", "undone", "permanent", "password", "passcode"]
     private static let riskyRoots = ["دفع", "شراء", "شتري", "تحويل", "فلوس", "حذف", "مسح", "ازاله", "مهملات", "نهائي", "استبدال", "ريال", "جنيه", "دولار", "درهم", "باسورد", "السر", "تشغيل"]
     private static let riskyWords: Set<String> = ["order", "orders", "bin", "run", "format", "sar", "usd", "egp", "eur", "aed", "طلب", "الطلب"]

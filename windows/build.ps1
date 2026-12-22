@@ -1,9 +1,10 @@
 # Builds Chef Driver for Windows into windows\dist\ChefDriver, and a zip beside it.
 # Needs Swift 6.2 or later (swift.org) and the .NET 10 SDK on PATH. -Scratch keeps Swift's build files elsewhere.
-param([string]$Scratch = "$PSScriptRoot\..\.build")
+# -Trial makes a copy to try beside the installed app: windows\dist\ChefDriverTrial, with its own settings and no zip.
+param([string]$Scratch = "$PSScriptRoot\..\.build", [switch]$Trial)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
-$out = Join-Path $PSScriptRoot 'dist\ChefDriver'
+$out = Join-Path $PSScriptRoot $(if ($Trial) { 'dist\ChefDriverTrial' } else { 'dist\ChefDriver' })
 
 function Assert-Success([string]$What) { if ($LASTEXITCODE -ne 0) { throw "$What failed ($LASTEXITCODE)" } }
 
@@ -24,6 +25,8 @@ $target = New-Item -ItemType Directory -Force (Join-Path $out 'engine')
 Copy-Item $engine $target
 Get-ChildItem $runtime -Filter *.dll | Where-Object Name -notin 'swiftRemoteMirror.dll', 'swiftDistributed.dll', 'swift_Differentiation.dll', 'vccorlib140.dll', 'concrt140.dll' | Copy-Item -Destination $target
 Copy-Item "$root\LICENSE" $out -ErrorAction SilentlyContinue
+
+if ($Trial) { Set-Content (Join-Path $out 'trial.txt') 'A copy to try out. It keeps its own settings in %APPDATA%\Chef Driver trial.'; $out; return }
 
 $zip = Join-Path $PSScriptRoot 'dist\ChefDriver-windows-x64.zip'
 if (Test-Path $zip) { Remove-Item $zip }

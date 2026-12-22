@@ -42,6 +42,21 @@ At rest there is just a small, fluffy green Chef icon on your screen, with no ba
 - **Errors.** An error that ended a task shows in full, with Try Again (which repeats your original instruction, without later steers) and Settings….
 - **Finished.** The final reply stays for a reading time based on its length (8 to 30 seconds, paused while the pointer is on it), then it goes away.
 
+### Open conversation
+
+Settings > Voice > Listen chooses between "When I click" (the default) and "Always, for “Hey Chef”". With the second one:
+
+- Say "Hey Chef" or "يا شيف", and what you want, in one breath or after a short wait. After his answer you have a few seconds to go on without his name.
+- While he works: "Hey Chef, wait", "make it March", "go on" or "stop". He stands still while you talk, keeps what is done, and goes on from the same place.
+- A small microphone on Chef shows what it does: dark while it only waits for his name, orange while it listens to you, none when it is off.
+- When he asks something, a plain "yes" is enough to send a message. For paying and deleting he shows a word, a different one each time, and only that word (or a click) approves. After three wrong tries only a click does.
+
+He finds his name by turning the first two seconds of a phrase into text on your computer. He misses it now and then, more often in a noisy room; the button always works. With loudspeakers his own voice can get in the way; headphones avoid that.
+
+### The short way
+
+Settings > Behavior > "Take the short way" (on by default) lets Chef work on files, and on Windows also in Excel sheets, directly instead of clicking through windows. He uses the mouse for the rest. "Say what he is doing" shows each step as a line in the bubble; he asks before sending, paying or deleting with it on or off.
+
 ### Keyboard shortcuts
 
 | Keys | Where | What it does |
@@ -162,6 +177,8 @@ This is what the model writes. Every line is one command, and each line runs as 
 | `hear` | `hear Basil` | Wait until a teammate says something (teams only). |
 | `remember` | `remember "Reports go in Excel"` | Keep a note for later tasks, only when you ask for it. |
 | `forget` | `forget "Reports go in Excel"` | Drop a note. |
+| `file` | `file list "Downloads"`, `file find "invoice" "Documents"`, `file read "Documents/plan.docx"`, `file write "Desktop/notes.txt" "…"`, `file add`, `file copy "from" "to"`, `file move`, `file folder "Desktop/March"`, `file trash "Downloads/old.zip"` | Work on files without a window (with the short way on). |
+| `excel` | `excel read "costs.xlsx" "Sheet1!A1:D20"`, `excel write "costs.xlsx" "B2" "12\t30"` | Read and fill cells (Windows only). |
 | `confirm` | `confirm "Send the email to Sam?"` | Wait for you to approve before the next command runs. |
 | `done` | `done` | The task is finished. |
 
@@ -186,6 +203,8 @@ Settings has six pages: General, Behavior, Agents, Voice, Connections and Permis
 - **Claude Code CLI > CLI path** (shown while Claude Code is the selected provider): leave empty to detect it automatically. Chef Driver looks in `~/.local/bin`, `~/.claude/local`, `/opt/homebrew/bin`, `/usr/local/bin` and your `PATH`.
 - **Voice**: recognition language (empty means the system language) and the pause length that sends your words (0.7 s by default).
 - **Voice accuracy**: Best (Cohere Transcribe on your Mac, the default) or Apple only. With Best, the voice model's state shows below: "Downloading voice model… 42%", "Preparing…" (the first load compiles the model for the Neural Engine, about 15 seconds on an M5 and longer on older Macs, also after each update of Chef Driver), "Ready", or an error with Retry. The model covers English, French, German, Spanish, Italian, Portuguese, Dutch, Polish, Greek, Arabic, Japanese, Chinese, Korean and Vietnamese; for other languages Apple's text is sent. If you have used voice before (the microphone is allowed), Chef Driver prepares the model in the background at launch; otherwise the first time you talk.
+- **Listen**: only after a click, or always for "Hey Chef". See [Open conversation](#open-conversation).
+- **Take the short way**, **Say what he is doing**: see [The short way](#the-short-way).
 - **Start while I'm still talking**: a short breath is enough for Chef to begin; what you say next is added to the task. On by default.
 - **Speak replies**: read the model's messages aloud.
 - **Shortcut**: ⌃⌥Space, ⌃Space, ⌥Space or ⇧⌘Space.
@@ -228,7 +247,8 @@ Chef Driver has no server. What it sends, and where, depends only on the provide
 - the element list of the frontmost app: control names, roles, positions and the values of text fields. Password fields are never read, so their contents are never sent;
 - a screenshot of the display, when one is used (see the Screenshots setting). Models marked text-only don't get screenshots unless you set Image input to On for that provider;
 - the names of running apps;
-- with memory on, your notes and your last 6 tasks.
+- with memory on, your notes and your last 6 tasks;
+- with the short way on, the names or the text of the files, or the cells, that Chef looks at for your task.
 
 **Where it goes:**
 
@@ -242,6 +262,8 @@ Chef Driver has no server. What it sends, and where, depends only on the provide
 
 **Speech** is turned into text on your Mac wherever possible. On macOS 26 and later the live words come from Apple's on-device SpeechAnalyzer (macOS downloads its model for your language once, from Apple). On earlier versions, or for a language SpeechAnalyzer doesn't support, they come from Apple's older recognizer, which works on your Mac when the language is installed and otherwise uses Apple's speech service. With Voice accuracy set to Best, the final text comes from Cohere Transcribe 2.0 Nano, which runs on your Mac: its model files (about 600 MB, Apache-2.0) are downloaded once from Hugging Face (`FluidInference/cohere-transcribe-2.0-nano-coreml`) to `~/Library/Application Support/ChefDriver/Models`, and no audio or text is sent anywhere to transcribe. Chef Driver keeps the last 35 seconds of microphone audio in memory while the microphone is on, only to transcribe the utterance you just finished; it is never written to disk. Audio is never sent to a model provider.
 
+**Listening for his name.** With "Always, for “Hey Chef”" the microphone stays open. What is said before his name is held in memory for a moment, looked at on your computer only, and dropped: it is not written down, not logged and not sent. Only what follows his name becomes a task. The microphone closes while the computer is locked.
+
 **API keys** are stored in the macOS login Keychain (service `app.chefdriver.mac`, one item per provider), are never synced to iCloud, and are never logged or written to disk by Chef Driver. A key is sent only in requests to its own provider: the preset's fixed host, or, for custom and local providers, the base URL saved in Settings (so changing that URL sends the saved key to the new server). The debug modes' `--base-url` flag is the exception: it sends that provider's key (from the Keychain or the environment) to the URL you pass, so only use it with servers you trust.
 
 **On disk** Chef Driver stores its settings in UserDefaults, keys in the Keychain and the voice model's files in `~/Library/Application Support/ChefDriver/Models` (delete the folder to remove them; they download again when needed). With memory on, your notes and your last 20 tasks with their results are in `memory.json` (see [Memory](#memory)). It keeps no recordings and no screenshots. Usage counts toward your Claude plan or your provider's bill.
@@ -251,13 +273,14 @@ Chef Driver has no server. What it sends, and where, depends only on the provide
 Chef Driver acts with your permissions on your Mac. These layers keep it in check:
 
 - **The model asks first.** The system prompt requires a `confirm` line right before anything irreversible or outward-facing: sending, posting, submitting, buying, deleting, changing account or security settings.
-- **A risk gate that doesn't trust the model.** If the model forgets to confirm, Chef Driver asks you itself before clicking a Send, Post, Buy, Delete or similar button, before ⌘Return, before ⇧⌘D in Mail, and before Return in a messaging app, where Return sends. In a sheet or dialog, a button is judged against that dialog's own text, so "Yes, delete it" under "Delete 3 items?" asks and Cancel doesn't. Right before an unmodified Return or Space, Chef Driver reads what the key would actually press (the focused control, or the default button of the sheet or window) and asks if that is a Send or Delete-style button. The gate matches English labels; it backs up the model's `confirm`, it doesn't replace it.
+- **A risk gate that doesn't trust the model.** If the model forgets to confirm, Chef Driver asks you itself before clicking a Send, Post, Buy, Delete or similar button, before ⌘Return, before ⇧⌘D in Mail, and before Return in a messaging app, where Return sends. In a sheet or dialog, a button is judged against that dialog's own text, so "Yes, delete it" under "Delete 3 items?" asks and Cancel doesn't. Right before an unmodified Return or Space, Chef Driver reads what the key would actually press (the focused control, or the default button of the sheet or window) and asks if that is a Send or Delete-style button. The gate matches English and Arabic labels; it backs up the model's `confirm`, it doesn't replace it.
 - **A confirm only covers what it names.** A model-written `confirm` stands in for the gate's question only when it repeats the words of the risky button or step. A `confirm "Open settings?"` followed by a click on "Delete account" still gets Chef Driver's own question about the deletion.
 - **Password fields.** Their contents are never read or sent. Typing into a password field, or into a field Chef Driver can't classify, needs your approval for that field; a model `confirm` covers it only when it mentions a password.
 - **Guarded actions.** Shortcuts such as ⌘Q, and opening files or non-web URLs, ask with a prompt written by Chef Driver, not the model.
 - **A failure or a "no" stops the batch.** When a command fails, or you decline a confirmation, the rest of the batch is dropped, including commands the model is still streaming, because they were planned on the step that didn't happen. A `done` from such a turn doesn't count, and a task stops after three failing turns in a row that make no progress.
 - **Commands are checked before they act.** An element id that wasn't on the screen the model was shown is refused as soon as its line arrives, and the rest of the reply is not run. A click or `set` on a control that reads disabled is refused (after a short wait, in case it is just being enabled). Keys are held when the app the model just opened hasn't come to the front yet, and refused if another app is still in front, so they never land in the previous app; they are also refused while a system alert the model hasn't seen (such as Gatekeeper's) is in front. `set` checks that the keyboard focus really landed on the field before it selects all and types, so a missed click can't replace a whole document. Opening a URL in the current tab types it only once the browser's address bar has the focus; otherwise it opens a new tab.
 - **A `done` is checked.** After a click, Return or app launch, Chef Driver looks again before accepting `done`. If the screen hasn't changed within about 1.5 seconds, or the opened app isn't in front, the model is told once (screens with too few accessible elements to compare are not checked); a second refusal ends the task with "I'm not certain the last step worked."
+- **Files.** The short way is a fixed set of jobs, not scripts the model writes. System and program folders, places that hold keys or passwords, other users' files and network paths are refused. Replacing a file or filled cells and deleting always ask, in Chef Driver's own words; a copy or move never replaces anything, and deleted files go to the Recycle Bin or Trash.
 - **You can always interrupt.** The Stop button, double Escape and the menu's Stop Task stop the task, and touching the mouse or keyboard pauses it.
 - **A step limit.** Each task stops after 40 rounds by default.
 

@@ -258,7 +258,7 @@ internal sealed class SettingsWindow
             Glow.Switch("Keep drawings after a task", "The circles and arrows Chef draws on the screen stay after the task instead of fading away.", settings.KeepDrawings, v => { settings.KeepDrawings = v; Keep(); }));
         yield return Card("Memory", Memory());
         yield return Card("On this PC",
-            Glow.Switch("Start with Windows", "Chef is there when you sign in.", Startup.Enabled, v => Startup.Enabled = v),
+            Glow.Switch("Start with Windows", "Chef is there when you sign in.", Startup.Enabled, v => { if (!SettingsStore.Trial) Startup.Enabled = v; }), // a trial copy leaves the installed app's start alone
             Glow.Switch("Calmer movements", "Chef moves in simple lines, and nothing sways or bounces. Applies after a restart of Chef Driver.", settings.ReduceMotion, v => { settings.ReduceMotion = v; Keep(); }));
     }
 

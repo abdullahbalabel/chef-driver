@@ -35,6 +35,7 @@ internal sealed class ChefApp : Application
     private int? firstAction;
     private bool greeted;
     private int engineFailures;
+    private static string Title => SettingsStore.Trial ? "Chef Driver trial" : "Chef Driver";
 
     [STAThread]
     private static int Main(string[] args)
@@ -44,7 +45,14 @@ internal sealed class ChefApp : Application
         var task = Option("--run-task");
         using var single = new Mutex(true, "Local\\ChefDriver", out var first);
         using var show = new EventWaitHandle(false, EventResetMode.AutoReset, "Local\\ChefDriver.Show");
-        if (task is null && Option("--hear") is null && Option("--wake-bench") is null && Option("--ears") is null && !first) { show.Set(); return 0; } // already running: bring its bubble up
+        if (task is null && Option("--hear") is null && Option("--wake-bench") is null && Option("--ears") is null && !first)
+        {
+            // Already running: bring its bubble up. A trial copy says so when it is the installed app that runs.
+            if (SettingsStore.Trial && Another()) MessageBox.Show("Chef Driver is already open. Quit it first: right-click Chef and choose “Quit Chef Driver”. Then open this trial copy again.", "Chef Driver trial");
+            else show.Set();
+            return 0;
+        }
+        SettingsStore.BeginTrial();
         using var log = Option("--log") is { } path ? new StreamWriter(path) { AutoFlush = true } : null;
         var app = new ChefApp(task, log, Option("--page"), Option("--hear"), Option("--wake-bench")) { tape = Option("--ears") };
         if (task is null) ThreadPool.RegisterWaitForSingleObject(show, (_, _) => app.Dispatcher.BeginInvoke(() => app.panel.Open(focus: true)), null, -1, false);
@@ -54,6 +62,13 @@ internal sealed class ChefApp : Application
             ThreadPool.RegisterWaitForSingleObject(ask, (_, _) => app.Dispatcher.BeginInvoke(() => app.Submit(File.ReadAllText(Path.Combine(SettingsStore.Folder, "ask.txt")))), null, -1, false);
         return app.Run();
     }
+
+    /// Whether a Chef Driver from another folder runs.
+    private static bool Another() => System.Diagnostics.Process.GetProcessesByName("ChefDriver").Any(p =>
+    {
+        try { return !string.Equals(p.MainModule?.FileName, Environment.ProcessPath, StringComparison.OrdinalIgnoreCase); }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { return false; }
+    });
 
     private ChefApp(string? task, TextWriter? log, string? page, string? hear, string? bench)
     {
@@ -157,7 +172,7 @@ internal sealed class ChefApp : Application
         menu.Items.Add("Settings…", null, (_, _) => OpenSettings());
         menu.Items.Add(new Forms.ToolStripSeparator());
         menu.Items.Add("Quit Chef Driver", null, (_, _) => Quit(0));
-        tray = new Forms.NotifyIcon { Icon = System.Drawing.Icon.FromHandle(small.GetHicon()), Text = "Chef Driver", Visible = true, ContextMenuStrip = menu };
+        tray = new Forms.NotifyIcon { Icon = System.Drawing.Icon.FromHandle(small.GetHicon()), Text = Title, Visible = true, ContextMenuStrip = menu };
         tray.MouseClick += (_, e) => { if (e.Button == Forms.MouseButtons.Left) panel.Open(focus: true); };
     }
 
@@ -479,7 +494,7 @@ internal sealed class ChefApp : Application
     {
         awake = on;
         panel.Ears(listener is null ? Hearing.Off : on ? Hearing.Listening : Hearing.Waiting);
-        if (tray is not null) tray.Text = listener is null ? "Chef Driver" : on ? "Chef Driver: listening to you" : "Chef Driver: the microphone waits for “Hey Chef”";
+        if (tray is not null) tray.Text = listener is null ? Title : on ? Title + ": listening to you" : Title + ": the microphone waits for “Hey Chef”";
     }
 
     private void OnCalled()

@@ -16,6 +16,7 @@ Needs Swift 6.2 or later for Windows, the .NET 10 SDK, and the Visual Studio C++
 
 ```powershell
 windows\build.ps1        # windows\dist\ChefDriver and ChefDriver-windows-x64.zip
+windows\build.ps1 -Trial # windows\dist\ChefDriverTrial: a copy to try, with its own settings in %APPDATA%\Chef Driver trial
 ```
 
 Tests:
@@ -28,6 +29,10 @@ dotnet test windows\ChefDriver.Tests                   # the desktop side, and t
 
 `CHEF_RENDER=<folder>` makes the tests save pictures of the windows. `ChefDriver.exe --run-task "…" --log <file>` runs one task
 and exits; questions still need a click.
+
+`CHEF_LIVE=1` adds a test with the real Claude Code and real files behind a pretend screen. `ChefDriver.exe --wake-bench <folder>
+--log <file>` listens to every recording in a folder (WAV, 16 kHz, one channel) and writes down which ones called Chef.
+`ChefDriver.exe --ears <folder>` hears `next.wav` in that folder instead of the microphone, each time one is put there.
 
 ## Using it
 
@@ -43,6 +48,10 @@ like on the Mac.
 - **Voice.** The microphone button. Whisper runs on this PC (Whisper.net, with Vulkan when there is a graphics card), and the model is
   downloaded once to `%LOCALAPPDATA%\Chef Driver\voice` and checked. No audio leaves the PC. Replies can be read out with the voices of
   Windows. `ChefDriver.exe --hear <file.wav>` (16 kHz, one channel) tests it without a microphone.
+- **Open conversation.** Settings > Voice > Listen > "Always, for “Hey Chef”", or the tray menu. Off until you turn it on. See
+  [the guide](GUIDE.md#open-conversation).
+- **The short way.** Files, Office documents and Excel sheets without the mouse. Deleting means the Recycle Bin, on fixed drives only.
+  Excel files are changed by Excel itself, out of sight; a workbook you have open is changed in front of you and not saved.
 - **Memory.** "Remember that my reports go in Excel." Notes and the last tasks are in `%APPDATA%\Chef Driver\memory.json`; Settings >
   Behavior shows, removes or turns them off. Text that looks like a password, code or card number is not kept.
 - **Other apps.** Settings > Connections opens a door on 127.0.0.1 that needs a secret token: the same addresses as on the Mac, and
@@ -58,11 +67,11 @@ Not there yet: apps that run as administrator, and working behind the lock scree
 One JSON object per line, UTF-8. Coordinates are physical pixels of the desktop.
 
 App to engine: `configure` (`provider`, `model`, `baseURL`, `apiKey`, `effort`, `maxSteps`, `screenshots`, `customInstructions`,
-`claudePath`, `instantCommands`, `screenshotWidth`, `teamRules`, `memoryFile`), `submit` (`text`, `voice`, `frontBundle`), `stop`, `newConversation`, `prewarm`, `userTookOver`,
-`userResumed`, `providers`, `test`, `models`, `claudeStatus`, `plan` (`text`, `screen`), `stopPlanning`, `told` (`from`, `text`), `teamFinished` (`text`, `result`), `shutdown`, and `reply` (`id`, then `result` or `error`). Closing stdin ends the engine.
+`claudePath`, `instantCommands`, `shortWay`, `screenshotWidth`, `teamRules`, `memoryFile`), `submit` (`text`, `voice`, `frontBundle`), `stop`, `newConversation`, `prewarm`, `userTookOver`,
+`userResumed`, `providers`, `test`, `models`, `claudeStatus`, `plan` (`text`, `screen`), `stopPlanning`, `told` (`from`, `text`), `teamFinished` (`text`, `result`), `talk` (`what`, see below), `shutdown`, and `reply` (`id`, then `result` or `error`). Closing stdin ends the engine.
 
 Engine to app: `{"type":"event","event":…,"params":…}` with `ready`, `phase`, `activity`, `said`, `error`, `taskStarted`, `metrics`,
-`providers`, `testResult`, `models`, `claudeStatus`, `plan`, `annotate`, `clearAnnotations`, `cancelInput`, `log`; and `{"type":"call","id":…,"method":…,"params":…}`,
+`providers`, `testResult`, `models`, `claudeStatus`, `plan`, `annotate`, `clearAnnotations`, `cancelInput`, `named`, `approval`, `order`, `hints`, `log`; and `{"type":"call","id":…,"method":…,"params":…}`,
 which must always be answered:
 
 | Method | Asks for |
@@ -74,6 +83,24 @@ which must always be answered:
 | `keyTarget` | what Return, Space or Delete would act on; in File Explorer also the names that are `selected` |
 | `frontApp`, `open` | the app in front; open a link, a path or an app |
 | `tell`, `hear` | pass a teammate something, or wait for one; answers with `problem` or `note` when that can't be |
+| `trash`, `documentText` | put a file in the Recycle Bin; the text of a docx, xlsx or pptx file |
+| `readCells`, `writeCells` | cells of an Excel workbook, by tabs and lines; `onlyCount` tells how many filled cells would be replaced |
 | `confirm` | the user's yes or no; anything but `approved: true` is a no |
 
 Controls use the Mac's accessibility role names (`AXButton`, `AXTextField`, …) because the shared rules are written with them.
+
+### The conversation
+
+The app turns speech into text; the engine decides what the text means. App to engine, all as `talk`:
+
+| `what` | Says |
+| --- | --- |
+| `mode` (`always`) | whether he waits for his name; answered with `hints`, the words the speech model should expect (`name`, `orders`, `words`, each in Arabic and English) |
+| `head` (`id`, `text`, `chefSays`) | the first moments of something said while he waits; answered with `named` (`id`, `called`) |
+| `called`, `quiet`, `sleep` | called by a click; done speaking, so the user may go on; back to waiting |
+| `heard` (`text`, `called`, `open`, `chefSays`) | a finished phrase; answered with `order` |
+| `asks` (`id`, `text`), `answered` | a question is on the screen; answered with `approval` (`id`, and `arabic` and `english` when it takes a word) |
+| `busy`, `hold`, `goOn` | a team works; stand still between two steps; go on from there |
+
+`order` is `ask` (with `text`), `listen`, `stop`, `goOn`, `approve`, `decline`, `tryAgain` (`clickOnly` after three wrong words) or
+`ignore`, with `awake` and `awakeFor` in seconds. `chefSays` is what Chef is saying aloud, so that his own voice isn't taken for yours.

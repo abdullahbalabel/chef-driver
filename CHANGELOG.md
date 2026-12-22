@@ -6,6 +6,11 @@ All notable changes to Chef Driver are listed here. The format follows [Keep a C
 
 ### Added
 
+- Open conversation: "Hey Chef" or "يا شيف" starts it, and you can interrupt, change the task and approve by voice. Paying and deleting take a word shown on the screen. Off until you turn it on in Settings > Voice; what is said before his name never leaves the computer.
+- The short way: files, and Excel sheets on Windows, are worked on directly, and the mouse is only for the rest. New commands `file` and `excel`. A line in the bubble says what Chef is doing, or not (Settings > Behavior).
+- Buttons and warnings in Arabic (إرسال, ادفع, حذف…) are asked about like the English ones.
+- The Mac side of these three is written but has not been compiled or tried yet.
+- Windows: `build.ps1 -Trial` makes a copy to try beside the installed app.
 - Memory between tasks: "remember that…" keeps a note, and the last tasks with their results are there for "the same again". It is a small file on your computer; Settings > Behavior shows it, removes single notes, empties it or turns it off. Passwords, codes and card numbers are not kept. New commands `remember` and `forget`.
 - Start while you are still talking: a short breath is enough for Chef to begin, and what you say next is added to the task (Settings > Voice).
 - Windows: Chef's real fur and faces, the new bubble, Setup and Settings, voice in and out on the PC, teams, work behind your own windows, and the connector (`--mcp-stdio`, `/v1/…`).

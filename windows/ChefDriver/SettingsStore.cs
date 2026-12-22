@@ -60,8 +60,26 @@ internal sealed class SettingsStore
     public int? IconX { get; set; }
     public int? IconY { get; set; }
 
-    public static string Folder => Environment.GetEnvironmentVariable("CHEF_SETTINGS_DIR") is { Length: > 0 } custom ? custom
-        : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Chef Driver");
+    /// A copy to try out beside the installed one (`build.ps1 -Trial` puts trial.txt in its folder). It has its own settings.
+    public static bool Trial { get; } = File.Exists(Path.Combine(AppContext.BaseDirectory, "trial.txt"));
+    private static string Installed => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Chef Driver");
+    public static string Folder => Environment.GetEnvironmentVariable("CHEF_SETTINGS_DIR") is { Length: > 0 } custom ? custom : Trial ? Installed + " trial" : Installed;
+
+    /// The first start of a trial copy takes over what the user chose in the installed app; that one's files are only read.
+    public static void BeginTrial()
+    {
+        if (!Trial || File.Exists(FilePath)) return;
+        try
+        {
+            Directory.CreateDirectory(Folder);
+            foreach (var name in new[] { "settings.json", "memory.json" })
+                if (File.Exists(Path.Combine(Installed, name))) File.Copy(Path.Combine(Installed, name), Path.Combine(Folder, name));
+            var settings = Load();
+            settings.Connector = false; // that door belongs to the installed app
+            settings.Save();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // then it starts with a fresh setup
+    }
     private static string FilePath => Path.Combine(Folder, "settings.json");
 
     public static SettingsStore Load()
