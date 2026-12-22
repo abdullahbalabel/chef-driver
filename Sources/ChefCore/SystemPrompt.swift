@@ -155,18 +155,27 @@ public enum TurnMessage {
         "\(observation)\n\n<user>\(instruction)</user>"
     }
 
-    /// A new instruction that arrives while the agent is mid-task.
+    /// The user says something while the agent is mid-task: a change, or only a question.
     /// `goesOn`: the user was still talking when the work began, so the words belong to the task.
     /// `interrupts`: they stopped him by voice to change the plan.
     /// `asks`: it is only a question.
-    /// `planIsOpen`: the plan was told and is still waiting for a yes.
-    public static func steer(_ instruction: String, observation: String, goesOn: Bool = false, interrupts: Bool = false, asks: Bool = false, planIsOpen: Bool = false) -> String {
-        "\(observation)\n\n" + (asks ? "The user asks something while you work. It changes nothing about the task: answer it with `say` in one short sentence, then go on with the task in the same reply, from where you are. `done` only once the task itself is finished. Their words:"
+    /// `planIsOpen`: the plan was told and is still waiting for a yes. `place`: where he is in the task.
+    public static func steer(_ instruction: String, observation: String, goesOn: Bool = false, interrupts: Bool = false, asks: Bool = false, planIsOpen: Bool = false, place: String? = nil) -> String {
+        "\(observation)\n\n" + (asks ? "The user asks something while you work. It changes nothing about the task: answer it with `say` in one short sentence, then go on with the task in the same reply, from where you are\(place.map { " (\($0))" } ?? ""). `done` only once the task itself is finished. Their words:"
             : goesOn ? "The user was still talking and goes on (this adds to the task or corrects it; keep what is done and continue):"
             : (interrupts ? "The user stopped you to change the plan." : "New instruction while you were working.")
-            + " Keep what is already done. A change or a condition: apply it to the rest, correct what it makes wrong, and go on from where you are; never do a finished step again. A question on the side: answer it with `say` in one short sentence, then go on with the task in the same reply; `done` only once the task itself is finished. Something else instead: do that. Start over only if they ask for it. Their words:")
-            + (planIsOpen ? "\nThe user hasn't agreed to your plan yet. Reply with one `plan` for all of it, with these words in it, and wait (a question on the side: answer it with `say` first). If they don't want it at all any more, reply with done alone." : "")
+            + " Keep what is already done\(place.map { ": \($0)" } ?? ""). Commands of your last reply that aren't in the results didn't run. A change or a condition: apply it to the rest, correct what it makes wrong, and go on from where you are; never do a finished step again. A question on the side, small talk, or words that make no sense here (speech is sometimes heard wrong): the task stays as it is. The first line is then `aside \"…\"`, one short sentence in their language that answers, or says that you go on; the lines after it are your next commands for the task, in the same reply. Don't ask what they meant, and write no new plan; `done` only once the task itself is finished. Never use `aside` for something they want done differently. Something else instead: do that. Start over only if they ask for it. Their words:")
+            + (planIsOpen ? "\nThe user hasn't agreed to your plan yet. Reply with one `plan` for all of it, with these words in it, and wait (a question on the side, or words that make no sense here: only `aside \"…\"`, and no plan; the app asks them again). If they don't want it at all any more, reply with done alone." : "")
             + "\n<user>\(instruction)</user>"
+    }
+
+    /// The text of `aside "…"`: what he answers to words that change nothing about the task.
+    static func aside(in line: String) -> String? {
+        let line = line.trimmingCharacters(in: .whitespaces)
+        guard line.lowercased().hasPrefix("aside") else { return nil }
+        let rest = line.dropFirst(5).drop { $0 == " " || $0 == ":" || $0 == "\t" }
+        guard let first = rest.first, "\"“”«'".contains(first), case .action(.say(let text))? = ActionParser.parse(line: "say " + rest) else { return nil }
+        return text
     }
 
     /// Automatic follow-up after a batch of commands ran.

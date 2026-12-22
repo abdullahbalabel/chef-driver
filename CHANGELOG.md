@@ -75,6 +75,9 @@ All notable changes to Chef Driver are listed here. The format follows [Keep a C
 - All browsers count as one app, so a web search is never split between Chrome and Edge. Links open in the browser that is open, in a new tab, instead of the default browser, and an agent of a team stays in its one window. Empty windows a team opened and never used are closed at the end.
 - While Chef speaks, a short yes or no to the plan he is reading out counts, and “Hey Chef, …” is heard to its end. Before, the words were lost. Paying and deleting still need the word on the screen.
 - A routine is saved from the last real work, not from a question in between, and never says “the same way as before”.
+- Words heard wrong while Chef works are answered in one line, the work goes on from the same step, and they are no longer kept with the task. A task that was ended in the middle comes back with "go on".
+- After a break he goes on with what he had read, unless a file has changed. What looks like a password or a card number is not kept.
+- "Save it as…" keeps the folders and files the task needs, too.
 - The frame around the window Chef works in, and the glow around the Mac's screen, no longer cover his bar or an answer panel.
 - The screenshot's long edge is capped at the screenshot width, so a portrait display no longer gets a picture taller than wide.
 - Live words come from Apple's SpeechAnalyzer and SpeechTranscriber on macOS 26 and later: on device, with no one-minute limit per recognition task, and a fresh analyzer for each utterance. Chef Driver downloads the language's model through the system if it is missing (and uses the older recognizer until it is there). `SFSpeechRecognizer` is still used on macOS 14 and 15, when SpeechAnalyzer doesn't support the language, and if it fails mid-session.

@@ -161,6 +161,11 @@ public final class AgentController: ActionExecutorDelegate {
     private var steerInterrupts = false
     /// It only asks something: the task stays as it is.
     private var steerAsks = false
+    /// The task as it was before the last words that came while he worked: they are taken out again when he finds that they are no
+    /// part of it. nil when they never went in, or can't be told apart from others.
+    private var beforeWords: (task: String?, words: String?, said: String)?
+    /// He was told already that answering those words didn't end the task.
+    private var toldToGoOn = false
     static let sameBreath: TimeInterval = 8
     /// The model has read the memory in this conversation.
     private var memoryIsKnown = false
@@ -246,10 +251,8 @@ public final class AgentController: ActionExecutorDelegate {
             let asks = SideQuestion.isQuestion(text)
             askedIfLeft = false
             steerAsks = asks && (pendingSteer == nil || steerAsks)
-            if !asks {
-                place?.task += "; " + text
-                taskInWords = taskInWords.map { "\($0); \(text)" }
-            }
+            beforeWords = pendingSteer == nil && !asks ? (place?.task, taskInWords, text) : nil
+            if !asks { addToTask(text) }
             steerInterrupts = heldByVoice || source == .voice && phase == .confirming
             steerGoesOn = source == .voice && lastVoiceAt.map { (voiceBegan ?? Date()).timeIntervalSince($0) < Self.sameBreath } ?? false
             (lastVoiceAt, voiceBegan) = (source == .voice ? Date() : nil, nil)
@@ -258,6 +261,21 @@ public final class AgentController: ActionExecutorDelegate {
             lastVoiceAt = source == .voice ? Date() : nil
             startTask(text)
         }
+    }
+
+    /// Words that came while he worked belong to the task from now on, also after a break.
+    private func addToTask(_ text: String) {
+        place?.task += "; " + text
+        taskInWords = taskInWords.map { "\($0); \(text)" }
+    }
+
+    /// They only asked something, or made no sense: they are no part of the task.
+    private func takeOutOfTask() {
+        guard let before = beforeWords else { return }
+        (turn.tookOut, beforeWords) = (before.said, nil)
+        if let task = before.task { place?.task = task }
+        taskInWords = before.words
+        savePlace()
     }
 
     public func stop() {
@@ -901,11 +919,13 @@ public final class AgentController: ActionExecutorDelegate {
         stepCount = 0
         formatRetries = 0
         inventedScreens = 0
+        toldToGoOn = false
         resetProgressTracking()
 
         if let unsent = unsentTaskInstruction {
             // The task's first message hasn't gone out yet (still observing): fold the new words into it.
             unsentTaskInstruction = "\(unsent); \(instruction)"
+            beforeWords = nil
             if taskAwaitsCLI {
                 phase = .starting // It goes out once the CLI is found.
             } else {
@@ -959,6 +979,7 @@ public final class AgentController: ActionExecutorDelegate {
 
     private func clearSteer() {
         pendingSteer = nil
+        (beforeWords, toldToGoOn) = (nil, false)
         steerAwaitsInterruptedResult = false
         steerTimeoutTask?.cancel()
         steerTimeoutTask = nil
@@ -1096,19 +1117,28 @@ public final class AgentController: ActionExecutorDelegate {
 
     private func send(_ outgoing: Outgoing, observation: ScreenObservation, perceptionMs: Int, settleMs: Int? = nil) {
         let text: String
+        var words = ""
+        // Taken once: what he read is kept with his place, too.
+        func results() -> [String] {
+            let all = executor.takeFeedback()
+            let read = all.filter { $0.first == DirectWork.mark }
+            if !read.isEmpty, place?.interrupted == nil { read.forEach { place?.learned($0) }; savePlace() }
+            return all
+        }
         switch outgoing {
         case .task:
             guard let instruction = unsentTaskInstruction else { return }
             lastScreenFingerprint = ScreenFingerprint.of(observation)
-            let screen = screenText(observation, feedback: executor.takeFeedback(), forceFull: true)
+            let screen = screenText(observation, feedback: results(), forceFull: true)
             let block = picksUp ? place.map { var now = $0; now.interrupted = now.interrupted ?? .renewed; return now.block() } : place.flatMap { now in now.routineName.map { now.opening($0) } }
             text = TurnMessage.task(instruction, observation: [screen, memoryIsKnown ? nil : memory()?.block(), panel?.forModel, block].compactMap { $0 }.joined(separator: "\n\n"))
             memoryIsKnown = true
         case .steer:
             guard let instruction = pendingSteer else { return }
             lastScreenFingerprint = ScreenFingerprint.of(observation)
-            let screen = screenText(observation, feedback: executor.takeFeedback(), forceFull: true)
-            text = TurnMessage.steer(instruction, observation: [screen, panel?.forModel].compactMap { $0 }.joined(separator: "\n\n"), goesOn: steerGoesOn, interrupts: steerInterrupts, asks: steerAsks, planIsOpen: planIsOpen)
+            let screen = screenText(observation, feedback: results(), forceFull: true)
+            text = TurnMessage.steer(instruction, observation: [screen, panel?.forModel].compactMap { $0 }.joined(separator: "\n\n"), goesOn: steerGoesOn, interrupts: steerInterrupts, asks: steerAsks, planIsOpen: planIsOpen,
+                                     place: place?.soFar)
         case let .continuation(extraFeedback):
             // A step failed or was refused: the model may have misread the screen, so it gets the whole list.
             let stepFailed = drainedFailure != nil
@@ -1125,13 +1155,13 @@ public final class AgentController: ActionExecutorDelegate {
                 finishTask(.gaveUp)
                 return
             }
-            let feedback = executor.takeFeedback() + extraFeedback + progress.notes
+            let feedback = results() + extraFeedback + progress.notes
             let screen = screenText(observation, feedback: feedback, forceFull: stepFailed)
             text = TurnMessage.continuation(observation: screen)
         case let .formatReminder(problems):
             // The next batch acts on this screen: the done check and the settle compare with it.
             lastScreenFingerprint = ScreenFingerprint.of(observation)
-            let screen = screenText(observation, feedback: executor.takeFeedback(), forceFull: true)
+            let screen = screenText(observation, feedback: results(), forceFull: true)
             text = TurnMessage.formatReminder(observation: screen, problems: problems)
         }
 
@@ -1153,12 +1183,12 @@ public final class AgentController: ActionExecutorDelegate {
             unsentTaskInstruction = nil
             picksUp = false
             place?.interrupted = nil // from here on he works on it again
-        case .steer: pendingSteer = nil
+        case .steer: (words, pendingSteer) = (pendingSteer ?? "", nil)
         case .continuation, .formatReminder: break
         }
         parser.reset()
         turn = TurnState(sentAt: ContinuousClock.now, perceptionMs: perceptionMs, settleMs: settleMs)
-        if case .steer = outgoing { (turn.answersUser, turn.answersQuestion) = (true, steerAsks) }
+        if case .steer = outgoing { (turn.answersUser, turn.answersQuestion, turn.words) = (true, steerAsks, words) }
         batchFailure = nil // `takeFeedback()` above also ended the executor's dropping.
         outstandingTurns += 1
         conversationTurns += 1
@@ -1220,6 +1250,8 @@ public final class AgentController: ActionExecutorDelegate {
         var ignoredAfterEnd = 0
         /// It answers something the user said while he worked; and that was only a question.
         var answersUser = false, answersQuestion = false, said = false
+        /// What the user said; and what of it he found to be no part of the task.
+        var words = "", tookOut: String?
         /// He told the plan, and the user is to agree first.
         var asksAboutPlan = false
         /// Something was asked for (`file read`…) whose answer comes with the next screen.
@@ -1327,6 +1359,11 @@ public final class AgentController: ActionExecutorDelegate {
                         turn.closedBy = "hear"
                     }
                 }
+            case let .prose(text) where TurnMessage.aside(in: text) != nil:
+                guard let answer = TurnMessage.aside(in: text) else { continue }
+                turn.answersQuestion = true
+                takeOutOfTask()
+                if turn.halted { turn.notRun.append(answer.truncatedForDisplay(40)) } else { enqueue(.say(answer)) }
             case let .prose(text):
                 if turn.halted {
                     turn.notRun.append(text.truncatedForDisplay(40))
@@ -1367,6 +1404,8 @@ public final class AgentController: ActionExecutorDelegate {
             if memory()?.forget(text) == true { ui.agentActivity(action.shortDescription) }
             return
         case let .plan(steps):
+            // A new plan after all: then the words were more than a question.
+            if let said = turn.tookOut { addToTask(said); (turn.tookOut, turn.answersQuestion) = (nil, false) }
             let isFirst = place?.finished == 0 || planIsOpen
             place?.plan(steps)
             savePlace()
@@ -1396,6 +1435,7 @@ public final class AgentController: ActionExecutorDelegate {
         default: break
         }
         // The plan was changed, or something was asked in between: the user still has to agree before anything is done.
+        if planIsOpen, turn.answersQuestion, action.touchesUI || action.isDirect { turn.ignoredAfterEnd += 1; return } // he is asked again
         if planIsOpen, action.touchesUI || action.changesFiles {
             let problem = "the user hasn't agreed to the plan yet; reply with one `plan` and nothing else"
             turn.invalid.append("could not run '\(action.shortDescription)': \(problem)")
@@ -1511,6 +1551,8 @@ public final class AgentController: ActionExecutorDelegate {
         }
         if finished.asksAboutPlan, failure == nil { askAboutPlan(generation: gen); return }
         let onlyTalked = !finished.sawUIAction && !finished.sawLook && finished.invalid.isEmpty
+        // "خلاص سيبك منها", and he let it go.
+        if finished.sawDone, failure == nil, !finished.sawUIAction, SpokenOrder.letsGo(SpokenWords.of(finished.words)) { return planIsOpen ? leavePlan(said: finished.said) : finishTask(.stopped) }
         // The question about the plan was put aside for something else: it comes again.
         if planIsOpen, failure == nil, onlyTalked, place?.steps.isEmpty == false {
             // Unless what they said means that they don't want it any more. Then it ends here, and nothing was done. When he also said
@@ -1527,11 +1569,19 @@ public final class AgentController: ActionExecutorDelegate {
             return
         }
         if askedIfLeft, planIsOpen, failure == nil, !finished.sawUIAction { askAboutPlan(generation: gen); return }
+        if finished.sawUIAction || finished.sawLook { (beforeWords, toldToGoOn) = (nil, false) }
+        let isOpen = place.map { !$0.steps.isEmpty && $0.current < $0.steps.count } ?? false
+        // He ends it once more, with steps still open: then "go on" brings it back.
+        if finished.sawDone, failure == nil, !finished.sawUIAction, toldToGoOn, isOpen {
+            leavePlace(.stopped)
+            return finishTask(.stopped)
+        }
         // He answered something said in between, and would stop there. The task isn't finished by that, unless he says so once more.
         if finished.answersUser, failure == nil, onlyTalked && finished.said || finished.answersQuestion && finished.sawDone, place.map({ $0.steps.isEmpty || $0.current < $0.steps.count }) ?? true {
             stepCount += 1
+            toldToGoOn = true
             let task = (taskInWords ?? place?.task).map { " (“\($0.truncatedForDisplay(300))”)" } ?? ""
-            let feedback = "the user has your answer. The task itself\(task) goes on: do what is left of it now. Only if it is finished already, or the user wants it stopped or replaced, reply with done alone"
+            let feedback = "the user has your answer. The task itself\(task) goes on\(place?.whereItIs.map { ", and \($0)" } ?? ""): do what is left of it now. Only if it is finished already, or the user wants it stopped or replaced, reply with done alone"
             lookTask = Task { [weak self] in await self?.observeAndSend(.continuation(extraFeedback: [feedback]), wantScreenshot: false, generation: gen) }
             return
         }
@@ -1697,6 +1747,8 @@ public final class AgentController: ActionExecutorDelegate {
         if !keepFeedback { _ = executor.takeFeedback() }
         executor.isPaused = false
         heldByVoice = false
+        planIsOpen = false
+        clearSteer()
         phase = .idle
         ui.agentActivity(nil)
     }

@@ -234,6 +234,8 @@ final class MockUI: AgentUI {
     var holdsConfirm = false
     private var open: [CheckedContinuation<Bool, Never>] = []
     func answerConfirm(_ yes: Bool) { if !open.isEmpty { open.removeFirst().resume(returning: yes) } }
+    /// What happens at the first questions, one each; after them `confirmAnswer`.
+    var answers: [() -> Bool] = []
     private(set) var places: [(place: TaskPlace?, aloud: String, goesOn: Bool)] = []
     private(set) var panels: [AnswerPanel?] = []
     func agentPlace(_ place: TaskPlace?, aloud: String, goesOn: Bool) { places.append((place, aloud, goesOn)) }
@@ -245,6 +247,7 @@ final class MockUI: AgentUI {
     func agentError(_ text: String) { errors.append(text) }
     func agentConfirm(_ question: String) async -> Bool {
         questions.append(question)
+        if !answers.isEmpty { return answers.removeFirst()() }
         guard holdsConfirm else { return confirmAnswer }
         return await withCheckedContinuation { open.append($0) }
     }

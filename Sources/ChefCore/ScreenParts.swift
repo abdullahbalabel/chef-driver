@@ -90,7 +90,13 @@ struct ScreenParts {
         out.append(contentsOf: body)
         if !feedback.isEmpty {
             out.append("results of your last commands:")
-            for f in feedback.suffix(12) { out.append(contentsOf: DirectWork.lines(of: f) ?? ["- " + ObservationFormatter.clean(f, max: 200)]) }
+            // The last dozen, but every text he asked to read: one that is missing would only be read again.
+            var tooMany = feedback.filter { $0.first != DirectWork.mark }.count - 12
+            for f in feedback {
+                if let lines = DirectWork.lines(of: f) { out.append(contentsOf: lines); continue }
+                tooMany -= 1
+                if tooMany < 0 { out.append("- " + ObservationFormatter.clean(f, max: 200)) }
+            }
         }
         out.append("</screen>")
         return out.joined(separator: "\n")
