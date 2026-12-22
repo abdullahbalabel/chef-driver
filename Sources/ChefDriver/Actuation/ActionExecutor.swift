@@ -151,6 +151,7 @@ final class ActionExecutor: ActionExecuting {
     private var tabIsOwn = false
     func taskStarted() {
         tabIsOwn = false
+        ownWork.taskStarted()
         directFiles.taskStarted()
     }
 
@@ -191,6 +192,8 @@ final class ActionExecutor: ActionExecuting {
     }
 
     private let directFiles = MacDirectFiles()
+    /// What he wrote himself in this task: replacing that isn't asked about.
+    private let ownWork = OwnWork()
 
     // MARK: - Queue
 
@@ -466,7 +469,7 @@ final class ActionExecutor: ActionExecuting {
             announce(action, action.shortDescription)
             guard AgentOptions.shortWay else { throw ExecutorError.failed("the user turned the short way off; use the app's window") }
             directFiles.tellUser = { [weak self] in self?.delegate?.executorDidSay($0) }
-            let work = DirectWork(host: directFiles) { [weak self] question in try await self?.askUser(question, generation: gen) }
+            let work = DirectWork(host: directFiles, own: ownWork) { [weak self] question in try await self?.askUser(question, generation: gen) }
             do {
                 let result = try await work.run(job)
                 try Task.checkCancellation()
