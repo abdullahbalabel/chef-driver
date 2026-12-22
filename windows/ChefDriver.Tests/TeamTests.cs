@@ -144,8 +144,8 @@ public class TeamTests(ITestOutputHelper output)
             var who = new[] { "Basil", "Pepper", "Mango" }.First(n => body.Contains($"You are {n}."));
             asked.Enqueue(who + ": " + body);
             if (who == "Basil") return "tell Pepper \"It is 45.\"\nsay \"The price is 45.\"\ndone\n";
-            if (who == "Mango") return body.Contains("Pepper told you") ? "say \"45 is right.\"\ndone\n" : "hear Pepper\nlook\n";
-            if (!body.Contains("Basil told you")) return "hear Basil\nlook\n";
+            if (who == "Mango") return body.Contains("Pepper told you: I wrote") ? "say \"45 is right.\"\ndone\n" : "hear Pepper\nlook\n";
+            if (!body.Contains("Basil told you: It is")) return "hear Basil\nlook\n";
             if (!gone) return null;
             return "tell Mango \"I wrote 45.\"\nsay \"45 is written down.\"\ndone\n";
         };
