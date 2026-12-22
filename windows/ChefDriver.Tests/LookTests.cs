@@ -29,7 +29,7 @@ public class LookTests
         using (var context = backdrop.RenderOpen())
         {
             context.DrawRectangle(new SolidColorBrush(Color.FromRgb(0x5A, 0x66, 0x78)), null, new Rect(size));
-            context.DrawRectangle(new VisualBrush(visual) { Stretch = Stretch.None, AlignmentX = AlignmentX.Left, AlignmentY = AlignmentY.Top }, null, new Rect(new Point(visual.Margin.Left, visual.Margin.Top), new Size(visual.ActualWidth, visual.ActualHeight)));
+            context.DrawRectangle(new VisualBrush(visual) { Stretch = Stretch.None, AlignmentX = AlignmentX.Left, AlignmentY = AlignmentY.Top, ViewboxUnits = BrushMappingMode.Absolute, Viewbox = new Rect(0, 0, visual.ActualWidth, visual.ActualHeight) }, null, new Rect(new Point(visual.Margin.Left, visual.Margin.Top), new Size(visual.ActualWidth, visual.ActualHeight)));
         }
         var picture = new RenderTargetBitmap((int)(size.Width * 1.5), (int)(size.Height * 1.5), 144, 144, PixelFormats.Pbgra32);
         picture.Render(backdrop);
@@ -96,6 +96,20 @@ public class LookTests
             Assert.False(answer.IsCompleted);
             panel.Answer(false);
             Assert.False(answer.Result);
+            panel.Ears(Hearing.Waiting);
+            Pump(60);
+            Save(app.Windows.Cast<Window>().First(), "icon-waiting");
+            panel.Ears(Hearing.Listening);
+            Pump(60);
+            Save(app.Windows.Cast<Window>().First(), "icon-listening");
+            answer = panel.Ask("Delete “old.zip” from Downloads? It goes to the Recycle Bin.");
+            panel.Word("برتقال", "orange");
+            Look("asking-word");
+            panel.WrongWord(false);
+            Look("asking-wrong");
+            panel.Answer(true);
+            Assert.True(answer.Result);
+            panel.Ears(Hearing.Off);
             panel.Say("The calculator shows 42.");
             panel.Busy(false);
             panel.Finish(PanelState.Done, "Done  ·  first action 1.2 s");

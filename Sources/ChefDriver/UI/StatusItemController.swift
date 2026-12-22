@@ -6,12 +6,14 @@ final class StatusItemController {
     private let statusItem: NSStatusItem
     private let openItem: StatusMenuItem
     private let stopItem: StatusMenuItem
+    private let listenItem: StatusMenuItem
     private var isBusy = false
 
     init(hotKeyName: String,
          onShowPanel: @escaping () -> Void,
          onStopTask: @escaping () -> Void,
          onNewConversation: @escaping () -> Void,
+         onListen: @escaping () -> Void = {},
          onSettings: @escaping () -> Void,
          onSetup: @escaping () -> Void,
          onQuit: @escaping () -> Void) {
@@ -19,11 +21,14 @@ final class StatusItemController {
         openItem = StatusMenuItem(title: "Open Chef Driver", handler: onShowPanel)
         stopItem = StatusMenuItem(title: "Stop Task", handler: onStopTask)
         stopItem.isEnabled = false
+        listenItem = StatusMenuItem(title: "Listen for “Hey Chef”", handler: onListen)
+        listenItem.state = AgentOptions.alwaysListen ? .on : .off
         let menu = NSMenu()
         menu.autoenablesItems = false
         menu.addItem(openItem)
         menu.addItem(stopItem)
         menu.addItem(StatusMenuItem(title: "New Conversation", handler: onNewConversation))
+        menu.addItem(listenItem)
         menu.addItem(.separator())
         menu.addItem(StatusMenuItem(title: "Settings…", keyEquivalent: ",", handler: onSettings))
         menu.addItem(StatusMenuItem(title: "Setup & Permissions…", handler: onSetup))
@@ -42,6 +47,8 @@ final class StatusItemController {
         stopItem.isEnabled = busy
         applySymbol()
     }
+
+    func setListensAlways(_ on: Bool) { listenItem.state = on ? .on : .off }
 
     private func applySymbol() {
         guard let button = statusItem.button else { return }

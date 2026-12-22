@@ -363,4 +363,15 @@ final class RiskGateTests: XCTestCase {
         XCTAssertFalse(PasswordCheck.confirmCovers("Fill in the form?"))
         XCTAssertFalse(PasswordCheck.confirmCovers("Click “Send” in Mail?"))
     }
+
+    func testArabicButtonsAreAskedAboutToo() {
+        func label(_ text: String) -> String? { RiskGate.riskyLabel(UIElementInfo(id: 1, role: "AXButton", label: text, frame: .zero)) }
+        for text in ["إرسال", "حذف", "ادفع الآن", "شراء", "تأكيد الطلب", "نقل إلى سلة المحذوفات"] { XCTAssertNotNil(label(text), text) }
+        for text in ["إلغاء", "حفظ", "فتح", "التالي", "تأكيد"] { XCTAssertNil(label(text), text) }
+        var button = UIElementInfo(id: 1, role: "AXButton", label: "نعم", frame: .zero)
+        button.dialog = "هل تريد حذف 3 عناصر؟ لا يمكن التراجع عن ذلك."
+        XCTAssertNotNil(RiskGate.confirmsWarning(button, in: nil))
+        button.label = "إلغاء"
+        XCTAssertNil(RiskGate.confirmsWarning(button, in: nil))
+    }
 }

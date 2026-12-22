@@ -29,6 +29,7 @@ final class LegacySpeechEngine: LiveSpeechEngine {
     }
 
     private let recognizer: SFSpeechRecognizer
+    private let staysHere: Bool
     private weak var sink: SpeechAudioSink?
     private var request: SFSpeechAudioBufferRecognitionRequest?
     // nonisolated(unsafe) only so `deinit` can cancel it; all other access is on the main actor.
@@ -53,8 +54,10 @@ final class LegacySpeechEngine: LiveSpeechEngine {
     private var restartTimer: Task<Void, Never>?
 
     /// - Parameter carriedText: Words already heard in this utterance (when taking over from another engine).
-    init(recognizer: SFSpeechRecognizer, carriedText: String = "") {
+    /// - Parameter staysHere: Never Apple's speech service: what is said near a microphone that is always on doesn't leave this Mac.
+    init(recognizer: SFSpeechRecognizer, carriedText: String = "", staysHere: Bool = false) {
         self.recognizer = recognizer
+        self.staysHere = staysHere
         self.carriedText = carriedText
     }
 
@@ -119,7 +122,7 @@ final class LegacySpeechEngine: LiveSpeechEngine {
         generation &+= 1
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.shouldReportPartialResults = true
-        request.requiresOnDeviceRecognition = preferOnDevice && recognizer.supportsOnDeviceRecognition
+        request.requiresOnDeviceRecognition = staysHere || preferOnDevice && recognizer.supportsOnDeviceRecognition
         request.addsPunctuation = true
         request.taskHint = .dictation
 

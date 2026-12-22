@@ -10,7 +10,7 @@ import Foundation
 /// app, where Return sends. Right before a Return or Space, the executor checks again what it would
 /// press live (`LiveKeyCheck`).
 ///
-/// Labels are matched in English only; this backs up the model's own `confirm`, it doesn't replace it.
+/// Labels are matched in English and Arabic; this backs up the model's own `confirm`, it doesn't replace it.
 ///
 /// A model-written `confirm` right before the risky command waives the gate's own question only when
 /// it names the same step (see `covers`): otherwise an injected `confirm "Open settings?"` followed by
@@ -155,6 +155,9 @@ enum RiskGate {
         ["checkout"], ["check", "out"], ["proceed", "to", "checkout"], ["transfer"],
         ["delete"], ["remove"], ["erase"], ["discard"], ["empty", "trash"], ["empty", "bin"], ["empty", "recycle", "bin"],
         ["move", "to", "trash"], ["move", "to", "bin"], ["uninstall"], ["sign", "out"], ["log", "out"],
+        // Arabic
+        ["إرسال"], ["ارسال"], ["أرسل"], ["ارسل"], ["نشر"], ["انشر"], ["رد"], ["دفع"], ["ادفع"], ["شراء"], ["اشتر"], ["اشتري"], ["إتمام"], ["اتمام"], ["تأكيد", "الطلب"], ["تأكيد", "الشراء"], ["تأكيد", "الدفع"], ["تحويل"],
+        ["حذف"], ["احذف"], ["مسح"], ["امسح"], ["إزالة"], ["ازالة"], ["إفراغ"], ["افراغ"], ["نقل", "إلى", "سلة"], ["إلغاء", "التثبيت"], ["تسجيل", "الخروج"],
     ]
 
     /// The element a click lands on: by id, or the smallest element of `roles` (any role for nil) under a point.
@@ -189,29 +192,32 @@ enum RiskGate {
     // MARK: Confirmation dialogs
 
     /// Generic confirm buttons: harmless alone, risky when they answer a warning.
-    private static let confirmLabels: Set<String> = ["ok", "yes", "continue", "confirm", "proceed", "agree", "allow", "i understand"]
+    private static let confirmLabels: Set<String> = ["ok", "yes", "continue", "confirm", "proceed", "agree", "allow", "i understand",
+                                                      "موافق", "نعم", "متابعة", "تأكيد", "استمرار", "حسنا", "حسنًا"]
 
     /// Phrases of a warning that a confirm button would accept.
     private static let warningPhrases = [
         "delete", "erase", "permanently", "cannot be undone", "can't be undone", "can not be undone",
         "remove", "discard", "overwrite", "replace the existing", "replace it", "will be lost", "send", "purchase", "pay",
         "empty the trash", "uninstall", "factory reset", "sign out", "log out",
+        "حذف", "حذفها", "الحذف", "مسح", "إزالة", "نهائيا", "نهائيًا", "التراجع", "استبدال", "إرسال", "دفع", "الدفع", "شراء", "الشراء",
     ]
 
     /// Words that start a confirm button in a dialog ("Yes, delete it", "OK, got it").
-    private static let confirmWords: Set<String> = ["yes", "ok", "continue", "confirm", "proceed"]
+    private static let confirmWords: Set<String> = ["yes", "ok", "continue", "confirm", "proceed", "نعم", "موافق", "متابعة", "تأكيد"]
 
     /// Verbs that make a short dialog button destructive or outward-facing wherever they are in its
     /// label ("Delete anyway", "Replace", "Yes, empty it").
     private static let committingVerbs: Set<String> = [
         "delete", "erase", "remove", "discard", "replace", "overwrite", "empty", "uninstall", "send", "pay", "purchase",
+        "حذف", "مسح", "إزالة", "استبدال", "إفراغ", "إرسال", "دفع", "شراء",
     ]
 
     /// Label beginnings of buttons that back out of a dialog. "Don't Save" is in here because it doesn't
     /// match the verbs above anyway; it is not judged safe, only not asked about (as before).
     private static let backOutPhrases: [[String]] = [
         ["cancel"], ["no"], ["not", "now"], ["close"], ["back"], ["go", "back"], ["dismiss"], ["keep"],
-        ["don", "t"], ["do", "not"],
+        ["don", "t"], ["do", "not"], ["إلغاء"], ["الغاء"], ["لا"], ["إغلاق"], ["رجوع"], ["عدم"], ["ليس"],
     ]
 
     /// Whether a button with this label in a warning dialog accepts the warning: a generic confirm label,

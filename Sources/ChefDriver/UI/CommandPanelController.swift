@@ -448,6 +448,10 @@ final class CommandPanelController: PanelPresenting {
         if !listening { meter.reset() }
     }
 
+    func setWaitingForName(_ waiting: Bool) { if model.waitsForName != waiting { model.waitsForName = waiting } }
+    func setVoiceAnswer(_ hint: VoiceAnswerHint?) { if model.confirmation != nil { model.voiceAnswer = hint } }
+    func answer(_ approved: Bool) { resolveConfirmation(approved) }
+
     func setVoiceLevel(_ level: Float) {
         // ~20 updates a second: none while the bar is minimized (nothing would show them).
         guard model.isListening, isVisible else { return }
@@ -558,7 +562,8 @@ final class CommandPanelController: PanelPresenting {
     private func flushActivity() {
         activityTask = nil
         lastActivityUptime = ProcessInfo.processInfo.systemUptime
-        if model.activity != pendingActivity { model.activity = pendingActivity }
+        let shown = AgentOptions.showSteps ? pendingActivity : nil // without it the headline only says that he works
+        if model.activity != shown { model.activity = shown }
     }
 
     func agentSaid(_ text: String) { agentSaid(text, inBubble: false) }
@@ -585,6 +590,7 @@ final class CommandPanelController: PanelPresenting {
         confirmToken = token
         wasKeyBeforeConfirm = wasKey
         confirmShownUptime = ProcessInfo.processInfo.systemUptime
+        model.voiceAnswer = nil
         model.confirmation = question
         // Never grab the keyboard to ask: keys the user meant for another app (a Return included)
         // would land on the card. It is answered with a click, or Return / Escape once the user
@@ -754,6 +760,7 @@ final class CommandPanelController: PanelPresenting {
         confirmContinuation = nil
         confirmToken = nil
         model.confirmation = nil
+        model.voiceAnswer = nil
         continuation.resume(returning: approved)
         if restoreFocus && (approved || !wasKeyBeforeConfirm) { resignKeyFocus() }
     }

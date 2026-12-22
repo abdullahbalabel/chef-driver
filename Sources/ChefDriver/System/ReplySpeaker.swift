@@ -32,6 +32,14 @@ final class ReplySpeaker {
 
     var isSpeaking: Bool { synthesizer.isSpeaking }
 
+    /// What he says now, or said until a moment ago (the microphone still hears it); nil when he is quiet.
+    var saying: String? {
+        if synthesizer.isSpeaking { spokeAt = ProcessInfo.processInfo.systemUptime }
+        return ProcessInfo.processInfo.systemUptime - spokeAt < 0.6 ? lastWords : nil
+    }
+    private var lastWords = ""
+    private var spokeAt: TimeInterval = -10
+
     /// Speaks `text`, cutting off anything still being spoken. Does nothing when replies are muted.
     func speak(_ text: String) {
         guard settings.speakReplies else { return }
@@ -44,6 +52,7 @@ final class ReplySpeaker {
         // A touch quicker than the default: replies are short status lines.
         utterance.rate = min(AVSpeechUtteranceMaximumSpeechRate, AVSpeechUtteranceDefaultSpeechRate * 1.1)
         utterance.prefersAssistiveTechnologySettings = true
+        (lastWords, spokeAt) = (spoken, ProcessInfo.processInfo.systemUptime)
         synthesizer.speak(utterance)
     }
 

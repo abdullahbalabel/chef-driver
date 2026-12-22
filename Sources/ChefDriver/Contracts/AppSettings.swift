@@ -273,10 +273,13 @@ final class AppSettings: ObservableObject {
     /// The API provider of the selected model, or nil when Claude Code runs it.
     var apiPreset: ModelPreset? { ModelChoice.apiPreset(for: model) }
 
+    /// The user's own, and how to take the short way when it is on.
+    var allInstructions: String { [customInstructions, AgentOptions.shortWay ? DirectWork.rules : ""].filter { !$0.isEmpty }.joined(separator: "\n\n") }
+
     /// The snapshot the agent loop reads at the start of every turn.
     var agentSettings: AgentSettings {
         AgentSettings(model: ClaudeModels.launchName(model), effort: effort, maxStepsPerTask: maxStepsPerTask,
-                      screenshotPolicy: screenshotPolicy, customInstructions: customInstructions,
+                      screenshotPolicy: screenshotPolicy, customInstructions: allInstructions,
                       claudePath: claudePath, instantCommands: instantCommands,
                       headStart: instantCommands && TargetApp.query == nil)
     }
@@ -350,7 +353,7 @@ final class AppSettings: ObservableObject {
     func apiModelConfig(for modelID: String, apiKey: String, baseURLOverride: URL? = nil) -> HTTPModelConfig? {
         guard let preset = ModelChoice.apiPreset(for: modelID) else { return nil }
         var config = preset.agentConfig(model: ModelChoice.apiModel(for: modelID), apiKey: apiKey,
-                                        customInstructions: customInstructions,
+                                        customInstructions: allInstructions,
                                         baseURL: baseURLOverride ?? customBaseURL(for: preset))
         switch imageMode(for: preset) {
         case .automatic: break

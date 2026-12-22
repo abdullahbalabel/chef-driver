@@ -24,6 +24,9 @@ enum AgentOptions {
         static let teamMode = "teamMode"
         static let memory = "keepsMemory"
         static let startEarly = "voiceStartEarly"
+        static let alwaysListen = "voiceAlwaysListen"
+        static let shortWay = "takesShortWay"
+        static let showSteps = "barShowsSteps"
         static let connectorEnabled = "connectorEnabled"
         static let connectorPort = "connectorPort"
     }
@@ -64,6 +67,15 @@ enum AgentOptions {
 
     /// A short breath is enough to begin; what the user says after it is added while the agent works.
     static var startEarly: Bool { flag(Key.startEarly) }
+
+    /// The microphone always waits for his name; otherwise it is on only after a click.
+    static var alwaysListen: Bool { flag(Key.alwaysListen, default: false) }
+
+    /// Files directly, without the mouse. An agent of a team stays in its own app.
+    static var shortWay: Bool { flag(Key.shortWay) && TeamLink.shared == nil }
+
+    /// The bar says what he does at each moment.
+    static var showSteps: Bool { flag(Key.showSteps) }
 
     static var connectorEnabled: Bool { flag(Key.connectorEnabled, default: false) }
 

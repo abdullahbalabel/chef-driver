@@ -260,6 +260,18 @@ private struct CommandBarRestingRow: View {
                     SettingsFace(size: 23)
                 }
                 .frame(width: 28, height: 28)
+                .overlay(alignment: .bottomTrailing) {
+                    if model.waitsForName || model.isListening {
+                        Image(systemName: "mic.fill")
+                            .font(.system(size: 7, weight: .bold))
+                            .foregroundStyle(.white)
+                            .frame(width: 13, height: 13)
+                            .background(Circle().fill(model.isListening ? Color.orange : Color(white: 0.25)))
+                            .overlay(Circle().strokeBorder(.white, lineWidth: 1))
+                            .offset(x: 3, y: 3)
+                            .accessibilityLabel("The microphone is on")
+                    }
+                }
                 .shadow(color: .black.opacity(0.25), radius: 0, x: 0, y: 1.5)
                 Spacer(minLength: 0)
             }
@@ -899,7 +911,7 @@ private struct CommandBarSheet: View {
                 case .confirming:
                     if let question = model.confirmation {
                         VStack(spacing: 0) {
-                            CommandBarConfirm(question: question, showsKeys: model.panelIsKey) { model.onConfirm($0) }
+                            CommandBarConfirm(question: question, voice: model.voiceAnswer, showsKeys: model.panelIsKey) { model.onConfirm($0) }
                             if model.panelIsKey {
                                 // Typed words answer the card as a steer (it declines, then sends them).
                                 CommandBarFieldRow(model: model, meter: meter, glyph: .none,
@@ -1113,6 +1125,7 @@ private struct CommandBarErrorBody: View {
 
 private struct CommandBarConfirm: View {
     let question: String
+    let voice: VoiceAnswerHint?
     /// Return / Escape only answer while the panel has keyboard focus; otherwise the keys aren't shown.
     let showsKeys: Bool
     let onAnswer: (Bool) -> Void
@@ -1129,6 +1142,19 @@ private struct CommandBarConfirm: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.leading, CommandPanelView.textColumnX)
                 .padding(.trailing, CommandPanelView.sheetTextTrailing)
+            if let voice {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(voice.text).font(.system(size: 12)).foregroundStyle(.secondary)
+                    if let word = voice.word { Text(word).font(.system(size: 20, weight: .bold)) }
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 7)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 10).fill(Color.orange.opacity(0.16)))
+                .padding(.top, 10)
+                .padding(.leading, CommandPanelView.textColumnX)
+                .padding(.trailing, CommandPanelView.sheetTextTrailing)
+            }
             HStack(spacing: CommandPanelView.controlGap) {
                 Spacer(minLength: 0)
                 CommandBarTextButton(title: "Cancel", prominent: false, key: showsKeys ? "esc" : nil) { onAnswer(false) }

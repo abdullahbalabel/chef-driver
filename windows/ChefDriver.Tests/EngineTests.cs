@@ -93,6 +93,16 @@ internal sealed class Rig : IDisposable
         _ => new(),
     };
 
+    public void Talk(string what, JsonObject? more = null) { more ??= []; more["what"] = what; engine.Send("talk", more); }
+
+    public async Task<JsonObject> Next(string name, int skip = 0)
+    {
+        for (var i = 0; i < 600; i++) { if (Events.Where(e => e.name == name).Skip(skip).Select(e => e.p).FirstOrDefault() is { } found) return found; await Task.Delay(10); }
+        throw new TimeoutException($"no {name}");
+    }
+
+    public void Submit(string task, bool spoken = false) => engine.Send("submit", new() { ["text"] = task, ["voice"] = spoken });
+
     public async Task Run(string task)
     {
         engine.Send("submit", new() { ["text"] = task });
@@ -162,5 +172,67 @@ public class EngineTests
         Assert.Contains(rig.Model.Requests, r => r.authorization == "Bearer test-key");
         Assert.Empty(other.Requests);
         Assert.Contains(rig.Events, e => e.p.ToJsonString().Contains("redirected"));
+    }
+
+    [Fact]
+    public async Task AConversationGoesThroughTheRealEngine()
+    {
+        using var rig = new Rig();
+        rig.Talk("mode", new() { ["always"] = true });
+        rig.Talk("head", new() { ["id"] = 1, ["text"] = "الشيف قال" });
+        rig.Talk("head", new() { ["id"] = 2, ["text"] = "يشيف افتح" });
+        Assert.False((bool)(await rig.Next("named"))["called"]!);
+        Assert.True((bool)(await rig.Next("named", 1))["called"]!);
+        rig.Talk("heard", new() { ["text"] = "يشيف افتح الإكسل", ["called"] = true });
+        var order = await rig.Next("order");
+        Assert.Equal(("ask", "افتح الإكسل"), ((string?)order["order"], (string?)order["text"]));
+        rig.Talk("asks", new() { ["id"] = 7, ["text"] = "Delete “a.txt”?" });
+        var word = (string)(await rig.Next("approval"))["arabic"]!;
+        rig.Talk("heard", new() { ["text"] = "أيوه" });
+        Assert.Equal("tryAgain", (string?)(await rig.Next("order", 1))["order"]);
+        rig.Talk("heard", new() { ["text"] = word });
+        Assert.Equal("approve", (string?)(await rig.Next("order", 2))["order"]);
+        Assert.DoesNotContain(rig.Model.Requests, r => r.body.Length > 0); // nothing of it went to a model
+    }
+
+    [Fact]
+    public async Task CalledWhileHeWorksHeStopsAndGoesOnWithTheNewPlan()
+    {
+        using var rig = new Rig();
+        rig.Model.Replies.Enqueue("click #1\nwait 4000\ntype \"April\"\ndone\n");
+        rig.Model.Replies.Enqueue("type \"March\"\ndone\n");
+        rig.Submit("write April");
+        for (var i = 0; i < 500 && !rig.Methods.Contains("click"); i++) await Task.Delay(10);
+        rig.Talk("hold");
+        for (var i = 0; i < 200 && !rig.Events.Any(e => (string?)e.p["phase"] == "paused"); i++) await Task.Delay(10);
+        await Task.Delay(400);
+        Assert.DoesNotContain("type", rig.Methods);
+        rig.Submit("make it March", spoken: true);
+        for (var i = 0; i < 800 && !rig.Methods.Contains("type"); i++) await Task.Delay(10);
+        Assert.Equal(["March"], rig.Calls.Where(c => c.method == "type").Select(c => (string?)c.p["text"]));
+        Assert.Contains(rig.Model.Requests, r => r.body.Contains("Keep what is already done"));
+        Assert.Single(rig.Calls, c => c.method == "click");
+    }
+
+    [Fact]
+    public async Task WorksOnFilesWithoutTheMouse()
+    {
+        var folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "chef-test-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        try
+        {
+            using var rig = new Rig();
+            rig.Answer = (method, _) => method == "confirm" ? new() { ["approved"] = false } : null;
+            var at = folder.Replace('\\', '/');
+            rig.Model.Replies.Enqueue($"file write \"{at}/a.txt\" \"سطر\\nline\"\nfile read \"{at}/a.txt\"\n");
+            rig.Model.Replies.Enqueue($"file trash \"{at}/a.txt\"\ndone\n");
+            await rig.Run("note it");
+            Assert.Equal("سطر\nline", File.ReadAllText(Path.Combine(folder, "a.txt")));
+            Assert.Contains(rig.Model.Requests, r => r.body.Contains("  | line"));
+            Assert.Contains("confirm", rig.Methods);
+            Assert.DoesNotContain("trash", rig.Methods);
+            Assert.DoesNotContain("click", rig.Methods);
+        }
+        finally { Directory.Delete(folder, true); }
     }
 }

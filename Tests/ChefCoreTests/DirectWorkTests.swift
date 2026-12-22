@@ -138,4 +138,11 @@ final class DirectWorkTests: XCTestCase {
         XCTAssertEqual(ActionParser.parse(line: "File Explorer is open now."), .prose("File Explorer is open now."))
         guard case .invalid = ActionParser.parse(line: #"file write "Desktop/a.txt" "half"#) else { return XCTFail("ran half a text") }
     }
+
+    func testTheRulesNameWhatTheDesktopCanDo() {
+        XCTAssertTrue(DirectWork.rules.contains(#"excel write "Documents/costs.xlsx" "B2" "12\t30\n14\t28""#), DirectWork.rules)
+        HostPlatform.current = .mac
+        XCTAssertFalse(DirectWork.rules.lowercased().contains("excel"))
+        XCTAssertTrue(DirectWork.rules.contains("file read"))
+    }
 }

@@ -213,7 +213,7 @@ internal sealed class Desktop
             }
             case "open": return await Open((string)p["kind"]!, (string)p["target"]!, cancel);
             case "confirm": return new() { ["approved"] = await Confirm((string)p["text"]!) };
-            default: throw new InvalidOperationException($"unknown request {method}");
+            default: return await DirectFiles.Handle(method, p) ?? throw new InvalidOperationException($"unknown request {method}");
         }
     }
 

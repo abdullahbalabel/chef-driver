@@ -255,6 +255,9 @@ final class CommandPanelModel: ObservableObject {
     @Published var input = "" { didSet { refreshSurface() } }
     @Published var phase: AgentPhase = .idle { didSet { refreshSurface() } }
     @Published var isListening = false { didSet { refreshSurface() } }
+    /// The microphone is on and waits for his name: a small sign on his face shows it.
+    @Published var waitsForName = false
+    @Published var voiceAnswer: VoiceAnswerHint?
     @Published var liveTranscript: String?
     @Published private(set) var messages: [Message] = [] { didSet { refreshSurface() } }
     @Published var activity: String?

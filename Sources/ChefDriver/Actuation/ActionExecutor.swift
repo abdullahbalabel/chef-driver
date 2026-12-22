@@ -183,6 +183,8 @@ final class ActionExecutor: ActionExecuting {
         return items
     }
 
+    private let directFiles = MacDirectFiles()
+
     // MARK: - Queue
 
     private var isBusy: Bool { worker != nil || !queue.isEmpty }
@@ -259,7 +261,7 @@ final class ActionExecutor: ActionExecuting {
 
     private func perform(_ action: Action, generation gen: Int) async {
         let started = ContinuousClock.now
-        if action.touchesUI {
+        if action.touchesUI || action.isDirect {
             // An approved `confirm` that mentioned a password covers the next action that does
             // something, and only that one.
             let confirmIsFresh = confirmApprovedAt.map {
@@ -447,6 +449,20 @@ final class ActionExecutor: ActionExecuting {
             if let problem = team.tell(name, text) { throw ExecutorError.failed(problem) }
 
         case .remember, .forget: break // the agent loop did it
+
+        case .direct(let job):
+            announce(action, action.shortDescription)
+            guard AgentOptions.shortWay else { throw ExecutorError.failed("the user turned the short way off; use the app's window") }
+            let work = DirectWork(host: directFiles) { [weak self] question in try await self?.askUser(question, generation: gen) }
+            do {
+                let result = try await work.run(job)
+                try Task.checkCancellation()
+                addFeedback(result)
+            } catch let failure as DirectFailure {
+                throw ExecutorError.failed(failure.message)
+            } catch let error as CocoaError {
+                throw ExecutorError.failed(error.localizedDescription)
+            }
 
         case .hear(let name):
             announce(action, action.shortDescription)
@@ -1327,6 +1343,7 @@ private extension Action {
         case .hear: return "hear"
         case .remember: return "remember"
         case .forget: return "forget"
+        case .direct: return "direct"
         case .confirm: return "confirm"
         case .done: return "done"
         }

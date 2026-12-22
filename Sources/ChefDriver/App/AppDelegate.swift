@@ -21,6 +21,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let apiKeys = APIKeyStore.shared
     private var agent: AgentController!
     private var speech: SpeechListener!
+    private var conversation: Conversation!
     private var activity: UserActivityMonitor!
     private var hotKey: GlobalHotKey?
     private var statusItem: StatusItemController!
@@ -241,7 +242,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel = CommandPanelController(settings: settings)
         speaker = ReplySpeaker(settings: settings)
         speech = SpeechListener(settings: settings, voiceModel: VoiceModelStore.shared)
-        uiFanout = AgentUIFanout(panel: panel, speaker: speaker, speech: speech)
+        conversation = Conversation(speaker: speaker)
+        uiFanout = AgentUIFanout(panel: panel, speaker: speaker, conversation: conversation)
         uiFanout.overlay = overlay
 
         let settings = self.settings
@@ -301,6 +303,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             onShowPanel: { [weak self] in self?.showPanel() },
             onStopTask: { [weak self] in self?.stopTask() },
             onNewConversation: { [weak self] in self?.newConversation() },
+            onListen: { AgentOptions.store.set(!AgentOptions.alwaysListen, forKey: AgentOptions.Key.alwaysListen) },
             onSettings: { [weak self] in self?.settingsWindow.show() },
             onSetup: { [weak self] in self?.showOnboarding() },
             onQuit: { NSApp.terminate(nil) }
@@ -329,6 +332,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // (or as soon as the background lookup finds the binary). This sends nothing to the model
         // and uses no tokens.
         agent.prewarm()
+        if AgentOptions.alwaysListen { startVoice() }
         if let text = DebugOptions.value(after: "--submit", in: arguments) { submitToAgent(text, source: .typed) } // the whole app, as if it was typed in the bar
     }
 
@@ -690,6 +694,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // MARK: Agent state
 
     private func agentPhaseChanged(_ phase: AgentPhase) {
+        conversation.busy(phase.isBusy)
         activity.agentActive = phase.isBusy
         statusItem?.setBusy(phase.isBusy)
         overlay.setWorking(phase.isBusy && phase != .paused)
@@ -726,22 +731,64 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func wireSpeech() {
         speech.onPartial = { [weak self] text in
-            self?.panel.setLiveTranscript(text.isEmpty ? nil : text)
+            self?.conversation.partial(text)
         }
         speech.onUtterance = { [weak self] text in
             guard let self else { return }
             let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !trimmed.isEmpty else { return }
-            self.panel.setLiveTranscript(nil)
-            self.panel.voiceCommitted(trimmed)
-            self.submitToAgent(trimmed, source: .voice)
+            self.conversation.finished(trimmed)
         }
         speech.onLevel = { [weak self] level in self?.panel.setVoiceLevel(level) }
         speech.onError = { [weak self] message in
             guard let self else { return }
-            self.panel.setListening(false)
+            self.conversation.microphone(on: false)
             self.panel.agentError(message)
         }
+        conversation.isBusy = { [weak self] in self?.agent.phase.isBusy == true || self?.team != nil }
+        conversation.onLiveWords = { [weak self] in self?.panel.setLiveTranscript($0) }
+        conversation.onAsk = { [weak self] text in
+            self?.panel.voiceCommitted(text)
+            self?.submitToAgent(text, source: .voice)
+        }
+        conversation.onStop = { [weak self] in self?.speaker.stop(); self?.stopTask() }
+        conversation.onHold = { [weak self] in self?.agent.hold(); self?.panel.agentActivity("Listening to you…") }
+        conversation.onRelease = { [weak self] in self?.agent.release() }
+        conversation.onAnswer = { [weak self] in self?.panel.answer($0) }
+        conversation.onWrongWord = { [weak self] clickOnly in
+            guard let self, let word = self.conversation.talk.approval?.word else { return }
+            self.panel.setVoiceAnswer(clickOnly ? VoiceAnswerHint(text: "That wasn't the word. Click Continue or Cancel.")
+                                      : VoiceAnswerHint(text: "That wasn't the word. Say:", word: "\(word.arabic)  ·  \(word.english)"))
+        }
+        conversation.onHearing = { [weak self] hearing in
+            self?.panel.setListening(hearing == .listening)
+            self?.panel.setWaitingForName(hearing == .waiting)
+        }
+        // While the screen is locked he hears nothing.
+        for (name, locked) in [("com.apple.screenIsLocked", true), ("com.apple.screenIsUnlocked", false)] {
+            DistributedNotificationCenter.default().addObserver(forName: Notification.Name(name), object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    if locked { self.speech.stop(); self.conversation.microphone(on: false) } else if AgentOptions.alwaysListen { self.startVoice() }
+                }
+            }
+        }
+        listensAlways = AgentOptions.alwaysListen
+        NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.applyListening() }
+        }
+    }
+
+    private var listensAlways = false
+
+    /// Settings or the menu turned listening for his name on or off.
+    private func applyListening() {
+        guard listensAlways != AgentOptions.alwaysListen else { return }
+        listensAlways = AgentOptions.alwaysListen
+        statusItem?.setListensAlways(listensAlways)
+        speech.stop()
+        conversation.microphone(on: false)
+        if listensAlways { startVoice() }
     }
 
     /// Someone who uses voice (the microphone is allowed) gets the on-device model downloaded, compiled
@@ -753,24 +800,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func toggleVoice() {
-        if speech.isListening {
+        if !speech.isListening {
+            speaker.stop()
+            startVoice()
+        } else if AgentOptions.alwaysListen {
+            conversation.toggleAwake()
+        } else {
             // Send what was heard but not yet committed (the user may click off right after speaking).
             speech.stopAndCommit()
-            panel.setListening(false)
+            conversation.microphone(on: false)
             panel.setLiveTranscript(nil)
-        } else {
-            speaker.stop()
-            Task { [weak self] in
-                guard let self else { return }
-                do {
-                    try await self.speech.start()
-                    self.panel.setListening(true)
-                    self.agent.prewarm()
-                    self.session.warmUp() // The session may already be running: still open the API connection.
-                } catch {
-                    self.panel.setListening(false)
-                    self.panel.agentError(error.localizedDescription)
-                }
+        }
+    }
+
+    private func startVoice() {
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                try await self.speech.start()
+                self.conversation.microphone(on: true)
+                self.agent.prewarm()
+                self.session.warmUp() // The session may already be running: still open the API connection.
+            } catch {
+                self.conversation.microphone(on: false)
+                self.panel.agentError(error.localizedDescription)
             }
         }
     }
@@ -1131,16 +1184,16 @@ extension AppDelegate: PanelDelegate {
 final class AgentUIFanout: AgentUI {
     private let panel: CommandPanelController
     private let speaker: ReplySpeaker
-    private let speech: SpeechListener
+    private let conversation: Conversation
     var onTaskStarted: (() -> Void)?
     /// The connector reads the agent's newest reply and error through these.
     var onReply: ((String) -> Void)?
     var onError: ((String) -> Void)?
 
-    init(panel: CommandPanelController, speaker: ReplySpeaker, speech: SpeechListener) {
+    init(panel: CommandPanelController, speaker: ReplySpeaker, conversation: Conversation) {
         self.panel = panel
         self.speaker = speaker
-        self.speech = speech
+        self.conversation = conversation
     }
 
     func agentPhaseChanged(_ phase: AgentPhase) { panel.agentPhaseChanged(phase) }
@@ -1153,15 +1206,24 @@ final class AgentUIFanout: AgentUI {
         // With speech bubbles on, the reply is shown in the bubble on the agent's picture, not in the bar.
         panel.agentSaid(text, inBubble: AgentOptions.speechBubbles && overlay != nil)
         overlay?.showAgentReply(text)
-        // Don't talk over the microphone: the recognizer would transcribe our own voice.
-        if !speech.isListening { speaker.speak(text) }
+        speaker.speak(text) // `Conversation` knows his own voice when the microphone hears it
     }
 
     func agentError(_ text: String) {
         onError?(text)
         panel.agentError(text)
     }
-    func agentConfirm(_ question: String) async -> Bool { await panel.agentConfirm(question) }
+    func agentConfirm(_ question: String) async -> Bool {
+        let voice = conversation.asks(question)
+        defer { conversation.answered() }
+        async let answer = panel.agentConfirm(question)
+        if let voice {
+            await Task.yield() // the card is up now
+            panel.setVoiceAnswer(voice.word.map { VoiceAnswerHint(text: "To approve by voice, say this word:", word: "\($0.arabic)  ·  \($0.english)") }
+                                 ?? VoiceAnswerHint(text: "Say yes or no: “أيوه” أو “لا”"))
+        }
+        return await answer
+    }
     func agentMetrics(_ metrics: TurnMetrics) { panel.agentMetrics(metrics) }
 
     func agentTaskStarted(_ instruction: String) {

@@ -133,6 +133,13 @@ protocol PanelDelegate: AnyObject {
     func panelSelectedModel(_ modelID: String)
 }
 
+/// What the question card says about answering by voice.
+struct VoiceAnswerHint: Equatable {
+    var text: String
+    /// Shown large; never spoken.
+    var word: String?
+}
+
 /// The floating command bar. Also the agent loop's `AgentUI`.
 @MainActor
 protocol PanelPresenting: AgentUI {
@@ -144,6 +151,12 @@ protocol PanelPresenting: AgentUI {
     /// Show (if needed) and put the caret in the text field.
     func focusInput()
     func setListening(_ listening: Bool)
+    /// The microphone is on and waits for his name.
+    func setWaitingForName(_ waiting: Bool)
+    /// How the open question can be answered by voice; nil when it can't.
+    func setVoiceAnswer(_ hint: VoiceAnswerHint?)
+    /// Answers the open question, as a click on Continue or Cancel would.
+    func answer(_ approved: Bool)
     /// Microphone level 0…1 for the waveform.
     func setVoiceLevel(_ level: Float)
     /// Words heard but not yet sent; nil to clear.

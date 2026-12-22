@@ -215,6 +215,12 @@ private struct SettingsView: View {
             SettingsToggleRow(title: "Run simple requests instantly",
                               detail: "Requests like “open Safari”, “new tab” or “scroll down” run straight away, without asking the AI model first.",
                               isOn: $settings.instantCommands)
+            SettingsToggleRow(title: "Take the short way",
+                              detail: "Chef works on files directly, without opening windows, and uses the mouse only for the rest. Deleting a file or replacing what is in one always asks you first.",
+                              isOn: $shortWay)
+            SettingsToggleRow(title: "Say what he is doing",
+                              detail: "A line in the bar shows the step Chef is at. Without it, the bar only says that he works. He asks before sending, paying or deleting either way.",
+                              isOn: $showSteps)
             SettingsToggleRow(title: "Keep drawings after a task",
                               detail: "The circles and arrows an agent draws on screen stay after the task instead of fading away.",
                               isOn: $settings.keepAnnotations)
@@ -222,9 +228,17 @@ private struct SettingsView: View {
     }
 
     @AppStorage(AgentOptions.Key.startEarly, store: AgentOptions.store) private var startEarly = true
+    @AppStorage(AgentOptions.Key.alwaysListen, store: AgentOptions.store) private var alwaysListen = false
+    @AppStorage(AgentOptions.Key.shortWay, store: AgentOptions.store) private var shortWay = true
+    @AppStorage(AgentOptions.Key.showSteps, store: AgentOptions.store) private var showSteps = true
 
     private var voiceSection: some View {
         Section {
+            GlowChoice(title: "Listen", selection: $alwaysListen, options: [(false, "When I click"), (true, "Always, for “Hey Chef”")])
+            Text(alwaysListen
+                 ? "The microphone stays on and waits for his name, on this Mac only. What is said before his name is not kept and goes nowhere. A small microphone on Chef shows it all the time."
+                 : "The microphone is off until you click it. Then everything you say is for Chef.")
+                .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             GlowMenu(title: "Language", selection: $settings.voiceLocale, options: languages.map { ($0.id, $0.name) })
             GlowMenu(title: "Accuracy", selection: $settings.voiceAccuracy, options: VoiceAccuracy.allCases.map { ($0, $0.displayName) })
             if settings.voiceAccuracy == .best {

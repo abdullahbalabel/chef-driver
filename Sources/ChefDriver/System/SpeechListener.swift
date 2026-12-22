@@ -12,6 +12,7 @@ enum SpeechListenerError: LocalizedError {
     case microphoneRestricted
     case recognizerUnavailable(language: String)
     case speechModelUnavailable(language: String, detail: String)
+    case notOnThisMac(language: String)
     case noInputDevice
     case audioEngineFailed(String)
 
@@ -29,6 +30,8 @@ enum SpeechListenerError: LocalizedError {
             return "Speech recognition for \(language) isn't available right now. Check your internet connection, or download the language under System Settings > Keyboard > Dictation."
         case .speechModelUnavailable(let language, let detail):
             return "Couldn't download Apple's speech model for \(language) (\(detail)). Check your internet connection and try again."
+        case .notOnThisMac(let language):
+            return "To listen all the time, \(language) has to be recognized on this Mac. Add it under System Settings > Keyboard > Dictation, or let Chef listen only when you click."
         case .noInputDevice:
             return "No microphone was found. Connect one or choose an input device in System Settings > Sound."
         case .audioEngineFailed(let detail):
@@ -232,7 +235,7 @@ final class SpeechListener: SpeechListening {
         }
         #endif
         do {
-            return LegacySpeechEngine(recognizer: try LegacySpeechEngine.makeRecognizer(locale: locale))
+            return LegacySpeechEngine(recognizer: try localRecognizer(locale), staysHere: staysHere)
         } catch {
             #if compiler(>=6.2)
             if #available(macOS 26, *),
@@ -242,6 +245,15 @@ final class SpeechListener: SpeechListening {
             #endif
             throw error
         }
+    }
+
+    /// While he always listens for his name, nothing may go to Apple's speech service.
+    private var staysHere: Bool { AgentOptions.alwaysListen }
+
+    private func localRecognizer(_ locale: Locale) throws -> SFSpeechRecognizer {
+        let recognizer = try LegacySpeechEngine.makeRecognizer(locale: locale)
+        guard !staysHere || recognizer.supportsOnDeviceRecognition else { throw SpeechListenerError.notOnThisMac(language: Locale.current.localizedString(forIdentifier: locale.identifier) ?? locale.identifier) }
+        return recognizer
     }
 
     private func connect(_ recognizer: LiveSpeechEngine) {
@@ -256,12 +268,12 @@ final class SpeechListener: SpeechListening {
         guard isListening else { return }
         log.error("Live recognition failed: \(message, privacy: .public)")
         guard !(recognizer is LegacySpeechEngine),
-              let fallback = try? LegacySpeechEngine.makeRecognizer(locale: settings.speechLocale) else {
+              let fallback = try? localRecognizer(settings.speechLocale) else {
             fail(with: message)
             return
         }
         recognizer?.end()
-        let replacement = LegacySpeechEngine(recognizer: fallback, carriedText: uncommittedText)
+        let replacement = LegacySpeechEngine(recognizer: fallback, carriedText: uncommittedText, staysHere: staysHere)
         recognizer = replacement
         connect(replacement)
     }

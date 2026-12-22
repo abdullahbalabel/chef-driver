@@ -170,7 +170,7 @@ internal sealed class ChefApp : Application
                 {
                     var answer = await desktop.Handle(method, p);
                     // What is typed stays out of the log.
-                    Log("call", $"{method} {(method == "type" ? "…" : p.ToJsonString())} -> {Brief(method, answer)} {clock.ElapsedMilliseconds} ms");
+                    Log("call", $"{method} {(method is "type" or "writeCells" ? "…" : p.ToJsonString())} -> {Brief(method, answer)} {clock.ElapsedMilliseconds} ms");
                     return answer;
                 }
                 catch (Exception e) { Log("call", $"{method} failed: {e.Message}"); throw; }
@@ -192,7 +192,7 @@ internal sealed class ChefApp : Application
     }
 
     private static string Brief(string method, JsonObject answer) => method == "observe"
-        ? $"{(string?)answer["app"]}, {answer["elements"]?.AsArray().Count ?? 0} elements, picture {((string?)answer["jpeg"])?.Length / 1365 ?? 0} KB" : answer.ToJsonString();
+        ? $"{(string?)answer["app"]}, {answer["elements"]?.AsArray().Count ?? 0} elements, picture {((string?)answer["jpeg"])?.Length / 1365 ?? 0} KB" : method is "documentText" or "readCells" ? $"{((string?)answer["text"])?.Length} characters" : answer.ToJsonString();
 
     private void EngineEnded(string tail)
     {

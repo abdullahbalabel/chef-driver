@@ -346,10 +346,13 @@ internal sealed class SettingsWindow
             ? "The microphone stays on and waits for his name, on this PC only. What is said before his name is not kept and goes nowhere. A small microphone on Chef shows it all the time. The speech model stays in memory."
             : "The microphone is off until you click it. Then everything you say is for Chef, and it goes off by itself when nobody speaks.";
         Explain();
+        var arabic = Small("قول «يا شيف» وبعدها طلبك. وهو شغال: «يا شيف، استنى»، «خليها شهر مارس»، «كمل»، أو «وقف».");
+        (arabic.FlowDirection, arabic.TextWrapping) = (FlowDirection.RightToLeft, TextWrapping.Wrap);
         yield return Card("Talking with Chef",
             Glow.Row("Listen", Glow.Choice("Listen", [(false, "When I click"), (true, "Always, for “Hey Chef”")], settings.AlwaysListen, v => { settings.AlwaysListen = v; Keep(); Explain(); host.UseListening(); })),
             way,
-            Small("Say “يا شيف” or “Hey Chef”, then what you want. While he works: “يا شيف، استنى”, “خليها شهر مارس”, “كمل” or “وقف”. A plain yes is enough to send something; for paying and deleting, say the word that he shows on the screen."));
+            Small("Say “Hey Chef”, then what you want. While he works: “Hey Chef, wait”, “make it March”, “go on” or “stop”. A plain yes is enough to send something; for paying and deleting, say the word that he shows on the screen."),
+            arabic);
         yield return Card("Listening",
             Glow.Row("Language", new Glow.Menu("Language", languages, settings.VoiceLanguage, v => { settings.VoiceLanguage = v; Keep(); })),
             Glow.Row("Accuracy", Glow.Choice("Accuracy", [.. ChefDriver.VoiceModel.All.Select(k => (k.Id, k.Title))], ChefDriver.VoiceModel.Of(settings.VoiceModel).Id, v => { settings.VoiceModel = v; Keep(); Show(); })),
