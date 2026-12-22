@@ -146,6 +146,14 @@ public final class AgentController: ActionExecutorDelegate {
     /// Returns whether it was found. Tests replace it.
     var locateCLI: @MainActor (AgentSettings) async -> Bool = { await ClaudeCLI.resolve(override: $0.claudePath) != nil }
 
+    /// What is kept between tasks; nil when the user turned it off. The app sets it.
+    public var memory: @MainActor () -> AgentMemory? = { nil }
+    /// The model has read the memory in this conversation.
+    private var memoryIsKnown = false
+    /// The running task in the user's words, and the last thing said about it.
+    private var taskInWords: String?
+    private var lastSaid = ""
+
     static let takeoverFeedback = "The user took over the mouse and keyboard: your commands that hadn't run yet were dropped, "
         + "and the screen may have changed. Check it before you continue."
 
@@ -188,6 +196,7 @@ public final class AgentController: ActionExecutorDelegate {
         let text = instruction.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
         if phase.isBusy {
+            taskInWords = taskInWords.map { "\($0); \(text)" }
             steer(text)
         } else {
             startTask(text)
@@ -195,6 +204,7 @@ public final class AgentController: ActionExecutorDelegate {
     }
 
     public func stop() {
+        keepTask(result: "stopped by the user")
         generation += 1
         cancelLook()
         executor.cancelAll()
@@ -338,6 +348,7 @@ public final class AgentController: ActionExecutorDelegate {
     }
 
     public func executorDidSay(_ text: String) {
+        lastSaid = text
         ui.agentSaid(text)
     }
 
@@ -405,6 +416,7 @@ public final class AgentController: ActionExecutorDelegate {
         taskAwaitsCLI = false
         executor.isPaused = false
         unsentTaskInstruction = instruction
+        (taskInWords, lastSaid) = (instruction, "")
         ui.agentTaskStarted(instruction)
 
         phase = session.isRunning ? .thinking : .starting
@@ -767,7 +779,8 @@ public final class AgentController: ActionExecutorDelegate {
             guard let instruction = unsentTaskInstruction else { return }
             lastScreenFingerprint = ScreenFingerprint.of(observation)
             let screen = screenText(observation, feedback: executor.takeFeedback(), forceFull: true)
-            text = TurnMessage.task(instruction, observation: screen)
+            text = TurnMessage.task(instruction, observation: memoryIsKnown ? screen : [screen, memory()?.block()].compactMap { $0 }.joined(separator: "\n\n"))
+            memoryIsKnown = true
         case .steer:
             guard let instruction = pendingSteer else { return }
             lastScreenFingerprint = ScreenFingerprint.of(observation)
@@ -992,6 +1005,16 @@ public final class AgentController: ActionExecutorDelegate {
             // A command failed: the executor drops this one and reports it with the rest of the batch.
             executor.enqueue(action)
             return
+        }
+        switch action {
+        case let .remember(text):
+            guard let memory = memory() else { return }
+            if memory.remember(text) { ui.agentActivity(action.shortDescription) } else { ui.agentSaid("I don't keep passwords, codes or card numbers.") }
+            return
+        case let .forget(text):
+            if memory()?.forget(text) == true { ui.agentActivity(action.shortDescription) }
+            return
+        default: break
         }
         if action.touchesUI {
             turn.sawUIAction = true
@@ -1218,7 +1241,15 @@ public final class AgentController: ActionExecutorDelegate {
     /// Ends the task. The executor's leftover feedback (results, failures, skip notes) is dropped so it can't
     /// reach an unrelated next task's first screen, unless `keepFeedback` (the step-limit pause, where
     /// "keep going" continues the same work).
+    /// Puts the task that ended into the memory.
+    private func keepTask(result: String? = nil) {
+        guard let task = taskInWords else { return }
+        taskInWords = nil
+        memory()?.finished(task, result: result ?? lastSaid)
+    }
+
     private func finishTask(keepFeedback: Bool = false) {
+        keepTask()
         if !keepFeedback { _ = executor.takeFeedback() }
         executor.isPaused = false
         phase = .idle
@@ -1262,6 +1293,7 @@ public final class AgentController: ActionExecutorDelegate {
     }
 
     private func endTaskWithError(_ message: String) {
+        keepTask(result: "failed: \(message)")
         generation += 1
         cancelLook()
         executor.cancelAll()
@@ -1293,6 +1325,7 @@ public final class AgentController: ActionExecutorDelegate {
     /// do this while no task is mid-flight (it is ending, or a new one is starting).
     private func resetConversation() {
         screenLists.reset()
+        memoryIsKnown = false
         nextScreenInFull = false
         conversationTurns = 0
         contextTokens = 0

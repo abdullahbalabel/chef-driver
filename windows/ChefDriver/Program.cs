@@ -317,6 +317,7 @@ internal sealed class ChefApp : Application
         team = null;
         Log("team", $"{outcome}: {result}");
         if (!outside) { } else if (outcome == ChefDriver.Team.Outcome.Failed) sentError = result; else if (result.Length > 0) sentReply = result;
+        if (outcome != ChefDriver.Team.Outcome.Solo) engine.Send("teamFinished", new() { ["text"] = text, ["result"] = outcome == ChefDriver.Team.Outcome.Stopped ? "stopped by the user" : result });
         if (outcome == ChefDriver.Team.Outcome.Solo) { panel.Unask(); busy = false; panel.Busy(false); SubmitToOne(text, spoken); return; }
         chefWorked = outcome == ChefDriver.Team.Outcome.Finished;
         if (outcome == ChefDriver.Team.Outcome.Stopped) stopped = true;

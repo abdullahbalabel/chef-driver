@@ -140,6 +140,14 @@ public enum ActionParser {
         case "hear" where args.count <= 1:
             return .action(.hear(args.first?.text))
 
+        // Only with a quoted text: "Remember to save the file." is a sentence.
+        case "remember" where args.first?.quoted == true:
+            guard let text = cursor.restAsSpeech(), !text.isEmpty else { return nil }
+            return .action(.remember(text))
+        case "forget" where args.first?.quoted == true:
+            guard let text = cursor.restAsSpeech(), !text.isEmpty else { return nil }
+            return .action(.forget(text))
+
         case "say", "tell", "reply", "answer", "respond", "speak":
             guard let text = cursor.restAsSpeech(), !text.isEmpty else { return nil }
             return .action(.say(text))

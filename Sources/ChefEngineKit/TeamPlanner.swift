@@ -6,7 +6,7 @@ extension Engine {
     /// Answers with a `plan` event: `solo` when one agent is enough, `error`, or the members and who says what when.
     func plan(_ task: String, screen: CGRect) async {
         do {
-            let reply = try await ask(TeamPlan.plannerPrompt.replacingOccurrences(of: "one Mac", with: "one Windows PC"), task)
+            let reply = try await ask(TeamPlan.plannerPrompt.replacingOccurrences(of: "one Mac", with: "one Windows PC"), Self.withNotes(task, settings.memory))
             guard let plan = TeamPlan.parse(reply, goal: task) else { return host.notify("plan", ["solo": true]) }
             let script = TeamScript(plan: plan, startsAt: 0, screen: screen)
             func place(_ index: Int) -> [Double] { [Double(script.seat(index).x), Double(script.seat(index).y)] }
@@ -21,6 +21,12 @@ extension Engine {
         } catch {
             host.notify("plan", ["error": error.localizedDescription])
         }
+    }
+
+    /// What the user wants remembered counts for a team too.
+    static func withNotes(_ task: String, _ memory: AgentMemory?) -> String {
+        let notes = memory?.load().notes ?? []
+        return notes.isEmpty ? task : "The user asked you to remember:\n" + notes.map { "- \($0.text)" }.joined(separator: "\n") + "\n\nThe task: " + task
     }
 
     /// One question to the selected model, without the screen.

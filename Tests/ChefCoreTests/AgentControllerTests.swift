@@ -95,6 +95,27 @@ final class AgentControllerTests: XCTestCase {
         XCTAssertEqual(ui.tasks, ["open Safari"])
     }
 
+    func testMemoryGoesOutOncePerConversationAndLearns() async {
+        let memory = AgentMemory(file: FileManager.default.temporaryDirectory.appendingPathComponent("chef-\(UUID().uuidString)/memory.json"))
+        defer { try? FileManager.default.removeItem(at: memory.file.deletingLastPathComponent()) }
+        memory.remember("Reports go in Excel")
+        controller.memory = { memory }
+        await startTask("write the report")
+        XCTAssertTrue(session.sentTexts[0].contains("- Reports go in Excel"))
+        XCTAssertTrue(session.sentTexts[0].hasSuffix("<user>write the report</user>"))
+        session.reply("remember \"Titles are bold\"\nsay \"The report is ready.\"\ndone\n")
+        await waitUntil("done") { controller.phase == .idle }
+        XCTAssertEqual(memory.load().notes.map(\.text), ["Reports go in Excel", "Titles are bold"])
+        XCTAssertEqual(memory.load().tasks.map(\.result), ["The report is ready."])
+        XCTAssertEqual(ui.said, ["The report is ready."])
+
+        controller.submit("and print it", source: .typed)
+        await waitUntil("second task") { session.sent.count == 2 }
+        XCTAssertFalse(session.sentTexts[1].contains("<memory>"))
+        controller.stop()
+        XCTAssertEqual(memory.load().tasks.last?.result, "stopped by the user")
+    }
+
     func testHeadStartOpensTheFirstAppBeforeTheFirstLook() async {
         settings.headStart = true
         controller.submit("open Notes and write a list", source: .voice)

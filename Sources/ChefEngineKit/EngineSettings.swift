@@ -20,6 +20,9 @@ public struct EngineSettings: Equatable, Sendable {
     /// The longer edge of what the model sees, in pixels.
     public var screenshotWidth = 1280
 
+    /// The file with what is kept between tasks; empty when the user turned it off.
+    public var memoryFile = ""
+
     public init() {}
 
     public init(json: [String: Any]) {
@@ -34,6 +37,7 @@ public struct EngineSettings: Equatable, Sendable {
         claudePath = json["claudePath"] as? String ?? ""
         instantCommands = json["instantCommands"] as? Bool ?? true
         teamRules = json["teamRules"] as? String ?? ""
+        memoryFile = json["memoryFile"] as? String ?? ""
         screenshotWidth = min(max(JSON.int(json["screenshotWidth"]) ?? screenshotWidth, 640), 2048)
     }
 
@@ -47,8 +51,11 @@ public struct EngineSettings: Equatable, Sendable {
         let name = preset.map { "\($0.id)/\(model.isEmpty ? $0.defaultModel : model)" } ?? ClaudeModels.launchName(model.isEmpty ? "haiku" : model)
         return AgentSettings(model: name, effort: effort, maxStepsPerTask: maxSteps, screenshotPolicy: screenshots,
                              customInstructions: allInstructions, claudePath: claudePath,
-                             instantCommands: instantCommands && teamRules.isEmpty)
+                             instantCommands: instantCommands && teamRules.isEmpty, headStart: instantCommands && teamRules.isEmpty)
     }
+
+    /// An agent of a team works on its part only; the team's task is kept as a whole.
+    var memory: AgentMemory? { memoryFile.isEmpty || !teamRules.isEmpty ? nil : AgentMemory(file: URL(fileURLWithPath: memoryFile)) }
 
     /// The API request settings, or nil for Claude Code.
     func apiConfig() -> HTTPModelConfig? {

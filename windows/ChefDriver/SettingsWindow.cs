@@ -252,9 +252,56 @@ internal sealed class SettingsWindow
             Glow.Switch("Pause when I use the mouse or keyboard", "If you touch the mouse or keyboard while Chef works with the real pointer, he stops so you never fight over it.", settings.PauseOnUserInput, v => { settings.PauseOnUserInput = v; Keep(); }),
             Glow.Switch("Run simple requests instantly", "Requests like “open Edge”, “new tab” or “scroll down” run straight away, without asking the AI model first.", settings.InstantCommands, v => { settings.InstantCommands = v; KeepAndTell(); }),
             Glow.Switch("Keep drawings after a task", "The circles and arrows Chef draws on the screen stay after the task instead of fading away.", settings.KeepDrawings, v => { settings.KeepDrawings = v; Keep(); }));
+        yield return Card("Memory", Memory());
         yield return Card("On this PC",
             Glow.Switch("Start with Windows", "Chef is there when you sign in.", Startup.Enabled, v => Startup.Enabled = v),
             Glow.Switch("Calmer movements", "Chef moves in simple lines, and nothing sways or bounces. Applies after a restart of Chef Driver.", settings.ReduceMotion, v => { settings.ReduceMotion = v; Keep(); }));
+    }
+
+    /// The switch, and what is kept now: every note can be removed, or everything at once.
+    private FrameworkElement[] Memory()
+    {
+        var list = new StackPanel();
+        void Show()
+        {
+            list.Children.Clear();
+            var notes = MemoryFile.Notes;
+            foreach (var note in notes)
+            {
+                var row = new DockPanel { Margin = new(0, 5, 0, 5) };
+                var gone = Glow.Click(Glow.Icon("\uE711", 11, Glow.White(0.6)), "Forget: " + note, () => { MemoryFile.Remove(note); Show(); });
+                (gone.Padding, gone.VerticalAlignment) = (new(8), VerticalAlignment.Center);
+                DockPanel.SetDock(gone, Dock.Right);
+                row.Children.Add(gone);
+                var words = Glow.Text(note, 13, opacity: 0.85);
+                (words.VerticalAlignment, words.TextWrapping) = (VerticalAlignment.Center, TextWrapping.Wrap);
+                if (Speaker.LanguageOf(note) == "ar") words.FlowDirection = FlowDirection.RightToLeft;
+                row.Children.Add(words);
+                list.Children.Add(row);
+            }
+            var tasks = MemoryFile.Tasks.Count;
+            if (notes.Count == 0 && tasks == 0) { list.Children.Add(Small("Nothing yet. Say for example “remember that my reports go in Excel”.")); return; }
+            if (tasks > 0) list.Children.Add(Small(tasks == 1 ? "And your last task with its result." : $"And your last {tasks} tasks with their results."));
+            var sure = false;
+            Button clear = null!;
+            clear = Glow.Button("Forget everything", async () =>
+            {
+                if (sure) { MemoryFile.Clear(); Show(); return; }
+                sure = true;
+                Glow.Retitle(clear, "Sure? Forget it all");
+                await Task.Delay(4000);
+                sure = false;
+                Glow.Retitle(clear, "Forget everything");
+            });
+            (clear.HorizontalAlignment, clear.Margin) = (HorizontalAlignment.Left, new(0, 8, 0, 0));
+            list.Children.Add(clear);
+        }
+        Show();
+        return
+        [
+            Glow.Switch("Remember between tasks", "Chef keeps what you ask him to remember, and your last tasks, so “the same as last time” works. It stays in a file on this PC and goes to your AI model with a task. Passwords and codes are never kept.", settings.Memory, v => { settings.Memory = v; KeepAndTell(); }),
+            list,
+        ];
     }
 
     private IEnumerable<FrameworkElement> Agents()

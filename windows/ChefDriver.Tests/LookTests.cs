@@ -72,6 +72,8 @@ public class LookTests
     public void WindowsShowEveryPageAndTheBubbleAsks()
     {
         Environment.SetEnvironmentVariable("CHEF_SETTINGS_DIR", Path.Combine(Path.GetTempPath(), "chef-look-tests"));
+        Directory.CreateDirectory(SettingsStore.Folder);
+        File.WriteAllText(MemoryFile.FilePath, """{"notes":[{"text":"My reports go in Excel, with bold titles"},{"text":"رد عليا بالعربي دايما"}],"tasks":[{"text":"a","result":"b"},{"text":"c","result":""}]}""");
         OnScreenThread(() =>
         {
             var app = Application.Current ?? new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };

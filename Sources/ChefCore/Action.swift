@@ -119,6 +119,9 @@ public enum Action: Equatable, Sendable {
     case tell(String, String)
     /// Wait until a teammate (or anyone, when nil) says something.
     case hear(String?)
+    /// Keep something for later tasks, or drop it again (see `AgentMemory`). Handled by the agent loop.
+    case remember(String)
+    case forget(String)
     /// Pause and ask the user to approve before running the following actions.
     case confirm(String)
     /// The task is complete.
@@ -136,7 +139,7 @@ public enum Action: Equatable, Sendable {
     public var touchesUI: Bool {
         switch self {
         case .click, .move, .drag, .scroll, .type, .set, .key, .open: return true
-        case .wait, .look, .say, .annotate, .clearAnnotations, .tell, .hear, .confirm, .done: return false
+        case .wait, .look, .say, .annotate, .clearAnnotations, .tell, .hear, .remember, .forget, .confirm, .done: return false
         }
     }
 
@@ -165,6 +168,8 @@ public enum Action: Equatable, Sendable {
         case .clearAnnotations: return "Clear drawings"
         case let .tell(name, s): return "Tell \(name): \(s.truncatedForDisplay(48))"
         case let .hear(name): return "Wait for \(name ?? "a teammate")"
+        case let .remember(s): return "Remember: \(s.truncatedForDisplay(48))"
+        case let .forget(s): return "Forget: \(s.truncatedForDisplay(48))"
         case let .confirm(s): return "Confirm: \(s.truncatedForDisplay(60))"
         case .done: return "Done"
         }

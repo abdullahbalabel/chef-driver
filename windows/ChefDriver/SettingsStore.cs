@@ -21,6 +21,8 @@ internal sealed class SettingsStore
     public int MaxSteps { get; set; } = 40;
     public bool InstantCommands { get; set; } = true;
     public bool PauseOnUserInput { get; set; } = true;
+    /// Keeps what the user asks it to remember, and the last tasks, for later ones.
+    public bool Memory { get; set; } = true;
     public bool KeepDrawings { get; set; }
     /// instant, fast, balanced or deliberate.
     public string MouseSpeed { get; set; } = "balanced";
@@ -80,6 +82,7 @@ internal sealed class SettingsStore
     {
         ["provider"] = provider, ["model"] = model, ["baseURL"] = baseUrl, ["apiKey"] = key, ["screenshots"] = Screenshots, ["customInstructions"] = CustomInstructions,
         ["effort"] = Effort, ["maxSteps"] = MaxSteps, ["instantCommands"] = InstantCommands, ["claudePath"] = ClaudePath, ["screenshotWidth"] = ScreenshotWidth,
+        ["memoryFile"] = Memory ? MemoryFile.FilePath : "",
     };
 }
 

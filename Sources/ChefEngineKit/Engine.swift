@@ -24,6 +24,7 @@ public final class Engine: AgentUI {
         let session = session ?? SwitchingSession(settings: { [weak self] in self?.settings ?? EngineSettings() })
         controller = AgentController(session: session, perception: perception, executor: executor, ui: self,
                                      settings: { [weak self] in self?.settings.agent ?? AgentSettings() })
+        controller.memory = { [weak self] in self?.settings.memory }
         controller.frontmostBundleID = { [weak self] in self?.frontBundle }
     }
 
@@ -49,6 +50,7 @@ public final class Engine: AgentUI {
         case "claudeStatus": await claudeStatus(path: message["claudePath"] as? String ?? "")
         case "models": await listModels(EngineSettings(json: message))
         case "plan": await plan(message["text"] as? String ?? "", screen: JSON.rect(message["screen"]) ?? CGRect(x: 0, y: 0, width: 1920, height: 1080))
+        case "teamFinished": settings.memory?.finished(message["text"] as? String ?? "", result: message["result"] as? String ?? "")
         case "stopPlanning": planner?.shutdown()
         case "told": executor.told(by: message["from"] as? String ?? "", message["text"] as? String ?? "")
         case "shutdown": controller.stop()

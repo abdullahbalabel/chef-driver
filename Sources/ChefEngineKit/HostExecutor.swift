@@ -261,7 +261,7 @@ public final class HostExecutor: ActionExecuting {
             approvedConfirm = (message, Self.uptime)
             lastExactApproval = nil
 
-        case .look, .done:
+        case .look, .done, .remember, .forget: // the agent loop did it
             return
         }
     }

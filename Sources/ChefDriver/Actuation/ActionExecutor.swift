@@ -446,6 +446,8 @@ final class ActionExecutor: ActionExecuting {
             try await team.untilAgreed()
             if let problem = team.tell(name, text) { throw ExecutorError.failed(problem) }
 
+        case .remember, .forget: break // the agent loop did it
+
         case .hear(let name):
             announce(action, action.shortDescription)
             guard let team = TeamLink.shared else { throw ExecutorError.failed("there are no teammates here") }
@@ -1323,6 +1325,8 @@ private extension Action {
         case .clearAnnotations: return "clear"
         case .tell: return "tell"
         case .hear: return "hear"
+        case .remember: return "remember"
+        case .forget: return "forget"
         case .confirm: return "confirm"
         case .done: return "done"
         }
