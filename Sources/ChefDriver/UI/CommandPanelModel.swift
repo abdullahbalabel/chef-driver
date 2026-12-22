@@ -306,6 +306,17 @@ final class CommandPanelModel: ObservableObject {
     /// Snapshot mode: an opaque stand-in for the material, which can't be captured offscreen.
     @Published var debugBackdrop = false
 
+    // The calm look
+    @Published var isCalm = false
+    @Published var isArabic = false
+    /// The camera notch of the screen the bar is on; zero when there is none.
+    @Published var notch: CGSize = .zero
+    /// Who works on a team's task; empty when it is one agent.
+    @Published var crew: [CalmTeammate] = []
+    /// The team still agrees on who does what.
+    @Published var isPlanning = false
+    var onWidthChange: () -> Void = {}
+
     @Published private(set) var surface: CommandBarSurface = .resting
 
     /// A stop was requested during the current task (it ends as Stopped, not Done).
@@ -433,7 +444,8 @@ final class CommandPanelModel: ObservableObject {
     /// Kept for snapshot printing.
     var hasDetails: Bool { sheetIsVisible }
 
-    var width: CGFloat { min(surface.width, maxWidth) }
+    var width: CGFloat { min(isCalm ? calmMoment.width(notch: notch.width) : surface.width, maxWidth) }
+    var minimumHeight: CGFloat { isCalm ? 34 + Island.glowMargin : CommandPanelView.minimumHeight(for: surface) }
 
     private func refreshSurface() {
         let next = CommandBarSurface.resolve(.init(

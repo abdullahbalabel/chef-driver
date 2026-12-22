@@ -193,6 +193,7 @@ struct SettingsPageTitle: View {
         switch tab {
         case .general: Keycaps(shortcut: shortcut, size: 40)
         case .agents: AgentsTalking()
+        case .look: ChefFigure(size: 84, mood: .proud).padding(.trailing, 12)
         case .voice: VoiceBars().padding(.trailing, 10)
         case .behavior, .connections, .permissions:
             Image(systemName: tab.symbol)
@@ -236,6 +237,7 @@ extension SettingsTab {
     var tagline: String {
         switch self {
         case .general: return "Which brain to use, and how to wake it up"
+        case .look: return "Two looks, one Chef"
         case .behavior: return "How fast, how careful and how polite"
         case .agents: return "How your agents look and work together"
         case .voice: return "Talk to it, and let it talk back"
@@ -248,6 +250,7 @@ extension SettingsTab {
     var mood: ChefMood {
         switch self {
         case .general: return .happy
+        case .look: return .proud
         case .behavior: return .focused
         case .agents: return .proud
         case .voice: return .talking

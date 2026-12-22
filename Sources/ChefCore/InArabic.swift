@@ -5,6 +5,8 @@ import Foundation
 /// sentence is shown, never half of each.
 public enum InArabic {
     public static func of(_ text: String) -> String? {
+        // "Click #12 “Send”": the number is only for the model.
+        let text = text.replacing(#/#\d+\s*(?=“)/#, with: "")
         // A question must never read as if he was doing it already.
         let asks = text.contains(#/\?(\s|$)/#)
         for (pattern, arabic) in asks ? questions : steps {
@@ -24,6 +26,7 @@ public enum InArabic {
     private static func compiled(_ list: [(String, String)]) -> [(Regex<AnyRegexOutput>, String)] { list.compactMap { source, arabic in (try? Regex(source)).map { ($0, arabic) } } }
 
     private static let steps = compiled([
+        (#"(?:Double-|Right-|Triple-)?[Cc]lick (?:#\d+|-?\d+,-?\d+).*"#, "بدوس على الشاشة"), (#"(?:Move to|Drag|Set) (?:#\d+|-?\d+,-?\d+)[^“]*"#, "بشتغل على الشاشة"), (#"Set (?:#\d+) to (“.*”)"#, "بكتب $1"),
         (#"Click (.+)"#, "بدوس على $1"), (#"Double-click (.+)"#, "بدوس مرتين على $1"), (#"Triple-click (.+)"#, "بحدد السطر عند $1"), (#"Right-click (.+)"#, "بفتح قايمة $1"),
         (#"Move to (.+)"#, "بروح عند $1"), (#"Drag (.+) → (.+)"#, "بنقل $1 عند $2"),
         (#"Scroll down .*"#, "بنزل في الصفحة"), (#"Scroll up .*"#, "بطلع في الصفحة"), (#"Scroll (?:left|right) .*"#, "بتحرك في الصفحة بالعرض"),

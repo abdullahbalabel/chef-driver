@@ -66,10 +66,14 @@ struct CommandPanelView: View {
     }
 
     var body: some View {
+        if model.isCalm { CalmBarView(model: model, meter: meter) } else { playful }
+    }
+
+    private var playful: some View {
         let surface = model.surface
         let fill = Self.islandFill(model.glowColors)
         let shape = BubbleShape(tailX: tailX, radius: Self.bubbleRadius, tail: Self.tailHeight)
-        VStack(spacing: 0) {
+        return VStack(spacing: 0) {
             ChefIcon(model: model, side: Self.iconSide, reduceMotion: reduceMotion)
                 .padding(.horizontal, Self.iconEdge)
                 .frame(width: model.width, height: Island.restingHeight, alignment: iconAlignment)
@@ -1367,6 +1371,7 @@ struct CommandPanelTextField: NSViewRepresentable {
     @Binding var text: String
     let placeholder: String
     var fontSize: CGFloat = 15
+    var rightToLeft = false
     let onReturn: () -> Void
     let onEscape: () -> Void
     var onEdit: () -> Void = {}
@@ -1399,14 +1404,19 @@ struct CommandPanelTextField: NSViewRepresentable {
         context.coordinator.parent = self
         if field.stringValue != text { field.stringValue = text }
         applyPlaceholder(to: field, coordinator: context.coordinator)
+        let side: NSTextAlignment = rightToLeft ? .right : .natural
+        if field.alignment != side { field.alignment = side }
     }
 
     private func applyPlaceholder(to field: NSTextField, coordinator: Coordinator) {
         guard coordinator.placeholder != placeholder else { return }
         coordinator.placeholder = placeholder
+        let side = NSMutableParagraphStyle()
+        side.alignment = rightToLeft ? .right : .natural
         field.placeholderAttributedString = NSAttributedString(string: placeholder, attributes: [
             .font: NSFont.systemFont(ofSize: fontSize, weight: .regular),
             .foregroundColor: NSColor.labelColor.withAlphaComponent(0.55),
+            .paragraphStyle: side,
         ])
     }
 

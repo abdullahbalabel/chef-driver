@@ -162,6 +162,8 @@ protocol PanelPresenting: AgentUI {
     /// Words heard but not yet sent; nil to clear.
     func setLiveTranscript(_ text: String?)
     func setModel(_ modelID: String)
+    /// Who works on a team's task and what each one does; empty when it is over.
+    func setTeam(_ crew: [CalmTeammate], planning: Bool)
     /// A persistent hint such as "Claude Code isn't signed in — run `claude auth login`"; nil to clear.
     func setSetupHint(_ text: String?)
     /// Words the recognizer committed: shown while the task starts (idle), or added as a follow-up (busy).

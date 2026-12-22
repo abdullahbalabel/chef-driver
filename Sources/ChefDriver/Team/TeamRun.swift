@@ -20,6 +20,10 @@ final class TeamRun {
     /// What happens, in words ("Basil → Pepper: 45").
     var onEvent: (String) -> Void = { _ in }
     var confirm: (String) async -> Bool = { _ in false }
+    /// Who works on it and what each one does; true while they still agree on it.
+    var onCrew: ([CalmTeammate], Bool) -> Void = { _, _ in }
+    private var crew: [CalmTeammate] = [] { didSet { if crew != oldValue { onCrew(crew, isAgreeing) } } }
+    private var isAgreeing = true { didSet { onCrew(crew, isAgreeing) } }
     /// The agents' own output, line by line (tests).
     var onOutput: ((String, String) -> Void)?
 
@@ -64,6 +68,7 @@ final class TeamRun {
         let board: TeamBoard
         do { board = try TeamBoard.create(script) } catch { return .failed("I couldn't start the team: \(error.localizedDescription)") }
         defer { board.remove() }
+        crew = plan.members.reduce(into: []) { $0.append(CalmTeammate(name: $1.name, hue: AgentSkin.hue(for: $1.name, taken: $0.map(\.hue)), job: $1.job, doing: $1.app)) }
         for (i, member) in plan.members.enumerated() {
             onEvent("\(member.name) · \(member.app): \(member.job)")
             do { try start(member, index: i, board: board) } catch { onEvent("\(member.name) couldn't start") }
@@ -72,6 +77,7 @@ final class TeamRun {
             await TeamScene.play(script, as: -1, on: overlay)
             overlay.stays = false
             overlay.hideAgentCursor()
+            isAgreeing = false
         }
 
         var results: [String: String] = [:]
@@ -80,11 +86,14 @@ final class TeamRun {
         while agents.values.contains(where: \.isRunning) {
             for note in board.news() {
                 switch note.kind {
-                case .tell: onEvent("\(note.from) → \(note.to): \(note.text)")
+                case .tell:
+                    onEvent("\(note.from) → \(note.to): \(note.text)")
+                    if let i = crew.firstIndex(where: { $0.name == note.from }) { crew[i].doing = "→ \(note.to): \(note.text)" }
                 case .done:
                     results[note.from] = note.text
                     if note.approved == false { refused.insert(note.from) }
                     onEvent("\(note.from) ✓ \(note.text)")
+                    if let i = crew.firstIndex(where: { $0.name == note.from }) { (crew[i].isOver, crew[i].failed) = (true, note.approved == false || note.text.isEmpty) }
                 case .ask:
                     let approved = await confirm("\(note.from): \(note.text)")
                     board.post(TeamNote(id: note.id, kind: .answer, from: TeamScript.lead, to: note.from, text: "", approved: approved))
@@ -95,6 +104,7 @@ final class TeamRun {
                 results[name] = "" // stopped without a result: the others mustn't wait for it
                 board.post(TeamNote(kind: .done, from: name, to: TeamBoard.everyone, text: "it stopped before finishing"))
                 onEvent("\(name) stopped before finishing")
+                if let i = crew.firstIndex(where: { $0.name == name }) { (crew[i].isOver, crew[i].failed) = (true, true) }
             }
             try? await Task.sleep(for: .milliseconds(100))
         }

@@ -1,0 +1,570 @@
+import AppKit
+import SwiftUI
+import ChefCore
+
+/// The second look, chosen in Setup or Settings: one calm bar on the top edge of the screen, around the camera notch, and
+/// agents as a ring, a pointer or Chef himself. The first look stays as it is.
+@MainActor
+enum CalmLook {
+    enum Key {
+        static let style = "look"
+        static let form = "calmAgentForm"
+        static let tone = "calmTone"
+        static let language = "calmLanguage"
+        static let wroteArabic = "calmWroteArabic"
+    }
+
+    /// For pictures (`--panel-snapshot`): used instead of what the user chose.
+    static var preview: [String: String]?
+
+    private static func choice(_ key: String, _ fallback: String) -> String { preview?[key] ?? (preview == nil ? AgentOptions.store.string(forKey: key) : nil) ?? fallback }
+
+    static var isOn: Bool { choice(Key.style, "classic") == "calm" }
+    /// "ring", "arrow" or "chef".
+    static var form: String { choice(Key.form, "ring") }
+    /// Everything that changes how it looks, to notice a change.
+    static var signature: String { [choice(Key.style, "classic"), form, choice(Key.tone, "system"), choice(Key.language, "auto"), "\(isArabic)"].joined(separator: " ") }
+
+    /// nil follows the Mac.
+    static var appearance: NSAppearance? {
+        switch choice(Key.tone, "system") {
+        case "dark": return NSAppearance(named: .darkAqua)
+        case "light": return NSAppearance(named: .aqua)
+        default: return nil
+        }
+    }
+    static var isDark: Bool { (appearance ?? NSApp.effectiveAppearance).uiIsDark }
+
+    /// The bar's own words: as chosen, or the language the user last used with him.
+    static var isArabic: Bool {
+        switch choice(Key.language, "auto") {
+        case "ar": return true
+        case "en": return false
+        default:
+            if AgentOptions.store.object(forKey: Key.wroteArabic) != nil { return AgentOptions.store.bool(forKey: Key.wroteArabic) }
+            return Locale.preferredLanguages.first?.hasPrefix("ar") ?? false
+        }
+    }
+
+    static func wrote(_ text: String) {
+        guard preview == nil, let first = text.unicodeScalars.first(where: { $0.properties.isAlphabetic }) else { return }
+        let arabic = (0x0590...0x08FF).contains(first.value)
+        if AgentOptions.store.object(forKey: Key.wroteArabic) == nil || AgentOptions.store.bool(forKey: Key.wroteArabic) != arabic { AgentOptions.store.set(arabic, forKey: Key.wroteArabic) }
+    }
+
+    /// An agent's colour: Chef's own green, or a teammate's, quieter than in the other look.
+    static func accent(hue: Double, dark: Bool) -> NSColor {
+        if hue == AgentSkin.chefHue { return dark ? NSColor(srgbRed: 0.647, green: 0.875, blue: 0.682, alpha: 1) : NSColor(srgbRed: 0.173, green: 0.541, blue: 0.353, alpha: 1) }
+        return NSColor(hue: hue / 360, saturation: dark ? 0.36 : 0.68, brightness: dark ? 0.92 : 0.68, alpha: 1)
+    }
+}
+
+/// One agent of a team, for the bar.
+struct CalmTeammate: Equatable, Identifiable {
+    var name: String
+    var hue: Double
+    var job: String
+    var doing = ""
+    var isOver = false
+    var failed = false
+    var id: String { name }
+}
+
+/// The bar's words in Arabic.
+enum CalmWords {
+    private static let arabic: [String: String] = [
+        "Chef": "شيف", "Say “Hey Chef”": "قول «يا شيف»", "Ask me anything": "اطلب مني أي حاجة", "I'm listening": "سامعك", "Tell me what you need": "قول لي عايز إيه",
+        "I stopped to listen": "وقفت أسمعك", "Say “go on”, or change anything": "قول «كمّل»، أو عدّل أي حاجة", "Starting…": "ببدأ", "Thinking…": "بفكّر", "Working…": "شغال",
+        "Paused while you use the mouse": "مستني لحد ما تخلّص", "Putting a team together": "بجمّع الفريق", "Continue": "كمّل", "Cancel": "لأ، استنى", "Try Again": "جرّب تاني", "Settings…": "الإعدادات",
+        "Done": "خلصت", "Stopped": "وقفت", "is done": "خلّص", "didn't finish": "ما خلّصش", "Couldn't finish": "ما عرفتش أكمّل", "Something needs attention": "فيه حاجة محتاجاك",
+        "Or say “yes”": "أو قول «أيوه»", "To approve by voice, say this word:": "عشان توافق بصوتك، قول الكلمة دي:", "That wasn't the word. Click Continue or Cancel.": "مش هي الكلمة. دوس على الزرار بنفسك.",
+        "That wasn't the word. Say:": "مش هي الكلمة. قول:", "Add to the task…": "زوّد على المهمة", "What should I do?": "أعمل لك إيه؟", "Stop": "وقّف", "Stop listening": "بطّل تسمع", "Talk to Chef": "كلّم شيف",
+        "The microphone waits for “Hey Chef”": "الميكروفون مستني «يا شيف»", "Work as a team": "اشتغلوا فريق",
+    ]
+    static func of(_ text: String, _ isArabic: Bool) -> String { isArabic ? arabic[text] ?? InArabic.of(text) ?? text : text }
+    static func atWork(_ count: Int, _ isArabic: Bool) -> String { !isArabic ? "\(count) agents at work" : count == 2 ? "وكيلين شغالين" : "\(count) وكلاء شغالين" }
+    static func plan(_ count: Int, _ isArabic: Bool) -> String { !isArabic ? "\(count) parts, and I ask before anything is sent" : count == 2 ? "جزئين، وهسألك قبل أي إرسال" : "\(count) أجزاء، وهسألك قبل أي إرسال" }
+}
+
+/// What the calm bar shows.
+enum CalmMoment: Equatable {
+    case rest, type, listen, steer, plan, work, team, ask, done, trouble
+
+    func width(notch: CGFloat) -> CGFloat {
+        switch self {
+        case .rest: return notch > 0 ? notch + 170 : 232
+        case .type, .listen, .team: return max(410, notch + 170)
+        case .steer: return max(350, notch + 170)
+        case .ask: return max(360, notch + 170)
+        default: return max(384, notch + 170)
+        }
+    }
+}
+
+extension CommandPanelModel {
+    var calmMoment: CalmMoment {
+        switch surface {
+        case .confirming: return .ask
+        case .listening where outcome != nil && liveTranscript == nil: return .done // awake for a follow-up; his answer stays
+        case .listening, .transcribing: return .listen
+        case .steering where isListening && !panelIsKey: return .steer
+        case .working, .steering: return crew.isEmpty ? .work : isPlanning ? .plan : .team
+        case .error: return .trouble
+        case .finished: return .done
+        case .typing, .conversation: return .type
+        case .resting: return .rest
+        }
+    }
+}
+
+struct CalmPalette {
+    let bar, ink, soft, line, fill, track, accent, amber: Color
+
+    init(dark: Bool) {
+        func c(_ v: UInt32, _ alpha: Double = 1) -> Color { Color(.sRGB, red: Double(v >> 16 & 255) / 255, green: Double(v >> 8 & 255) / 255, blue: Double(v & 255) / 255, opacity: alpha) }
+        // Around the notch the dark bar is as black as the notch itself.
+        bar = dark ? (Island.hasNotch ? .black : c(0x17191C)) : c(0xFDFDFC)
+        ink = dark ? c(0xF1F2F2) : c(0x1A1C1F)
+        soft = dark ? c(0xA1A7AD) : c(0x62676E)
+        line = dark ? c(0xFFFFFF, 0.12) : c(0x14181C, 0.13)
+        fill = dark ? c(0xFFFFFF, 0.08) : c(0x14181C, 0.06)
+        track = dark ? c(0xFFFFFF, 0.16) : c(0x14181C, 0.12)
+        accent = Color(nsColor: CalmLook.accent(hue: AgentSkin.chefHue, dark: dark))
+        amber = dark ? c(0xE8BF83) : c(0xA86F1C)
+    }
+}
+
+struct CalmBarView: View {
+    @ObservedObject var model: CommandPanelModel
+    let meter: CommandPanelVoiceMeter
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var ar: Bool { model.isArabic }
+    private func t(_ text: String) -> String { CalmWords.of(text, ar) }
+
+    var body: some View {
+        let palette = CalmPalette(dark: scheme == .dark)
+        let moment = model.calmMoment
+        let shape = UnevenRoundedRectangle(topLeadingRadius: 0, bottomLeadingRadius: moment == .rest ? 16 : 22, bottomTrailingRadius: moment == .rest ? 16 : 22, topTrailingRadius: 0, style: .continuous)
+        VStack(spacing: 0) {
+            ZStack(alignment: .top) {
+                content(moment, palette)
+                    .padding(.horizontal, 16)
+                    .padding(.top, moment == .rest ? 0 : model.notch.height + 10)
+                    .padding(.bottom, moment == .rest ? 0 : 13)
+                    .frame(width: model.width)
+                    .id(moment)
+                    .transition(reduceMotion ? .opacity : .asymmetric(insertion: .modifier(active: CalmSwap(y: 7), identity: CalmSwap(y: 0)), removal: .modifier(active: CalmSwap(y: -5), identity: CalmSwap(y: 0))))
+            }
+            .background { palette.bar.contentShape(Rectangle()).onTapGesture { model.onRowClicked() } }
+            .clipShape(shape)
+            .overlay { shape.strokeBorder(palette.line, lineWidth: 1).allowsHitTesting(false) }
+            .background { shape.fill(palette.bar).shadow(color: .black.opacity(0.32), radius: 9, y: 4) }
+        }
+        .foregroundStyle(palette.ink)
+        .environment(\.layoutDirection, ar ? .rightToLeft : .leftToRight)
+        .padding(.horizontal, Island.glowMargin)
+        .padding(.bottom, Island.glowMargin)
+        .fixedSize(horizontal: false, vertical: true)
+        .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { model.onContentHeightChange($0) }
+        .onChange(of: model.width) { model.onWidthChange() }
+        .animation(reduceMotion ? nil : .spring(response: 0.42, dampingFraction: 0.78), value: moment)
+        .frame(maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .top)
+        .contextMenu {
+            Button("New Conversation") { model.onNewConversation() }
+            Button("Settings…") { model.onSettings() }
+        }
+    }
+
+    @ViewBuilder
+    private func content(_ moment: CalmMoment, _ p: CalmPalette) -> some View {
+        switch moment {
+        case .rest: rest(p)
+        case .type:
+            if model.showsHistory { talk(p).padding(.bottom, 10) }
+            if let hint = model.setupHint { line(hint, 12.5, p.soft).padding(.bottom, 8) }
+            HStack(spacing: 11) { CalmOrb(colour: p.accent, track: p.track); field; tools(p); mic(p) }.frame(minHeight: 26)
+        case .listen, .steer: listen(moment == .steer, p)
+        case .plan: plan(p)
+        case .work: work(p)
+        case .team: team(p)
+        case .ask: ask(p)
+        case .done: done(p)
+        case .trouble: trouble(p)
+        }
+    }
+
+    // MARK: Pieces
+
+    private func line(_ text: String, _ size: CGFloat, _ colour: Color, bold: Bool = false, lines: Int? = nil) -> some View {
+        Text(text).font(.system(size: size, weight: bold ? .semibold : .regular)).foregroundStyle(colour).lineLimit(lines).lineSpacing(3)
+            .contentTransition(.opacity).animation(.easeOut(duration: 0.2), value: text)
+            .frame(maxWidth: .infinity, alignment: .leading).fixedSize(horizontal: false, vertical: lines != 1).allowsHitTesting(false)
+    }
+
+    private var field: some View {
+        CommandPanelTextField(text: $model.input, placeholder: t(model.phase.isBusy ? "Add to the task…" : "What should I do?"), fontSize: 14.5, rightToLeft: ar,
+                              onReturn: { model.onReturn() }, onEscape: { model.onEscape() }, onEdit: { model.onTextEdited() }, onCreate: { model.textField = $0; model.onFieldCreated() })
+    }
+
+    /// The microphone, always in the same corner: grey while it is off, green whenever it is open.
+    private func mic(_ p: CalmPalette) -> some View {
+        let isOn = model.isListening || model.waitsForName
+        return HStack(spacing: 6) {
+            if model.isListening, model.calmMoment != .work { CalmVoice(meter: meter, colour: p.accent).frame(width: 44, height: 20) }
+            CalmButton(symbol: isOn ? "mic.fill" : "mic", colour: isOn ? p.accent : p.soft, fill: p.fill, name: t(model.isListening ? "Stop listening" : model.waitsForName ? "The microphone waits for “Hey Chef”" : "Talk to Chef")) { model.onToggleVoice() }
+        }
+    }
+
+    private func stop(_ p: CalmPalette) -> some View { CalmButton(symbol: "stop.fill", colour: p.soft, fill: p.fill, name: t("Stop")) { model.onStop() } }
+
+    @ViewBuilder
+    private func tools(_ p: CalmPalette) -> some View {
+        CalmTeamButton(colour: p.soft, chosen: p.accent, fill: p.fill, name: t("Work as a team"))
+        Menu {
+            ForEach(model.modelSections) { section in
+                Section(section.title) {
+                    Picker(section.title, selection: Binding(get: { model.modelID }, set: { model.onSelectModel($0) })) { ForEach(section.choices) { Text($0.menuTitle).tag($0.id) } }.pickerStyle(.inline).labelsHidden()
+                }
+            }
+        } label: { Image(systemName: "slider.horizontal.3").font(.system(size: 13)).foregroundStyle(p.soft).frame(width: 26, height: 26) }
+            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+            .help(ModelChoice.named(model.modelID).name)
+            .accessibilityLabel("Model: \(ModelChoice.named(model.modelID).name)")
+    }
+
+    private func clock(_ p: CalmPalette) -> some View {
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            Text(model.taskStartedAt.map { CommandBarTiming.elapsedText(context.date.timeIntervalSince($0)) } ?? "").font(.system(size: 12.5).monospacedDigit()).foregroundStyle(p.soft)
+        }
+    }
+
+    /// While he works or asks, a click on the bar brings the line to write in.
+    @ViewBuilder
+    private func more(_ p: CalmPalette) -> some View {
+        if model.panelIsKey || !model.input.isEmpty {
+            Rectangle().fill(p.line).frame(height: 1).padding(.top, 11)
+            field.padding(.top, 9)
+        }
+    }
+
+    // MARK: Moments
+
+    /// On both sides of the notch, or one small line on a screen without one.
+    private func rest(_ p: CalmPalette) -> some View {
+        HStack(spacing: 9) {
+            CalmOrb(colour: p.accent, track: p.track, size: 18)
+            Text(t("Chef")).font(.system(size: 13, weight: .semibold)).allowsHitTesting(false)
+            if model.notch.width == 0 {
+                Text(t(model.waitsForName ? "Say “Hey Chef”" : "Ask me anything")).font(.system(size: 12)).foregroundStyle(p.soft).lineLimit(1).allowsHitTesting(false)
+            }
+            Spacer(minLength: 0)
+            mic(p)
+        }
+        .frame(height: max(34, model.notch.height + 2))
+    }
+
+    private func listen(_ interrupted: Bool, _ p: CalmPalette) -> some View {
+        let words = model.liveTranscript ?? model.settlingTranscript
+        return VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 9) {
+                line(t(interrupted ? "I stopped to listen" : "I'm listening"), 12.5, p.soft, lines: 1)
+                CalmVoice(meter: meter, colour: p.accent).frame(width: 100, height: 20)
+                CalmButton(symbol: "xmark", colour: p.soft, fill: p.fill, name: t("Stop listening")) { model.onToggleVoice() }
+            }
+            line(words ?? t(interrupted ? "Say “go on”, or change anything" : "Tell me what you need"), 15, words == nil ? p.soft : p.ink, bold: words != nil)
+        }
+    }
+
+    private func work(_ p: CalmPalette) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 10) {
+                CalmOrb(colour: p.accent, track: p.track, spins: true)
+                line(t(model.phase == .paused ? "Paused while you use the mouse" : model.displayActivity ?? (model.phase == .starting ? "Starting…" : "Thinking…")), 14.5, p.ink, bold: true, lines: 1)
+                clock(p)
+                mic(p)
+                stop(p)
+            }
+            if let reply = model.latestReply { line(reply.text, 13, p.soft, lines: 3).padding(.leading, 32) }
+            more(p)
+        }
+    }
+
+    private func plan(_ p: CalmPalette) -> some View {
+        VStack(alignment: .leading, spacing: 7) {
+            HStack { line(CalmWords.plan(model.crew.count, ar), 14.5, p.ink, bold: true, lines: 1); stop(p) }
+            ForEach(Array(model.crew.enumerated()), id: \.element.id) { i, one in
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Text("\(i + 1)").font(.system(size: 13).monospacedDigit()).foregroundStyle(p.soft)
+                    line("\(one.name): \(one.job)", 13.5, p.ink, lines: 2)
+                }
+                .modifier(CalmArrives(delay: 0.16 + Double(i) * 0.11))
+            }
+        }
+    }
+
+    private func team(_ p: CalmPalette) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 9) { line(CalmWords.atWork(model.crew.count, ar), 14.5, p.ink, bold: true, lines: 1); clock(p); mic(p); stop(p) }
+            ForEach(model.crew) { one in
+                let colour = Color(nsColor: CalmLook.accent(hue: one.hue, dark: scheme == .dark))
+                HStack(spacing: 9) {
+                    CalmOrb(colour: colour, track: p.track, size: 19, spins: !one.isOver, filled: one.isOver ? 1 : 0)
+                    Text(one.name).font(.system(size: 13, weight: .semibold))
+                    line(t(one.isOver ? (one.failed ? "didn't finish" : "is done") : one.doing.isEmpty ? "Working…" : one.doing), 12.5, p.soft, lines: 1)
+                }
+                .frame(height: 25)
+            }
+            more(p)
+        }
+    }
+
+    private func ask(_ p: CalmPalette) -> some View {
+        let voice = model.voiceAnswer, needsWord = voice.map { !$0.text.hasPrefix("Say yes") } ?? false
+        return VStack(alignment: .leading, spacing: 0) {
+            line(t(model.confirmation ?? ""), 14.5, p.ink, bold: true)
+            if needsWord, let voice {
+                VStack(alignment: .leading, spacing: 2) {
+                    line(t(voice.text), 12.5, voice.text.hasPrefix("That wasn't") ? p.amber : p.soft)
+                    if let word = voice.word { line(word, 20, p.ink, bold: true) }
+                }
+                .padding(.horizontal, 13).padding(.vertical, 8)
+                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(p.fill))
+                .padding(.top, 10)
+            }
+            HStack(spacing: 8) {
+                CalmAnswer(title: t("Continue"), text: p.bar, fill: p.ink) { model.onConfirm(true) }
+                CalmAnswer(title: t("Cancel"), text: p.ink, fill: p.fill) { model.onConfirm(false) }
+            }
+            .padding(.top, 11)
+            if voice != nil {
+                HStack { line(t(needsWord ? "I'm listening" : "Or say “yes”"), 12.5, p.soft, lines: 1); CalmVoice(meter: meter, colour: p.accent).frame(width: 64, height: 20) }.padding(.top, 8)
+            }
+            more(p)
+        }
+    }
+
+    private func done(_ p: CalmPalette) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            if model.outcome == .stopped { CalmOrb(colour: p.soft, track: p.track) } else { CalmTick(colour: p.accent) }
+            if model.outcome != .stopped, let reply = model.latestReply {
+                ScrollView { line(reply.text, 14, p.ink, bold: reply.text.count < 90).textSelection(.enabled).padding(.top, 2) }
+                    .scrollIndicators(.never).scrollBounceBehavior(.basedOnSize).frame(maxHeight: 300).fixedSize(horizontal: false, vertical: true)
+            } else { line(t(model.outcome == .stopped ? "Stopped" : "Done"), 14.5, p.ink, bold: true, lines: 1).padding(.top, 2) }
+            mic(p)
+        }
+    }
+
+    private func trouble(_ p: CalmPalette) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 10) { CalmOrb(colour: p.amber, track: p.track); line(t(model.headline.text), 14.5, p.ink, bold: true, lines: 1) }
+            if let error = model.newestError { line(error.text, 13, p.soft).padding(.leading, 32) }
+            HStack(spacing: 8) {
+                if model.retryInstruction != nil { CalmAnswer(title: t("Try Again"), text: p.bar, fill: p.ink) { model.onRetry() } }
+                CalmAnswer(title: t("Settings…"), text: p.ink, fill: p.fill) { model.onSettings() }
+            }
+            .padding(.top, 9)
+            more(p)
+        }
+    }
+
+    private func talk(_ p: CalmPalette) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 5) {
+                ForEach(model.messages.suffix(14)) { one in line(one.text, 14, one.role == .user ? p.soft : one.role == .error ? p.amber : p.ink) }
+            }
+        }
+        .defaultScrollAnchor(.bottom).scrollIndicators(.never).frame(maxHeight: 280).fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+// MARK: - Small parts
+
+private struct CalmSwap: ViewModifier {
+    let y: CGFloat
+    func body(content: Content) -> some View { content.offset(y: y).blur(radius: y == 0 ? 0 : 5).opacity(y == 0 ? 1 : 0) }
+}
+
+private struct CalmArrives: ViewModifier {
+    let delay: Double
+    @State private var isHere = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    func body(content: Content) -> some View {
+        content.opacity(isHere || reduceMotion ? 1 : 0).offset(y: isHere || reduceMotion ? 0 : 6)
+            .onAppear { withAnimation(.spring(response: 0.42, dampingFraction: 0.78).delay(delay)) { isHere = true } }
+    }
+}
+
+/// A small ring with a point in the middle: still, going round while he works, or filled as far as something is done.
+struct CalmOrb: View {
+    let colour: Color
+    let track: Color
+    var size: CGFloat = 22
+    var spins = false
+    var filled: Double = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        ZStack {
+            Circle().inset(by: 2).stroke(track, lineWidth: 2)
+            Circle().fill(colour).frame(width: size * 0.28, height: size * 0.28)
+            TimelineView(.animation(paused: !spins || reduceMotion)) { context in
+                Circle().inset(by: 2).trim(from: 0, to: spins ? 0.32 : filled).stroke(colour, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                    .rotationEffect(.degrees(spins && !reduceMotion ? context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.9) / 1.9 * 360 - 90 : -90))
+            }
+        }
+        .frame(width: size, height: size)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+/// One line that moves with the user's voice. Without movement it only gets higher and lower.
+struct CalmVoice: View {
+    @ObservedObject var meter: CommandPanelVoiceMeter
+    let colour: Color
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        TimelineView(.animation(paused: reduceMotion)) { context in
+            Canvas { canvas, size in
+                let t = reduceMotion ? 0 : context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1000)
+                let reach = 1.2 + 7.6 * min(1, Double(meter.level) * 1.5)
+                var path = Path()
+                for x in stride(from: 0.0, through: Double(size.width), by: 2.5) {
+                    let y = Double(size.height) / 2 + pow(max(0, sin(.pi * x / Double(size.width))), 1.6) * reach * (sin(x * 0.16 + t * 5.2) * 0.6 + sin(x * 0.27 - t * 7.1) * 0.4)
+                    if x == 0 { path.move(to: CGPoint(x: x, y: y)) } else { path.addLine(to: CGPoint(x: x, y: y)) }
+                }
+                canvas.stroke(path, with: .color(colour), style: StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round))
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+private struct CalmTick: View {
+    let colour: Color
+    @State private var drawn = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Path { $0.move(to: CGPoint(x: 5, y: 11.5)); $0.addLine(to: CGPoint(x: 9, y: 15.5)); $0.addLine(to: CGPoint(x: 17, y: 6.5)) }
+            .trim(from: 0, to: drawn || reduceMotion ? 1 : 0)
+            .stroke(colour, style: StrokeStyle(lineWidth: 2.2, lineCap: .round, lineJoin: .round))
+            .frame(width: 22, height: 22)
+            .environment(\.layoutDirection, .leftToRight)
+            .onAppear { withAnimation(.easeOut(duration: 0.5).delay(0.2)) { drawn = true } }
+            .accessibilityHidden(true)
+    }
+}
+
+private struct CalmButton: View {
+    let symbol: String
+    let colour: Color
+    let fill: Color
+    let name: String
+    let action: () -> Void
+    @State private var isOver = false
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.system(size: 12.5, weight: .medium)).foregroundStyle(colour).frame(width: 26, height: 26).background(Circle().fill(isOver ? fill : .clear)).contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .onHover { isOver = $0 }
+        .help(name)
+        .accessibilityLabel(name)
+    }
+}
+
+private struct CalmTeamButton: View {
+    @AppStorage(AgentOptions.Key.teamMode, store: AgentOptions.store) private var isOn = false
+    let colour, chosen, fill: Color
+    let name: String
+    var body: some View { CalmButton(symbol: isOn ? "person.3.fill" : "person.3", colour: isOn ? chosen : colour, fill: fill, name: name) { isOn.toggle() }.accessibilityAddTraits(isOn ? .isSelected : []) }
+}
+
+private struct CalmAnswer: View {
+    let title: String
+    let text: Color
+    let fill: Color
+    let action: () -> Void
+
+    private struct Press: ButtonStyle { func makeBody(configuration: Configuration) -> some View { configuration.label.scaleEffect(configuration.isPressed ? 0.97 : 1).animation(.easeOut(duration: 0.13), value: configuration.isPressed) } }
+
+    var body: some View {
+        Button(action: action) {
+            Text(title).font(.system(size: 13.5, weight: .semibold)).foregroundStyle(text).frame(maxWidth: .infinity, minHeight: 34).background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(fill)).contentShape(Rectangle())
+        }
+        .buttonStyle(Press())
+        .focusable(false) // no key press can answer by accident
+    }
+}
+
+// MARK: - Choosing
+
+/// The two looks side by side, each as a small picture of itself; a click shows it at once. For Setup and Settings.
+struct LookChoice: View {
+    @AppStorage(CalmLook.Key.style, store: AgentOptions.store) private var style = "classic"
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 14) {
+            card("classic", "Playful", "Chef sits on your screen and opens a bubble.") {
+                HStack(alignment: .top, spacing: 8) {
+                    BubbleShape(tailX: 78, radius: 13, tail: 0).fill(LinearGradient(colors: [Look.lime.opacity(0.85), Look.lime], startPoint: .top, endPoint: .bottom)).frame(width: 90, height: 32).padding(.top, 42)
+                    ChefFigure(size: 40, mood: .happy)
+                }
+            }
+            card("calm", "Calm", "One quiet bar at the top of the screen.") {
+                let p = CalmPalette(dark: true)
+                HStack(spacing: 9) { CalmOrb(colour: p.accent, track: p.track, size: 15, spins: true); Capsule().fill(p.ink.opacity(0.75)).frame(width: 52, height: 5); Capsule().fill(p.soft.opacity(0.7)).frame(width: 14, height: 5) }
+                    .padding(.horizontal, 12).frame(height: 30)
+                    .background(UnevenRoundedRectangle(topLeadingRadius: 0, bottomLeadingRadius: 13, bottomTrailingRadius: 13, topTrailingRadius: 0, style: .continuous).fill(p.bar).shadow(color: .black.opacity(0.4), radius: 6, y: 3))
+            }
+        }
+    }
+
+    private func card(_ id: String, _ title: String, _ detail: String, @ViewBuilder picture: () -> some View) -> some View {
+        let isOn = style == id
+        return Button { style = id } label: {
+            VStack(alignment: .leading, spacing: 3) {
+                ZStack(alignment: .top) { LinearGradient(colors: [Color(white: 0.27), Color(white: 0.13)], startPoint: .topLeading, endPoint: .bottomTrailing); picture() }
+                    .frame(height: 104).clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous)).padding(.bottom, 7)
+                Text(title).font(.system(size: 14.5, weight: .semibold, design: .rounded))
+                Text(detail).font(.system(size: 11.5)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .glass(20, glow: isOn ? Look.lime : nil)
+            .overlay { RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(isOn ? AnyShapeStyle(Look.lime) : AnyShapeStyle(.clear), lineWidth: 1.5) }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+}
+
+struct SettingsLookTab: View {
+    @AppStorage(CalmLook.Key.style, store: AgentOptions.store) private var style = "classic"
+    @AppStorage(CalmLook.Key.form, store: AgentOptions.store) private var form = "ring"
+    @AppStorage(CalmLook.Key.tone, store: AgentOptions.store) private var tone = "system"
+    @AppStorage(CalmLook.Key.language, store: AgentOptions.store) private var language = "auto"
+
+    var body: some View {
+        Section {
+            LookChoice()
+        } header: { Text("How Chef looks") } footer: {
+            Text("The change shows at once, also while Chef works.").font(.system(size: 11)).foregroundStyle(.secondary)
+        }
+        if style == "calm" {
+            Section("The calm look") {
+                GlowChoice(title: "Agents on the screen", selection: $form, options: [("ring", "Ring"), ("arrow", "Pointer"), ("chef", "Chef")])
+                GlowChoice(title: "Light", selection: $tone, options: [("system", "Like macOS"), ("dark", "Dark"), ("light", "Light")])
+                GlowChoice(title: "Words in the bar", selection: $language, options: [("auto", "As I write"), ("ar", "العربية"), ("en", "English")])
+            }
+        }
+    }
+}

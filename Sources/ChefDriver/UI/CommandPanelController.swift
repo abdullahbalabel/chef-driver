@@ -76,6 +76,12 @@ final class CommandPanelController: PanelPresenting {
         host = CommandPanelHostingView(rootView: CommandPanelView(model: model, meter: meter, pointer: pointer))
         configurePanel()
         wireModel()
+        applyLook()
+        // Another look, or how the calm one looks: shows at once, whatever is going on.
+        NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in MainActor.assumeIsolated { self?.applyLook() } }
+            .store(in: &subscriptions)
 
         settings.$model
             .removeDuplicates()
@@ -218,7 +224,27 @@ final class CommandPanelController: PanelPresenting {
         panel.onToggleVoice = { [weak self] in self?.toggleVoiceFromKeyboard() }
     }
 
+    private var shownLook = ""
+
+    func applyLook() {
+        guard CalmLook.signature != shownLook else { return }
+        shownLook = CalmLook.signature
+        model.isArabic = CalmLook.isArabic
+        updateBubbleAppearance()
+        guard model.isCalm != CalmLook.isOn else { return }
+        model.isCalm = CalmLook.isOn
+        if model.isCalm { model.hoverOpen = false }
+        contentHeight = model.minimumHeight
+        scheduleLayout()
+    }
+
+    func setTeam(_ crew: [CalmTeammate], planning: Bool) {
+        if model.crew != crew { model.crew = crew }
+        if model.isPlanning != planning { model.isPlanning = planning }
+    }
+
     private func wireModel() {
+        model.onWidthChange = { [weak self] in self?.scheduleLayout() }
         model.onReturn = { [weak self] in self?.handleReturn() }
         model.onEscape = { [weak self] in self?.handleEscape() }
         model.onStop = { [weak self] in
@@ -613,6 +639,7 @@ final class CommandPanelController: PanelPresenting {
     }
 
     func agentTaskStarted(_ instruction: String) {
+        CalmLook.wrote(instruction)
         model.resetConversation(instruction: instruction)
         activityTask?.cancel()
         activityTask = nil
@@ -779,13 +806,14 @@ final class CommandPanelController: PanelPresenting {
 
     /// The field (an AppKit control) follows the bubble: dark text on a light bubble, light text on a dark one.
     private func updateBubbleAppearance() {
+        if CalmLook.isOn { panel.appearance = CalmLook.appearance; return }
         panel.appearance = NSAppearance(named: CommandPanelView.bubbleIsLight(model.glowColors) ? .aqua : .darkAqua)
     }
 
     private func setHovered(_ hovered: Bool) {
         let value = hovered && hoverAllowed
         if model.isHovered != value { model.isHovered = value }
-        guard Island.enabled else { return }
+        guard Island.enabled, !model.isCalm else { return } // the calm bar only opens for a click
         if value {
             hoverCloseTask?.cancel()
             hoverCloseTask = nil
@@ -829,7 +857,7 @@ final class CommandPanelController: PanelPresenting {
     // MARK: - Geometry
 
     private func contentHeightChanged(_ height: CGFloat) {
-        let rounded = max(CommandPanelView.minimumHeight(for: model.surface), ceil(height))
+        let rounded = max(model.minimumHeight, ceil(height))
         guard abs(rounded - contentHeight) > 0.5 else { return }
         contentHeight = rounded
         scheduleLayout()
@@ -885,14 +913,16 @@ final class CommandPanelController: PanelPresenting {
         let visible = layoutVisibleFrame()
         let maxWidth = max(CommandPanelView.restingSize.width, visible.width - 2 * CommandBarAnchor.sideInset)
         if model.maxWidth != maxWidth { model.maxWidth = maxWidth }
-        let width = min(model.surface.width, maxWidth) + 2 * Island.glowMargin
+        let width = model.width + 2 * Island.glowMargin
         let maxHeight = (visible.height * CommandPanelView.maxHeightFraction).rounded(.down)
-        let height = min(max(contentHeight, CommandPanelView.minimumHeight(for: model.surface)), maxHeight)
+        let height = min(max(contentHeight, model.minimumHeight), maxHeight)
         return islandFrame(size: CGSize(width: width, height: height), in: visible)
     }
 
     /// The window frame; on a screen with a camera notch the resting icon sits just right of the notch.
     private func islandFrame(size: CGSize, in visible: CGRect) -> NSRect {
+        // The calm bar hangs from the middle of the top edge, around the notch.
+        if model.isCalm { return NSRect(x: (visible.midX - size.width / 2).rounded(), y: visible.maxY - size.height, width: size.width, height: size.height) }
         var frame = anchor.frame(size: size, in: visible)
         if Island.enabled, anchor == .center {
             // Where the icon was dropped on this screen; by default the middle, or just right of the camera notch.
@@ -916,6 +946,8 @@ final class CommandPanelController: PanelPresenting {
         let screen = layoutScreen.flatMap { screen in NSScreen.screens.contains(screen) ? screen : nil }
             ?? Self.screenWithMouse()
         Island.update(for: screen)
+        let notch = CGSize(width: Island.notchWidth, height: Island.notchHeight)
+        if model.notch != notch { model.notch = notch }
         if Island.enabled, let screen { return screen.frame }
         return screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
     }
@@ -1116,6 +1148,8 @@ final class CommandPanelController: PanelPresenting {
         model.isHovered = false
         model.autoShown = false
         model.taskStartedAt = nil
+        model.crew = []
+        model.voiceAnswer = nil
         anchor = .center
         model.anchor = .center
     }

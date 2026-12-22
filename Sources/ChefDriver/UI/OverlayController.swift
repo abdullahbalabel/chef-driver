@@ -50,8 +50,22 @@ final class OverlayController: OverlayPresenting {
     private static let cursorAutoHideDelay: TimeInterval = 3
     private static let fadeOutDuration: CFTimeInterval = 0.15
 
+    private var lookSubscription: AnyCancellable?
+    private var shownLook = CalmLook.signature
+
+    /// The user chose another look, or how agents look in the calm one.
+    private func lookChanged() {
+        guard CalmLook.signature != shownLook else { return }
+        shownLook = CalmLook.signature
+        AgentSkin.applyLook()
+        rebuildWindows()
+    }
+
     init() {
         rebuildWindows()
+        lookSubscription = NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in MainActor.assumeIsolated { self?.lookChanged() } }
         screenChangeSubscription = NotificationCenter.default
             .publisher(for: NSApplication.didChangeScreenParametersNotification)
             .receive(on: DispatchQueue.main)
@@ -254,8 +268,10 @@ final class OverlayController: OverlayPresenting {
         if wasShown, glide > 0, let startPoint, overlays.contains(where: { $0.chef != nil }) {
             fly(from: startPoint, to: point, duration: glide)
         } else if wasShown, glide > 0, let startPoint {
-            leanCursor(dx: point.x - startPoint.x, distance: hypot(point.x - startPoint.x, point.y - startPoint.y), duration: glide)
-            spawnTrail(from: startPoint, to: point, duration: glide)
+            if !CalmLook.isOn {
+                leanCursor(dx: point.x - startPoint.x, distance: hypot(point.x - startPoint.x, point.y - startPoint.y), duration: glide)
+                spawnTrail(from: startPoint, to: point, duration: glide)
+            }
         }
         scheduleCursorAutoHide(after: glide + Self.cursorAutoHideDelay)
         if TeamLink.shared != nil { registerSelf(working: true) } // teammates look at him and send notes here
@@ -494,6 +510,7 @@ final class OverlayController: OverlayPresenting {
 
     /// The control point of the gentle arc between two points (nil for short hops, which go straight).
     private static func arcControl(from a: CGPoint, to b: CGPoint) -> CGPoint? {
+        if CalmLook.isOn { return nil } // straight to the point
         let dx = b.x - a.x, dy = b.y - a.y
         let distance = hypot(dx, dy)
         guard distance > 60 else { return nil }
@@ -541,7 +558,7 @@ final class OverlayController: OverlayPresenting {
         for halo in overlays.compactMap({ overlay in
             overlay.cursor.sublayers?.first { $0.name == "pointer" }?.sublayers?.first { $0.name == "aura" }
         }) {
-            if on, !reduceMotion, halo.animation(forKey: "breathe") == nil {
+            if on, !reduceMotion, !CalmLook.isOn, halo.animation(forKey: "breathe") == nil {
                 let breathe = CABasicAnimation(keyPath: "opacity")
                 breathe.fromValue = 0.45
                 breathe.toValue = 1
@@ -556,7 +573,7 @@ final class OverlayController: OverlayPresenting {
         }
         for layer in cursorSublayers(named: "pointer") + cursorSublayers(named: "pill") {
             if on {
-                guard !reduceMotion, layer.animation(forKey: "float") == nil else { continue }
+                guard !reduceMotion, !CalmLook.isOn, layer.animation(forKey: "float") == nil else { continue }
                 let bob = CABasicAnimation(keyPath: "transform.translation.y")
                 bob.fromValue = -1.6
                 bob.toValue = 1.6
@@ -811,9 +828,35 @@ final class OverlayController: OverlayPresenting {
         }
     }
 
+    /// What an agent says in the calm look: a quiet card below its name.
+    private static func buildCalmSpeech(_ text: String, scale: CGFloat, isReply: Bool, nearRight: Bool, nearBottom: Bool) -> CALayer {
+        let dark = CalmLook.isDark, font = NSFont.systemFont(ofSize: 13)
+        let lineHeight = ceil(font.ascender - font.descender + font.leading), most = lineHeight * (isReply ? 11 : 5)
+        let wide = isReply ? 340.0 : 280
+        let box = (text as NSString).boundingRect(with: CGSize(width: wide, height: most), options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: font])
+        let size = CGSize(width: ceil(box.width) + 34, height: min(most, ceil(box.height) + 4) + 18)
+        let root = CALayer()
+        root.name = "speech"
+        root.frame = CGRect(x: nearRight ? 20 - size.width : 15, y: nearBottom ? -size.height - 18 : (CalmLook.form == "chef" ? 104 : 40), width: size.width, height: size.height)
+        (root.backgroundColor, root.cornerRadius, root.borderWidth) = ((dark ? NSColor(srgbRed: 0.09, green: 0.098, blue: 0.11, alpha: 1) : NSColor(white: 0.99, alpha: 1)).cgColor, 12, 1)
+        root.borderColor = NSColor(white: dark ? 1 : 0.08, alpha: 0.13).cgColor
+        (root.shadowColor, root.shadowOpacity, root.shadowRadius, root.shadowOffset) = (NSColor.black.cgColor, 0.3, 9, CGSize(width: 0, height: 5))
+        let letters = text.unicodeScalars.filter { $0.properties.isAlphabetic }
+        let isArabic = letters.filter { (0x0600...0x06FF).contains($0.value) }.count * 2 > letters.count
+        let paragraph = NSMutableParagraphStyle()
+        (paragraph.baseWritingDirection, paragraph.alignment) = isArabic ? (.rightToLeft, .right) : (.leftToRight, .left)
+        let label = CATextLayer()
+        label.string = NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: dark ? NSColor(white: 0.95, alpha: 1) : NSColor(white: 0.11, alpha: 1), .paragraphStyle: paragraph])
+        (label.name, label.isWrapped, label.truncationMode, label.alignmentMode, label.contentsScale) = ("label", true, .end, isArabic ? .right : .left, scale)
+        label.frame = CGRect(x: 14, y: 8, width: size.width - 28, height: size.height - 14)
+        root.addSublayer(label)
+        return root
+    }
+
     /// A playful comic speech bubble: a tinted, thick-bordered rounded shape with a tail pointing up at the agent,
     /// a hard drop shadow, a rounded heavy font, a tilt, a springy pop-in and a gentle wobble.
     private static func buildSpeechCapsule(_ text: String, scale: CGFloat, isReply: Bool = false, nearRight: Bool, nearBottom: Bool) -> CALayer {
+        if CalmLook.isOn { return buildCalmSpeech(text, scale: scale, isReply: isReply, nearRight: nearRight, nearBottom: nearBottom) }
         let accent = AgentIdentity.accent
         // The bubble is the agent colour itself; the border has the same colour, so the tail and the body read as one shape.
         let tint = accent
@@ -1355,7 +1398,7 @@ private final class OverlayScreenLayers {
 
             cursor.bounds = .zero
             cursor.isHidden = true
-            if let hue = AgentIdentity.figureHue { chef = ChefOnScreen(hue: hue, scale: scale) }
+            if let hue = AgentIdentity.figureHue, !CalmLook.isOn || CalmLook.form == "chef" { chef = ChefOnScreen(hue: hue, scale: scale) }
             Self.buildCursorBadge(in: cursor, scale: scale, chef: chef)
             annotationContainer.addSublayer(cursor)
         }
@@ -1509,6 +1552,70 @@ private final class OverlayScreenLayers {
         ]
     }
 
+    /// The calm look: a ring or an arrow in the agent's colour with a soft light behind it, and its name on a quiet tag.
+    private static func buildCalmCursor(in badge: CALayer, scale: CGFloat, form: String) {
+        let accent = AgentIdentity.accent, dark = CalmLook.isDark
+        let bar = dark ? NSColor(srgbRed: 0.09, green: 0.098, blue: 0.11, alpha: 1) : NSColor(srgbRed: 0.992, green: 0.992, blue: 0.988, alpha: 1)
+        let track = NSColor(white: dark ? 1 : 0.08, alpha: dark ? 0.16 : 0.12)
+        let pointer = CALayer()
+        pointer.name = "pointer"
+        let light = CAGradientLayer()
+        light.name = "aura"
+        light.type = .radial
+        light.frame = CGRect(x: -29, y: -29, width: 58, height: 58)
+        light.colors = [accent.withAlphaComponent(0.3).cgColor, accent.withAlphaComponent(0.17).cgColor, accent.withAlphaComponent(0).cgColor]
+        light.locations = [0, 0.5, 1]
+        light.startPoint = CGPoint(x: 0.5, y: 0.5)
+        light.endPoint = CGPoint(x: 1, y: 1)
+        pointer.addSublayer(light)
+        func shape(_ path: CGPath, fill: NSColor?, stroke: NSColor?, width: CGFloat) -> CAShapeLayer {
+            let layer = CAShapeLayer()
+            layer.path = path
+            layer.fillColor = fill?.cgColor
+            layer.strokeColor = stroke?.cgColor
+            layer.lineWidth = width
+            layer.lineCap = .round
+            layer.lineJoin = .round
+            layer.contentsScale = scale
+            pointer.addSublayer(layer)
+            return layer
+        }
+        func shade(_ layer: CALayer) { (layer.shadowColor, layer.shadowOpacity, layer.shadowRadius, layer.shadowOffset) = (NSColor.black.cgColor, 0.35, 2.5, CGSize(width: 0, height: 1.5)) }
+        if form == "arrow" {
+            let path = CGMutablePath()
+            path.addLines(between: [CGPoint(x: 0.2, y: 0.2), CGPoint(x: 15.8, y: 7.6), CGPoint(x: 8.8, y: 10), CGPoint(x: 5.2, y: 16.8)])
+            path.closeSubpath()
+            shade(shape(path, fill: bar, stroke: bar, width: 5))
+            _ = shape(path, fill: accent, stroke: accent, width: 2)
+        } else {
+            shade(shape(CGPath(ellipseIn: CGRect(x: -10, y: -10, width: 20, height: 20), transform: nil), fill: bar, stroke: track, width: 2))
+            let arc = CGMutablePath()
+            arc.addArc(center: .zero, radius: 10, startAngle: -.pi / 2, endAngle: .pi * 0.14, clockwise: false)
+            let turning = shape(arc, fill: nil, stroke: accent, width: 2.2)
+            _ = shape(CGPath(ellipseIn: CGRect(x: -3.2, y: -3.2, width: 6.4, height: 6.4), transform: nil), fill: accent, stroke: nil, width: 0)
+            if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+                let turn = CABasicAnimation(keyPath: "transform.rotation.z")
+                (turn.fromValue, turn.toValue, turn.duration, turn.repeatCount) = (0, 2 * Double.pi, 3.8, .infinity)
+                turning.add(turn, forKey: "turn")
+            }
+        }
+        badge.addSublayer(pointer)
+
+        let font = NSFont.systemFont(ofSize: 11.5, weight: .semibold)
+        let textSize = (AgentIdentity.name as NSString).size(withAttributes: [.font: font])
+        let lineHeight = ceil(font.ascender - font.descender + font.leading)
+        let size = CGSize(width: ceil(textSize.width) + 18, height: lineHeight + 8)
+        let pill = CALayer()
+        pill.name = "pill"
+        pill.frame = CGRect(x: 15, y: 9, width: size.width, height: size.height)
+        (pill.backgroundColor, pill.cornerRadius, pill.borderColor, pill.borderWidth) = (bar.cgColor, 8, NSColor(white: dark ? 1 : 0.08, alpha: 0.13).cgColor, 1)
+        let label = OverlayDrawing.textLayer(AgentIdentity.name, font: font, color: dark ? NSColor(white: 0.95, alpha: 1) : NSColor(white: 0.11, alpha: 1), wrapped: false, scale: scale)
+        label.alignmentMode = .center
+        label.frame = CGRect(x: 0, y: (size.height - lineHeight) / 2, width: size.width, height: lineHeight)
+        pill.addSublayer(label)
+        badge.addSublayer(pill)
+    }
+
     /// The icon cursor: the agent's picture hangs down-right of the target, a small aim dot marks the exact
     /// click point (so the picture never hides what is being clicked), and a coloured halo breathes behind it.
     private static func buildIconCursor(in badge: CALayer, image: CGImage, scale: CGFloat, chef: ChefOnScreen?) {
@@ -1582,6 +1689,10 @@ private final class OverlayScreenLayers {
     /// The agent cursor: a large rounded arrow (light blue body, white rim, thin dark edge, blue glow) whose tip is
     /// the layer's origin, with a bold name pill below-right. Bigger than the system pointer so it is easy to follow.
     private static func buildCursorBadge(in badge: CALayer, scale: CGFloat, chef: ChefOnScreen? = nil) {
+        if CalmLook.isOn, CalmLook.form != "chef" {
+            buildCalmCursor(in: badge, scale: scale, form: CalmLook.form)
+            return
+        }
         if let skin = AgentIdentity.skin, ProcessInfo.processInfo.environment["CHEF_CURSOR"] != "arrow" {
             buildIconCursor(in: badge, image: skin, scale: scale, chef: chef)
             return
@@ -1820,6 +1931,7 @@ enum AgentIdentity {
     nonisolated(unsafe) static var figureHue: Double?
     nonisolated(unsafe) static var accent: NSColor = OverlayPalette.blue
     nonisolated(unsafe) static var paletteIndex = -1
+    nonisolated(unsafe) static var hue = AgentSkin.chefHue
     static var accentSoft: NSColor { accent.withAlphaComponent(0.2) }
 
     /// A short, single-line version of a requested name; an empty one falls back to the default.

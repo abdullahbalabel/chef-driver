@@ -6,12 +6,13 @@ import SwiftUI
 // other apps connect to Chef Driver (Connections).
 
 enum SettingsTab: String, CaseIterable, Identifiable {
-    case general, behavior, agents, voice, connections, permissions
+    case general, look, behavior, agents, voice, connections, permissions
     var id: String { rawValue }
 
     var title: String {
         switch self {
         case .general: return "General"
+        case .look: return "Look"
         case .behavior: return "Behavior"
         case .agents: return "Agents"
         case .voice: return "Voice"
@@ -23,6 +24,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .general: return "slider.horizontal.3"
+        case .look: return "paintpalette.fill"
         case .behavior: return "hand.point.up.left.fill"
         case .agents: return "person.2.fill"
         case .voice: return "waveform"

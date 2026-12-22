@@ -4,7 +4,7 @@ import XCTest
 final class InArabicTests: XCTestCase {
     func testWhatHeDoesReadsInArabicWithTheNamesAsTheyAre() {
         for (english, arabic) in [
-            ("Click “Save”", "بدوس على “Save”"), ("Scroll down 5", "بنزل في الصفحة"), ("Set “Name” to “Sam”", "بكتب “Sam” في “Name”"), ("Open Microsoft Edge", "بفتح Microsoft Edge"),
+            ("Click “Save”", "بدوس على “Save”"), ("Click #12 “Send”", "بدوس على “Send”"), ("Click #12", "بدوس على الشاشة"), ("Click 640,400", "بدوس على الشاشة"), ("Set #31 to “Sam”", "بكتب “Sam”"), ("Scroll down 5", "بنزل في الصفحة"), ("Set “Name” to “Sam”", "بكتب “Sam” في “Name”"), ("Open Microsoft Edge", "بفتح Microsoft Edge"),
             ("Read “costs.xlsx” in Excel", "بقرا “costs.xlsx” في الإكسيل"), ("Read “plan.docx”", "بقرا “plan.docx”"), ("Copy “a.txt” to “March”", "بنسخ “a.txt” في “March”"),
             (DirectJob.trash("C:/x/old.txt").shortDescription, "بحذف “old.txt”"), (Action.wait(milliseconds: 500).shortDescription, "مستني لحظة"),
         ] { XCTAssertEqual(InArabic.of(english), arabic, english) }

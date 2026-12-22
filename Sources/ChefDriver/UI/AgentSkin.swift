@@ -15,6 +15,7 @@ enum AgentSkin {
     /// magenta, cyan, gold, teal.
     static let palette: [Double] = [8, 212, 272, 30, 320, 185, 50, 160]
 
+    @MainActor
     static func apply(name: String, skinPath: String?) {
         let isDefault = name.caseInsensitiveCompare(AgentIdentity.defaultName) == .orderedSame
         var paletteIndex = -1
@@ -33,7 +34,21 @@ enum AgentSkin {
         AgentIdentity.skin = image
         AgentIdentity.figureHue = isOwnPicture || ProcessInfo.processInfo.environment["CHEF_CURSOR"] != nil ? nil : hue
         AgentIdentity.paletteIndex = paletteIndex
-        AgentIdentity.accent = NSColor(hue: CGFloat(hue / 360), saturation: 0.62, brightness: 0.97, alpha: 1)
+        AgentIdentity.hue = hue
+        applyLook()
+    }
+
+    /// The agent's colour in the look the user chose.
+    @MainActor
+    static func applyLook() {
+        let hue = AgentIdentity.hue
+        AgentIdentity.accent = CalmLook.isOn ? CalmLook.accent(hue: hue, dark: CalmLook.isDark) : NSColor(hue: CGFloat(hue / 360), saturation: 0.62, brightness: 0.97, alpha: 1)
+    }
+
+    /// The colour an agent with this name most likely gets (the bar shows it before the agent runs).
+    static func hue(for name: String, taken: [Double]) -> Double {
+        let first = Int(stableHash(name) % UInt64(palette.count))
+        return (0..<palette.count).map { palette[(first + $0) % palette.count] }.first { !taken.contains($0) } ?? palette[first]
     }
 
     private static func stableHash(_ name: String) -> UInt64 {

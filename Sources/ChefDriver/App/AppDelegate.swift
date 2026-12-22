@@ -597,6 +597,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.panel.agentPhaseChanged(.acting)
             self.panel.agentActivity(event)
         }
+        run.onCrew = { [weak self] crew, planning in
+            guard let self, self.team === run else { return }
+            self.panel.setTeam(crew, planning: planning)
+        }
         run.confirm = { [weak self] question in
             guard let self, self.team === run else { return false }
             self.panel.agentPhaseChanged(.confirming)
@@ -608,6 +612,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let self, self.team === run else { return }
             self.team = nil
             self.statusItem?.setBusy(false)
+            self.panel.setTeam([], planning: false)
             switch outcome {
             case .solo: self.submitToOne(text, source: source)
             case let .finished(result):
@@ -931,7 +936,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         setvbuf(stdout, nil, _IOLBF, 0)
         let settle = 0.7
-        for (appearanceName, appearance) in [("light", NSAppearance.Name.aqua), ("dark", NSAppearance.Name.darkAqua)] {
+        CalmLook.preview = [:] // neither read nor write what the user chose
+        for (appearanceName, appearance) in CommandLine.arguments.contains("--calm-only") ? [] : [("light", NSAppearance.Name.aqua), ("dark", NSAppearance.Name.darkAqua)] {
             NSApp.appearance = NSAppearance(named: appearance)
             func shot(_ state: String) { save("\(state)-\(appearanceName)") { panel.debugSnapshot(to: $0) } }
 
@@ -1095,6 +1101,63 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
         NSApp.appearance = nil
+
+        // The calm look: dark in Arabic, light in English.
+        for (tone, arabic) in [("dark", true), ("light", false)] {
+            CalmLook.preview = ["look": "calm", CalmLook.Key.tone: tone, CalmLook.Key.language: arabic ? "ar" : "en"]
+            NSApp.appearance = CalmLook.appearance
+            func shot(_ state: String) async { await pause(0.9); save("calm-\(tone)-\(state)") { panel.debugSnapshot(to: $0) } }
+            func speak(_ text: String?) { panel.setListening(true); for i in 0..<20 { panel.setVoiceLevel(Float(0.2 + 0.03 * Double(i))) }; panel.setLiveTranscript(text) }
+            panel.debugReset()
+            panel.applyLook()
+            panel.show()
+            panel.setWaitingForName(arabic)
+            await shot("rest")
+            speak(nil)
+            await shot("listening")
+            speak(arabic ? "هات فواتير ديسمبر من الإيميل، اجمعها في جدول" : "get the December invoices from my mail and put them in a table")
+            await shot("words")
+            panel.setListening(false)
+            panel.setLiveTranscript(nil)
+            panel.agentTaskStarted(arabic ? "هات فواتير ديسمبر" : "Get the December invoices")
+            panel.agentPhaseChanged(.acting)
+            panel.agentActivity("Click #12 “Attachments”")
+            await shot("working")
+            speak(arabic ? "رتّبهم من الكبير للصغير" : "largest first")
+            await shot("interrupted")
+            panel.setListening(false)
+            panel.setLiveTranscript(nil)
+            var crew = [CalmTeammate(name: "Basil", hue: 212, job: arabic ? "يجمع الفواتير في جدول" : "Put the invoices in a table"), CalmTeammate(name: "Pepper", hue: 30, job: arabic ? "يكتب الرسالة للحسابات" : "Write the mail to accounting")]
+            panel.setTeam(crew, planning: true)
+            await shot("plan")
+            (crew[0].doing, crew[1].isOver) = ("Open Numbers", true)
+            panel.setTeam(crew, planning: false)
+            await shot("team")
+            panel.setTeam([], planning: false)
+            panel.agentPhaseChanged(.confirming)
+            let asked = Task { await self.panel.agentConfirm("Delete “old.zip” from ~/Downloads? It goes to the Trash.") }
+            await pause(0.2)
+            panel.setVoiceAnswer(VoiceAnswerHint(text: "To approve by voice, say this word:", word: "برتقال  ·  orange"))
+            await shot("asking")
+            panel.debugDeclineConfirmation()
+            _ = await asked.value
+            panel.agentPhaseChanged(.acting)
+            panel.agentSaid(arabic ? "جمعت 6 فواتير في الجدول، والإجمالي 18,220." : "Six invoices are in the table. The total is 18,220.")
+            panel.agentPhaseChanged(.idle)
+            await shot("done")
+            panel.focusInput()
+            await shot("typing")
+            panel.resignKeyFocus()
+            panel.agentTaskStarted("x")
+            panel.agentError("The free usage limit is reached for now. Try again later, or pick another provider in Settings.")
+            panel.agentPhaseChanged(.error("limit"))
+            await shot("trouble")
+        }
+        CalmLook.preview = [:]
+        NSApp.appearance = nil
+        panel.debugReset()
+        panel.applyLook()
+        if CommandLine.arguments.contains("--calm-only") { NSApp.terminate(nil); return }
 
         let suite = "app.chefdriver.snapshot"
         guard let defaults = UserDefaults(suiteName: suite) else { exit(1) }

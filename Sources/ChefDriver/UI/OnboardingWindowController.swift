@@ -85,11 +85,12 @@ final class OnboardingWindowController: NSObject, NSWindowDelegate {
 // MARK: - Steps
 
 enum SetupStep: Int, CaseIterable {
-    case hello, brain, eyes, hands, voice, ready
+    case hello, look, brain, eyes, hands, voice, ready
 
     var title: String {
         switch self {
         case .hello: return "Hi, I'm Chef."
+        case .look: return "Pick my look."
         case .brain: return "Pick my brain."
         case .eyes: return "Let me see."
         case .hands: return "Lend me a hand."
@@ -101,6 +102,7 @@ enum SetupStep: Int, CaseIterable {
     var text: String {
         switch self {
         case .hello: return "Tell me what you want done on your Mac. I click, type and point things out while you watch, and I ask before anything risky."
+        case .look: return "Playful, or calm and out of the way. I work the same in both, and you can switch at any time in Settings."
         case .brain: return "The AI model that reads your screen and decides the next step. You can change it whenever you like."
         case .eyes: return "Screen Recording lets me look at the screen when the text on it isn't enough. Pictures go only to the AI model you picked."
         case .hands: return "Accessibility lets me read buttons and fields, click and type for you. Password fields are always left out."
@@ -112,6 +114,7 @@ enum SetupStep: Int, CaseIterable {
     var mood: ChefMood {
         switch self {
         case .hello: return .happy
+        case .look: return .proud
         case .brain: return .thinking
         case .eyes: return .asking
         case .hands: return .focused
@@ -150,7 +153,7 @@ private struct SetupView: View {
 
     var body: some View {
         ZStack {
-            Aurora(phase: Double(step.rawValue) / 5).animation(.easeInOut(duration: 1.4), value: step)
+            Aurora(phase: Double(step.rawValue) / 6).animation(.easeInOut(duration: 1.4), value: step)
             HStack(spacing: 0) {
                 stage.frame(width: 400)
                 VStack(alignment: .leading, spacing: 0) {
@@ -240,6 +243,7 @@ private struct SetupView: View {
                 chip("keyboard", "Types")
                 chip("scribble.variable", "Points things out")
             }
+        case .look: LookChoice().frame(width: 460)
         case .brain: brain
         case .eyes, .hands: PermissionScene(name: step == .eyes ? "Screen & System Audio Recording" : "Accessibility", isAllowed: isDone(step))
         case .voice:
@@ -398,7 +402,7 @@ private struct SetupView: View {
     private var primaryTitle: String {
         switch step {
         case .hello: return "Let's go"
-        case .brain: return "Continue"
+        case .look, .brain: return "Continue"
         case .eyes, .hands, .voice: return isDone(step) ? "Continue" : step.permissions.contains { permissions.state($0) == .denied } ? "Open System Settings" : "Allow"
         case .ready: return "Start"
         }
@@ -414,7 +418,7 @@ private struct SetupView: View {
 
     private func primary() {
         switch step {
-        case .hello, .brain: next()
+        case .hello, .look, .brain: next()
         case .eyes, .hands, .voice:
             if isDone(step) {
                 next()

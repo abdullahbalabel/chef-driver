@@ -116,7 +116,7 @@ private struct SettingsView: View {
             SettingsSidebar(tab: $tab, mood: tab == .permissions && permissionsReady ? .proud : tab.mood, onDone: onDone)
             form
         }
-        .background { Aurora(phase: Double(SettingsTab.allCases.firstIndex(of: tab) ?? 0) / 6, strength: 0.85) }
+        .background { Aurora(phase: Double(SettingsTab.allCases.firstIndex(of: tab) ?? 0) / 7, strength: 0.85) }
         .animation(.easeInOut(duration: 1.1), value: tab)
         .toggleStyle(GlowToggleStyle())
         .labeledContentStyle(GlowRowStyle())
@@ -138,6 +138,8 @@ private struct SettingsView: View {
                     GlowChoice(title: "Open Chef Driver", selection: $settings.hotKey, options: HotKeyPreset.allCases.map { ($0, $0.displayName) })
                 }
                 customInstructionsSection
+            case .look:
+                SettingsLookTab()
             case .behavior:
                 behaviorSection
                 SettingsMemorySection()
