@@ -266,7 +266,7 @@ internal sealed class SettingsWindow
         yield return Card("Longer tasks",
             Glow.Row("The plan, and going on after a break", Glow.Choice("The plan, and going on after a break", [(false, "Ask me first"), (true, "Go on alone")], settings.GoesOnAlone, v => { settings.GoesOnAlone = v; KeepAndTell(); })),
             Small("Chef splits a longer task into steps, tells you the plan and remembers where he is. After a lost connection, sleep or a restart he goes on from the same step, and always looks at the screen first. Sending, paying and deleting ask you either way."),
-            Glow.Switch("Tell me by voice how far he is", "When you gave him the task by voice, he says the plan and each finished step aloud.", settings.TellsSteps, v => { settings.TellsSteps = v; Keep(); }),
+            Glow.Switch("Tell me by voice how far he is", "He says the plan and each finished step aloud. Only while spoken replies are on.", settings.TellsSteps, v => { settings.TellsSteps = v; Keep(); }),
             Glow.Switch("Show answers in a panel", "When an answer is easier to see, Chef shows a chart, a table, cards, steps or a drawing next to his words. Every number says where it is from. “Save it” keeps it, otherwise it goes away.", settings.VisualAnswers, v => { settings.VisualAnswers = v; KeepAndTell(); }));
         yield return Card("Memory", Memory());
         yield return Card("On this PC",

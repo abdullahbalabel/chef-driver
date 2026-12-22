@@ -14,7 +14,7 @@ public class SpeakOverTests(ITestOutputHelper output)
     private const string Plan = "هعملها في 4 خطوات. أشوف فواتير أكتوبر، وبعدها أطلع المكرر والغلط في الحساب، وبعدها أعمل شيت إكسيل بالفواتير وملخص الموردين، وبعدها أكتب تقرير قصير بالمشاكل.";
     private const string Result = "خلصت: الشيت والتقرير في فولدر النتائج. فيه 4 مشاكل، أهمها 1005 و1011 من الصفا، راجعهم قبل الدفع. وفيه فاتورة بالدولار حطيتها في صفحة لوحدها.";
 
-    private static float[] Sound(byte[] wav)
+    internal static float[] Sound(byte[] wav)
     {
         int rate = BitConverter.ToInt32(wav, 24), at = 12;
         while (System.Text.Encoding.ASCII.GetString(wav, at, 4) != "data") at += 8 + BitConverter.ToInt32(wav, at + 4);
@@ -39,17 +39,19 @@ public class SpeakOverTests(ITestOutputHelper output)
     }
 
     /// Plays it all in real time. `echo`: how loud the microphone hears him. Returns what the brain made of it, and when he fell silent.
-    private async Task<(List<string> orders, double quiet, double his)> Play(string words, string? clip, double at, double echo, bool plan)
+    private async Task<(List<string> orders, double quiet, double his)> Play(string words, string? clip, double at, double echo, bool plan, bool busy = false)
     {
         using var rig = new Rig();
         rig.Talk("mode", new() { ["always"] = true });
         if (plan) rig.Talk("asks", new() { ["id"] = 1, ["text"] = Front.PlanQuestion });
+        if (busy) rig.Talk("busy", new() { ["busy"] = true });
         var hints = await rig.Next("hints");
         (string, string) Hint(string kind) => ((string)hints[kind]![0]!, (string)hints[kind]![1]!);
-        float[] his = await His(words), user = clip is null ? [] : Sound(File.ReadAllBytes(Path.Combine(clips!, clip)));
+        float[] his = words.Length == 0 ? [] : await His(words), user = clip is null ? [] : Sound(File.ReadAllBytes(Path.Combine(clips!, clip)));
         long now = 0, stopAt = long.MaxValue, spokeUntil = 0;
         int asked = 0, heard = 0;
         var orders = new List<string>();
+        long awakeTo = -1;
         bool Talking() => now < his.Length && now < stopAt || now < spokeUntil;
         void Hush() { if (stopAt == long.MaxValue) stopAt = now + Listener.Rate / 10; }
         async Task<JsonObject> Event(string name, Func<JsonObject, bool> isIt)
@@ -60,8 +62,8 @@ public class SpeakOverTests(ITestOutputHelper output)
         var turn = new SemaphoreSlim(1, 1);
         using var ears = new Listener("", "auto", 0.9, true)
         {
-            Asleep = () => !plan, Speaking = Talking, NameHint = () => Hint("name"), ShortHint = () => plan ? Hint("start") : ("", ""), ShortFor = () => plan ? 4 : 2.5,
-            Called = () => { output.WriteLine($"  {now / 16000.0:0.0} called"); Hush(); },
+            Asleep = () => !plan && now > awakeTo, Speaking = Talking, NameHint = () => Hint("name"), ShortHint = () => plan ? Hint("start") : ("", ""), ShortFor = () => plan ? 4 : 2.5,
+            Called = () => { output.WriteLine($"  {now / 16000.0:0.0} called"); awakeTo = now + 8 * Listener.Rate; Hush(); },
             IsName = async (text, own) =>
             {
                 var id = Interlocked.Increment(ref asked);
@@ -70,13 +72,20 @@ public class SpeakOverTests(ITestOutputHelper output)
                 output.WriteLine($"  {now / 16000.0:0.0} {(own ? "over" : "head")}: {text} {(string?)p["answer"]}");
                 return ((bool)p["called"]!, (bool)p["near"]!, (bool?)p["last"] == true ? "last" : (string?)p["answer"]);
             },
+            IsWhole = async text =>
+            {
+                var id = Interlocked.Increment(ref asked);
+                rig.Talk("whole", new() { ["id"] = id, ["text"] = text });
+                return (bool)(await Event("named", e => (int)e["id"]! == id))["called"]!;
+            },
             Finished = (text, byName, over) =>
             {
                 turn.Wait();
                 try
                 {
-                    rig.Talk("heard", new() { ["text"] = text, ["called"] = byName, ["open"] = plan, ["chefSays"] = over ? words : null });
+                    rig.Talk("heard", new() { ["text"] = text, ["called"] = byName, ["open"] = plan || now <= awakeTo, ["chefSays"] = over ? words : null });
                     var p = rig.Next("order", heard++).Result;
+                    awakeTo = now + (long)((double)p["awakeFor"]! * Listener.Rate);
                     output.WriteLine($"  {now / 16000.0:0.0} finished: {text} -> {(string)p["order"]!}");
                     if ((string)p["order"]! is not "ignore") { lock (orders) orders.Add(((string)p["order"]! + " " + (string?)p["text"]).Trim()); Hush(); }
                 }
@@ -146,6 +155,21 @@ public class SpeakOverTests(ITestOutputHelper output)
         if (clip == "room") Assert.Empty(orders); else Assert.Contains(clip == "save" ? "باسم فواتير الشهر" : "مصاريف", Assert.Single(orders));
     }
 
+    /// The main way he is used: he is silent, and people talk the way they do.
+    [Theory]
+    [InlineData("hes", "ملخص")] [InlineData("fix", "نوفمبر")] [InlineData("drop", "stop")] [InlineData("only3", "بالانجليزي|بالإنجليزي")] [InlineData("where", "وصلت")] [InlineData("usd", "الدولار")] [InlineData("sort", "رخص")] [InlineData("room", "")] [InlineData("nono", "")]
+    public async Task HeIsSilentAndAtWork(string clip, string wanted)
+    {
+        if (clips is null) return;
+        foreach (var voice in new[] { "hassan", "karim" })
+        {
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            var (orders, _, _) = await Play("", $"{clip}-{voice}.wav", 0.5, 0, plan: false, busy: true);
+            output.WriteLine($"{clip} {voice}: {string.Join(" | ", orders)}");
+            if (wanted.Length == 0) Assert.Empty(orders); else Assert.Contains(wanted.Split('|'), w => string.Join(" ", orders).Contains(w));
+        }
+    }
+
     /// Nobody else speaks: whatever the microphone hears of him changes nothing.
     [Theory]
     [InlineData(0.25)] [InlineData(0.6)] [InlineData(1)]
@@ -158,4 +182,75 @@ public class SpeakOverTests(ITestOutputHelper output)
             Assert.Empty(orders);
         }
     }
+}
+
+/// Missed and false calls over folders of recordings, as fast as the ears follow, without the app. CHEF_WAKE=<folder;folder>, CHEF_WAKE_OUT=<file>.
+public class NameBench
+{
+    [Fact]
+    public async Task Measure()
+    {
+        if (Environment.GetEnvironmentVariable("CHEF_WAKE") is not { } folders) return;
+        using var rig = new Rig();
+        rig.Talk("mode", new() { ["always"] = true });
+        var hint = (await rig.Next("hints"))["name"]!;
+        await VoiceModel.Get("");
+        var asked = 0;
+        using var log = new StreamWriter(Environment.GetEnvironmentVariable("CHEF_WAKE_OUT")!) { AutoFlush = true };
+        var each = int.Parse(Environment.GetEnvironmentVariable("CHEF_WAKE_EACH") ?? "1");
+        foreach (var file in folders.Split(';').SelectMany(f => Directory.GetFiles(f, "*.wav").Order().Where((_, i) => i % each == 0)))
+        {
+            var (calls, plain, first) = (0, false, "");
+            using var ears = new Listener("", "auto", 0.9, false)
+            {
+                Asleep = () => true, NameHint = () => ((string)hint[0]!, (string)hint[1]!), Called = () => calls++,
+                IsName = async (words, own) =>
+                {
+                    var id = ++asked;
+                    rig.Talk("head", new() { ["id"] = id, ["text"] = words });
+                    for (var clock = System.Diagnostics.Stopwatch.StartNew(); clock.ElapsedMilliseconds < 5000;)
+                    {
+                        if (rig.Events.TryDequeue(out var e) && e.name == "named" && (int)e.p["id"]! == id)
+                        {
+                            first += words + " | ";
+                            plain |= (bool)e.p["called"]!;
+                            return ((bool)e.p["called"]!, (bool)e.p["near"]!, null);
+                        }
+                        await Task.Yield();
+                    }
+                    throw new TimeoutException();
+                },
+            };
+            var sound = new float[8000].Concat(SpeakOverTests.Sound(File.ReadAllBytes(file))).Concat(new float[Listener.Rate * 3 / 2]).ToArray();
+            for (var i = 0; i + 800 <= sound.Length; i += 800)
+            {
+                while (!ears.CaughtUp) await Task.Yield();
+                ears.Feed(sound.AsSpan(i, 800));
+            }
+            while (!ears.CaughtUp) await Task.Yield();
+            log.WriteLine($"{Path.GetFileName(Path.GetDirectoryName(file))}\t{Path.GetFileName(file)}\t{(calls > 0 ? 1 : 0)}\t{(plain ? 1 : 0)}\t{first}");
+        }
+    }
+}
+
+public class SilenceTests
+{
+    /// Spoken replies are off: nothing is said, whatever it is.
+    [Fact]
+    public async Task WithRepliesOffHeSaysNothing()
+    {
+        using var voice = new Speaker { Allowed = () => false };
+        voice.Say("هعملها في 4 خطوات");
+        for (var i = 0; i < 20; i++) { Assert.False(voice.Speaking); await Task.Delay(50); }
+        Assert.False(voice.Busy);
+    }
+
+    /// Everything he says goes through one place, which looks at the setting.
+    [Fact]
+    public void OnlyOnePlaceSpeaks()
+    {
+        var file = Path.Combine(Path.GetDirectoryName(Here())!, "..", "ChefDriver", "Program.cs");
+        Assert.Single(System.Text.RegularExpressions.Regex.Matches(File.ReadAllText(file), @"speaker\.Value\.Say\("));
+    }
+    private static string Here([System.Runtime.CompilerServices.CallerFilePath] string file = "") => file;
 }

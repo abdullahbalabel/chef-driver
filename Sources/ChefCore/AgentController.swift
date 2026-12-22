@@ -235,8 +235,10 @@ public final class AgentController: ActionExecutorDelegate {
         guard !text.isEmpty else { return }
         if !phase.isBusy, canGoOn, SpokenOrder.of(SpokenWords.of(text), asked: false) == .goOn, goOn() { return }
         if phase.isBusy {
-            place?.task += "; " + text
-            taskInWords = taskInWords.map { "\($0); \(text)" }
+            if !SideQuestion.isQuestion(text) {
+                place?.task += "; " + text
+                taskInWords = taskInWords.map { "\($0); \(text)" }
+            }
             steerInterrupts = heldByVoice || source == .voice && phase == .confirming
             steerGoesOn = source == .voice && lastVoiceAt.map { Date().timeIntervalSince($0) < Self.sameBreath } ?? false
             lastVoiceAt = source == .voice ? Date() : nil
@@ -392,6 +394,7 @@ public final class AgentController: ActionExecutorDelegate {
     public func executorWillPerform(_ action: Action, description: String) {
         if place?.interrupted == nil { place?.did(action) }
         if action.touchesUI || action.isDirect { savePlace() }
+        doingNow = description
         ui.agentActivity(description)
     }
 
@@ -481,6 +484,26 @@ public final class AgentController: ActionExecutorDelegate {
             }
         }
     }
+
+    /// "How far are you?" while he or a team works: what he knows already, without a turn of the model. nil: it is
+    /// something else, or nothing is going on.
+    public func progress(askedWith text: String) -> String? {
+        let teamWorks = place?.team != nil && place?.interrupted == nil
+        guard phase.isBusy || teamWorks, SideQuestion.isProgress(text) else { return nil }
+        let arabic = InArabic.isArabic(text)
+        if teamWorks, let team = place?.team, !team.isEmpty {
+            let names = (place?.unfinished ?? []).map(\.member.name).joined(separator: arabic ? "، " : ", ")
+            return arabic ? "خلص \(place!.finished) من \(team.count). لسه شغالين: \(names)." : "\(place!.finished) of \(team.count) parts are done. Still working: \(names)."
+        }
+        if let place, !place.steps.isEmpty, place.current < place.steps.count {
+            let step = place.steps[place.current].text
+            guard place.finished > 0 else { return arabic ? "لسه في أول خطوة من \(place.steps.count): \(step)." : "At the first of \(place.steps.count) steps: \(step)." }
+            return arabic ? "خلصت \(place.finished) من \(place.steps.count). دلوقتي: \(step)." : "\(place.finished) of \(place.steps.count) done. Now: \(step)."
+        }
+        let doing = doingNow.map { arabic ? InArabic.of($0) ?? $0 : $0 }
+        return arabic ? "لسه شغال عليها." + (doing.map { " دلوقتي: \($0)." } ?? "") : "Still at it." + (doing.map { " Now: \($0)." } ?? "")
+    }
+    private var doingNow: String?
 
     // MARK: Going on after a break
 
@@ -696,7 +719,7 @@ public final class AgentController: ActionExecutorDelegate {
         taskAwaitsCLI = false
         executor.isPaused = false
         unsentTaskInstruction = instruction
-        (taskInWords, lastSaid) = (instruction, "")
+        (taskInWords, lastSaid, doingNow) = (instruction, "", nil)
         ui.agentTaskStarted(instruction)
         if let left, !left.steps.isEmpty { var shown = left; shown.interrupted = nil; ui.agentPlace(shown, aloud: "", goesOn: false) }
 

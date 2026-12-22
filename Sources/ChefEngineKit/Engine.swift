@@ -109,6 +109,11 @@ public final class Engine: AgentUI {
     /// before it starts anything.
     private func route(_ text: String, id: Int) {
         func answer(_ kind: String, _ more: [String: Any] = [:]) { host.notify("routed", ["id": id, "kind": kind].merging(more) { $1 }) }
+        if let said = controller.progress(askedWith: text) {
+            host.notify("progress", ["text": said])
+            controller.release()
+            return answer("progress")
+        }
         switch desk.route(text, controller: controller) {
         case .task: answer("task")
         case .closePanel: controller.panelClosed(); host.notify("panel", ["close": true]); answer("handled")
@@ -153,6 +158,7 @@ public final class Engine: AgentUI {
             // Or a yes or no to the plan he is still reading out?
             if let says = message["chefSays"] as? String, let yes = openTalk.answers(text, chefSays: says) { params["answer"] = yes ? "yes" : "no" }
             host.notify("named", params)
+        case "whole": host.notify("named", ["id": JSON.int(message["id"]) ?? 0, "called": SpeechPause.isWhole(text)])
         case "asks":
             var params: [String: Any] = ["id": JSON.int(message["id"]) ?? 0]
             if let word = openTalk.asks(text).word { (params["arabic"], params["english"]) = (word.arabic, word.english) }

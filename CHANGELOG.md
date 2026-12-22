@@ -7,6 +7,8 @@ All notable changes to Chef Driver are listed here. The format follows [Keep a C
 ### Added
 
 - Open conversation: "Hey Chef" or "يا شيف" starts it, and you can interrupt, change the task and approve by voice. Paying and deleting take a word shown on the screen. Off until you turn it on in Settings > Voice; what is said before his name never leaves the computer.
+- Talk to him while he works, the way people talk: a new condition or a correction in the same breath ("October, no, I mean November") changes the rest and keeps what is done, "um…" makes him wait for the rest, "no no wait" holds him, "never mind" ends it, and "how far are you?" is answered without disturbing the work. Talk in the room without his name does nothing.
+- With spoken replies off he is silent in everything, also after a task given by voice.
 - The short way: files, and Excel sheets on Windows, are worked on directly, and the mouse is only for the rest. New commands `file` and `excel`. A line in the bubble says what Chef is doing, or not (Settings > Behavior).
 - Buttons and warnings in Arabic (إرسال, ادفع, حذف…) are asked about like the English ones.
 - A second, calm look beside the playful one: a quiet bar above the taskbar on Windows and around the notch on the Mac, in Arabic (right to left) or English, dark or light, with agents as a ring, a coloured pointer or Chef himself. Pick it in Setup or Settings > Look and switch at any time, also while Chef works. The playful look stays as it was and is still the default.

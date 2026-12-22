@@ -391,15 +391,21 @@ public enum SpeechPause {
     /// The user's own setting, or just a breath when what was said so far is something to start with and doesn't stop
     /// in the middle of a thought. The rest of what the user says then reaches the agent while it works.
     public static func enough(after text: String, setting: Double, early: Bool) -> Double {
-        guard early, text.split(whereSeparator: \.isWhitespace).count >= 3, !isUnfinished(text) else { return setting }
+        guard isWhole(text) || early && text.split(whereSeparator: \.isWhitespace).count >= 3 && !isUnfinished(text) else { return setting }
         return min(setting, breath)
+    }
+
+    /// A short order or answer that needs nothing more: "ابدأ", "لا لا استنى", "وصلت لفين؟". Waiting for more would only feel slow.
+    public static func isWhole(_ text: String) -> Bool {
+        let all = SpokenWords.of(text), words = Array(all.dropFirst(ChefName.length(in: all)))
+        return SpokenOrder.of(words, asked: true) != nil || SpokenOrder.of(words, asked: false) != nil || SpokenOrder.letsGo(words) || SideQuestion.isProgress(words)
     }
 
     static func isUnfinished(_ text: String) -> Bool {
         let line = text.trimmingCharacters(in: .whitespaces)
-        if let last = line.last, ",،:-".contains(last) { return true }
+        if let last = line.last, ",،:-…".contains(last) || line.hasSuffix("..") { return true }
         guard let word = line.split(whereSeparator: \.isWhitespace).last?.lowercased().trimmingCharacters(in: .punctuationCharacters) else { return true }
         return ["and", "then", "the", "a", "an", "to", "of", "in", "on", "with", "for", "or", "my", "from", "at",
-                "و", "ثم", "وبعدين", "في", "على", "من", "عشان", "بتاع"].contains(word)
+                "و", "ثم", "وبعدين", "في", "على", "من", "عشان", "بتاع", "يعني", "اللي", "مع", "قصدي", "أقصد"].contains(word) || SpokenOrder.isOnlySound(SpokenWords.of(word))
     }
 }

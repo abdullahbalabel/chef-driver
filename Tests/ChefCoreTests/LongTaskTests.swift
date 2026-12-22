@@ -55,6 +55,39 @@ final class LongTaskTests: XCTestCase {
         XCTAssertNil(controller.place)
     }
 
+    func testHowFarAreYouIsAnsweredWithoutDisturbingHim() async {
+        XCTAssertNil(controller.progress(askedWith: "وصلت لفين؟"), "nothing is going on")
+        await begin()
+        session.reply(Self.plan, "click #1\n", "finished 1 \"6 invoices\"\n", "look\n")
+        await waitUntil("next message") { session.sent.count == 2 }
+        session.push(.messageStart)
+        XCTAssertEqual(controller.progress(askedWith: "يا شيف، وصلت لفين؟"), "خلصت 1 من 3. دلوقتي: Put them in a table.")
+        XCTAssertEqual(controller.progress(askedWith: "how far are you?"), "1 of 3 done. Now: Put them in a table.")
+        XCTAssertNil(controller.progress(askedWith: "خليها بالإنجليزي"))
+        XCTAssertEqual(session.interrupts, 0)
+        XCTAssertEqual(session.sent.count, 2, "no turn of the model for that")
+        session.push(.textDelta("done\n"), .messageStop)
+    }
+
+    func testAConditionInTheMiddleKeepsWhatIsDone() async {
+        await begin()
+        session.reply(Self.plan, "click #1\n", "finished 1 \"6 invoices\"\n", "look\n")
+        await waitUntil("next message") { session.sent.count == 2 }
+        session.push(.messageStart)
+        controller.submit("استنى، حط اللي بالدولار في صفحة لوحدها", source: .voice)
+        session.push(.result(.interrupted))
+        await waitUntil("the condition is sent") { session.sent.count == 3 }
+        XCTAssertTrue(session.sentTexts[2].contains("Keep what is already done"))
+        XCTAssertTrue(session.sentTexts[2].contains("never do a finished step again"))
+        XCTAssertEqual(controller.place?.finished, 1)
+        XCTAssertTrue(controller.place?.task.contains("بالدولار") == true, "also remembered for after a break")
+        let task = controller.place?.task
+        session.push(.messageStart, .textDelta("look\n"))
+        controller.submit("هي الساعة كام؟", source: .voice)
+        XCTAssertEqual(controller.place?.task, task, "a question on the side isn't part of the task")
+        controller.stop()
+    }
+
     func testAFailedCommandBeforeItLeavesTheStepOpen() async {
         await begin()
         executor.failNext = "#1 is covered"

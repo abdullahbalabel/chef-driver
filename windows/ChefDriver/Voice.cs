@@ -138,6 +138,8 @@ internal sealed partial class Listener : IDisposable
     public Func<(string arabic, string english)> ShortHint { get; init; } = () => ("", "");
     /// How many seconds still count as short. Longer while he waits for an answer.
     public Func<double> ShortFor { get; init; } = () => 2.5;
+    /// Whether words are a short order or answer that needs nothing more ("ابدأ"): then he doesn't wait for the rest.
+    public Func<string, Task<bool>> IsWhole { get; init; } = _ => Task.FromResult(false);
     /// He was called.
     public Action Called { get; init; } = () => { };
     public Action<double> Loudness { get; init; } = _ => { };
@@ -288,14 +290,18 @@ internal sealed partial class Listener : IDisposable
             async Task<(bool called, string? answer, string words)> Named(float[] start, bool own)
             {
                 string? half = null;
+                var almost = false;
                 var (arabic, english) = NameHint();
                 foreach (var t in tongues)
                 {
                     // With "Hey Chef" in mind the model hears "Chef" in any Arabic, so English is first read without it.
                     var words = await Read(looks.For(t, t == "ar" ? arabic : "", 640, own), start);
                     var (called, near, answer) = words.Length > 0 ? await IsName(words, own) : (false, false, null);
-                    if (!called && near && t == "en" && english.Length > 0) (called, _, answer) = await IsName(words = await Read(looks.For(t, english, 640, own), start), own);
+                    if (!called && near && t == "en" && english.Length > 0 && !almost) (called, _, answer) = await IsName(words = await Read(looks.For(t, english, 640, own), start), own);
                     if (!called && answer is not null) return (false, answer, words);
+                    // Neither is his name for certain, but "نشيف" in one language and "Yes, chief" in the other are nothing else.
+                    if (!called && near && !own && t == "en" && almost) called = true;
+                    almost |= near && t == "ar" && words.TrimStart().FirstOrDefault() is >= '\u0621' and <= '\u064A'; // "chief" is somebody else
                     if (!called && near && own) half = "name"; // the rest of it may be in what comes next
                     if (!called) continue;
                     if (language == "auto") tongue = t == "ar" && words.TrimStart().FirstOrDefault() is 'ي' or 'إ' or 'أ' ? "ar" : "en";
@@ -311,6 +317,7 @@ internal sealed partial class Listener : IDisposable
                 return await Read(quick is not null && piece.Length < Rate * 11 ? quick : processor, piece);
             }
             var text = "";
+            var isWhole = false;
             var heardTo = 0;
             var called = false;
             // The words began while he spoke himself; and what the last look there took for an answer.
@@ -386,12 +393,12 @@ internal sealed partial class Listener : IDisposable
                 {
                     heardTo = end;
                     var now = await Words(piece);
-                    if (now != text) { text = now; Heard(text); }
+                    if (now != text) { text = now; Heard(text); isWhole = text.Length > 0 && text.Count(c => c == ' ') < 6 && await IsWhole(text); }
                     continue;
                 }
                 if (end < 0) continue;
                 // Breath, or the end? A sound that is no word is forgotten sooner.
-                var enough = early && text.Split(' ').Length >= 3 && !Unfinished().IsMatch(text) ? Math.Min(pause, 0.42) : pause;
+                var enough = isWhole || early && text.Split(' ').Length >= 3 && !Unfinished().IsMatch(text) ? Math.Min(pause, 0.42) : pause;
                 if (silence < enough * Rate && length < Rate * 28) continue;
                 lock (gate)
                 {
@@ -403,7 +410,7 @@ internal sealed partial class Listener : IDisposable
                 (called, over) = (false, false);
                 if (text.Length == 0 && !byName) continue;
                 var said = text;
-                text = "";
+                (text, isWhole) = ("", false);
                 if (language == "auto" && said.Count(c => c == ' ') >= 2) tongue = Speaker.LanguageOf(said) == "ar" ? "ar" : said.Any(char.IsAsciiLetter) ? "en" : tongue;
                 Finished(said, byName, wasOver);
             }
@@ -441,7 +448,7 @@ internal sealed partial class Listener : IDisposable
     }
 
     /// Ends in the middle of a thought.
-    [GeneratedRegex(@"(\b(and|then|the|a|an|to|of|in|on|with|for|or|my|from|at)|\sو|ثم|وبعدين|في|على|من|عشان|بتاع|[,،:-])\s*$", RegexOptions.IgnoreCase)] private static partial Regex Unfinished();
+    [GeneratedRegex(@"(\b(and|then|the|a|an|to|of|in|on|with|for|or|my|from|at)|\sو|ثم|وبعدين|في|على|من|عشان|بتاع|يعني|اللي|مع|قصدي|أقصد|ا?أ?م{2,}|ه?م{2,}|[uU]h+|[uU]m+|[hH]m+|\.{2,}|…|[,،:-])[\s.]*$", RegexOptions.IgnoreCase)] private static partial Regex Unfinished();
     [GeneratedRegex(@"\[[^\]]*\]|\([^)]*\)|\*[^*]*\*|♪")] private static partial Regex Noise();
 
     /// Drops what the model makes up when there is no speech: stage directions, thank-you lines and loops.
@@ -582,6 +589,8 @@ internal sealed class Speaker : IDisposable
     public string Words { get; private set; } = "";
     /// He doesn't talk over somebody.
     public Func<bool> Wait { get; set; } = () => false;
+    /// Spoken replies are on. Turned off in the middle of a sentence, he stops there.
+    public Func<bool> Allowed { get; set; } = () => true;
 
     public Speaker()
     {
@@ -607,6 +616,7 @@ internal sealed class Speaker : IDisposable
         {
             while (mine == turn && waiting.TryDequeue(out var text))
             {
+                if (!Allowed()) continue;
                 var language = LanguageOf(text);
                 var voices = Windows.Media.SpeechSynthesis.SpeechSynthesizer.AllVoices;
                 if ((voices.FirstOrDefault(v => v.Language == "ar-EG" && language == "ar") ?? voices.FirstOrDefault(v => v.Language.StartsWith(language, StringComparison.OrdinalIgnoreCase))) is not { } chosen) continue;
@@ -622,7 +632,7 @@ internal sealed class Speaker : IDisposable
                 player.MediaFailed += Broken;
                 player.Source = Windows.Media.Core.MediaSource.CreateFromStream(sound, sound.ContentType);
                 player.Play();
-                while (mine == turn && await Task.WhenAny(done.Task, Task.Delay(100)) != done.Task) { }
+                while (mine == turn && Allowed() && await Task.WhenAny(done.Task, Task.Delay(100)) != done.Task) { }
                 player.MediaEnded -= End;
                 player.MediaFailed -= Broken;
                 player.Pause();

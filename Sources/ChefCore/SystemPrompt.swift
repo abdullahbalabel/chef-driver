@@ -160,8 +160,8 @@ public enum TurnMessage {
     /// `interrupts`: they stopped him by voice to change the plan.
     public static func steer(_ instruction: String, observation: String, goesOn: Bool = false, interrupts: Bool = false) -> String {
         "\(observation)\n\n" + (goesOn ? "The user was still talking and goes on (this adds to the task or corrects it; keep what is done and continue):"
-            : interrupts ? "The user stopped you to change the plan. Keep what is already done, change the rest as they say, and go on from where you are; start over only if they ask for that. Their words:"
-            : "New instruction while you were working (follow it):")
+            : (interrupts ? "The user stopped you to change the plan." : "New instruction while you were working.")
+            + " Keep what is already done. A change or a condition: apply it to the rest, correct what it makes wrong, and go on from where you are; never do a finished step again. A question on the side: answer it with `say` in one short sentence, then go on with the task in the same reply; `done` only once the task itself is finished. Something else instead: do that. Start over only if they ask for it. Their words:")
             + "\n<user>\(instruction)</user>"
     }
 

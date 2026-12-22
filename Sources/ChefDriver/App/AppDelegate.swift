@@ -569,6 +569,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Sends an instruction to the agent. If Claude Code is still being located (just after launch)
     /// and is needed to start, waits for that first so the task doesn't fail with "not found".
     private func submitToAgent(_ text: String, source: InputSource) {
+        // "How far are you?" is answered from what he knows; the work isn't disturbed, not even a team's.
+        if let said = agent.progress(askedWith: text) {
+            uiFanout.agentSaid(said)
+            agent.release()
+            return
+        }
         if routed(text, source: source) { return }
         var text = text, asTeam = false
         if let team { // a new wish while a team works: that one starts over with it

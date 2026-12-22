@@ -17,8 +17,6 @@ internal sealed class ChefApp : Application
     private Overlay overlay = null!;
     private Front panel = null!;
     private AnswerWindow? answer;
-    /// The task that runs or just ended was spoken.
-    private bool wasSpoken;
     private int routed;
     private readonly Dictionary<int, TaskCompletionSource<JsonObject>> routes = [];
     private InputWatcher watcher = null!;
@@ -267,7 +265,7 @@ internal sealed class ChefApp : Application
                 var steps = TaskSteps.Read(p);
                 var isNew = steps is { Interrupted: "" } && steps.Steps.Count > 0 && steps.Steps.All(s => !s.Done) && (string?)p["aloud"] is { Length: > 0 };
                 panel.Steps(steps, isNew);
-                if ((string?)p["aloud"] is { Length: > 0 } aloud && settings.TellsSteps && (wasSpoken || settings.SpeakReplies)) speaker.Value.Say(aloud);
+                if ((string?)p["aloud"] is { Length: > 0 } aloud && settings.TellsSteps) Speak(aloud);
                 break;
             }
             case "panel":
@@ -276,6 +274,7 @@ internal sealed class ChefApp : Application
                 else answer?.Close();
                 break;
             case "routines": settingsWindow?.Hear(name, p); break;
+            case "progress": panel.Say(text); Speak(text); if (outside) sentReply = text; break;
             case "routed": if (routes.Remove((int)p["id"]!, out var route)) route.TrySetResult(p); break;
             case "routineDue": StartDueRoutine((string)p["routine"]!, (string?)p["name"] ?? ""); break;
             case "notStarted": preparing = false; if (!busy) { desktop.End(); panel.OfferToKeep(false); } break;
@@ -284,7 +283,7 @@ internal sealed class ChefApp : Application
             case "plan": team?.Planned(p); break;
             case "teamGoesOn": if (team is null) StartTeam(text, false, goesOn: true); break;
             case "metrics": firstAction ??= (int?)p["firstActionMs"]; break;
-            case "said": if (outside) sentReply = text; panel.Say(text); if (settings.SpeakReplies) speaker.Value.Say(text); break;
+            case "said": if (outside) sentReply = text; panel.Say(text); Speak(text); break;
             case "error": if (outside) sentError = text; if (busy) panel.Say(text); else panel.Finish(PanelState.Trouble, "Couldn't finish", text); break;
             case "testResult" or "models" or "claudeStatus": setup?.Hear(name, p); settingsWindow?.Hear(name, p); break;
             case "annotate":
@@ -385,7 +384,7 @@ internal sealed class ChefApp : Application
         if (outcome == ChefDriver.Team.Outcome.Solo) { panel.Unask(); busy = false; panel.Busy(false); SubmitToOne(text, spoken); return; }
         chefWorked = outcome == ChefDriver.Team.Outcome.Finished;
         if (outcome == ChefDriver.Team.Outcome.Stopped) stopped = true;
-        if (result.Length > 0 && outcome == ChefDriver.Team.Outcome.Finished) { panel.Say(result); if (settings.SpeakReplies) speaker.Value.Say(result); }
+        if (result.Length > 0 && outcome == ChefDriver.Team.Outcome.Finished) { panel.Say(result); Speak(result); }
         if (outcome == ChefDriver.Team.Outcome.Failed) trouble = result;
         SetBusy(false);
         if (outcome == ChefDriver.Team.Outcome.Failed) { Feel(Mood.Sorry); panel.Finish(PanelState.Trouble, "Couldn't finish", result); trouble = ""; }
@@ -399,7 +398,6 @@ internal sealed class ChefApp : Application
     {
         // He asked for one value: this is it.
         if (panel.AsksValue) { panel.GiveValue(text); return; }
-        wasSpoken = spoken;
         answer?.Stay();
         if (!busy && team is null && task is null && !Desktop.Locked())
         {
@@ -412,6 +410,8 @@ internal sealed class ChefApp : Application
                 case "routine": RunRoutine((string)route!["routine"]!, text, (string?)route["rest"] ?? ""); return;
             }
         }
+        // "How far are you?" is answered from what he knows; the work isn't disturbed, not even a team's.
+        else if (task is null && (string?)(await Route(text))?["kind"] == "progress") return;
         Start(text, spoken);
     }
 
@@ -454,7 +454,6 @@ internal sealed class ChefApp : Application
     {
         if (busy || team is not null || preparing || sending || panel.IsAsking || panel.AsksValue || setup is not null || Desktop.Locked()) return;
         Log("routine", "due");
-        wasSpoken = false;
         RunRoutine(id, name, bySchedule: true);
     }
 
@@ -475,7 +474,7 @@ internal sealed class ChefApp : Application
         Feel(Mood.Asking);
         var given = panel.AskValue(question, guess);
         if (listener is not null) { Tell("called"); OnCalled(); awakeTo = Environment.TickCount64 + 30000; }
-        if (wasSpoken || settings.SpeakReplies) speaker.Value.Say(guess.Length > 0 ? $"{question} {guess}؟" : question);
+        Speak(guess.Length > 0 ? $"{question} {guess}؟" : question);
         // Nobody there: a routine that started by itself doesn't wait for ever.
         if (await Task.WhenAny(given, Task.Delay(TimeSpan.FromMinutes(10))) != given) panel.GiveValue(null);
         Feel(Mood.Happy);
@@ -575,6 +574,7 @@ internal sealed class ChefApp : Application
             // A question is open, or he works: then a single word is likely.
             ShortHint = () => panel.AsksAboutPlan ? Hint("start") : panel.AsksValue ? ($"أيوه، موافق. {panel.Guess}. لا.", $"Yes. {panel.Guess}. No.") : panel.IsAsking && panel.NeedsWord ? Hint("words") : panel.IsInterrupted ? Hint("break") : panel.IsAsking || busy ? Hint("orders") : answer?.IsOpen == true ? ("يا شيف، اقفلها. احفظها. خليها جدول.", "Hey Chef, close it. Save it. Make it a table.") : ("", ""),
             ShortFor = () => panel.AsksValue || panel.AsksAboutPlan || panel.IsInterrupted ? 4 : 2.5,
+            IsWhole = async text => (await Named("whole", new() { ["text"] = text })).called,
             Called = () => Do(() => { if (listener == ears) OnCalled(); }),
             Speaking = () => Talking,
         };
@@ -607,13 +607,19 @@ internal sealed class ChefApp : Application
     /// Until when he stands still for somebody who spoke up; 0 when he doesn't.
     private long held;
 
-    private async Task<(bool called, bool near, string? answer)> IsName(string words, bool own)
+    private Task<(bool called, bool near, string? answer)> IsName(string words, bool own)
+    {
+        var question = new JsonObject { ["text"] = words };
+        if (own && speaker.IsValueCreated) question["chefSays"] = speaker.Value.Words;
+        return Named("head", question);
+    }
+
+    private async Task<(bool called, bool near, string? answer)> Named(string what, JsonObject question)
     {
         var id = Interlocked.Increment(ref nameAsked);
         var answer = names[id] = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        var question = new JsonObject { ["id"] = id, ["text"] = words };
-        if (own && speaker.IsValueCreated) question["chefSays"] = speaker.Value.Words;
-        Tell("head", question);
+        question["id"] = id;
+        Tell(what, question);
         try { return await answer.Task.WaitAsync(TimeSpan.FromSeconds(2)); }
         catch (TimeoutException) { return (false, false, null); }
         finally { names.TryRemove(id, out _); }
@@ -676,6 +682,14 @@ internal sealed class ChefApp : Application
         if (listener is not null) Wake((bool?)p["awake"] == true);
     }
 
+    /// The only way he says anything aloud: with spoken replies off he is silent, also when he was spoken to.
+    private void Speak(string text)
+    {
+        if (!settings.SpeakReplies) return;
+        speaker.Value.Allowed = () => settings.SpeakReplies;
+        speaker.Value.Say(text);
+    }
+
     /// He was answered while he still spoke.
     private void Hush() { if (speaker.IsValueCreated) speaker.Value.Stop(); }
 
@@ -687,7 +701,7 @@ internal sealed class ChefApp : Application
         Tell("asks", new() { ["id"] = mine, ["text"] = text });
         if (listener is not null) Wake(true);
         // The plan was in Arabic: so is the question. As he says it, it has no word in it that could be taken for an answer.
-        if (listener is not null && settings.SpeakReplies) speaker.Value.Say(text != Front.PlanQuestion ? text : panel.PlanIsArabic ? "تحب أمشي كده؟" : "Is that all right?");
+        if (listener is not null) Speak(text != Front.PlanQuestion ? text : panel.PlanIsArabic ? "تحب أمشي كده؟" : "Is that all right?");
         try { return await answer; }
         finally { if (mine == askings) Tell("answered"); }
     }

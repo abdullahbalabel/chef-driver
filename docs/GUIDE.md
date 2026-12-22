@@ -59,7 +59,7 @@ Movements are short and soft, and with Reduce Motion (on Windows: animation effe
 Settings > Voice > Listen chooses between "When I click" (the default) and "Always, for “Hey Chef”". With the second one:
 
 - Say "Hey Chef" or "يا شيف", and what you want, in one breath or after a short wait. After his answer you have a few seconds to go on without his name.
-- While he works: "Hey Chef, wait", "make it March", "go on" or "stop". He stands still while you talk, keeps what is done, and goes on from the same place.
+- While he works: "Hey Chef, wait", "make it March", "go on" or "stop". He stands still while you talk, keeps what is done, and goes on from the same place. "No, I mean November" corrects him, "never mind" ends it, and "how far are you?" (وصلت لفين؟) gets an answer without disturbing the work. Talk to somebody else in the room does nothing.
 - A small microphone on Chef shows what it does: dark while it only waits for his name, orange while it listens to you, none when it is off.
 - When he asks something, a plain "yes" is enough to send a message. For paying and deleting he shows a word, a different one each time, and only that word (or a click) approves. After three wrong tries only a click does.
 

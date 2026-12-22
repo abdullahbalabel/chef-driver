@@ -268,7 +268,7 @@ public enum RoutineWords {
     }
 
     /// The last task is asked to be let go: "سيبها".
-    public static func leavesIt(_ text: String) -> Bool { [["سيبها"], ["سيبه"], ["خلاص", "سيبها"], ["انساها"], ["الغيها"], ["leave", "it"], ["forget", "it"], ["drop", "it"]].contains(SpokenWords.of(text)) }
+    public static func leavesIt(_ text: String) -> Bool { SpokenOrder.letsGo(SpokenWords.of(text)) }
 
     public enum PanelOrder: Equatable, Sendable { case close, save }
     public static func panelOrder(_ text: String) -> PanelOrder? {

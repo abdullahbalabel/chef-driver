@@ -75,6 +75,25 @@ final class ConversationTests: XCTestCase {
         XCTAssertEqual(answers, [true])
     }
 
+    /// The main way he is used: he is silent and people talk the way they do.
+    func testHeIsSilentAndAtWork() {
+        voice.saying = nil
+        func says(_ text: String) { conversation.partial(text); conversation.finished(text) }
+        says("طيب هنتعشى إيه النهارده يا جماعة")
+        XCTAssertEqual(asked, [], "nobody called him")
+        says("يا شيف راجع فواتير أكتوبر، لا، قصدي نوفمبر")
+        XCTAssertEqual(asked, ["راجع فواتير أكتوبر، لا، قصدي نوفمبر"])
+        conversation.talk.busy = true
+        says("يا شيف استنى حط اللي بالدولار في صفحة لوحدها")
+        XCTAssertEqual(asked.last, "استنى حط اللي بالدولار في صفحة لوحدها")
+        says("يا شيف وصلت لفين؟")
+        XCTAssertEqual(asked.last, "وصلت لفين؟")
+        let before = asked.count
+        says("يا محمد هات المفاتيح")
+        says("اممم")
+        XCTAssertEqual(asked.count, before)
+    }
+
     func testSendingStillNeedsQuiet() async {
         _ = conversation.asks("Send the email to Sam?")
         voice.saying = "Send the email to Sam?"

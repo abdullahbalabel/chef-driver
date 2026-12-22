@@ -5,7 +5,7 @@ using Xunit;
 namespace ChefDriver.Tests;
 
 /// Longer tasks, routines and panels with the real engine and a pretend model.
-public sealed class AbilityTests : IDisposable
+public sealed class AbilityTests(Xunit.Abstractions.ITestOutputHelper output) : IDisposable
 {
     private readonly string folder = Directory.CreateDirectory(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "chef-abilities-" + Guid.NewGuid().ToString("N")[..8])).FullName;
     public void Dispose() => Directory.Delete(folder, true);
@@ -101,6 +101,27 @@ public sealed class AbilityTests : IDisposable
         Assert.Contains("You have worked on this task before", asked);
         Assert.Contains("Click", asked);
         Assert.False(File.Exists(own));
+    }
+
+    /// "How far are you?" in the middle: answered from what he knows, and the work is neither stopped nor asked about again.
+    [Fact]
+    public async Task HowFarAreYouDoesNotDisturbHim()
+    {
+        using var rig = new Rig(more: Own(alone: true));
+        rig.Model.Replies.Enqueue($"plan \"First file\" \"Second file\"\nfile write \"{At("one.txt")}\" \"1\"\nfinished 1 \"one.txt\"\nwait 2000\nfile write \"{At("two.txt")}\" \"2\"\ndone\n");
+        await rig.Run(() =>
+        {
+            rig.Submit("make two files");
+            _ = Task.Run(async () =>
+            {
+                for (var i = 0; i < 300 && !rig.Events.Any(e => e.name == "place" && (int?)e.p["at"] == 1); i++) await Task.Delay(10);
+                rig.Send("route", new() { ["id"] = 5, ["text"] = "وصلت لفين؟" });
+            });
+        });
+        Assert.Equal("progress", (string?)(await rig.Next("routed"))["kind"]);
+        Assert.Equal("خلصت 1 من 2. دلوقتي: Second file.", (string?)(await rig.Next("progress"))["text"]);
+        Assert.True(File.Exists(Path.Combine(folder, "two.txt")));
+        Assert.Single(rig.Model.Requests.Where(r => r.body.Contains("make two files")));
     }
 
     [Fact]
@@ -208,6 +229,37 @@ public sealed class AbilityTests : IDisposable
         await rig.Run(string.Format(task, folder.Replace('\\', '/')), 100);
         Assert.DoesNotContain(rig.Events, e => e.name == "place" && e.p["steps"] is JsonArray { Count: > 0 });
         Assert.DoesNotContain(rig.Events, e => e.name == "panel" && e.p["panel"] is not null);
+    }
+
+    /// A condition and a question in the middle of the work: both are heard, and nothing finished is done again.
+    [Theory]
+    [InlineData("استنى، خلي الرسالة بالإنجليزي واكتب فيها كلمة urgent", "urgent")]
+    [InlineData("هو أغلى مورد فيهم مين؟", "")]
+    [InlineData("لا قصدي سمّي الرسالة letter.txt مش mail.txt", "letter")]
+    public async Task Live_TalkInTheMiddleOfTheWork(string words, string wanted)
+    {
+        if (Environment.GetEnvironmentVariable("CHEF_LIVE") != "1") return;
+        Invoices();
+        using var rig = Live();
+        string table = Path.Combine(folder, "table.csv"), mail = Path.Combine(folder, wanted == "letter" ? "letter.txt" : "mail.txt");
+        var written = DateTime.MinValue;
+        await rig.Run(() =>
+        {
+            rig.Submit($"في فولدر {folder.Replace('\\', '/')} فيه 3 فواتير نصية. اقراهم، واعمل ملف table.csv فيه المورد والمبلغ، وبعدين اكتب ملف mail.txt فيه رسالة قصيرة للحسابات بالإجمالي", spoken: true);
+            _ = Task.Run(async () =>
+            {
+                for (var i = 0; i < 9000 && !File.Exists(table); i++) await Task.Delay(10);
+                await Task.Delay(60);
+                written = File.GetLastWriteTimeUtc(table);
+                rig.Submit(words, spoken: true);
+            });
+        }, 150);
+        output.WriteLine(Told(rig));
+        Assert.True(File.Exists(mail), Told(rig));
+        Assert.Contains("2415", File.ReadAllText(mail).Replace(",", "").Replace("٬", ""));
+        Assert.Equal(written, File.GetLastWriteTimeUtc(table)); // not done twice
+        if (wanted == "urgent") Assert.Contains("urgent", File.ReadAllText(mail), StringComparison.OrdinalIgnoreCase);
+        if (wanted == "") Assert.Contains(rig.Events, e => e.name == "said" && ((string)e.p["text"]!).Contains("Paper"));
     }
 
     [Fact]

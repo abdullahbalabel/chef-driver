@@ -82,6 +82,13 @@ final class TeamPlaceTests: XCTestCase {
         XCTAssertFalse(controller.canGoOn)
     }
 
+    func testATeamIsAskedHowFarItIs() {
+        work()
+        XCTAssertEqual(controller.progress(askedWith: "وصلت لفين؟"), "خلص 1 من 3. لسه شغالين: Pepper، Mango.")
+        XCTAssertEqual(controller.progress(askedWith: "How far are you?"), "1 of 3 parts are done. Still working: Pepper, Mango.")
+        XCTAssertTrue(started.isEmpty)
+    }
+
     func testWhatStopsATeam() {
         controller.teamBegan(plan)
         controller.teamLeft(.stopped)

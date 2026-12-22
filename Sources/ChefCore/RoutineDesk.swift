@@ -176,8 +176,9 @@ public final class RoutineDesk {
         guard !controller.phase.isBusy else { return .task }
         if controller.panel != nil, let order = RoutineWords.panelOrder(text) { return order == .close ? .closePanel : .keepPanel }
         if book != nil, let name = RoutineWords.nameToSave(text) { return .save(name: name) }
+        // "Never mind" with nothing waiting: nothing to do either.
+        if RoutineWords.leavesIt(text) { return .leaveIt }
         if controller.canGoOn {
-            if RoutineWords.leavesIt(text) { return .leaveIt }
             if RoutineWords.goesOn(text) { return .goOn }
         }
         return RoutineWords.match(text, in: book?.routines ?? []).map { .run($0.routine, rest: $0.rest) } ?? .task

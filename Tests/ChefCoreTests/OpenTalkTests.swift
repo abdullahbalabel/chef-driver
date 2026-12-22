@@ -76,7 +76,117 @@ final class OpenTalkTests: XCTestCase {
         XCTAssertEqual(talk.heard("Hey Chef stop", at: now + 90), .stop)
     }
 
+    // MARK: The way people really talk
+
+    private func atWork(_ since: TimeInterval = 1) -> OpenTalk {
+        let talk = talk()
+        talk.busy = true
+        _ = talk.heard("يا شيف راجع فواتير أكتوبر", at: now - since)
+        return talk
+    }
+
+    func testHesitationWaitsForTheRest() {
+        let talk = talk()
+        XCTAssertEqual(talk.heard("يا شيف...", at: now), .listen)
+        for sound in ["اممم", "أمم", "ممم.", "Hmm.", "um, uh", "يعني"] { XCTAssertEqual(talk.heard(sound, at: now + 5), .ignore, sound) }
+        XCTAssertEqual(talk.heard("اعمل ملخص لفواتير أكتوبر", at: now + 12), .ask("اعمل ملخص لفواتير أكتوبر"), "a sound keeps him listening")
+        XCTAssertEqual(self.talk().heard("يا شيف، اممم", at: now), .listen)
+        for half in ["يا شيف اعمل ملخص يعني", "يا شيف اممم", "اعمل ملخص لـ...", "راجع فواتير أكتوبر قصدي", "هات اللي", "make a summary of, um"] { XCTAssertEqual(SpeechPause.enough(after: half, setting: 0.9, early: true), 0.9, half) }
+        for whole in ["ابدأ", "يا شيف استنى", "لا لا استنى", "أيوه", "يشيف خلاص سيبك منها", "وصلت لفين؟", "Stop."] { XCTAssertEqual(SpeechPause.enough(after: whole, setting: 0.9, early: false), SpeechPause.breath, whole) }
+        for more in ["افتح", "يا شيف", "الإكسل"] { XCTAssertEqual(SpeechPause.enough(after: more, setting: 0.9, early: true), 0.9, more) }
+        XCTAssertEqual(SpeechPause.enough(after: "اعمل ملخص لفواتير أكتوبر", setting: 0.9, early: true), SpeechPause.breath)
+    }
+
+    func testACorrectionInTheSameBreath() {
+        XCTAssertEqual(talk().heard("يا شيف راجع فواتير أكتوبر، لا، قصدي نوفمبر", at: now), .ask("راجع فواتير أكتوبر، لا، قصدي نوفمبر"))
+        XCTAssertEqual(atWork().heard("لا قصدي نوفمبر", open: true, at: now), .ask("لا قصدي نوفمبر"))
+        // The plan came in between: it is changed, not refused, and nobody has to say his name for that.
+        for change in ["لا قصدي نوفمبر", "خليها نوفمبر", "استنى حط الدولار في صفحة لوحدها", "no, make it November"] {
+            let talk = atWork()
+            talk.asks("Start with this plan?")
+            XCTAssertEqual(talk.heard(change, at: now), .ask(change))
+        }
+    }
+
+    func testNoNoWait() {
+        XCTAssertEqual(atWork().heard("لا لا استنى", at: now), .listen)
+        XCTAssertEqual(atWork().heard("No, no, wait!", at: now), .listen)
+        XCTAssertEqual(atWork().heard("لا لا وقف", at: now), .stop)
+        XCTAssertEqual(atWork().heard("لا", at: now), .listen)
+        let waiting = atWork()
+        XCTAssertEqual(waiting.heard("يا شيف لا لا استنى", at: now), .listen)
+        XCTAssertTrue(waiting.waits)
+        XCTAssertEqual(waiting.heard("خليها بالإنجليزي", at: now + 20), .ask("خليها بالإنجليزي"))
+        // While he asks: the question waits too.
+        for question in ["Start with this plan?", "Send the email to Sam?", "Delete “old.zip”?"] {
+            let talk = atWork()
+            talk.asks(question)
+            XCTAssertEqual(talk.heard("لا لا استنى", at: now), .listen, question)
+            XCTAssertNotNil(talk.approval)
+        }
+        let idle = talk()
+        idle.answered(at: now)
+        XCTAssertEqual(idle.heard("لا", at: now), .ask("لا"), "the answer to something he asked in his reply")
+    }
+
+    func testNeverMind() {
+        for words in ["خلاص سيبك منها", "سيبها", "يا شيف خلاص سيبها", "انسى الموضوع", "Never mind.", "forget it"] {
+            XCTAssertEqual(atWork().heard(words, at: now), .stop, words)
+            XCTAssertTrue(RoutineWords.leavesIt(words.replacingOccurrences(of: "يا شيف ", with: "")), words)
+            let talk = atWork()
+            talk.asks("Delete “old.zip”?")
+            XCTAssertEqual(talk.heard(words, at: now), .decline, words)
+        }
+        XCTAssertEqual(atWork().heard("سيب الملف ده مفتوح", at: now), .ask("سيب الملف ده مفتوح"))
+        XCTAssertEqual(talk().heard("خلاص سيبك منها", at: now), .ignore, "nobody called him")
+    }
+
+    func testHowFarAreYouLeavesAQuestionOpen() {
+        let talk = atWork()
+        talk.asks("Start with this plan?")
+        XCTAssertEqual(talk.heard("يا شيف وصلت لفين؟", at: now), .ask("وصلت لفين؟"))
+        XCTAssertNotNil(talk.approval)
+        for yes in ["وصلت لفين؟", "وصلت الفين", "يا شيف خلصت ولا لسه", "فاضل قد إيه", "How far are you?", "How's it going?"] { XCTAssertTrue(SideQuestion.isProgress(yes), yes) }
+        for no in ["وصلت الفاتورة", "خلصت فواتير أكتوبر؟", "فين فاتورة الصفا؟", "what are you doing tomorrow"] { XCTAssertFalse(SideQuestion.isProgress(no), no) }
+    }
+
+    func testTheRoomIsNotForHim() {
+        for words in ["طيب هنتعشى إيه النهارده يا جماعة", "يا محمد هات المفاتيح", "تعالى يا جويرية", "لا يا ماما", "وقف العربية يا كريم"] {
+            XCTAssertEqual(talk().heard(words, at: now), .ignore, words)
+            XCTAssertEqual(atWork().heard(words, at: now), .ignore, "also right after he was spoken to: \(words)")
+            let asked = atWork()
+            asked.asks("Start with this plan?")
+            XCTAssertEqual(asked.heard(words, at: now), .ignore, words)
+            XCTAssertNotNil(asked.approval)
+        }
+        for (words, order) in [("تمام يا باشا", OpenTalk.Order.approve), ("ابدأ يا ريس", .approve)] {
+            let talk = atWork()
+            talk.asks("Start with this plan?")
+            XCTAssertEqual(talk.heard(words, at: now), order, words)
+        }
+        let talk = atWork()
+        talk.asks("Start with this plan?")
+        XCTAssertEqual(talk.heard("الأكل جاهز على السفرة", at: now), .ignore)
+    }
+
+    func testHisNameHalfHeardInArabicIsNear() {
+        for near in ["نشيف احفظها", "شيف", "بشيف", "يشوف"] { XCTAssertTrue(ChefName.isNear(near), near) }
+        for far in ["الشيف قال", "شيف قال إن الأكل جاهز", "أرشيف الصور", "كشف الحساب", "شنطة", "رشيف"] { XCTAssertFalse(ChefName.isNear(far), far) }
+    }
+
     // MARK: Approval
+
+    /// Nothing about paying and deleting became easier.
+    func testLooseTalkNeverPaysOrDeletes() {
+        for question in ["Delete “old.zip”?", "Pay 300 SAR?", "Buy now?"] {
+            for words in ["تمام", "ماشي يا باشا", "أيوه أيوه", "ابدأ", "كمل", "اعملها", "yes yes", "لا لا استنى", "وصلت لفين؟", "اممم", "خليها بكرة", "تمام تمام خلاص", "يا شيف أيوه", "يا شيف ابدأ"] {
+                let talk = atWork()
+                talk.asks(question)
+                XCTAssertNotEqual(talk.heard(words, open: true, at: now), .approve, "\(question) \(words)")
+                XCTAssertNotEqual(talk.heard(words, called: true, open: true, chefSays: "لقيت الملف", at: now), .approve, "\(question) \(words)")
+            }
+        }
+    }
 
     func testPayingAndDeletingNeedTheWord() {
         for question in ["Delete “old.zip” from Downloads? It goes to the Recycle Bin.", "Click “Buy now” in Edge?", "Pay 120 to the shop?", "أمسح الملف ده؟", "أدفع الفاتورة؟", "هيدفع 200 جنيه، تمام؟", "Send $50 to Sam?", "Run “setup.exe”?",
