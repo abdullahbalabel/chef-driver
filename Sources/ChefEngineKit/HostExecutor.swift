@@ -268,7 +268,7 @@ public final class HostExecutor: ActionExecuting {
         case .direct(let job):
             announce(action, action.shortDescription)
             guard shortWay else { throw Failure.failed("the user turned the short way off; use the app's window") }
-            let work = DirectWork(host: self) { [weak self] question in try await self?.ask(question, gen) }
+            let work = DirectWork(host: self, own: ownWork) { [weak self] question in try await self?.ask(question, gen) }
             do {
                 let result = try await work.run(job)
                 try Task.checkCancellation()
@@ -628,7 +628,8 @@ public final class HostExecutor: ActionExecuting {
 
     /// Whether the browser's tab in front is one he opened in this task. The user's own page never makes room for his.
     private var tabIsOwn = false
-    public func taskStarted() { tabIsOwn = false }
+    private let ownWork = OwnWork()
+    public func taskStarted() { tabIsOwn = false; ownWork.taskStarted() }
 
     /// Loads `url` in the front browser: in his own tab, or in a new one. False (nothing typed) unless the address bar took the focus.
     private func openInCurrentTab(_ url: URL) async throws -> Bool {
@@ -723,7 +724,7 @@ extension HostExecutor: DirectHost {
     public func documentText(_ path: String) async throws -> String { try await call("documentText", ["path": path])["text"] as? String ?? "" }
     public func readCells(_ path: String, range: String) async throws -> String { try await call("readCells", ["path": path, "range": range])["text"] as? String ?? "" }
     public func writeCells(_ path: String, at: String, text: String, onlyCount: Bool) async throws -> (filled: Int, note: String) {
-        let answer = try await call("writeCells", ["path": path, "at": at, "text": text, "onlyCount": onlyCount])
+        let answer = try await call("writeCells", ["path": path, "at": at, "text": text, "onlyCount": onlyCount, "task": ownWork.task])
         return (JSON.int(answer["filled"]) ?? 0, answer["note"] as? String ?? "done")
     }
 }

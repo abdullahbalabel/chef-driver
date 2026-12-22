@@ -231,6 +231,37 @@ public sealed class DirectFilesTests : IDisposable
         finally { System.Globalization.CultureInfo.CurrentCulture = before; }
     }
 
+    /// What he wrote himself in this task isn't counted: only the user's cells are asked about.
+    [Fact]
+    public async Task HisOwnCellsAreNotAskedAbout()
+    {
+        if (!HasExcel) return;
+        var file = UsersBook(book => book.Worksheets[1].Range["A1:B1"].Value = "mine");
+        string task = Guid.NewGuid().ToString();
+        JsonObject Cells(string at, string text, bool count, string? of = null) => new() { ["path"] = file, ["at"] = at, ["text"] = text, ["onlyCount"] = count, ["task"] = of ?? task };
+        async Task<int> Filled(string at, string text, string? of = null) => (int)(await Do("writeCells", Cells(at, text, true, of)))["filled"]!;
+        const string rows = "Date\tAmount\n05/10/2026\t12.5\n25/10/2026\t0.1\nقلم\t007\nSum\t=SUM(B3:B4)\nMore\t=SUM(B4:B5)";
+        Assert.Equal(2, await Filled("A1", "x\ty"));
+        await Do("writeCells", Cells("A2", rows, false));
+        Assert.Equal(0, await Filled("A2", rows));
+        Assert.Equal(2, await Filled("A1", "x\ty\nz\tz")); // the user's row above it
+        Assert.Equal(12, await Filled("A2", rows, of: "another task"));
+        // Numbers under a sum change what it shows, not who wrote it.
+        await Do("writeCells", Cells("B3", "100", false));
+        Assert.Equal(0, await Filled("A2", rows));
+        // The user changes one of them.
+        await Do("writeCells", Cells("B5", "8", false, of: "the user"));
+        Assert.Equal(1, await Filled("A2", rows));
+        // Asked and answered: his from now on.
+        await Do("writeCells", Cells("A1", "x\ty", false));
+        Assert.Equal(0, await Filled("A1", "x\ty"));
+        // A workbook he made.
+        file = Path.Combine(folder, "new.xlsx");
+        await Do("writeCells", Cells("ملخص!A1", rows, false));
+        Assert.Equal(0, await Filled("ملخص!A1", rows));
+        Assert.Equal(12, await Filled("ملخص!A1", rows, of: "another task"));
+    }
+
     [Fact]
     public async Task WhatIsNoDateStaysAsItIs()
     {

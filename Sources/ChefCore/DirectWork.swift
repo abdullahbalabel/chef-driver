@@ -61,6 +61,19 @@ public struct DirectFailure: Error, LocalizedError, Equatable {
     public var errorDescription: String? { message }
 }
 
+/// What he wrote himself in the running task: replacing that isn't asked about. What the user changed since is theirs.
+@MainActor
+public final class OwnWork {
+    /// Names the task, for the cells: the app around the brain keeps what was written in those.
+    public private(set) var task = UUID().uuidString
+    private var files: [String: Data] = [:]
+
+    public init() {}
+    public func taskStarted() { (task, files) = (UUID().uuidString, [:]) }
+    func wrote(_ file: URL) { files[file.path] = try? Data(contentsOf: file) }
+    func isAll(of file: URL) -> Bool { files[file.path].map { $0 == (try? Data(contentsOf: file)) } ?? false }
+}
+
 /// Carries out a `DirectJob` with the rules that don't depend on the model: where it may work, what it never touches,
 /// and when it asks first.
 @MainActor
@@ -100,13 +113,15 @@ public final class DirectWork {
     private weak var host: DirectHost?
     /// Asks the user; throws when the answer is no.
     private let ask: @MainActor (String) async throws -> Void
+    private let own: OwnWork?
     private let home: URL
     /// The folders "Desktop", "Documents"… stand for.
     private let places: [String: URL]
 
-    public init(host: DirectHost, home: URL? = nil, ask: @escaping @MainActor (String) async throws -> Void) {
+    public init(host: DirectHost, home: URL? = nil, own: OwnWork? = nil, ask: @escaping @MainActor (String) async throws -> Void) {
         self.host = host
         self.ask = ask
+        self.own = own
         let files = FileManager.default
         let base = Self.followed(home ?? files.homeDirectoryForCurrentUser) // the long name of a short one, too
         self.home = base
@@ -147,10 +162,11 @@ public final class DirectWork {
             guard !Self.documents.contains(file.pathExtension.lowercased()) else { throw DirectFailure("file write makes plain text files only, not .\(file.pathExtension); use the app for that") }
             if files.fileExists(atPath: file.path) {
                 try needs(file, folder: false)
-                try await ask("Replace what is in “\(file.lastPathComponent)” (\(Self.shown(file.deletingLastPathComponent())))?")
+                if own?.isAll(of: file) != true { try await ask("Replace what is in “\(file.lastPathComponent)” (\(Self.shown(file.deletingLastPathComponent())))?") }
             }
             try files.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
             try Data(text.utf8).write(to: file, options: .atomic)
+            own?.wrote(file)
             return "wrote \(Self.shown(file)) (\(text.count) characters)"
 
         case let .add(raw, text):
@@ -158,6 +174,7 @@ public final class DirectWork {
             guard !Self.documents.contains(file.pathExtension.lowercased()) else { throw DirectFailure("file add works on plain text files only") }
             guard files.fileExists(atPath: file.path) else { return try await run(.write(raw, text: text)) }
             try needs(file, folder: false)
+            let wasOwn = own?.isAll(of: file) == true
             let handle = try FileHandle(forUpdating: file)
             defer { try? handle.close() }
             let end = try handle.seekToEnd()
@@ -168,6 +185,7 @@ public final class DirectWork {
             }
             try handle.seekToEnd()
             try handle.write(contentsOf: Data(((startsLine ? "" : "\n") + text).utf8))
+            if wasOwn { own?.wrote(file) }
             return "added \(text.count) characters to \(Self.shown(file))"
 
         case let .copy(from, to), let .move(from, to):
@@ -217,6 +235,7 @@ public final class DirectWork {
             }
             guard let host else { throw DirectFailure("the app went away") }
             let filled = try await host.writeCells(file.path, at: at, text: text, onlyCount: true).filled
+            // Not counted: what he filled in himself in this task.
             if filled > 0 { try await ask("Replace \(filled) filled \(filled == 1 ? "cell" : "cells") from \(at) in “\(file.lastPathComponent)”?") }
             let note = try await host.writeCells(file.path, at: at, text: text, onlyCount: false).note
             return note.contains("\n") ? "\(Self.mark)\(note)" : note // what is to know about the cells has lines of its own

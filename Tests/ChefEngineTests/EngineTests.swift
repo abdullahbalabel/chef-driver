@@ -192,6 +192,20 @@ final class EngineTests: XCTestCase {
         XCTAssertEqual(KeyCodes.parseCombo("backspace")?.displayName, "Backspace")
     }
 
+    func testCellsAreWrittenInTheNameOfTheTask() async {
+        let file = "Documents/chef-\(UUID().uuidString).xlsx" // never made: the host only pretends
+        func tasks() -> Set<String> { Set(host.calls.filter { $0.method == "writeCells" }.compactMap { $0.params["task"] as? String }) }
+        _ = await run(.direct(.writeCells(file, at: "A1", text: "x")), .direct(.writeCells(file, at: "A1", text: "y")))
+        XCTAssertEqual(host.methods, ["writeCells", "writeCells", "writeCells", "writeCells"])
+        XCTAssertEqual(tasks().count, 1)
+        executor.taskStarted()
+        _ = await run(.direct(.writeCells(file, at: "A1", text: "z")))
+        XCTAssertEqual(tasks().count, 2)
+        host.answers["writeCells"] = { _ in ["filled": 2] }
+        _ = await run(.direct(.writeCells(file, at: "A1", text: "z")))
+        XCTAssertEqual(asker.questions.count, 1)
+    }
+
     func testDeletingAFileAsksOnceAndNamesIt() async {
         selection(["old.txt"])
         for key in ["delete", "ctrl+d"] {

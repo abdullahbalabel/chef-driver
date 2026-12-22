@@ -20,7 +20,7 @@ internal static partial class DirectFiles
         "trash" => await Task.Run(() => { Trash((string)p["path"]!); return new JsonObject(); }),
         "documentText" => await Task.Run(() => new JsonObject { ["text"] = DocumentText((string)p["path"]!) }),
         "readCells" => new() { ["text"] = await OnSta(() => ReadCells((string)p["path"]!, (string?)p["range"] ?? "")) },
-        "writeCells" => await OnSta(() => WriteCells((string)p["path"]!, (string)p["at"]!, (string)p["text"]!, (bool?)p["onlyCount"] ?? false)),
+        "writeCells" => await OnSta(() => WriteCells((string)p["path"]!, (string)p["at"]!, (string)p["text"]!, (bool?)p["onlyCount"] ?? false, (string?)p["task"] ?? "")),
         _ => null,
     };
 
@@ -119,7 +119,10 @@ internal static partial class DirectFiles
 
         public bool Has(string name) => sheets.Any(s => s.name.Equals(name, StringComparison.OrdinalIgnoreCase));
 
-        public SortedDictionary<(int row, int column), string> Cells(string name)
+        public string Named(string name) => sheets.FirstOrDefault(s => s.name.Equals(name, StringComparison.OrdinalIgnoreCase)).name ?? sheets[0].name;
+
+        /// What the cells show, or with `asWritten` what was put into them: formulas, and dates as numbers.
+        public SortedDictionary<(int row, int column), string> Cells(string name, bool asWritten = false)
         {
             var part = name.Length == 0 ? sheets[0].part : sheets.FirstOrDefault(s => s.name.Equals(name, StringComparison.OrdinalIgnoreCase)).part ?? throw new InvalidOperationException($"there is no sheet “{name}”; there are: {string.Join(", ", Sheets)}");
             var cells = new SortedDictionary<(int, int), string>();
@@ -131,7 +134,8 @@ internal static partial class DirectFiles
                 if (kind == "s" && int.TryParse(value, out var at) && at < shared.Count) value = shared[at];
                 else if (kind == "inlineStr") value = string.Concat(cell.Descendants(sheet + "t").Select(t => t.Value));
                 else if (kind == "b") value = value == "1" ? "TRUE" : "FALSE";
-                else if (kind is null or "n" && dates.Contains((int?)cell.Attribute("s") ?? -1) && double.TryParse(value, CultureInfo.InvariantCulture, out var day) && day is > 0 and < 2_900_000) value = Show(DateTime.FromOADate(day + early));
+                else if (!asWritten && kind is null or "n" && dates.Contains((int?)cell.Attribute("s") ?? -1) && double.TryParse(value, CultureInfo.InvariantCulture, out var day) && day is > 0 and < 2_900_000) value = Show(DateTime.FromOADate(day + early));
+                if (asWritten && cell.Element(sheet + "f") is { } formula) value = "=" + formula.Value;
                 if (value.Length > 0 && Reference((string?)cell.Attribute("r") ?? "") is { } where) cells[where] = value;
             }
             return cells;
@@ -233,7 +237,7 @@ internal static partial class DirectFiles
         return text.Length > 0 && ("+-@'".Contains(text[0]) || CellDates.WouldTurn(text) || char.IsDigit(text[0]) && text.All(c => char.IsDigit(c) || c is '.' or ',')) ? "'" + text : text;
     }
 
-    private static JsonObject WriteCells(string path, string at, string text, bool onlyCount)
+    private static JsonObject WriteCells(string path, string at, string text, bool onlyCount, string task)
     {
         path = Path.GetFullPath(path);
         var (name, from, _) = Area(at);
@@ -252,12 +256,13 @@ internal static partial class DirectFiles
             try { added.Name = name; } catch (COMException) { added.Delete(); throw new InvalidOperationException($"“{name}” can't be the name of a sheet"); }
             return added;
         }
+        // Cells this task filled in itself don't count, as long as nobody changed them.
         if (onlyCount)
         {
             if (open is null && !File.Exists(path)) return new() { ["filled"] = 0 };
-            if (open is not null) return new() { ["filled"] = Busy(() => { dynamic? page = Existing(open); return page is null ? 0 : (int)(double)((dynamic)open).Application.WorksheetFunction.CountA(page.Range[area]); }) };
+            if (open is not null) return new() { ["filled"] = Busy(() => { dynamic? page = Existing(open); return page is null ? 0 : OwnCells.OfOthers(task, path, (string)page.Name, OwnCells.Filled(from, (object?)page.Range[area].Formula)); }) };
             if (new Book(path) is var closed && name.Length > 0 && !closed.Has(name)) return new() { ["filled"] = 0 };
-            return new() { ["filled"] = closed.Cells(name).Keys.Count(c => c.row >= from.row && c.row < from.row + height && c.column >= from.column && c.column < from.column + width) };
+            return new() { ["filled"] = OwnCells.OfOthers(task, path, closed.Named(name), closed.Cells(name, asWritten: true).Where(c => c.Key.row >= from.row && c.Key.row < from.row + height && c.Key.column >= from.column && c.Key.column < from.column + width).Select(c => (c.Key.row, c.Key.column, c.Value))) };
         }
         var values = new object[height, width];
         for (var r = 0; r < height; r++) for (var c = 0; c < width; c++) values[r, c] = c < rows[r].Length ? Value(rows[r][c]) : "";
@@ -269,6 +274,7 @@ internal static partial class DirectFiles
             Date(book, page, from, dates, values);
             page.Range[area].Formula = values;
             Widen(page, from, dates);
+            OwnCells.Wrote(task, path, (string)page.Name, from, (object?)page.Range[area].Formula);
             return string.Concat(notes.Take(12).Select(n => "\n" + n));
         }
         if (open is not null) return Busy(() => { var more = Fill(open); return new JsonObject { ["note"] = $"filled in {area} in the workbook that is open in Excel; it is not saved yet{more}" }; });

@@ -122,6 +122,32 @@ final class DirectWorkTests: XCTestCase {
         await fails(.writeCells("Documents/c.csv", at: "B2", text: "=WEBSERVICE(\"http://x\")"), "outside the sheet")
     }
 
+    func testAFileHeWroteInThisTaskIsNotAskedAbout() async throws {
+        let own = OwnWork()
+        work = DirectWork(host: host, home: home, own: own) { [unowned self] in questions.append($0) }
+        _ = try await work.run(.write("Documents/mail.txt", text: "one"))
+        _ = try await work.run(.write("Documents/mail.txt", text: "two"))
+        _ = try await work.run(.add("Documents/mail.txt", text: "three"))
+        _ = try await work.run(.write("Documents/mail.txt", text: "four"))
+        XCTAssertEqual(questions, [])
+        // The user wrote in it since then.
+        try Data("the user's".utf8).write(to: home.appendingPathComponent("Documents/mail.txt"))
+        _ = try await work.run(.add("Documents/mail.txt", text: "more"))
+        _ = try await work.run(.write("Documents/mail.txt", text: "five"))
+        XCTAssertEqual(questions.count, 1)
+        _ = try await work.run(.write("Documents/mail.txt", text: "six"))
+        XCTAssertEqual(questions.count, 1)
+        // Another task, another answer; and deleting is always asked about.
+        let before = own.task
+        own.taskStarted()
+        XCTAssertNotEqual(own.task, before)
+        _ = try await work.run(.write("Documents/mail.txt", text: "seven"))
+        XCTAssertEqual(questions.count, 2)
+        _ = try await work.run(.trash("Documents/mail.txt"))
+        XCTAssertEqual(questions.count, 3)
+        XCTAssertTrue(questions[2].hasPrefix("Delete"))
+    }
+
     func testWhatIsToKnowAboutTheCellsReachesTheModelWhole() async throws {
         let more = "B2 and 7 more below it read as day/month: 05/10/2026 is 5 October 2026. Only if that is wrong, write it again as yyyy-MM-dd"
         host.note = "filled in A1:F20 of \(String(repeating: "فاتورة ", count: 25)).xlsx and saved it\n\(more)"
