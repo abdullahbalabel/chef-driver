@@ -201,4 +201,22 @@ final class OpenTalkTests: XCTestCase {
         XCTAssertTrue(talk.hears("Hey, Chef."))
         XCTAssertTrue(talk.hears("يا شيف"))
     }
+
+    /// Heard from a real voice: "Hey Chef" came out as "Yes, chief." after he was awake, and he took it for a task.
+    func testHisNameHeardAsAnotherWordIsNoTask() {
+        var talk = OpenTalk()
+        talk.always = true
+        XCTAssertEqual(talk.heard("Yes, chief.", called: true), .listen)
+        XCTAssertEqual(talk.heard("Yes, chief. Open the browser."), .ask("Open the browser."))
+        XCTAssertEqual(talk.heard("Haysef.", called: true), .listen)
+        XCTAssertEqual(talk.heard("Open the shift plan", called: true), .ask("Open the shift plan"))
+        // It approves nothing, and it doesn't wake him.
+        talk.asks("Send the mail to Sam?")
+        XCTAssertEqual(talk.heard("Yes, chief."), .listen)
+        XCTAssertNotNil(talk.approval)
+        talk = OpenTalk()
+        talk.always = true
+        XCTAssertEqual(talk.heard("Yes, chief."), .ignore)
+        XCTAssertFalse(talk.hears("Yes, chief."))
+    }
 }

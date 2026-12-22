@@ -39,6 +39,7 @@ and exits; questions still need a click.
 Click the icon, or press Ctrl+Alt+Space (Settings has other shortcuts). Press Esc twice to stop. Setup and Settings look and work
 like on the Mac.
 
+- **Two looks.** Playful, or a calm bar above the taskbar: Setup or Settings > Look, at any time. See [the guide](GUIDE.md#the-calm-look).
 - **In the background.** Chef works in his own window, also behind yours, and borrows the keyboard and pointer only for a moment, when
   your hands are still. Then your window and pointer go back to where you had them. Browsers stop drawing a page nobody can see, so a
   fully covered browser comes to the front for a moment when Chef needs a picture of it. With Settings > Agents > Work in the
@@ -86,6 +87,8 @@ which must always be answered:
 | `trash`, `documentText` | put a file in the Recycle Bin; the text of a docx, xlsx or pptx file |
 | `readCells`, `writeCells` | cells of an Excel workbook, by tabs and lines; `onlyCount` tells how many filled cells would be replaced |
 | `confirm` | the user's yes or no; anything but `approved: true` is a no |
+
+`activity` and `confirm` carry their `text`, and `arabic` with the same in Arabic when the engine has words for it.
 
 Controls use the Mac's accessibility role names (`AXButton`, `AXTextField`, …) because the shared rules are written with them.
 

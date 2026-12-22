@@ -66,7 +66,24 @@ public enum ChefName {
     /// What was said after the name; nil when he wasn't called.
     public static func after(_ text: String) -> String? {
         let count = length(in: SpokenWords.of(text))
-        guard count > 0 else { return nil }
+        return count > 0 ? drop(count, from: text) : nil
+    }
+
+    /// The same when he is awake already and his name was heard as another word: "Yes, chief." is "Hey Chef". Never
+    /// enough to wake him.
+    static func afterMisheard(_ text: String) -> String? {
+        let words = SpokenWords.of(text)
+        if words.count > 1, calls.contains(words[0]) || words[0] == "yes", ["chief", "chiefs", "cheff", "sheaf", "jeff"].contains(words[1]) { return drop(2, from: text) }
+        return nil
+    }
+
+    /// Nothing but something close to "Hey Chef" ("Haysef.", "Pay shift.").
+    static func isOnlyNear(_ text: String) -> Bool {
+        let words = SpokenWords.of(text)
+        return words.count <= 2 && words.joined().range(of: "^[a-z]{0,5}((sh|ch)[eiy][aeiy]{0,2}[fvp]|[sc][eiy][aeiy]{0,2}f)[a-z]?$", options: .regularExpression) != nil
+    }
+
+    private static func drop(_ count: Int, from text: String) -> String {
         // Cut the same number of words from the text as it was written.
         var rest = Substring(text), left = count
         while left > 0 {
@@ -288,7 +305,8 @@ public final class OpenTalk {
     /// `chefSays`: what Chef is saying aloud right now, or said until a moment ago; nil when he is quiet.
     public func heard(_ text: String, called: Bool = false, open: Bool = false, chefSays: String? = nil, at now: Date = Date()) -> Order {
         waits = false
-        let rest = ChefName.after(text)
+        var rest = ChefName.after(text)
+        if rest == nil, chefSays == nil, called || open || isAwake(at: now) { rest = ChefName.afterMisheard(text) ?? (called && ChefName.isOnlyNear(text) ? "" : nil) }
         let named = rest != nil || called
         let words = (rest ?? text).trimmingCharacters(in: .whitespacesAndNewlines)
         if let chefSays {

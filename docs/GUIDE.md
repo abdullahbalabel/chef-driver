@@ -42,6 +42,18 @@ At rest there is just a small, fluffy green Chef icon on your screen, with no ba
 - **Errors.** An error that ended a task shows in full, with Try Again (which repeats your original instruction, without later steers) and Settings….
 - **Finished.** The final reply stays for a reading time based on its length (8 to 30 seconds, paused while the pointer is on it), then it goes away.
 
+### The calm look
+
+Chef has two looks. The playful one, described above, is what you get unless you pick the other. The calm one is a quiet bar: above the taskbar on Windows, where it can be dragged along the lower edge of any screen, and around the notch or at the top edge on the Mac. It shows the same things and has the same buttons.
+
+Pick one in Setup or in Settings > Look. The change shows at once, also while Chef works. With the calm look, the same page has:
+
+- **Agents on the screen**: a small ring (the default), a coloured pointer, or Chef himself, with his fur.
+- **Light**: like the system (the default), dark or light.
+- **Words in the bar**: Arabic or English, or the one you write in (the default). In Arabic the bar runs from right to left. A step it has no Arabic words for stays in English.
+
+Movements are short and soft, and with Reduce Motion (on Windows: animation effects off) they are left out.
+
 ### Open conversation
 
 Settings > Voice > Listen chooses between "When I click" (the default) and "Always, for “Hey Chef”". With the second one:
@@ -190,12 +202,13 @@ Drawings accept a color name or hex value at the end: `circle #4 "here" red`.
   <img src="../assets/settings-agents.jpg" alt="The Agents page in Settings" width="620">
 </p>
 
-Settings has six pages: General, Behavior, Agents, Voice, Connections and Permissions. Changes are saved as you go.
+Settings has seven pages: General, Look, Behavior, Agents, Voice, Connections and Permissions. Changes are saved as you go.
 
 - **AI provider**: Claude Code or one of the API and local providers above, with its API key, model, base URL (for custom and local servers), **Refresh models** and **Test connection**. Test connection sends one tiny request and reports the time to the first token, or the same error a real task would show. To remove a saved key, click **Remove key** next to "Saved in your Keychain".
 - **Image input** (API providers): Automatic sends screenshots unless the model is marked text-only; On always sends them, even to a model marked text-only; Off never does.
 - **Model**: for Claude Code, Fastest (Haiku), Balanced (Sonnet), Smartest (Opus), always the newest of each, and the other current models. The list comes from your Claude Code, so new models appear by themselves; **Custom model** takes any name. The command bar's model menu switches between these and your configured API models.
 - **Effort**: how much thinking Claude Code does per turn. Low by default.
+- **Look**: playful or calm. See [The calm look](#the-calm-look).
 - **Mouse speed**: how quickly the pointer glides before a click, from Instant to Deliberate.
 - **Screenshots**: Auto (when the element list isn't enough, or the model asks), Always or Never, and the screenshot width (1024, 1280 or 1568 pixels).
 - **Max steps per task**: a safety limit on how many rounds one task may take (40 by default).
@@ -445,6 +458,8 @@ swift run ChefDriver --dump-screen
 # to <prefix>-<state>.png, using throwaway settings and no Keychain access. The bar is never
 # shown on screen and never takes the keyboard.
 swift run ChefDriver --panel-snapshot /tmp/glide-panel
+# Only the calm look, with the Look page and its step in Setup:
+swift run ChefDriver --panel-snapshot /tmp/glide-calm --calm-only
 ```
 
 The provider ids are listed in [docs/PROVIDERS.md](PROVIDERS.md#presets). Don't paste keys into shell history you share; prefer `read -s` or a local, git-ignored env file.
