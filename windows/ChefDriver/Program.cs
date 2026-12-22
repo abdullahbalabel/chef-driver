@@ -217,7 +217,7 @@ internal sealed class ChefApp : Application
         chefWorked = false;
         SetBusy(false);
         held = 0;
-        foreach (var (_, wait) in names) wait.TrySetResult(false);
+        foreach (var (_, wait) in names) wait.TrySetResult((false, false));
         names.Clear();
         Feel(Mood.Sorry);
         panel.Answer(false);
@@ -471,11 +471,11 @@ internal sealed class ChefApp : Application
     /// Words count without his name now.
     private volatile bool awake;
     private int nameAsked, askings;
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<int, TaskCompletionSource<bool>> names = new();
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<int, TaskCompletionSource<(bool called, bool near)>> names = new();
     /// Until when he stands still for somebody who spoke up; 0 when he doesn't.
     private long held;
 
-    private async Task<bool> IsName(string words)
+    private async Task<(bool called, bool near)> IsName(string words)
     {
         var id = Interlocked.Increment(ref nameAsked);
         var answer = names[id] = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -483,7 +483,7 @@ internal sealed class ChefApp : Application
         if (Talking) question["chefSays"] = speaker.Value.Words;
         Tell("head", question);
         try { return await answer.Task.WaitAsync(TimeSpan.FromSeconds(2)); }
-        catch (TimeoutException) { return false; }
+        catch (TimeoutException) { return (false, false); }
         finally { names.TryRemove(id, out _); }
     }
 
@@ -521,7 +521,7 @@ internal sealed class ChefApp : Application
     /// What the brain makes of what was heard.
     private void OnTalk(string name, JsonObject p)
     {
-        if (name == "named") { if (names.TryGetValue((int)p["id"]!, out var wait)) wait.TrySetResult((bool?)p["called"] == true); return; }
+        if (name == "named") { if (names.TryGetValue((int)p["id"]!, out var wait)) wait.TrySetResult(((bool?)p["called"] == true, (bool?)p["near"] == true)); return; }
         if (name == "hints") { hints = p; return; }
         if (name == "approval") { if (tape is not null) Log("approval", p.ToJsonString()); if ((int?)p["id"] == askings) panel.Word((string?)p["arabic"], (string?)p["english"]); return; }
         var order = (string?)p["order"];

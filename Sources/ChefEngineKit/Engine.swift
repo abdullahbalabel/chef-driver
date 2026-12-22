@@ -74,7 +74,7 @@ public final class Engine: AgentUI {
         // The first second of something said while he sleeps: is it his name?
         case "head":
             let called = openTalk.hears(text, chefSays: message["chefSays"] as? String)
-            host.notify("named", ["id": JSON.int(message["id"]) ?? 0, "called": called])
+            host.notify("named", ["id": JSON.int(message["id"]) ?? 0, "called": called, "near": !called && ChefName.isNear(text)])
         case "asks":
             var params: [String: Any] = ["id": JSON.int(message["id"]) ?? 0]
             if let word = openTalk.asks(text).word { (params["arabic"], params["english"]) = (word.arabic, word.english) }

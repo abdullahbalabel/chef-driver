@@ -129,7 +129,8 @@ internal sealed partial class Listener : IDisposable
     /// True while only his name counts: then the first moment of each thing said is looked at, and the rest is dropped unheard.
     public Func<bool> Asleep { get; init; } = () => false;
     /// Whether words are his name. Asked for the first moment of what is said while he sleeps, or for the last two seconds while he speaks himself.
-    public Func<string, Task<bool>> IsName { get; init; } = _ => Task.FromResult(false);
+    /// Whether these words call him, or come near enough for a second look.
+    public Func<string, Task<(bool called, bool near)>> IsName { get; init; } = _ => Task.FromResult((false, false));
     /// What to expect while he waits for his name, and in something short: in Arabic and in English. The speech model guesses
     /// badly at single words when it knows neither the language nor the topic.
     public Func<(string arabic, string english)> NameHint { get; init; } = () => ("", "");
@@ -253,7 +254,11 @@ internal sealed partial class Listener : IDisposable
                 var (arabic, english) = NameHint();
                 foreach (var t in tongues)
                 {
-                    if (await Read(looks.For(t, t == "ar" ? arabic : english, 640), start) is not { Length: > 0 } words || !await IsName(words)) continue;
+                    // With "Hey Chef" in mind the model hears "Chef" in any Arabic, so English is first read without it.
+                    var words = await Read(looks.For(t, t == "ar" ? arabic : "", 640), start);
+                    var (called, near) = words.Length > 0 ? await IsName(words) : (false, false);
+                    if (!called && near && t == "en" && english.Length > 0) (called, _) = await IsName(words = await Read(looks.For(t, english, 640), start));
+                    if (!called) continue;
                     if (language == "auto") tongue = t == "ar" && words.TrimStart().FirstOrDefault() is 'ي' or 'إ' or 'أ' ? "ar" : "en";
                     return true;
                 }
@@ -344,15 +349,15 @@ internal sealed partial class Listener : IDisposable
     /// Readers for short pieces, made when they are needed: one per language, for what it is told to expect.
     private sealed class Looks(WhisperFactory factory) : IAsyncDisposable
     {
-        private readonly Dictionary<(string tongue, int context), (string hint, WhisperProcessor reader)> made = [];
+        private readonly Dictionary<(string tongue, int context, bool plain), (string hint, WhisperProcessor reader)> made = [];
         public WhisperProcessor For(string tongue, string hint, int context)
         {
-            if (made.TryGetValue((tongue, context), out var known)) { if (known.hint == hint) return known.reader; known.reader.Dispose(); }
+            if (made.TryGetValue((tongue, context, hint.Length == 0), out var known)) { if (known.hint == hint) return known.reader; known.reader.Dispose(); }
             var builder = factory.CreateBuilder().WithLanguage(tongue).WithThreads(Math.Clamp(Environment.ProcessorCount / 2, 2, 8)).WithNoContext();
             if (hint.Length > 0) builder = builder.WithPrompt(hint);
             if (context > 0) builder = builder.WithAudioContextSize(context);
             var reader = builder.Build();
-            made[(tongue, context)] = (hint, reader);
+            made[(tongue, context, hint.Length == 0)] = (hint, reader);
             return reader;
         }
         public async ValueTask DisposeAsync() { foreach (var (_, reader) in made.Values) await reader.DisposeAsync(); }

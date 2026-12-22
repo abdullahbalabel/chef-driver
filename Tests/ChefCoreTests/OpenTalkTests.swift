@@ -187,4 +187,10 @@ final class OpenTalkTests: XCTestCase {
         talk.sleep()
         XCTAssertEqual(talk.heard("نشيف استنى", at: Date() + 60), .ignore) // asleep, only his real name counts
     }
+
+    func testOnlyWhatSoundsLikeHisNameGetsASecondLook() {
+        for near in ["Pay shift, stop!", "Haysef.", "Pacef.", "Yes, sheaf", "Hey, ship."] { XCTAssertTrue(ChefName.isNear(near), near) }
+        for far in ["Tisadil", "Come al portugal", "This is the same", "perfume and manzine", "يا شيف", ""] { XCTAssertFalse(ChefName.isNear(far), far) }
+        XCTAssertFalse(ChefName.called("Pay shift, stop!"))
+    }
 }

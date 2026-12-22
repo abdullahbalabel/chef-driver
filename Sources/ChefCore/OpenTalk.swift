@@ -50,6 +50,13 @@ public enum ChefName {
 
     public static func called(_ text: String) -> Bool { length(in: SpokenWords.of(text)) > 0 }
 
+    /// Close enough to "Hey Chef" that a second look, with his name in mind, is worth it ("Pay shift", "Haysef"). The hint
+    /// alone proves nothing: with it the model finds "Chef." in speech that has nothing to do with him.
+    public static func isNear(_ text: String) -> Bool {
+        let start = SpokenWords.of(text).prefix(3).joined()
+        return start.range(of: "^[a-z]{0,5}(sh|ch|s|c)[aeiouy]{1,3}[fvp]", options: .regularExpression) != nil
+    }
+
     /// His name somewhere in it: while he speaks, his own words come before it.
     static func isInside(_ text: String) -> Bool {
         let words = SpokenWords.of(text)
