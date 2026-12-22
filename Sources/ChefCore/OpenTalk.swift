@@ -32,8 +32,8 @@ public enum ChefName {
     private static let calls: Set<String> = ["يا", "ي", "يه", "ايه", "اي", "هي", "هاي", "هيه", "يش", "hey", "hi", "hei", "hej", "ya", "yeah"]
     /// The call and the name heard as one word.
     private static let joined: Set<String> = Set(arabic.flatMap { ["ي" + $0, "يا" + $0] })
-        .union(["اشيف", "اشف", "تشيف", "تشف", "مشيف", "بيشف", "بيشيف", "ايشف", "ايشيف", "هشف", "هشيف", "هيشف", "هيشيف", "هايشف", "هايشيف", "حيشف", "تحيشف",
-                "yashif", "yashifa", "yassif", "yeshif", "yashef", "yachef", "aishif", "ashif", "heychef", "heyshif", "heyshef"])
+        .union(["اشيف", "تشيف", "تشف", "مشيف", "بيشف", "بيشيف", "ايشف", "ايشيف", "هشف", "هشيف", "هيشف", "هيشيف", "هايشف", "هايشيف", "حيشف", "تحيشف",
+                "yashif", "yashifa", "yeshif", "yashef", "yachef", "aishif", "ashif", "heychef", "heyshif", "heyshef"])
     /// Too close to other words to count unless nothing else was said.
     private static let alone: Set<String> = ["شيف", "chef"]
 
@@ -54,7 +54,7 @@ public enum ChefName {
     /// alone proves nothing: with it the model finds "Chef." in speech that has nothing to do with him.
     public static func isNear(_ text: String) -> Bool {
         let start = SpokenWords.of(text).prefix(3).joined()
-        return start.range(of: "^[a-z]{0,5}(sh|ch|s|c)[aeiouy]{1,3}[fvp]", options: .regularExpression) != nil
+        return start.range(of: "^[a-z]{0,5}((sh|ch)[eiy][aeiy]{0,2}[fvp]|[sc][eiy][aeiy]{0,2}f)", options: .regularExpression) != nil
     }
 
     /// His name somewhere in it: while he speaks, his own words come before it.

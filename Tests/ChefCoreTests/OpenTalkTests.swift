@@ -190,14 +190,14 @@ final class OpenTalkTests: XCTestCase {
 
     func testOnlyWhatSoundsLikeHisNameGetsASecondLook() {
         for near in ["Pay shift, stop!", "Haysef.", "Pacef.", "Yes, sheaf", "Hey, ship."] { XCTAssertTrue(ChefName.isNear(near), near) }
-        for far in ["Tisadil", "Come al portugal", "This is the same", "perfume and manzine", "يا شيف", ""] { XCTAssertFalse(ChefName.isNear(far), far) }
+        for far in ["Tisadil", "Come al portugal", "This is the same", "perfume and manzine", "It's a very good day.", "يا شيف", ""] { XCTAssertFalse(ChefName.isNear(far), far) }
         XCTAssertFalse(ChefName.called("Pay shift, stop!"))
     }
 
     func testABareChefDoesNotWakeHim() {
         var talk = OpenTalk()
         talk.always = true
-        XCTAssertFalse(talk.hears("Chef."))
+        for other in ["Chef.", "أشف", "Yassif, hat elmafatih", "يا سيف هات المفاتيح"] { XCTAssertFalse(talk.hears(other), other) }
         XCTAssertTrue(talk.hears("Hey, Chef."))
         XCTAssertTrue(talk.hears("يا شيف"))
     }
