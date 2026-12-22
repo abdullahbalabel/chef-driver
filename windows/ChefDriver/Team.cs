@@ -16,7 +16,8 @@ internal sealed class Team
         public required EngineClient Engine;
         public required Desktop Desktop;
         public required Overlay Overlay;
-        public string Said = "", Problem = "";
+        public string Said = "", Problem = "", Doing = "";
+        public string? DoingArabic;
         public bool Busy, Worked, Over, Refused;
         /// Did something in its app since it last heard from a teammate.
         public bool Acted;
@@ -31,7 +32,10 @@ internal sealed class Team
     private readonly Overlay chef;
     private readonly Action<bool> passThrough;
     private readonly Action<string> step;
-    private readonly Func<string, Task<bool>> confirm;
+    private readonly Func<string, string?, Task<bool>> confirm;
+    /// Who works on it and what each one does; true while they still agree on it.
+    public Action<IReadOnlyList<TeamRow>, bool> Rows { get; init; } = (_, _) => { };
+    private bool planning = true;
     private readonly Action<string, string> log;
     private readonly List<Member> members = [];
     private readonly TaskCompletionSource<JsonObject> plan = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -39,7 +43,7 @@ internal sealed class Team
     private readonly SemaphoreSlim asking = new(1, 1);
 
     /// Create and use on the UI thread.
-    public Team(SettingsStore settings, EngineClient lead, Overlay chef, Action<bool> passThrough, Action<string> step, Func<string, Task<bool>> confirm, Action<string, string> log) =>
+    public Team(SettingsStore settings, EngineClient lead, Overlay chef, Action<bool> passThrough, Action<string> step, Func<string, string?, Task<bool>> confirm, Action<string, string> log) =>
         (this.settings, this.lead, this.chef, this.passThrough, this.step, this.confirm, this.log) = (settings, lead, chef, passThrough, step, confirm, log);
 
     /// Whether the person asked for several agents. The same words as `TeamPlan.isWanted`.
@@ -76,12 +80,15 @@ internal sealed class Team
             Native.POINT Seat(JsonNode? p) => new() { X = (int)((double)p![0]! * scale), Y = (int)((double)p[1]! * scale) };
             var list = answer["members"]!.AsArray();
             for (var i = 0; i < list.Count; i++) members.Add(Start((JsonObject)list[i]!, i, list.Count, area, Seat(list[i]!["seat"])));
+            ShowRows();
             foreach (var m in members) m.Desktop.Begin();
             var ready = members.Select(OpenApp).ToList(); // while they talk, so that everybody can start at once
             await Agree(answer, Seat(answer["lead"]));
             await Task.WhenAll(ready);
             if (stop.IsCancellationRequested) return (Outcome.Stopped, "");
             chef.Hide();
+            planning = false;
+            ShowRows();
             foreach (var m in members)
             {
                 m.Overlay.Feel(Mood.Focused);
@@ -123,6 +130,7 @@ internal sealed class Team
         // Two names can point at the same colour: the later one takes the next.
         while (members.Any(m => m.Overlay.Hue == hue)) hue = Chef3D.Palette[(Array.IndexOf(Chef3D.Palette, hue) + 1) % Chef3D.Palette.Length];
         var overlay = new Overlay(settings.CalmMotion, hue, name) { Pace = Overlay.PaceOf(settings.MouseSpeed) };
+        overlay.Dress(settings);
         var width = area.Width / count;
         var place = new Native.RECT { Left = area.Left + width * index, Top = area.Top, Right = area.Left + width * (index + 1), Bottom = area.Bottom };
         var desktop = new Desktop { App = app, Background = true, Place = settings.SplitScreen ? place : null };
@@ -138,7 +146,7 @@ internal sealed class Team
         desktop.ShowClick = (_, _) => Application.Current.Dispatcher.BeginInvoke(overlay.Click);
         desktop.PassThrough = passThrough;
         desktop.Working = window => Application.Current.Dispatcher.BeginInvoke(() => { if (settings.WindowGlow || window == 0) overlay.Frame(window); });
-        desktop.Confirm = question => Application.Current.Dispatcher.InvokeAsync(() => Ask(me, question)).Task.Unwrap();
+        desktop.Confirm = (question, arabic) => Application.Current.Dispatcher.InvokeAsync(() => Ask(me, question, arabic)).Task.Unwrap();
         desktop.Tell = (to, text) => Application.Current.Dispatcher.InvokeAsync(() => Tell(me, to, text)).Task;
         desktop.Hear = (from, cancel) => Application.Current.Dispatcher.InvokeAsync(() => Hear(me, from, cancel)).Task.Unwrap();
         step($"{name} · {app}");
@@ -192,6 +200,11 @@ internal sealed class Team
         await Until((double)script["length"]! + 0.35);
         chef.Nod();
     }
+
+    private void ShowRows() => Rows([.. members.Select(m => new TeamRow(m.Name, m.Overlay.Hue, m.Job, m.Doing, m.DoingArabic, m.Over, m.Problem.Length > 0 || m.Refused))], planning);
+
+    /// The user chose another look while they work.
+    public void Dress() { foreach (var m in members) m.Overlay.Dress(settings); }
 
     // Messages
 
@@ -254,14 +267,14 @@ internal sealed class Team
     }
 
     /// One question at a time, with the agent's name.
-    private async Task<bool> Ask(Member me, string question)
+    private async Task<bool> Ask(Member me, string question, string? arabic)
     {
         me.Overlay.Feel(Mood.Asking);
         me.Overlay.Speak(question, 6);
         await asking.WaitAsync();
         try
         {
-            var yes = !stop.IsCancellationRequested && await confirm($"{me.Name}: {question}");
+            var yes = !stop.IsCancellationRequested && await confirm($"{me.Name}: {question}", arabic is null ? null : $"{me.Name}: {arabic}");
             if (!yes) me.Refused = true;
             return yes;
         }
@@ -281,7 +294,7 @@ internal sealed class Team
                 if (!me.Over && ChefLife.For((string?)p["phase"]) is { } mood && mood != Mood.Happy) me.Overlay.Feel(mood);
                 if ((string?)p["phase"] == "error") { me.Problem = (string?)p["text"] ?? "it stopped"; me.Worked = true; }
                 break;
-            case "activity": if ((string?)p["text"] is { Length: > 0 } text) step($"{me.Name}: {text}"); break;
+            case "activity": if ((string?)p["text"] is { Length: > 0 } text) { (me.Doing, me.DoingArabic) = (text, (string?)p["arabic"]); step($"{me.Name}: {text}"); ShowRows(); } break;
             case "said":
                 me.Said = (string?)p["text"] ?? "";
                 if (settings.SpeechBubbles) me.Overlay.Speak(me.Said, Math.Clamp(1.6 + me.Said.Length / 20.0, 2.6, 6));
@@ -293,6 +306,7 @@ internal sealed class Team
     {
         if (me.Over) return;
         me.Over = true;
+        ShowRows();
         if (me.Said.Length == 0 && me.Problem.Length == 0 && !me.Refused) { if (me.Acted) me.Said = $"finished in {me.App}"; else me.Problem = "it ended without a result"; }
         me.Desktop.End();
         me.Overlay.Frame(0);

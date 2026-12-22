@@ -1,0 +1,236 @@
+using System.Diagnostics;
+using System.Windows.Controls;
+
+namespace ChefDriver;
+
+/// One agent of a team, for the bar.
+internal sealed record TeamRow(string Name, double Hue, string Job, string Doing, string? DoingArabic, bool Over, bool Failed);
+
+/// Where Chef is on the screen and talks with the user. There are two looks, `Panel` (the icon and its bubble) and `CalmBar`; both
+/// show the same `Moment`, so that one can take over from the other in the middle of anything, also of a question.
+internal abstract class Front
+{
+    /// Everything there is to show, whatever it looks like.
+    protected sealed class Moment
+    {
+        public readonly List<Line> Talk = [];
+        public int TaskStart;
+        public string LastAsked = "", Trouble = "", Status = "", Question = "", Preparing = "", Model = "", Words = "";
+        public string? StatusArabic, QuestionArabic, Word, WordHint;
+        public PanelState State = PanelState.Idle;
+        public Hearing Hearing;
+        public bool Busy;
+        public readonly Stopwatch Working = new();
+        public TaskCompletionSource<bool>? Pending;
+        public IReadOnlyList<TeamRow> Crew = [];
+        /// The team agrees on who does what; nobody works yet.
+        public bool Planning;
+    }
+    protected readonly record struct Line(string Text, bool Mine);
+
+    public Action<string> Submit { get; set; } = _ => { };
+    public Action Stop { get; set; } = () => { };
+    public Action NewConversation { get; set; } = () => { };
+    public Action OpenSettings { get; set; } = () => { };
+    public Action Quit { get; set; } = () => { };
+    public Action Typing { get; set; } = () => { };
+    public Func<IEnumerable<(string title, bool current, Action pick)>> ModelChoices { get; set; } = () => [];
+    /// Puts the app the user was in back in front.
+    public Action ReturnFocus { get; set; } = () => { };
+    /// Starts or ends listening; null hides the microphone.
+    public Action? Talk { get => talk; set { talk = value; Lay(); } }
+    /// Switches working as a team; null hides the button.
+    public Action<bool>? Team { get => team; set { team = value; Lay(); } }
+
+    protected readonly SettingsStore settings;
+    protected readonly Moment now;
+    protected Action? talk;
+    protected Action<bool>? team;
+
+    /// `before`: the look that was there until now. It has to be closed with `Leave`.
+    protected Front(SettingsStore settings, Front? before)
+    {
+        this.settings = settings;
+        now = before?.now ?? new();
+        if (before is null) return;
+        (Submit, Stop, NewConversation, OpenSettings, Quit, Typing, ModelChoices, ReturnFocus) = (before.Submit, before.Stop, before.NewConversation, before.OpenSettings, before.Quit, before.Typing, before.ModelChoices, before.ReturnFocus);
+        (talk, team) = (before.talk, before.team);
+    }
+
+    /// The look the user chose. A running one hands over what is going on.
+    public static Front Make(SettingsStore settings, Front? before = null)
+    {
+        Front face = settings.Style == "calm" ? new CalmBar(settings, before) : new Panel(settings, before);
+        before?.Leave();
+        return face;
+    }
+
+    // What a look does its own way
+
+    /// Shows the moment as it is now.
+    protected abstract void Lay();
+    public abstract void Open(bool focus);
+    public abstract void Toggle();
+    /// While on, clicks go through to what is behind. Any thread.
+    public abstract void PassThrough(bool on);
+    public abstract void Feel(Mood mood);
+    /// How loud the user speaks, 0 to 1.
+    public abstract void Loudness(double level);
+    /// Takes its windows away for good.
+    public abstract void Leave();
+    protected virtual bool HasKeyboard => false;
+    protected virtual void HearingChanged() { }
+
+    // The conversation
+
+    protected IEnumerable<Line> Said => now.Talk.Skip(now.TaskStart).Where(l => !l.Mine);
+
+    /// What the user asked, or added while Chef works.
+    public void Asked(string text)
+    {
+        now.LastAsked = now.Busy ? now.LastAsked : text;
+        if (!now.Busy) now.TaskStart = now.Talk.Count;
+        now.Talk.Add(new(text, true));
+        if (now.Talk.Count > 60) { now.Talk.RemoveRange(0, 20); now.TaskStart = Math.Max(0, now.TaskStart - 20); }
+        Lay();
+    }
+
+    /// Takes the last request back out, to be asked again in another way.
+    public void Unask() { if (now.Talk.Count > 0 && now.Talk[^1].Mine) now.Talk.RemoveAt(now.Talk.Count - 1); }
+
+    /// Something Chef says.
+    public void Say(string text)
+    {
+        if (text.Length == 0) return;
+        now.Talk.Add(new(text, false));
+        Lay();
+        Open(focus: false);
+    }
+
+    public void Forget() { now.Talk.Clear(); now.TaskStart = 0; now.LastAsked = ""; if (!now.Busy) now.State = PanelState.Idle; Lay(); }
+
+    /// The step he is at.
+    public void Status(string text, string? arabic = null)
+    {
+        (now.Status, now.StatusArabic) = settings.ShowSteps || text is "Thinking…" or "Listening to you…" ? (text, arabic) : ("Working…", null);
+        Lay();
+    }
+
+    /// Who works on a team's task and what each one does; empty when it is over.
+    public void Crew(IReadOnlyList<TeamRow> rows, bool planning) { (now.Crew, now.Planning) = (rows, planning); Lay(); }
+
+    public string ModelTitle { set { now.Model = value; Lay(); } }
+
+    public void Busy(bool on)
+    {
+        if (now.Busy == on) return;
+        now.Busy = on;
+        if (on) { now.Working.Restart(); now.State = PanelState.Working; now.Trouble = ""; }
+        else { now.Working.Stop(); now.Crew = []; }
+        Lay();
+        if (on) Open(focus: false);
+    }
+
+    /// How a task ended.
+    public virtual void Finish(PanelState how, string title, string details = "")
+    {
+        (now.State, now.Status, now.StatusArabic, now.Trouble) = (how, title, null, details);
+        Lay();
+        if (how != PanelState.Idle) Open(focus: false);
+    }
+
+    // His questions
+
+    /// Shows a question. Only a click, or the right answer by voice, counts as yes: no key press can answer it by accident.
+    public Task<bool> Ask(string text, string? arabic = null)
+    {
+        Answer(false);
+        now.Pending = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        (now.Question, now.QuestionArabic, now.Word, now.WordHint) = (text, arabic, null, null);
+        (now.State, now.Status, now.StatusArabic) = (PanelState.Asking, "Needs your OK", null);
+        Lay();
+        Open(focus: false);
+        System.Media.SystemSounds.Asterisk.Play();
+        return now.Pending.Task;
+    }
+
+    public void Answer(bool approved)
+    {
+        var pending = now.Pending;
+        now.Pending = null;
+        if (pending is null) return;
+        now.State = now.Busy ? PanelState.Working : PanelState.Idle;
+        (now.Status, now.StatusArabic) = ("", null);
+        Lay();
+        if (HasKeyboard) ReturnFocus();
+        pending.TrySetResult(approved);
+    }
+
+    public bool IsAsking => now.Pending is not null;
+
+    /// How the question can be answered by voice: with this word, or with a plain yes. The word is only ever shown, never said.
+    public void Word(string? arabic, string? english)
+    {
+        now.Word = arabic is null ? null : $"{arabic}  ·  {english}";
+        now.WordHint = arabic is null ? "Say yes or no: “أيوه” أو “لا”" : "To approve by voice, say this word:";
+        Lay();
+    }
+
+    /// Something else was said.
+    public void WrongWord(bool clickOnly)
+    {
+        if (!IsAsking) return;
+        if (clickOnly) now.Word = null;
+        now.WordHint = clickOnly ? "That wasn't the word. Click Continue or Cancel." : "That wasn't the word. Say:";
+        Lay();
+    }
+
+    // Voice
+
+    /// What the microphone does.
+    public void Ears(Hearing hearing)
+    {
+        if (now.Hearing == hearing) return;
+        now.Hearing = hearing;
+        HearingChanged();
+        Lay();
+        if (hearing == Hearing.Listening) Open(focus: false);
+    }
+
+    /// Why he can't listen yet ("Downloading… 42%").
+    public void Preparing(string text) { if (now.Preparing == text) return; now.Preparing = text; Lay(); }
+
+    /// The words so far.
+    public virtual void Heard(string text) { now.Words = text; Lay(); }
+
+    // Menus
+
+    protected static ContextMenu MakeMenu(System.Windows.UIElement target, System.Windows.Controls.Primitives.PlacementMode place) => new()
+    { PlacementTarget = target, Placement = place, FontFamily = Glow.Display, FontSize = 13 };
+
+    protected static void Item(ContextMenu menu, string title, Action act, bool isChecked = false)
+    {
+        var item = new MenuItem { Header = title.Replace("_", "__"), IsChecked = isChecked };
+        item.Click += (_, _) => act();
+        menu.Items.Add(item);
+    }
+
+    protected void ShowMenu(System.Windows.UIElement at)
+    {
+        var menu = MakeMenu(at, System.Windows.Controls.Primitives.PlacementMode.MousePoint);
+        Item(menu, "New conversation", () => { Forget(); NewConversation(); });
+        Item(menu, "Settings…", () => OpenSettings());
+        menu.Items.Add(new Separator());
+        Item(menu, "Quit Chef Driver", () => Quit());
+        menu.IsOpen = true;
+    }
+
+    protected void ShowModels(System.Windows.UIElement at, System.Windows.Controls.Primitives.PlacementMode place = System.Windows.Controls.Primitives.PlacementMode.Bottom)
+    {
+        var menu = MakeMenu(at, place);
+        foreach (var (title, current, pick) in ModelChoices()) Item(menu, title, pick, current);
+        menu.Items.Add(new Separator());
+        Item(menu, "Other models…", () => OpenSettings());
+        menu.IsOpen = true;
+    }
+}

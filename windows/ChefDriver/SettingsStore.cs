@@ -34,6 +34,20 @@ internal sealed class SettingsStore
     public bool Background { get; set; } = true;
     public bool SpeechBubbles { get; set; } = true;
     public bool WindowGlow { get; set; } = true;
+    // The look
+    /// classic: Chef's icon and his bubble. calm: one small bar above the taskbar.
+    public string Style { get; set; } = "classic";
+    /// How agents look on the screen in the calm look: ring, arrow or chef.
+    public string AgentForm { get; set; } = "ring";
+    /// system, dark or light, for the calm look.
+    public string Tone { get; set; } = "system";
+    /// The calm bar's own words: auto (as the user writes and speaks), ar or en.
+    public string BarLanguage { get; set; } = "auto";
+    /// What the user last wrote or said was Arabic; null before the first time.
+    public bool? WroteArabic { get; set; }
+    /// Where the middle of the calm bar was dragged to, in physical pixels; null is the middle of the main screen.
+    public int? BarX { get; set; }
+    public int? BarY { get; set; }
     // Voice
     public string VoiceLanguage { get; set; } = "auto";
     /// best or light; empty takes what suits this PC.

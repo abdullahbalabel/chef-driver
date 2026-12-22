@@ -166,10 +166,11 @@ internal sealed class ChefStage : Canvas
     private readonly Border tag;
     private readonly RadialGradientBrush dark;
 
-    public ChefStage(double hue = Chef3D.ChefHue, string name = "Chef")
+    /// `calm`: his name on a quiet tag, in the colours of the calm look.
+    public ChefStage(double hue = Chef3D.ChefHue, string name = "Chef", CalmTone? calm = null)
     {
         figure = new(156, hue, 1.5);
-        var accent = Look.AccentFor(hue);
+        var accent = calm is null ? Look.AccentFor(hue) : CalmTone.Of(hue, calm.Dark);
         (Width, Height) = (Side, Side);
         dark = new RadialGradientBrush { GradientStops = { new(Color.FromArgb(150, 0, 0, 0), 0), new(Color.FromArgb(70, 0, 0, 0), 0.55), new(Color.FromArgb(0, 0, 0, 0), 1) } };
         shadow = new() { Width = 78, Height = 34, Fill = dark, RenderTransformOrigin = new(0.5, 0.5), RenderTransform = new TransformGroup { Children = { shadowSize, shadowMove } } };
@@ -178,6 +179,7 @@ internal sealed class ChefStage : Canvas
             Background = new LinearGradientBrush(Look.Lighter(accent), accent, 90), BorderBrush = Brushes.White, BorderThickness = new(1.8), CornerRadius = new(13), Padding = new(11, 2, 11, 3),
             Child = new TextBlock { Text = name, FontWeight = FontWeights.Bold, FontSize = 14, Foreground = Look.Brush(Look.Ink) }, RenderTransform = tagRise,
         };
+        if (calm is not null) { tag = CalmMark.NameTag(name, calm); tag.RenderTransform = tagRise; }
         var aim = new System.Windows.Shapes.Ellipse { Width = 13, Height = 13, Fill = Look.Brush(accent), Stroke = Brushes.White, StrokeThickness = 2.4 };
         figure.RenderTransformOrigin = new(0.5, 0.5);
         figure.RenderTransform = new TransformGroup { Children = { grow, rise } };

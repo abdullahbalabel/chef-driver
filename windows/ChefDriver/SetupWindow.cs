@@ -14,11 +14,12 @@ namespace ChefDriver;
 /// Windows needs no permission for the rest.
 internal sealed class SetupWindow
 {
-    private enum Step { Hello, Brain, Voice, Ready }
+    private enum Step { Hello, Look, Brain, Voice, Ready }
 
     private static readonly (string title, string text, Mood mood)[] words =
     [
         ("Hi, I'm Chef.", "Tell me what you want done on your PC. I click, type and point things out while you watch, and I ask before anything risky.", Mood.Happy),
+        ("Pick my look.", "Playful, or calm and out of the way. I work the same in both, and you can switch at any time in Settings.", Mood.Proud),
         ("Pick my brain.", "The AI model that reads your screen and decides the next step. You can change it whenever you like.", Mood.Thinking),
         ("Rather talk?", "Hold a conversation instead of typing. Your speech is turned into text on this PC. You can skip this.", Mood.Talking),
         ("We're ready.", "Press the shortcut anywhere and tell me what you need. Press Esc twice to stop me at any moment.", Mood.Proud),
@@ -106,7 +107,7 @@ internal sealed class SetupWindow
             var dot = new Border { Width = one == step ? 34 : 9, Height = 9, CornerRadius = new(4.5), Background = one == step ? Glow.Shine(0) : Glow.White(one < step ? 0.5 : 0.17), Margin = new(0, 8, 7, 8) };
             dots.Children.Add(Glow.Click(dot, $"Step {(int)one + 1} of {words.Length}: {words[(int)one].title}", () => Go(one)));
         }
-        aurora.Phase((int)step / 3.0);
+        aurora.Phase((int)step / 4.0);
         if (step == Step.Ready && !settings.CalmMotion) root.Children.Add(new Confetti());
         Refresh();
     }
@@ -149,6 +150,8 @@ internal sealed class SetupWindow
                     row.Children.Add(chip);
                 }
                 return row;
+            case Step.Look:
+                return new LookChoice(settings, host.UseLook) { Width = 452, HorizontalAlignment = HorizontalAlignment.Left };
             case Step.Brain:
                 brainArea = new StackPanel();
                 FillBrain();

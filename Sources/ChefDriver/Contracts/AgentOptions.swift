@@ -72,7 +72,10 @@ enum AgentOptions {
     static var alwaysListen: Bool { flag(Key.alwaysListen, default: false) }
 
     /// Files directly, without the mouse. An agent of a team stays in its own app.
-    static var shortWay: Bool { flag(Key.shortWay) && TeamLink.shared == nil }
+    @MainActor static var shortWay: Bool {
+        guard flag(Key.shortWay) else { return false }
+        return TeamLink.shared == nil
+    }
 
     /// The bar says what he does at each moment.
     static var showSteps: Bool { flag(Key.showSteps) }

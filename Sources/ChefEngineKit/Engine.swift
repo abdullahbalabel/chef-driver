@@ -190,14 +190,21 @@ public final class Engine: AgentUI {
         host.notify("phase", params)
     }
 
-    public func agentActivity(_ text: String?) { host.notify("activity", ["text": text ?? ""]) }
+    public func agentActivity(_ text: String?) { host.notify("activity", Self.both(text ?? "")) }
     public func agentSaid(_ text: String) { host.notify("said", ["text": text]) }
     public func agentError(_ text: String) { host.notify("error", ["text": text]) }
     public func agentTaskStarted(_ instruction: String) { host.notify("taskStarted", ["text": instruction]) }
 
+    /// The sentence, and its Arabic when it is one of the app's own.
+    private static func both(_ text: String) -> [String: Any] {
+        var params: [String: Any] = ["text": text]
+        if let arabic = InArabic.of(text) { params["arabic"] = arabic }
+        return params
+    }
+
     /// Anything but a clear yes from the host counts as no.
     public func agentConfirm(_ question: String) async -> Bool {
-        let answer = try? await host.call("confirm", ["text": question])
+        let answer = try? await host.call("confirm", Self.both(question))
         return answer?["approved"] as? Bool == true
     }
 

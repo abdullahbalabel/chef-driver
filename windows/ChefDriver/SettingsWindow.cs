@@ -22,16 +22,19 @@ internal sealed class SettingsHost
     public Func<string?> UseConnector { get; init; } = () => null;
     /// Starts or ends listening for his name.
     public Action UseListening { get; init; } = () => { };
+    /// Shows the chosen look at once.
+    public Action UseLook { get; init; } = () => { };
 }
 
 /// Settings: Chef and the pages on the left, glass cards over moving light on the right. Saved as you go.
 internal sealed class SettingsWindow
 {
-    private enum Page { General, Behavior, Agents, Voice, Connections, Permissions }
+    private enum Page { General, Look, Behavior, Agents, Voice, Connections, Permissions }
 
     private static readonly (Page page, string glyph, string tagline, Mood mood)[] pages =
     [
-        (Page.General, "\uE9E9", "Which brain to use, and how to wake it up", Mood.Happy), (Page.Behavior, "\uE8B0", "How fast, how careful and how polite", Mood.Focused),
+        (Page.General, "\uE9E9", "Which brain to use, and how to wake it up", Mood.Happy), (Page.Look, "\uE790", "Two looks, one Chef", Mood.Proud),
+        (Page.Behavior, "\uE8B0", "How fast, how careful and how polite", Mood.Focused),
         (Page.Agents, "\uE716", "How your agents look and work together", Mood.Proud), (Page.Voice, "\uE720", "Talk to it, and let it talk back", Mood.Talking),
         (Page.Connections, "\uE71B", "Let other apps send it work", Mood.Thinking), (Page.Permissions, "\uEA18", "What Windows lets it see and touch", Mood.Asking),
     ];
@@ -114,7 +117,7 @@ internal sealed class SettingsWindow
         }
         var (_, glyphs, tagline, mood) = pages[(int)next];
         chef.Mood = mood;
-        aurora.Phase((int)next / 6.0);
+        aurora.Phase((int)next / 7.0);
         (brain, claude) = (null, null);
         var stack = new StackPanel { Margin = new(34, 34, 34, 28), MaxWidth = 752 };
         var title = Glow.Text(next.ToString(), 38, FontWeights.Bold);
@@ -123,7 +126,7 @@ internal sealed class SettingsWindow
         var scene = Scene(next, glyphs);
         DockPanel.SetDock(scene, Dock.Right);
         stack.Children.Add(new DockPanel { MinHeight = 100, Margin = new(0, 0, 0, 14), Children = { scene, new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { title, tag } } } });
-        foreach (var card in next switch { Page.General => General(), Page.Behavior => Behavior(), Page.Agents => Agents(), Page.Voice => Voice(), Page.Connections => Connections(), _ => Permissions() }) stack.Children.Add(card);
+        foreach (var card in next switch { Page.General => General(), Page.Look => Looks(), Page.Behavior => Behavior(), Page.Agents => Agents(), Page.Voice => Voice(), Page.Connections => Connections(), _ => Permissions() }) stack.Children.Add(card);
         // Cards come in one after another.
         var delay = 0;
         foreach (UIElement card in stack.Children)
@@ -148,6 +151,7 @@ internal sealed class SettingsWindow
         {
             Page.General => new Keycaps(settings.Shortcut, 40, settings.CalmMotion),
             Page.Agents => new AgentsTalking(settings.CalmMotion),
+            Page.Look => new ChefFigure(92, calm: settings.CalmMotion),
             Page.Voice => new VoiceBars(21, 54, calm: settings.CalmMotion),
             _ => Glow.Glass(new Border { Width = 84, Height = 84, Child = Glow.Icon(glyph, 34, Glow.Shine(90)) }, 26),
         };
@@ -306,6 +310,20 @@ internal sealed class SettingsWindow
             Glow.Switch("Remember between tasks", "Chef keeps what you ask him to remember, and your last tasks, so “the same as last time” works. It stays in a file on this PC and goes to your AI model with a task. Passwords and codes are never kept.", settings.Memory, v => { settings.Memory = v; KeepAndTell(); }),
             list,
         ];
+    }
+
+    private IEnumerable<FrameworkElement> Looks()
+    {
+        var more = new StackPanel();
+        void Changed() { host.UseLook(); more.Visibility = settings.Style == "calm" ? Visibility.Visible : Visibility.Collapsed; }
+        yield return Card("How Chef looks", new LookChoice(settings, Changed), Small("The change shows at once, also while Chef works."));
+        more.Children.Add(Card("The calm look",
+            Glow.Row("Agents on the screen", Glow.Choice("Agents on the screen", [("ring", "Ring"), ("arrow", "Pointer"), ("chef", "Chef")], settings.AgentForm, v => { settings.AgentForm = v; Keep(); host.UseLook(); })),
+            Glow.Row("Light", Glow.Choice("Light", [("system", "Like Windows"), ("dark", "Dark"), ("light", "Light")], settings.Tone, v => { settings.Tone = v; Keep(); host.UseLook(); })),
+            Glow.Row("Words in the bar", Glow.Choice("Words in the bar", [("auto", "As I write"), ("ar", "العربية"), ("en", "English")], settings.BarLanguage, v => { settings.BarLanguage = v; Keep(); host.UseLook(); })),
+            Small("Drag the bar to move it along the lower edge of any screen.")));
+        more.Visibility = settings.Style == "calm" ? Visibility.Visible : Visibility.Collapsed;
+        yield return more;
     }
 
     private IEnumerable<FrameworkElement> Agents()

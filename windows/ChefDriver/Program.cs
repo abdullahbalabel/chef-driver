@@ -15,7 +15,7 @@ internal sealed class ChefApp : Application
     private EngineClient engine = null!;
     private Desktop desktop = null!;
     private Overlay overlay = null!;
-    private Panel panel = null!;
+    private Front panel = null!;
     private InputWatcher watcher = null!;
     private Forms.NotifyIcon? tray;
     private Listener? listener;
@@ -84,16 +84,15 @@ internal sealed class ChefApp : Application
         FurRenderer.Prewarm();
         desktop = new Desktop();
         overlay = new Overlay(settings.CalmMotion) { Pace = Overlay.PaceOf(settings.MouseSpeed) };
-        panel = new Panel(settings)
-        {
-            Submit = Submit, Stop = StopWork, NewConversation = () => engine.Send("newConversation"), OpenSettings = () => OpenSettings(), Quit = () => Quit(0), ModelChoices = ModelChoices,
-            Talk = ToggleTalk, Team = _ => { }, ReturnFocus = () => desktop.FocusTarget(), Typing = () => { if (!prewarmed) { prewarmed = true; engine.Send("prewarm"); } },
-        };
+        overlay.Dress(settings);
+        panel = Front.Make(settings);
+        (panel.Submit, panel.Stop, panel.NewConversation, panel.OpenSettings, panel.Quit, panel.ModelChoices) = (Submit, StopWork, () => engine.Send("newConversation"), () => OpenSettings(), () => Quit(0), ModelChoices);
+        (panel.Talk, panel.Team, panel.ReturnFocus, panel.Typing) = (ToggleTalk, _ => { }, () => desktop.FocusTarget(), () => { if (!prewarmed) { prewarmed = true; engine.Send("prewarm"); } });
         desktop.ShowCursor = (x, y) => Dispatcher.InvokeAsync(() => overlay.MoveTo(x, y)).Task.Unwrap();
         desktop.ShowClick = (_, _) => Dispatcher.BeginInvoke(overlay.Click);
-        desktop.PassThrough = panel.PassThrough;
+        desktop.PassThrough = on => panel.PassThrough(on);
         desktop.Working = window => Dispatcher.BeginInvoke(() => { if (settings.WindowGlow || window == 0) overlay.Frame(window); });
-        desktop.Confirm = text => { Log("confirm", text); return Dispatcher.InvokeAsync(() => AskUser(text)).Task.Unwrap(); };
+        desktop.Confirm = (text, arabic) => { Log("confirm", text); return Dispatcher.InvokeAsync(() => AskUser(text, arabic)).Task.Unwrap(); };
         watcher = new InputWatcher
         {
             TookOver = () => { if (!settings.PauseOnUserInput || settings.Background || team is not null) return; Log("user", "took over"); engine.Send("userTookOver"); }, Idle = () => { if (!settings.PauseOnUserInput || settings.Background || team is not null) return; Log("user", "idle"); engine.Send("userResumed"); },
@@ -255,7 +254,7 @@ internal sealed class ChefApp : Application
                 if (task is not null && taskRan && phase is "idle" or "error") _ = FinishTask(phase == "idle" ? 0 : 1);
                 break;
             }
-            case "activity": if (text.Length > 0 && held == 0) panel.Status(text); break;
+            case "activity": if (text.Length > 0 && held == 0) panel.Status(text, (string?)p["arabic"]); break;
             case "taskStarted": chefWorked = true; firstAction = null; break;
             case "plan": team?.Planned(p); break;
             case "metrics": firstAction ??= (int?)p["firstActionMs"]; break;
@@ -335,8 +334,8 @@ internal sealed class ChefApp : Application
     {
         if (EngineClient.FindEngine() is null) return;
         teamWords = (text, spoken ? Environment.TickCount64 : -60000);
-        var mine = team = new Team(settings, engine, overlay, panel.PassThrough, step => { if (team is not null) panel.Status(step); },
-            async question => { Feel(Mood.Asking); try { return await AskUser(question); } finally { Feel(Mood.Focused); } }, (who, what) => Log(who, what));
+        var mine = team = new Team(settings, engine, overlay, on => panel.PassThrough(on), step => { if (team is not null) panel.Status(step); },
+            async (question, arabic) => { Feel(Mood.Asking); try { return await AskUser(question, arabic); } finally { Feel(Mood.Focused); } }, (who, what) => Log(who, what)) { Rows = (rows, planning) => { if (team is not null) panel.Crew(rows, planning); } };
         panel.Asked(text);
         sending = false;
         SetBusy(true);
@@ -545,10 +544,10 @@ internal sealed class ChefApp : Application
     }
 
     /// His question, on the screen and for the conversation. Deleting and paying get a word that has to be said.
-    private async Task<bool> AskUser(string text)
+    private async Task<bool> AskUser(string text, string? arabic = null)
     {
         var mine = ++askings;
-        var answer = panel.Ask(text);
+        var answer = panel.Ask(text, arabic);
         Tell("asks", new() { ["id"] = mine, ["text"] = text });
         if (listener is not null) Wake(true);
         if (listener is not null && settings.SpeakReplies) speaker.Value.Say(text);
@@ -700,7 +699,15 @@ internal sealed class ChefApp : Application
         ShowModel();
     }
 
-    private SettingsHost Host => new() { Settings = settings, Engine = engine, Providers = () => providers, Reconfigure = Reconfigure, UseShortcut = UseShortcut, UseConnector = UseConnector, UseListening = UseListening };
+    private SettingsHost Host => new() { Settings = settings, Engine = engine, Providers = () => providers, Reconfigure = Reconfigure, UseShortcut = UseShortcut, UseConnector = UseConnector, UseListening = UseListening, UseLook = UseLook };
+
+    /// The user chose another look, or how the calm one looks. Whatever is going on goes on in it.
+    private void UseLook()
+    {
+        if (panel is CalmBar bar && settings.Style == "calm") bar.ShowTone(); else if (panel is CalmBar != (settings.Style == "calm")) panel = Front.Make(settings, panel);
+        overlay.Dress(settings);
+        team?.Dress();
+    }
 
     private void OpenSettings(string? page = null)
     {

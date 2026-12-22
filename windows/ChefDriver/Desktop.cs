@@ -32,7 +32,8 @@ internal sealed class Desktop
     /// Shows the agent's cursor going to a point; completes when it arrives.
     public Func<int, int, Task> ShowCursor { get; set; } = (_, _) => Task.CompletedTask;
     public Action<int, int> ShowClick { get; set; } = (_, _) => { };
-    public Func<string, Task<bool>> Confirm { get; set; } = _ => Task.FromResult(false);
+    /// A question, and its Arabic when the engine knows it.
+    public Func<string, string?, Task<bool>> Confirm { get; set; } = (_, _) => Task.FromResult(false);
     /// Lets clicks pass through this app's own windows for a moment.
     public Action<bool> PassThrough { get; set; } = _ => { };
 
@@ -212,7 +213,7 @@ internal sealed class Desktop
                 return new() { ["app"] = app.Name, ["bundle"] = app.Bundle, ["pid"] = app.Pid };
             }
             case "open": return await Open((string)p["kind"]!, (string)p["target"]!, cancel);
-            case "confirm": return new() { ["approved"] = await Confirm((string)p["text"]!) };
+            case "confirm": return new() { ["approved"] = await Confirm((string)p["text"]!, (string?)p["arabic"]) };
             default: return await DirectFiles.Handle(method, p) ?? throw new InvalidOperationException($"unknown request {method}");
         }
     }

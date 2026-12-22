@@ -140,7 +140,7 @@ public class LookTests
                 var settings = new SettingsWindow(Host(provider));
                 settings.Window.ShowActivated = false;
                 settings.Window.Show();
-                foreach (var page in provider == "claude" ? new[] { "General", "Behavior", "Agents", "Voice", "Connections", "Permissions" } : ["General"])
+                foreach (var page in provider == "claude" ? new[] { "General", "Look", "Behavior", "Agents", "Voice", "Connections", "Permissions" } : ["General"])
                 {
                     settings.Show(page);
                     Pump(1100);
@@ -154,7 +154,7 @@ public class LookTests
                 Save(setup.Window, "setup-" + provider);
                 setup.Window.Close();
             }
-            foreach (var step in new[] { "Brain", "Voice", "Ready" })
+            foreach (var step in new[] { "Look", "Brain", "Voice", "Ready" })
             {
                 var setup = new SetupWindow(Host("claude"), () => { }, step);
                 setup.Window.ShowActivated = false;
@@ -163,6 +163,110 @@ public class LookTests
                 Save(setup.Window, "setup-" + step.ToLowerInvariant());
                 setup.Window.Close();
             }
+        });
+    }
+
+    /// Every state of the calm bar, dark and light, in Arabic and in English; and one look taking over from the other.
+    [Fact]
+    public void TheCalmBarShowsEveryMoment()
+    {
+        Environment.SetEnvironmentVariable("CHEF_SETTINGS_DIR", Path.Combine(Path.GetTempPath(), "chef-look-tests"));
+        OnScreenThread(() =>
+        {
+            var app = Application.Current ?? new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+            foreach (var tone in new[] { "dark", "light" })
+            {
+                var arabic = tone == "dark";
+                var settings = new SettingsStore { Style = "calm", Tone = tone, BarLanguage = arabic ? "ar" : "en", AlwaysListen = arabic };
+                var bar = Front.Make(settings);
+                (bar.Talk, bar.Team, bar.ModelTitle) = (() => { }, _ => { }, "Fastest");
+                Assert.IsType<CalmBar>(bar);
+                void Look(string name) { Pump(780); Save(app.Windows.Cast<Window>().First(w => w.Height == 620), $"calm-{tone}-{name}"); }
+                if (arabic) bar.Ears(Hearing.Waiting);
+                Look("idle");
+                bar.Ears(Hearing.Listening);
+                bar.Loudness(0.6);
+                Look("listening");
+                bar.Heard(arabic ? "هات فواتير ديسمبر من الإيميل، اجمعها في جدول" : "get the December invoices from my mail and put them in a table");
+                bar.Loudness(0.6);
+                Look("words");
+                bar.Heard("");
+                if (!arabic) bar.Ears(Hearing.Off);
+                bar.Asked(arabic ? "هات فواتير ديسمبر" : "Get the December invoices");
+                bar.Busy(true);
+                bar.Status("Thinking…");
+                Look("thinking");
+                bar.Status("Read “costs.xlsx” in Excel", "بقرا “costs.xlsx” في الإكسيل");
+                Look("working");
+                bar.Status("Listening to you…");
+                bar.Heard(arabic ? "رتّبهم من الكبير للصغير" : "largest first");
+                Look("interrupted");
+                bar.Heard("");
+                TeamRow[] crew = [new("Basil", 212, arabic ? "يجمع الفواتير في جدول" : "Put the invoices in a table", "", null, false, false), new("Pepper", 30, arabic ? "يكتب الرسالة للحسابات" : "Write the mail to accounting", "", null, false, false)];
+                bar.Crew(crew, true);
+                bar.Status("Putting a team together");
+                Look("plan");
+                bar.Crew([crew[0] with { Doing = "Fill in “costs.xlsx” in Excel", DoingArabic = "بملا “costs.xlsx” في الإكسيل" }, crew[1] with { Over = true }], false);
+                Look("team");
+                bar.Crew([], false);
+                var answer = bar.Ask("Send “See you at 6” to Alex?", "أبعت “See you at 6” لـ Alex؟");
+                bar.Ears(Hearing.Listening);
+                bar.Word(null, null);
+                Look("asking");
+                bar.Answer(true);
+                Assert.True(answer.Result);
+                answer = bar.Ask("Delete “old.zip” from Downloads? It goes to the Recycle Bin.", "أحذف “old.zip” من Downloads؟ هيروح سلة المهملات.");
+                bar.Word("برتقال", "orange");
+                Look("asking-word");
+                bar.WrongWord(false);
+                Look("asking-wrong");
+
+                // In the middle of a question the other look takes over, and back.
+                settings.Style = "classic";
+                bar = Front.Make(settings, bar);
+                Assert.IsType<Panel>(bar);
+                Assert.True(bar.IsAsking);
+                Assert.False(answer.IsCompleted);
+                Pump(300);
+                settings.Style = "calm";
+                bar = Front.Make(settings, bar);
+                Look("asking-after-switch");
+                bar.Answer(false);
+                Assert.False(answer.Result);
+                bar.Ears(Hearing.Off);
+                bar.Say(arabic ? "جمعت 6 فواتير في الجدول، والإجمالي 18,220." : "Six invoices are in the table. The total is 18,220.");
+                bar.Busy(false);
+                bar.Finish(PanelState.Done, "Done  ·  first action 1.2 s");
+                Look("done");
+                bar.Finish(PanelState.Trouble, "Couldn't finish", "The free usage limit is reached for now. Try again later, or pick another provider in Settings.");
+                Look("trouble");
+                bar.Finish(PanelState.Idle, "");
+                // As after a click, but without taking the keyboard from whoever uses this PC.
+                typeof(CalmBar).GetField("typing", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.SetValue(bar, true);
+                bar.ModelTitle = "Balanced";
+                Look("typing");
+                bar.Leave();
+            }
+            Assert.DoesNotContain(app.Windows.Cast<Window>(), w => w.Height == 620);
+
+            // Every shape of an agent, changed while it stands there.
+            var overlay = new Overlay(hue: 212, name: "Basil");
+            _ = overlay.MoveTo(500, 300);
+            Pump(400);
+            foreach (var form in new[] { "ring", "arrow", "chef" })
+            {
+                overlay.Dress(new SettingsStore { Style = "calm", Tone = "dark", AgentForm = form });
+                var arrived = overlay.MoveTo(700, 420);
+                Pump(900);
+                Assert.True(arrived.IsCompleted);
+                Assert.Equal((700, 420), (overlay.At.X, overlay.At.Y));
+                Save(app.Windows.Cast<Window>().Last(), "agent-" + form);
+                overlay.Click();
+                _ = overlay.MoveTo(500, 300);
+                Pump(700);
+            }
+            overlay.Dress(new SettingsStore());
+            overlay.Close();
         });
     }
 }

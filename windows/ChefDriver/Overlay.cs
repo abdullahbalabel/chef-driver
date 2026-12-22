@@ -16,8 +16,14 @@ internal sealed class Overlay
 
     private readonly Window cursor = Look.Floating(false);
     private readonly Canvas stage = new() { Width = ChefStage.Side, Height = ChefStage.Side };
-    private readonly ChefStage figure;
-    private readonly Color accent;
+    private ChefStage? furry;
+    private CalmMark? mark;
+    private FrameworkElement figure = null!;
+    private readonly ChefLife life = new(); // of a figure without a face
+    private Color accent;
+    /// The colours of the calm look; null in the other one.
+    private CalmTone? tone;
+    private readonly string name;
     public double Hue { get; }
     private readonly bool calm;
     private readonly Ellipse ring;
@@ -38,20 +44,49 @@ internal sealed class Overlay
         this.calm = calm;
         Hue = hue;
         accent = hue == Chef3D.ChefHue ? Look.Accent : Look.AccentFor(hue);
-        figure = new ChefStage(hue, name);
+        this.name = name;
         // The wave of a click lies on the screen's surface, like Chef's shadow.
-        ring = new Ellipse { Width = 76, Height = 44, Stroke = Look.Brush(accent), StrokeThickness = 4, Opacity = 0, RenderTransformOrigin = new(0.5, 0.5), RenderTransform = new ScaleTransform(0.2, 0.2) };
-        figure.RenderTransformOrigin = new(Tip / stage.Width, Tip / stage.Height);
-        figure.Opacity = 0;
-        Canvas.SetLeft(ring, Tip - 38);
-        Canvas.SetTop(ring, Tip - 22);
+        ring = new Ellipse { Width = 76, Height = 44, StrokeThickness = 4, Opacity = 0, RenderTransformOrigin = new(0.5, 0.5), RenderTransform = new ScaleTransform(0.2, 0.2) };
         stage.Children.Add(ring);
-        stage.Children.Add(figure);
+        Wear(null, "chef");
         cursor.Content = stage;
         cursor.Show();
         handle = new WindowInteropHelper(cursor).Handle;
         Native.MakeOverlay(handle, clickThrough: true);
     }
+
+    /// Looks as the user chose: Chef himself, or in the calm look also a ring or an arrow. Can change at any time.
+    public void Dress(SettingsStore settings)
+    {
+        if (settings.Style != "calm") { if (tone is not null) Wear(null, "chef"); return; }
+        Wear(new CalmTone(CalmTone.IsDark(settings)), settings.AgentForm);
+    }
+
+    private void Wear(CalmTone? with, string form)
+    {
+        tone = with;
+        accent = with is not null ? CalmTone.Of(Hue, with.Dark) : Hue == Chef3D.ChefHue ? Look.Accent : Look.AccentFor(Hue);
+        if (figure is not null) stage.Children.Remove(figure);
+        // Chef keeps his own bright name tag only in his own look.
+        (furry, mark) = with is null || form == "chef" ? (new ChefStage(Hue, name, with), (CalmMark?)null) : (null, new CalmMark(form, Hue, name, with, calm));
+        figure = (FrameworkElement?)furry ?? mark!;
+        figure.RenderTransformOrigin = new(Tip / stage.Width, Tip / stage.Height);
+        figure.Opacity = shown ? 1 : 0;
+        stage.Children.Add(figure);
+        (ring.Width, ring.Height, ring.StrokeThickness, ring.Stroke) = mark is null ? (76, 44, with is null ? 4 : 2, Look.Brush(accent)) : (48, 48, 1.8, Look.Brush(accent));
+        Canvas.SetLeft(ring, Tip - ring.Width / 2);
+        Canvas.SetTop(ring, Tip - ring.Height / 2);
+        // The small windows around him are made again in the new colours when they are needed.
+        foreach (var window in new[] { speech, frame }) window?.Close();
+        (speech, words, frame) = (null, null, null);
+        var working = framed;
+        follow.Stop();
+        framedAt = default;
+        if (working != 0) Frame(working);
+        if (shown) { life.Feel(feeling); furry?.Life.Feel(feeling); Run(); }
+    }
+
+    private ChefLife Life => furry?.Life ?? life;
 
     private double Scale => VisualTreeHelper.GetDpi(cursor).DpiScaleX;
 
@@ -78,7 +113,7 @@ internal sealed class Overlay
         var now = clock.Elapsed.TotalSeconds;
         var dt = now - lastFrame;
         // In the air every frame counts; standing, half of them do.
-        if (dt < (flight is null && pressed is null ? 0.03 : 0.004)) return;
+        if (dt < (flight is null && pressed is null && glide is null ? 0.03 : 0.004)) return;
         lastFrame = now;
         var pose = Pose.Rest;
         double fromX = x, fromY = y;
@@ -89,6 +124,7 @@ internal sealed class Overlay
             Place();
             if (t >= 1) { flight = null; f.arrived.TrySetResult(); }
         }
+        else if (glide is { } g2) Glide(g2, Math.Min(dt, 0.032));
         else if (pressed is { } start)
         {
             pose = Flight.Press((now - start) * 1000);
@@ -102,14 +138,38 @@ internal sealed class Overlay
         else turned = (turned.x * Math.Max(0, 1 - dt * 6), turned.y * Math.Max(0, 1 - dt * 6));
         if (flight is null) pose = pose with { Yaw = pose.Yaw * (1 - Math.Abs(turned.x)) + turned.x * 46, Pitch = pose.Pitch + turned.y * 16 + (now < nodUntil ? 17 * Math.Sin((nodUntil - now) / 0.55 * Math.PI * 2) : 0), LookX = Math.Clamp(pose.LookX + turned.x, -1, 1), LookY = Math.Clamp(pose.LookY - turned.y, -1, 1) };
         PlaceSpeech();
-        figure.Life.Advance(dt, pose, calm ? 0 : (x - fromX) / Scale / dt, calm ? 0 : (y - fromY) / Scale / dt);
-        figure.Show(pose);
-        if (shown || flight is not null) return;
+        if (furry is not null) { furry.Life.Advance(dt, pose, calm ? 0 : (x - fromX) / Scale / dt, calm ? 0 : (y - fromY) / Scale / dt); furry.Show(pose); }
+        else mark!.Next(dt, (x - fromX) / Scale, (y - fromY) / Scale);
+        if (shown || flight is not null || glide is not null) return;
         ticking = false;
         CompositionTarget.Rendering -= Tick;
     }
 
-    public void Feel(Mood mood) { feeling = mood; if (clock.Elapsed.TotalSeconds > talksUntil) figure.Life.Feel(mood); }
+    // The ring and the arrow glide on one spring: a new goal bends the way they are on, without a stop.
+
+    private (double x, double y, double since, TaskCompletionSource arrived)? glide;
+    private double speedX, speedY;
+
+    private void Glide((double x, double y, double since, TaskCompletionSource arrived) to, double dt)
+    {
+        // Critically damped, so that it never swings past what will be clicked.
+        var pull = 13.5 / Math.Max(0.3, Pace);
+        for (var i = 0; i < 4; i++)
+        {
+            var h = dt / 4;
+            speedX += ((to.x - x) * pull * pull - speedX * 2 * pull) * h;
+            speedY += ((to.y - y) * pull * pull - speedY * 2 * pull) * h;
+            (x, y) = (x + speedX * h, y + speedY * h);
+        }
+        if (Math.Abs(to.x - x) + Math.Abs(to.y - y) < 1.5 || clock.Elapsed.TotalSeconds - to.since > 2.5 * Math.Max(1, Pace))
+        {
+            (x, y, speedX, speedY, glide) = (to.x, to.y, 0, 0, null);
+            to.arrived.TrySetResult();
+        }
+        Place();
+    }
+
+    public void Feel(Mood mood) { feeling = mood; if (clock.Elapsed.TotalSeconds > talksUntil) Life.Feel(mood); }
 
     // Talking to each other, and to the person
 
@@ -138,6 +198,12 @@ internal sealed class Overlay
         {
             words = new Border { CornerRadius = new(15), Background = new LinearGradientBrush(Look.Lighter(accent), accent, 90), BorderBrush = Brushes.White, BorderThickness = new(1.8), Padding = new(13, 7, 13, 8), MaxWidth = 300, Margin = new(12, 6, 12, 16),
                 Effect = new DropShadowEffect { BlurRadius = 12, ShadowDepth = 4, Direction = 280, Opacity = 0.4 }, Child = new TextBlock { FontSize = 14, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, Foreground = Look.Brush(Look.Ink) } };
+            if (tone is not null)
+            {
+                (words.Background, words.BorderBrush, words.BorderThickness, words.CornerRadius) = (tone.Bar, tone.Line, new(1), new(12));
+                ((TextBlock)words.Child).Foreground = tone.Ink;
+                (((TextBlock)words.Child).FontSize, ((TextBlock)words.Child).FontWeight) = (13, FontWeights.Normal);
+            }
             speech = Look.Floating(false);
             speech.Content = words;
             words.RenderTransformOrigin = new(0.3, 0);
@@ -152,11 +218,11 @@ internal sealed class Overlay
         speech.UpdateLayout();
         PlaceSpeech();
         talksUntil = clock.Elapsed.TotalSeconds + Math.Min(seconds, 0.5 + text.Length / 26.0);
-        figure.Life.Feel(Mood.Talking);
+        Life.Feel(Mood.Talking);
         Run();
         _ = Look.Pop(words, true);
         await Task.Delay((int)(Math.Min(seconds, 0.5 + text.Length / 26.0) * 1000));
-        if (mine == saying) figure.Life.Feel(feeling);
+        if (mine == saying) Life.Feel(feeling);
         await Task.Delay((int)(Math.Max(0.1, seconds - (0.5 + text.Length / 26.0)) * 1000));
         if (mine != saying) return;
         await Look.Pop(words, false);
@@ -168,7 +234,7 @@ internal sealed class Overlay
         if (speech is null || words!.Opacity <= 0 && saying == 0 || !shown) return;
         var area = Native.WorkArea(Native.MonitorFromPoint(At, 2));
         int width = (int)(speech.ActualWidth * Scale), height = (int)(speech.ActualHeight * Scale);
-        var top = (int)(y + 112 * Scale);
+        var top = (int)(y + (mark is null ? 112 : 40) * Scale);
         if (top + height > area.Bottom) top = (int)(y - 24 * Scale) - height;
         Native.SetWindowPos(speechHandle, Native.HWND_TOPMOST, Math.Clamp((int)(x - 14 * Scale), area.Left, Math.Max(area.Left, area.Right - width)), Math.Max(area.Top, top), 0, 0, Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
     }
@@ -216,6 +282,7 @@ internal sealed class Overlay
     private nint frameHandle, framed;
     private readonly System.Windows.Threading.DispatcherTimer follow = new() { Interval = TimeSpan.FromMilliseconds(40) };
     private Native.RECT framedAt;
+    private bool follows;
 
     public void Frame(nint window)
     {
@@ -226,12 +293,13 @@ internal sealed class Overlay
             frame = Look.Floating(false);
             frame.SizeToContent = SizeToContent.Manual;
             var line = new Border { BorderBrush = Look.Brush(accent), BorderThickness = new(3), CornerRadius = new(10), Margin = new(9), Effect = new DropShadowEffect { Color = accent, BlurRadius = 16, ShadowDepth = 0, Opacity = 0.95 } };
-            if (!calm) line.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0.62, 1, TimeSpan.FromSeconds(1.4)) { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever });
+            if (tone is not null) (line.BorderThickness, line.Effect, line.Opacity) = (new(1.6), null, 0.85);
+            else if (!calm) line.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0.62, 1, TimeSpan.FromSeconds(1.4)) { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever });
             frame.Content = line;
             frame.Show();
             frameHandle = new WindowInteropHelper(frame).Handle;
             Native.MakeOverlay(frameHandle, clickThrough: true);
-            follow.Tick += (_, _) => FollowWindow();
+            if (!follows) { follows = true; follow.Tick += (_, _) => FollowWindow(); }
         }
         follow.Start();
         FollowWindow();
@@ -267,6 +335,7 @@ internal sealed class Overlay
         if (!shown)
         {
             shown = true;
+            (glide, speedX, speedY) = (null, 0, 0);
             (x, y) = (toX, toY);
             Place();
             Place(); // the first call can change the DPI, the second uses it
@@ -277,9 +346,18 @@ internal sealed class Overlay
         flight?.arrived.TrySetResult();
         flight = null;
         pressed = null;
+        if (mark is not null && !calm && Pace > 0)
+        {
+            glide?.arrived.TrySetResult();
+            var there = new TaskCompletionSource();
+            glide = (toX, toY, clock.Elapsed.TotalSeconds, there);
+            Run();
+            await there.Task;
+            return;
+        }
         var path = new Flight(x, y, toX, toY, calm) { Pace = Pace };
         if (path.Distance < 2) return;
-        if (Pace <= 0) { (x, y) = (toX, toY); Place(); Run(); return; }
+        if (Pace <= 0) { glide?.arrived.TrySetResult(); glide = null; (x, y) = (toX, toY); Place(); Run(); return; }
         var arrived = new TaskCompletionSource();
         flight = (path, clock.Elapsed.TotalSeconds, arrived);
         Run();
@@ -299,6 +377,8 @@ internal sealed class Overlay
     {
         if (!shown) return;
         shown = false;
+        glide?.arrived.TrySetResult();
+        glide = null;
         saying++;
         if (speech is not null) { words!.Opacity = 0; Native.SetWindowPos(speechHandle, 0, -32000, -32000, 0, 0, Native.SWP_NOSIZE | Native.SWP_NOACTIVATE | 4); }
         var mine = ++trip;
