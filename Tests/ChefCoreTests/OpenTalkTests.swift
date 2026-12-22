@@ -223,7 +223,9 @@ final class OpenTalkTests: XCTestCase {
         XCTAssertEqual(talk().heard("شيف احفظها باسم فواتير الشهر", called: true, chefSays: says, at: now), .ask("احفظها باسم فواتير الشهر"))
         XCTAssertEqual(talk().heard("شيف احفظها باسم فواتير الشهر", called: true, at: now), .ask("احفظها باسم فواتير الشهر"))
         XCTAssertEqual(talk().heard("يا شيخ وريني مصاريف أكتوبر", called: true, chefSays: says, at: now), .ask("وريني مصاريف أكتوبر"))
-        XCTAssertTrue(talk().hears("شيف احفظها باسم فواتير الشهر", chefSays: says, at: now))
+        XCTAssertFalse(talk().hears("شيف احفظها باسم فواتير الشهر", chefSays: says, at: now), "a second look first")
+        XCTAssertFalse(talk().hears("شيف ذات او او لنبتو", chefSays: "Is that all right?", at: now), "heard of his own voice")
+        XCTAssertTrue(ChefName.isBeginning("شيف احفظها باسم"))
         XCTAssertFalse(talk().hears("فولدر النتائج شيف فيه 4 مشاكل راجعهم", chefSays: says, at: now))
         XCTAssertEqual(talk().heard("في فولدر شيف احفظها باسم فواتير الشهر", called: true, chefSays: says, at: now), .ask("احفظها باسم فواتير الشهر"))
         for half in ["والتقرير يشي", "في فولدر يا شي", "يشير"] { XCTAssertTrue(ChefName.isBeginning(half), half) }

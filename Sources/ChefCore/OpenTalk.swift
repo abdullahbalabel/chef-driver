@@ -91,7 +91,7 @@ public enum ChefName {
         return words.count > 1 && calls.contains(first) && words[1].hasPrefix("ش") && words[1].count <= 4 ? drop(2, from: text) : nil
     }
 
-    /// "…في فولدر شيف احفظها باسم": while he speaks, only the end of the call may get through. The words after the name, when
+    /// "…في فولدر شيف احفظها باسم": the end of the call, when it is certain already that he was called. The words after the name, when
     /// there are at least three that he isn't saying himself.
     static func afterBareName(_ text: String, whileHeSays spoken: String) -> String? {
         let words = SpokenWords.of(text), his = Set(SpokenWords.of(spoken))
@@ -107,6 +107,8 @@ public enum ChefName {
         let words = SpokenWords.of(text)
         guard let last = words.last else { return false }
         if !Set(["يشي", "يشير", "ياشي", "شيء", "شي"]).isDisjoint(with: words.suffix(4)) { return true }
+        // The name without its "يا" isn't enough: his own words come back as anything ("Is that" as "شيف ذات"). It gets a second look.
+        if words.contains(where: arabic.contains) { return true }
         return ["يش", "هاي", "hey"].contains(last) || last == "يا" || words.count > 1 && words[words.count - 2] == "يا" && last.hasPrefix("ش") && last.count <= 3
     }
 
@@ -318,7 +320,7 @@ public final class OpenTalk {
 
     /// The first moment of something said while he sleeps, or while he speaks himself (`chefSays`): is it his name?
     public func hears(_ start: String, chefSays: String? = nil, at now: Date = Date()) -> Bool {
-        let called = chefSays.map { (ChefName.isInside(start) || ChefName.afterBareName(start, whileHeSays: $0) != nil) && !Self.mentionsHim($0) } ?? (ChefName.called(start) && SpokenWords.of(start) != ["chef"]) // what the model makes of any talk about a chef
+        let called = chefSays.map { ChefName.isInside(start) && !Self.mentionsHim($0) } ?? (ChefName.called(start) && SpokenWords.of(start) != ["chef"]) // what the model makes of any talk about a chef
         if called { awakeUntil = now + Self.afterName }
         return called
     }
