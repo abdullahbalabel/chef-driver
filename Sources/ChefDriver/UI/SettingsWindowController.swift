@@ -221,7 +221,7 @@ private struct SettingsView: View {
                 Stepper("\(settings.maxStepsPerTask)", value: $settings.maxStepsPerTask, in: 5...200, step: 5).monospacedDigit()
             }
             SettingsToggleRow(title: "Pause when I use the mouse or keyboard",
-                              detail: "If you touch the mouse or keyboard while an agent works with the real pointer, it stops so you never fight over it.",
+                              detail: "Whenever you touch the mouse or keyboard while Chef or his team works, everybody stands still, and goes on a moment after you let go. Turn it off to go on in another app while he works in the background.",
                               isOn: $settings.pauseOnUserInput)
             SettingsToggleRow(title: "Run simple requests instantly",
                               detail: "Requests like “open Safari”, “new tab” or “scroll down” run straight away, without asking the AI model first.",

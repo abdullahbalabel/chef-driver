@@ -126,9 +126,11 @@ final class PerceptionAXWorker: @unchecked Sendable {
         let windows = PerceptionAX.elements(slot(.windows))
         let menuBar = PerceptionAX.element(slot(.menuBar))
         state.menuBar = menuBar
-        state.focusedElement = PerceptionAX.element(slot(.focusedElement))
+        state.focusedElement = PerceptionAX.element(slot(.focusedElement)).flatMap { OwnWindow.contains($0) ? $0 : nil }
 
-        let focusedWindow = PerceptionAX.element(slot(.focusedWindow))
+        // An agent of a team reads its own window, whichever one of the app is in front.
+        let focusedWindow = OwnWindow.element
+            ?? PerceptionAX.element(slot(.focusedWindow))
             ?? PerceptionAX.element(slot(.mainWindow))
             ?? firstVisibleWindow(windows)
         if let focusedWindow {

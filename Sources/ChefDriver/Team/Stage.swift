@@ -37,6 +37,7 @@ enum Stage {
         for attempt in 0..<40 {
             if NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier {
                 if attempt > 0 { try await Task.sleep(for: .milliseconds(45)) } // the keyboard follows the menu bar
+                try await OwnWindow.raise(in: app)
                 return
             }
             if attempt % 12 == 0 {
@@ -61,6 +62,7 @@ enum Stage {
     static func giveBack() {
         givingBack?.cancel()
         guard mine else { return }
+        if let app = TargetApp.resolve() { OwnWindow.noteFocus(in: app) }
         flock(file, LOCK_UN)
         mine = false
     }

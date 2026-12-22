@@ -105,7 +105,10 @@ enum CalmWords {
         return count < 2 ? (isArabic ? "وقفت في نص المهمة" : "Stopped in the middle") : isArabic ? "وقفت عند خطوة \(step) من \(count)" : "Stopped at step \(step) of \(count)"
     }
     static func planTitle(_ count: Int, _ isArabic: Bool) -> String { isArabic ? "\(count == 2 ? "خطوتين" : count <= 10 ? "\(count) خطوات" : "\(count) خطوة")، وهسألك قبل أي إرسال" : "\(count) steps, and I ask before anything is sent" }
-    static func of(_ text: String, _ isArabic: Bool) -> String { isArabic ? arabic[text] ?? InArabic.of(text) ?? text : text }
+    static func of(_ text: String, _ isArabic: Bool) -> String {
+        if isArabic, text.hasPrefix(VoiceAnswerHint.heardStart), text.hasSuffix(VoiceAnswerHint.heardEnd) { return "سمعت «\(text.dropFirst(VoiceAnswerHint.heardStart.count).dropLast(VoiceAnswerHint.heardEnd.count))». الكلمة هي:" }
+        return isArabic ? arabic[text] ?? InArabic.of(text) ?? text : text
+    }
     static func isArabic(_ text: String) -> Bool { text.unicodeScalars.first { $0.properties.isAlphabetic }.map { (0x0590...0x08FF).contains($0.value) } ?? false }
     static func atWork(_ count: Int, _ isArabic: Bool) -> String { !isArabic ? "\(count) agents at work" : count == 2 ? "وكيلين شغالين" : "\(count) وكلاء شغالين" }
     static func plan(_ count: Int, _ isArabic: Bool) -> String { !isArabic ? "\(count) parts, and I ask before anything is sent" : count == 2 ? "جزئين، وهسألك قبل أي إرسال" : "\(count) أجزاء، وهسألك قبل أي إرسال" }
@@ -507,7 +510,7 @@ struct CalmBarView: View {
             line(t(model.confirmation ?? ""), 14.5, p.ink, bold: true)
             if needsWord, let voice {
                 VStack(alignment: .leading, spacing: 2) {
-                    line(t(voice.text), 12.5, voice.text.hasPrefix("That wasn't") ? p.amber : p.soft)
+                    line(t(voice.text), 12.5, voice.text.hasPrefix("That wasn't") || voice.text.hasPrefix(VoiceAnswerHint.heardStart) ? p.amber : p.soft)
                     if let word = voice.word { line(word, 20, p.ink, bold: true) }
                 }
                 .padding(.horizontal, 13).padding(.vertical, 8)

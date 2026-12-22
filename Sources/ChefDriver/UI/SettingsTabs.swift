@@ -194,7 +194,7 @@ struct SettingsAgentsTab: View {
                 isOn: $splitScreen)
             SettingsToggleRow(
                 title: "Work in the background",
-                detail: "Agents drive their own app without taking over your mouse and keyboard, so you can keep working. A Save or Open window still needs the real keyboard for a moment. Turn off and the agent uses your real pointer, and any move you make stops it.",
+                detail: "Agents drive their own app without taking over your mouse and keyboard, so with “Pause when I use the mouse or keyboard” off you can keep working. A Save or Open window still needs the real keyboard for a moment.",
                 isOn: $background)
         } header: {
             Text("Working together")

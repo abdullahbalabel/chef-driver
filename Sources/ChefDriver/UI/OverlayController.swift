@@ -766,7 +766,7 @@ final class OverlayController: OverlayPresenting {
                 let me = getpid()
                 let app = TargetApp.resolve()
                     ?? NSWorkspace.shared.frontmostApplication.flatMap { $0.processIdentifier == me ? nil : $0 }
-                if let app, let frame = Self.frontWindowFrame(pid: app.processIdentifier) {
+                if let app, let frame = OwnWindow.frame ?? Self.frontWindowFrame(pid: app.processIdentifier) {
                     spot = CGPoint(x: frame.midX, y: frame.minY + min(frame.height * 0.3, 160))
                 }
             }
@@ -1198,7 +1198,7 @@ final class OverlayController: OverlayPresenting {
             let me = getpid()
             let app = TargetApp.resolve()
                 ?? NSWorkspace.shared.frontmostApplication.flatMap { $0.processIdentifier == me ? nil : $0 }
-            if let app { frame = Self.frontWindowFrame(pid: app.processIdentifier) }
+            if let app { frame = OwnWindow.frame ?? Self.frontWindowFrame(pid: app.processIdentifier) }
         }
         let color = AgentIdentity.accent
         let animated = !reduceMotion

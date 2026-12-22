@@ -382,6 +382,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let team {
             team.stop()
             self.team = nil
+            conversation.busy(agent.phase.isBusy)
             agent.teamLeft(.stopped)
             statusItem?.setBusy(false)
             overlay.hideAgentCursor()
@@ -579,21 +580,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let said = agent.progress(askedWith: text) {
             uiFanout.agentSaid(said)
             agent.release()
+            team?.release()
             return
         }
-        if routed(text, source: source) { return }
+        if routed(text, source: source) { team?.release(); return }
         var text = text, asTeam = false
         if let team { // a new wish while a team works: that one starts over with it
             team.stop()
             self.team = nil
             agent.teamLeft(.stopped)
             // Still the same breath: the words belong to the task the team was given.
-            if source == .voice, Date().timeIntervalSince(teamWords.at) < 8 { (text, asTeam) = ("\(teamWords.text) \(text)", true) }
+            if source == .voice, Date().timeIntervalSince(teamWords.at) < 15 { (text, asTeam) = ("\(teamWords.text) \(text)", true) }
+            // "No, for Jeddah" means nothing without what they were at.
+            else { AgentOptions.memory?.finished(teamWords.text, result: "not finished: the user stopped it to say what comes next") }
         }
         // One agent, unless a team was asked for: in words, with the button (for one task), or once and for all in Settings.
-        if !agent.phase.isBusy, AgentOptions.takeTeamNext() || asTeam || AgentOptions.splitsAlone || TeamPlan.isWanted(text),
-           InstantCommands.actions(for: text, frontmostBundleID: nil) == nil {
-            startTeam(text, source: source)
+        let asked = !agent.phase.isBusy && AgentOptions.takeTeamNext() || asTeam || TeamPlan.isWanted(text)
+        if !agent.phase.isBusy, asked || AgentOptions.splitsAlone, InstantCommands.actions(for: text, frontmostBundleID: nil) == nil {
+            startTeam(text, source: source, asked: asked)
             return
         }
         submitToOne(text, source: source)
@@ -604,10 +608,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Splits the task between several agents; when one is enough, it goes the usual way.
     /// `after`: where the team was before a break, to go on from there.
-    func startTeam(_ text: String, source: InputSource, after: TaskPlace? = nil) {
+    func startTeam(_ text: String, source: InputSource, after: TaskPlace? = nil, asked: Bool = false) {
         guard team == nil else { return }
-        let run = TeamRun(task: text, modelID: settings.model, settings: settings, overlay: overlay, keeper: agent, after: after)
+        let run = TeamRun(task: text, modelID: settings.model, settings: settings, overlay: overlay, keeper: agent, after: after, asked: asked)
         team = run
+        conversation.busy(true)
         teamWords = (text, source == .voice ? Date() : .distantPast)
         uiFanout.agentTaskStarted(text)
         panel.agentPhaseChanged(.thinking)
@@ -633,6 +638,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let outcome = await run.run()
             guard let self, self.team === run else { return }
             self.team = nil
+            self.conversation.busy(self.agent.phase.isBusy)
             self.statusItem?.setBusy(false)
             self.panel.setTeam([], planning: false)
             switch outcome {
@@ -663,6 +669,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard let team else { return }
         team.stop()
         self.team = nil
+        conversation.busy(agent.phase.isBusy)
         agent.teamLeft(why)
         statusItem?.setBusy(false)
         overlay.hideAgentCursor()
@@ -741,7 +748,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // MARK: Agent state
 
     private func agentPhaseChanged(_ phase: AgentPhase) {
-        conversation.busy(phase.isBusy)
+        conversation.busy(phase.isBusy || team != nil)
         activity.agentActive = phase.isBusy
         statusItem?.setBusy(phase.isBusy)
         overlay.setWorking(phase.isBusy && phase != .paused)
@@ -792,6 +799,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         speech.onError = { [weak self] message in
             guard let self else { return }
             self.conversation.microphone(on: false)
+            self.earsFell()
             self.panel.agentError(message)
         }
         conversation.isBusy = { [weak self] in self?.agent.phase.isBusy == true || self?.team != nil }
@@ -803,13 +811,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.submitToAgent(text, source: .voice)
         }
         conversation.onStop = { [weak self] in self?.speaker.stop(); self?.stopTask() }
-        conversation.onHold = { [weak self] in self?.agent.hold(); self?.panel.agentActivity("Listening to you…") }
-        conversation.onRelease = { [weak self] in self?.agent.release() }
+        conversation.onHold = { [weak self] in
+            guard let self else { return }
+            if let team = self.team { team.hold() } else { self.agent.hold() }
+            self.panel.agentActivity("Listening to you…")
+        }
+        conversation.onRelease = { [weak self] in self?.team?.release(); self?.agent.release() }
         conversation.onAnswer = { [weak self] in self?.panel.answer($0) }
-        conversation.onWrongWord = { [weak self] clickOnly in
+        conversation.onWrongWord = { [weak self] clickOnly, heard in
             guard let self, let word = self.conversation.talk.approval?.word else { return }
             self.panel.setVoiceAnswer(clickOnly ? VoiceAnswerHint(text: "That wasn't the word. Click Continue or Cancel.")
-                                      : VoiceAnswerHint(text: "That wasn't the word. Say:", word: "\(word.arabic)  ·  \(word.english)"))
+                                      : VoiceAnswerHint.heardInstead(heard, word: "\(word.arabic)  ·  \(word.english)"))
         }
         conversation.onUnclear = { [weak self] in
             guard let self, let approval = self.conversation.talk.approval else { return }
@@ -832,6 +844,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
         listensAlways = AgentOptions.alwaysListen
+        // While he is to listen for his name, he does: whatever turned the microphone off, it comes back.
+        earsWatch = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, AgentOptions.alwaysListen, !self.speech.isListening, !self.isLocked, !self.earsStart, Date() > self.earsAgain else { return }
+                self.startVoice()
+            }
+        }
         listensIn = listens
         NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.applyListening(); self?.applyLanguage(); self?.panel.answer.dress() }
@@ -839,10 +858,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private var listensAlways = false
+    private var earsWatch: Timer?
+    private var earsAgain = Date.distantPast, earsFailed = 0, earsStart = false
+    /// He says so, and tries again by himself: soon at first, then rarely.
+    private func earsFell() { earsFailed += 1; earsAgain = Date() + (earsFailed < 3 ? 20 : 600) }
 
     /// Settings or the menu turned listening for his name on or off.
     private func applyListening() {
         guard listensAlways != AgentOptions.alwaysListen else { return }
+        (earsAgain, earsFailed) = (.distantPast, 0)
         listensAlways = AgentOptions.alwaysListen
         statusItem?.setListensAlways(listensAlways)
         speech.stop()
@@ -883,14 +907,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func startVoice() {
         Task { [weak self] in
-            guard let self else { return }
+            guard let self, !self.earsStart else { return }
+            self.earsStart = true
+            defer { self.earsStart = false }
             do {
                 try await self.speech.start()
+                self.earsFailed = 0
                 self.conversation.microphone(on: true)
                 self.agent.prewarm()
                 self.session.warmUp() // The session may already be running: still open the API connection.
             } catch {
                 self.conversation.microphone(on: false)
+                self.earsFell()
                 self.panel.agentError(error.localizedDescription)
             }
         }
@@ -1382,8 +1410,11 @@ extension AppDelegate: PanelDelegate {
     func panelSubmitted(_ text: String) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
+        conversation.wrote()
         submitToAgent(trimmed, source: .typed)
     }
+
+    func panelTyping() { conversation.typing() }
 
     func panelRequestedStop() {
         stopTask()

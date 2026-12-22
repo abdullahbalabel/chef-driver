@@ -309,7 +309,9 @@ final class CommandPanelController: PanelPresenting {
             }
         }
         model.onTextEdited = { [weak self] in
-            guard let self, self.model.surface == .error, !self.model.input.isEmpty else { return }
+            guard let self, !self.model.input.isEmpty else { return }
+            self.delegate?.panelTyping()
+            guard self.model.surface == .error else { return }
             self.model.errorDismissed = true
         }
     }

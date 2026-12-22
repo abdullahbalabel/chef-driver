@@ -153,7 +153,7 @@ final class ActionExecutor: ActionExecuting {
 
     /// Whether the browser's tab in front is one he opened in this task. The user's own page never makes room for his.
     private var tabIsOwn = false
-    func taskStarted() { tabIsOwn = false }
+    func taskStarted() { tabIsOwn = OwnWindow.opened }
 
     func cancelAll() {
         generation &+= 1
@@ -807,7 +807,7 @@ final class ActionExecutor: ActionExecuting {
     private func openInTab(_ url: URL, in browser: AppLauncher.FrontBrowser) async throws -> Bool {
         await prepareKeyboard()
         try Task.checkCancellation()
-        await input.press([KeyCombo(modifiers: [.command], key: tabIsOwn || TeamLink.openedItsApp ? "l" : "t")])
+        await input.press([KeyCombo(modifiers: [.command], key: tabIsOwn ? "l" : "t")])
         await settle(Self.keySettle)
         let deadline = ContinuousClock.now + Self.focusLandTimeout
         while true {

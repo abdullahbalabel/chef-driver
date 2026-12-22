@@ -10,6 +10,8 @@ struct TeamNote: Codable {
         case ask, answer
         /// The agent finished; `text` is what it said last.
         case done
+        /// From the lead: the user speaks up, so everybody stands still; and on with it.
+        case hold, goOn
     }
     var id = UUID().uuidString
     var at = Date().timeIntervalSince1970
@@ -63,6 +65,14 @@ final class TeamBoard {
         let whole = data[...end]
         readUpTo += UInt64(whole.count)
         return whole.split(separator: 0x0A).compactMap { try? JSONDecoder().decode(TeamNote.self, from: Data($0)) }
+    }
+
+    /// Only one agent gets a window: whoever asks first.
+    func claim(window: UInt32) -> Bool {
+        let fd = open(folder.appendingPathComponent("window-\(window)").path, O_WRONLY | O_CREAT | O_EXCL, 0o600)
+        guard fd >= 0 else { return false }
+        close(fd)
+        return true
     }
 
     func markUsed(_ name: String) { FileManager.default.createFile(atPath: folder.appendingPathComponent("used-\(name)").path, contents: nil) }

@@ -16,7 +16,7 @@ final class Conversation {
     var onHold: () -> Void = {}
     var onRelease: () -> Void = {}
     var onAnswer: (Bool) -> Void = { _ in }
-    var onWrongWord: (_ clickOnly: Bool) -> Void = { _ in }
+    var onWrongWord: (_ clickOnly: Bool, _ heard: String) -> Void = { _, _ in }
     /// Something was said that is no answer to his open question.
     var onUnclear: () -> Void = {}
     /// What is likely to be said next.
@@ -31,6 +31,8 @@ final class Conversation {
     private var microphoneIsOn = false
     private var hearing = Hearing.off
     private var heldUntil: Date?
+    /// Until when more words belong to the wish he has just begun with.
+    private var begunTo = Date.distantPast
     private var awakeUntil = Date.distantPast
     private var expected: [String] = []
     /// These words began with his name, or while he was awake.
@@ -52,6 +54,7 @@ final class Conversation {
         talk.always = AgentOptions.alwaysListen
         (called, open, over, maybe, isAnswered) = (false, false, nil, nil, false)
         clock?.cancel()
+        clock = nil
         if on {
             clock = Task { [weak self] in
                 while !Task.isCancelled {
@@ -92,7 +95,8 @@ final class Conversation {
         soFar = text
         onLiveWords(text)
         // Somebody speaks up while he works, or goes on with the task he has just begun: nothing happens until they are done.
-        if talk.approval == nil, isBusy() { hold(for: 20) }
+        // With "start while I'm still talking" the rest of the same wish doesn't stop him: it is added while he works.
+        if talk.approval == nil, isBusy(), !(AgentOptions.startEarly && heldUntil == nil && Date() < begunTo) { hold(for: 20) }
     }
 
     /// `gap`: seconds of silence since the words before.
@@ -113,13 +117,14 @@ final class Conversation {
         case .listen: if isBusy(), talk.approval == nil { hold(for: talk.waits ? 30 : 8) }
         case .ask(let words):
             heldUntil = nil
+            if !isBusy() { begunTo = Date() + 15 }
             onAsk(words)
         case .stop:
             heldUntil = nil
             onStop()
-        case .approve: speaker.stop(); onAnswer(true)
-        case .decline: speaker.stop(); onAnswer(false)
-        case .tryAgain(let clickOnly): onWrongWord(clickOnly)
+        case .approve: speaker.stop(); onAnswer(true); release()
+        case .decline: speaker.stop(); onAnswer(false); release()
+        case .tryAgain(let clickOnly): onWrongWord(clickOnly, text)
         case .unclear: onUnclear()
         }
         show()
@@ -169,6 +174,18 @@ final class Conversation {
         awakeUntil = Date() + 8
         if isBusy(), talk.approval == nil { hold(for: 8) }
         show()
+    }
+
+    /// The user begins to write to him while he works: he waits for the rest.
+    func typing() { if isBusy(), talk.approval == nil, !talk.wantsValue { hold(for: 20); if clock == nil { releaseLater() } } }
+    /// What was written is here.
+    func wrote() { heldUntil = nil }
+    /// Without the microphone nobody looks at the clock.
+    private func releaseLater() {
+        Task { [weak self] in
+            while let until = self?.heldUntil, Date() < until { try? await Task.sleep(for: .milliseconds(300)) }
+            if self?.clock == nil { self?.release() }
+        }
     }
 
     private func hold(for seconds: TimeInterval) {

@@ -158,9 +158,9 @@ enum TaskRunner {
         agentSettings.instantCommands = false // this mode tests the model
         agentSettings.headStart = TargetApp.query == nil
         if let team {
-            let own = agentSettings.customInstructions
-            agentSettings.customInstructions = (own.isEmpty ? "" : own + "\n\n") + (team.script.after?.teamRules(for: team.name) ?? team.script.plan.rules(for: team.name, windowIsReady: TargetApp.resolve() == nil))
             await team.openApp()
+            let own = agentSettings.customInstructions
+            agentSettings.customInstructions = (own.isEmpty ? "" : own + "\n\n") + (team.script.after?.teamRules(for: team.name) ?? team.script.plan.rules(for: team.name, windowIsReady: OwnWindow.element != nil))
         }
         let frozen = agentSettings
 
@@ -197,6 +197,7 @@ enum TaskRunner {
         if let team {
             agent.placeFile = { team.placeFile }
             team.onBreak = { [weak agent] in agent?.suspend($0) }
+            team.onHold = { [weak agent] in if $0 { agent?.hold() } else { agent?.release() } }
         }
 
         // The kill switch: this run clicks and types into other apps, so Ctrl-C in the terminal may not
@@ -211,7 +212,7 @@ enum TaskRunner {
         }
         activity.onDoubleEscape = { stopByUser("double Escape") }
         activity.onUserTakeover = {
-            if team != nil { agent.userTookOver() } else { stopByUser("mouse or keyboard input") }
+            if team == nil { stopByUser("mouse or keyboard input") } else if settings.pauseOnUserInput { agent.userTookOver() }
         }
         activity.onUserIdle = { if team != nil { agent.userResumed() } }
         defer { team?.finish(ui.lastError.isEmpty ? ui.lastSaid : ui.lastError, refused: ui.declined > 0, left: ui.left); activity.stop(); overlay?.setWorking(false); overlay?.hideAgentCursor(); CFRunLoopRunInMode(.defaultMode, 1.0, false) }
@@ -230,13 +231,15 @@ enum TaskRunner {
         print("task: \(instruction)")
         let start = DispatchTime.now()
         proxy.start = start
+        while team?.isHeld == true { try? await Task.sleep(nanoseconds: 50_000_000) }
         if let team, team.script.after != nil, var left = team.placeFile?.load() { // his part was interrupted: on with it
             left.interrupted = left.interrupted ?? .closed
             agent.start(left.task, place: left)
         } else { agent.submit(instruction, source: .typed) }
-        let deadline = start.uptimeNanoseconds + UInt64(team == nil ? timeoutSeconds : 420) * 1_000_000_000
+        var deadline = start.uptimeNanoseconds + UInt64(team == nil ? timeoutSeconds : 420) * 1_000_000_000
         while DispatchTime.now().uptimeNanoseconds < deadline {
             try? await Task.sleep(nanoseconds: 100_000_000)
+            if agent.phase == .paused { deadline += 100_000_000 } // the user's time isn't his
             if wasBusy, !agent.phase.isBusy { break }
             if !wasBusy, case .error = agent.phase { break }
         }
