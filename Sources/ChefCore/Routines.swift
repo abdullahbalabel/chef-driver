@@ -117,6 +117,7 @@ public struct RoutineRun: Codable, Equatable, Sendable, Identifiable {
         public var question: String
         /// By the routine's limits; otherwise the user said yes.
         public var inAdvance: Bool
+        public init(question: String, inAdvance: Bool) { (self.question, self.inAdvance) = (question, inAdvance) }
     }
     public var id = UUID().uuidString
     public var routine: String
