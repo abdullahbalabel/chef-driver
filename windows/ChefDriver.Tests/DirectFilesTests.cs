@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Text.Json.Nodes;
 using Xunit;
 
@@ -9,7 +10,10 @@ namespace ChefDriver.Tests;
 public sealed class DirectFilesTests : IDisposable
 {
     private readonly string folder = Directory.CreateTempSubdirectory("chef-direct-").FullName;
-    public void Dispose() => Directory.Delete(folder, true);
+    public void Dispose()
+    {
+        for (var i = 0; ; i++) try { Directory.Delete(folder, true); return; } catch (IOException) when (i < 20) { Thread.Sleep(100); } // Windows lets go of the files of a killed Excel a moment later
+    }
     private static bool HasExcel => Type.GetTypeFromProgID("Excel.Application") is not null;
     private static async Task<JsonObject> Do(string method, JsonObject p) => (await DirectFiles.Handle(method, p))!;
 
@@ -26,7 +30,6 @@ public sealed class DirectFilesTests : IDisposable
     public async Task FillsAnExcelFileAndReadsItBack()
     {
         if (!HasExcel) return;
-        var before = Process.GetProcessesByName("EXCEL").Length;
         var file = Path.Combine(folder, "costs تكاليف.xlsx");
         JsonObject Cells(string at, string text, bool count = false) => new() { ["path"] = file, ["at"] = at, ["text"] = text, ["onlyCount"] = count };
         Assert.Equal(0, (int)(await Do("writeCells", Cells("A1", "x", true)))["filled"]!);
@@ -43,8 +46,69 @@ public sealed class DirectFilesTests : IDisposable
         await Do("writeCells", Cells("March!D2", "2026-12-22\n+not a formula"));
         Assert.Contains("2026-12-22", (string)(await Do("readCells", new() { ["path"] = file, ["range"] = "" }))["text"]!);
         await Assert.ThrowsAsync<InvalidOperationException>(() => Do("readCells", new() { ["path"] = file, ["range"] = "Nope!A1" }));
-        for (var i = 0; i < 40 && Process.GetProcessesByName("EXCEL").Length > before; i++) await Task.Delay(250);
-        Assert.Equal(before, Process.GetProcessesByName("EXCEL").Length);
+        await Gone(OwnExcel.Started);
+    }
+
+    private static async Task Gone(IEnumerable<int> processes, int seconds = 10)
+    {
+        static bool Runs(int id) { try { using var p = Process.GetProcessById(id); return p.ProcessName == "EXCEL"; } catch (ArgumentException) { return false; } }
+        for (var i = 0; i < seconds * 5 && processes.Any(Runs); i++) await Task.Delay(200);
+        Assert.DoesNotContain(processes, Runs);
+    }
+
+    /// Stands for an Excel that says no to everything, as one does while it is still busy with a cloud folder.
+    public sealed class Stubborn { public void Quit() => throw new COMException("busy", unchecked((int)0x80010001)); }
+
+    [Fact]
+    public async Task AnExcelThatWontCloseIsClosed()
+    {
+        if (!HasExcel) return;
+        var own = new OwnExcel();
+        var id = OwnExcel.Started.Last();
+        object real = own.App;
+        own.App = new Stubborn();
+        own.Dispose();
+        await Gone([id]);
+        GC.KeepAlive(real);
+    }
+
+    [Fact]
+    public async Task AnExcelThatNeverAnswersIsClosed()
+    {
+        if (!HasExcel) return;
+        var own = new OwnExcel(TimeSpan.FromSeconds(1));
+        await Gone([OwnExcel.Started.Last()], 5);
+        Assert.True(own.TookTooLong);
+        own.Dispose();
+    }
+
+    [Fact]
+    public async Task ALockedWorkbookIsAnErrorNotAWait()
+    {
+        if (!HasExcel) return;
+        var file = UsersBook(book => book.Password = "secret");
+        var writing = Do("writeCells", new() { ["path"] = file, ["at"] = "A1", ["text"] = "x" });
+        Assert.Same(writing, await Task.WhenAny(writing, Task.Delay(20000)));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => writing);
+        await Gone(OwnExcel.Started);
+    }
+
+    /// The app ends right after writing, or is killed in the middle of it: Excel goes with it.
+    [Theory]
+    [InlineData("ends")]
+    [InlineData("killed")]
+    public async Task ExcelEndsWithTheApp(string how)
+    {
+        if (!HasExcel) return;
+        var dotnet = Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? Path.Combine(Environment.GetEnvironmentVariable("DOTNET_ROOT") ?? "", "dotnet.exe");
+        using var app = Process.Start(new ProcessStartInfo(File.Exists(dotnet) ? dotnet : "dotnet", [typeof(DirectFilesTests).Assembly.Location]) { UseShellExecute = false, CreateNoWindow = true, Environment = { [ExcelChild.Name] = folder, [ExcelChild.How] = how } })!;
+        var list = Path.Combine(folder, "started.txt");
+        for (var i = 0; i < 300 && !File.Exists(list); i++) await Task.Delay(100);
+        if (how == "killed") app.Kill();
+        Assert.True(app.WaitForExit(30000));
+        var started = File.ReadAllLines(list).Select(int.Parse).ToList();
+        Assert.NotEmpty(started);
+        await Gone(started, 2);
     }
 
     /// Writes into a new workbook and reads it back.

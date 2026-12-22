@@ -274,28 +274,29 @@ internal static partial class DirectFiles
         if (open is not null) return Busy(() => { var more = Fill(open); return new JsonObject { ["note"] = $"filled in {area} in the workbook that is open in Excel; it is not saved yet{more}" }; });
 
         // Not open: an Excel of its own, out of sight, that is closed again.
-        var type = Type.GetTypeFromProgID("Excel.Application") ?? throw new InvalidOperationException("Excel isn't installed on this PC");
-        dynamic excel = Activator.CreateInstance(type)!;
-        var process = Native.Pid((nint)(int)excel.Hwnd);
+        using var own = new OwnExcel();
         try
         {
-            (excel.Visible, excel.DisplayAlerts, excel.ScreenUpdating) = (false, false, false);
+            var excel = own.App;
+            Busy(() => (excel.Visible, excel.DisplayAlerts, excel.ScreenUpdating) = (false, false, false));
             excel.AutomationSecurity = 3; // macros stay off
             var isNew = !File.Exists(path);
-            var more = "";
-            dynamic book = isNew ? excel.Workbooks.Add() : excel.Workbooks.Open(path, 0);
+            string more;
+            // Without the empty passwords a protected workbook asks for one, where nobody sees it.
+            dynamic book = Busy(() => isNew ? excel.Workbooks.Add() : excel.Workbooks.Open(path, 0, Password: "", WriteResPassword: ""));
             try
             {
                 if (!isNew && (bool)book.ReadOnly) throw new InvalidOperationException("that workbook is in use or read-only, so nothing was written");
                 if (isNew && name.Length > 0) book.Worksheets[1].Name = name;
-                more = Fill(book);
-                if (isNew) { Directory.CreateDirectory(Path.GetDirectoryName(path)!); book.SaveAs(path, 51); } else book.Save();
+                more = Busy(() => Fill(book));
+                if (isNew) Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                Busy<object?>(() => { if (isNew) book.SaveAs(path, 51); else book.Save(); return null; });
             }
-            finally { book.Close(false); }
+            finally { try { Busy<object?>(() => { book.Close(false); return null; }); } catch (InvalidOperationException) { } } // Excel is closed anyway; what was saved is saved
             return new() { ["note"] = $"filled in {area} of {Path.GetFileName(path)} and saved it{more}" };
         }
+        catch (Exception e) when (own.TookTooLong) { throw new InvalidOperationException("Excel didn't answer for minutes and was closed; look at the file before you write again", e); }
         catch (COMException e) { throw new InvalidOperationException("Excel says: " + e.Message); }
-        finally { excel.Quit(); Marshal.FinalReleaseComObject(excel); _ = Leave(process); }
     }
 
     /// The text in a column of a sheet.
@@ -347,20 +348,8 @@ internal static partial class DirectFiles
             }
     }
 
-    /// The Excel started here sometimes stays behind without a window. Never one that shows something.
-    private static async Task Leave(int process)
-    {
-        await Task.Delay(3000);
-        try
-        {
-            using var excel = System.Diagnostics.Process.GetProcessById(process);
-            if (excel.ProcessName.Equals("EXCEL", StringComparison.OrdinalIgnoreCase) && excel.MainWindowHandle == 0) excel.Kill();
-        }
-        catch (Exception e) when (e is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception) { } // gone already
-    }
-
     /// While somebody edits a cell, Excel takes no orders.
-    private static T Busy<T>(Func<T> work)
+    internal static T Busy<T>(Func<T> work)
     {
         for (var i = 0; ; i++)
             try { return work(); }
