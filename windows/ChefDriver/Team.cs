@@ -18,6 +18,8 @@ internal sealed class Team
         public required Overlay Overlay;
         public string Said = "", Problem = "";
         public bool Busy, Worked, Over, Refused;
+        /// Did something in its app since it last heard from a teammate.
+        public bool Acted;
         /// From whom something came that its model hasn't waited for yet.
         public readonly List<string> Unheard = [];
         public readonly Dictionary<string, string> LastTold = [];
@@ -127,7 +129,7 @@ internal sealed class Team
         Member me = null!;
         var engine = new EngineClient
         {
-            Handler = async (method, fields) => { var result = await desktop.Handle(method, fields); log(name, method + (method == "type" ? "" : " " + fields.ToJsonString())); return result; },
+            Handler = async (method, fields) => { var result = await desktop.Handle(method, fields); if (method is "click" or "type" or "press" or "drag") me.Acted = true; else if (method == "hear") me.Acted = false; log(name, method + (method == "type" ? "" : " " + fields.ToJsonString())); return result; },
             Event = (what, fields) => Application.Current.Dispatcher.BeginInvoke(() => Happened(me, what, fields)),
             Exited = _ => Application.Current.Dispatcher.BeginInvoke(() => { if (me.Over) return; me.Problem = "its engine stopped"; End(me); }),
         };
@@ -208,6 +210,7 @@ internal sealed class Team
         step($"{me.Name} → {(all ? "all" : others[0].Name)}: {text}");
         me.Overlay.LookAt(others[0].Overlay.At, 1.6);
         me.Overlay.Speak((all ? "" : $"@{others[0].Name}  ") + text, Math.Clamp(1.6 + text.Length / 22.0, 2.6, 5));
+        if (me.Said.Length == 0) me.Said = text; // its result, when it says nothing else at the end
         foreach (var other in others)
         {
             other.Engine.Send("told", new() { ["from"] = me.Name, ["text"] = text });
@@ -290,6 +293,7 @@ internal sealed class Team
     {
         if (me.Over) return;
         me.Over = true;
+        if (me.Said.Length == 0 && me.Problem.Length == 0 && !me.Refused) { if (me.Acted) me.Said = $"finished in {me.App}"; else me.Problem = "it ended without a result"; }
         me.Desktop.End();
         me.Overlay.Frame(0);
         me.Overlay.Feel(me.Problem.Length > 0 ? Mood.Sorry : me.Refused ? Mood.Happy : Mood.Proud);

@@ -982,6 +982,11 @@ public final class AgentController: ActionExecutorDelegate {
                     halt(command: action.shortDescription, error: problem)
                 } else {
                     enqueue(action)
+                    if case .hear = action {
+                        // What the teammate says isn't known yet, so nothing written after this can count, `done` least of all.
+                        turn.sawLook = true
+                        turn.closedBy = "hear"
+                    }
                 }
             case let .prose(text):
                 if turn.halted {

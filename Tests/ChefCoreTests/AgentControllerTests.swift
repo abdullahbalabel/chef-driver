@@ -127,6 +127,14 @@ final class AgentControllerTests: XCTestCase {
         XCTAssertTrue(session.sentTexts[1].hasSuffix("<user>and add two and two</user>"))
     }
 
+    func testHearingEndsTheBatchSoDoneCannotSkipTheAnswer() async {
+        await startTask("write Basil's total")
+        session.reply("hear Basil\ntype \"a guess\"\ndone\n")
+        await waitUntil("asked again") { session.sent.count == 2 }
+        XCTAssertEqual(executor.performed, [.hear("Basil")])
+        XCTAssertTrue(controller.phase.isBusy)
+    }
+
     func testHeadStartOpensTheFirstAppBeforeTheFirstLook() async {
         settings.headStart = true
         controller.submit("open Notes and write a list", source: .voice)
