@@ -91,7 +91,7 @@ internal sealed class ChefApp : Application
         overlay.Dress(settings);
         panel = Front.Make(settings);
         (panel.Submit, panel.Stop, panel.NewConversation, panel.ClearScreen, panel.OpenSettings, panel.Quit, panel.ModelChoices) = (Submit, StopWork, () => engine.Send("newConversation"), ClearScreen, () => OpenSettings(), () => Quit(0), ModelChoices);
-        (panel.Talk, panel.Team, panel.ReturnFocus, panel.Typing) = (ToggleTalk, _ => { }, () => desktop.FocusTarget(), () => { if (!prewarmed) { prewarmed = true; engine.Send("prewarm"); } if (busy && !panel.IsAsking && !panel.AsksValue) Hold(20); });
+        (panel.Talk, panel.Team, panel.ReturnFocus, panel.Typing) = (ToggleTalk, _ => { }, () => desktop.FocusTarget(), () => { if (!prewarmed) { prewarmed = true; engine.Send("prewarm"); } if (busy && (!panel.IsAsking || team is not null) && !panel.AsksValue) Hold(20); });
         (panel.GoOn, panel.LeaveIt) = (GoOn, () => { engine.Send("forgetPlace"); panel.Steps(null); });
         desktop.AskValue = (question, guess) => { Log("value", question); return Dispatcher.InvokeAsync(() => AskValue(question, guess)).Task.Unwrap(); };
         Microsoft.Win32.SystemEvents.PowerModeChanged += OnPower;
@@ -433,7 +433,7 @@ internal sealed class ChefApp : Application
             case "progress" or "handled": held = 0; team?.Release(); return; // also "save it as…" for when he is done
             case "stop": StopWork(); return;
             case "wait": if (!panel.IsAsking || team is not null) Hold(30); return;
-            case "onWithIt": LetGo(); return;
+            case "onWithIt": if (panel.AsksAboutPlan) panel.Answer(true); else LetGo(); return;
         }
         Start(text, spoken);
     }

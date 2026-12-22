@@ -775,6 +775,7 @@ public final class AgentController: ActionExecutorDelegate {
         phaseBeforeConfirm = nil
         taskAwaitsCLI = false
         executor.isPaused = false
+        (heldByVoice, handsAreOn) = (false, false)
         if left == nil { executor.beginTask() }
         unsentTaskInstruction = instruction
         (taskInWords, lastSaid, doingNow, planIsOpen, askedIfLeft) = (instruction, "", nil, false, false)
@@ -1834,6 +1835,7 @@ public final class AgentController: ActionExecutorDelegate {
         unsentTaskInstruction = nil
         taskAwaitsCLI = false
         phaseBeforeConfirm = nil
+        (heldByVoice, handsAreOn) = (false, false)
         ui.agentError(message)
         phase = .error(message)
         ui.agentActivity(nil)
