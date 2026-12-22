@@ -91,7 +91,7 @@ internal sealed class ChefApp : Application
         overlay.Dress(settings);
         panel = Front.Make(settings);
         (panel.Submit, panel.Stop, panel.NewConversation, panel.ClearScreen, panel.OpenSettings, panel.Quit, panel.ModelChoices) = (Submit, StopWork, () => engine.Send("newConversation"), ClearScreen, () => OpenSettings(), () => Quit(0), ModelChoices);
-        (panel.Talk, panel.Team, panel.ReturnFocus, panel.Typing) = (ToggleTalk, _ => { }, () => desktop.FocusTarget(), () => { if (!prewarmed) { prewarmed = true; engine.Send("prewarm"); } });
+        (panel.Talk, panel.Team, panel.ReturnFocus, panel.Typing) = (ToggleTalk, _ => { }, () => desktop.FocusTarget(), () => { if (!prewarmed) { prewarmed = true; engine.Send("prewarm"); } if (busy && !panel.IsAsking && !panel.AsksValue) Hold(20); });
         (panel.GoOn, panel.LeaveIt) = (GoOn, () => { engine.Send("forgetPlace"); panel.Steps(null); });
         desktop.AskValue = (question, guess) => { Log("value", question); return Dispatcher.InvokeAsync(() => AskValue(question, guess)).Task.Unwrap(); };
         Microsoft.Win32.SystemEvents.PowerModeChanged += OnPower;
@@ -102,7 +102,7 @@ internal sealed class ChefApp : Application
         desktop.Confirm = (text, arabic) => { Log("confirm", text); return Dispatcher.InvokeAsync(() => AskUser(text, arabic)).Task.Unwrap(); };
         watcher = new InputWatcher
         {
-            TookOver = () => { if (!settings.PauseOnUserInput || settings.Background || team is not null) return; Log("user", "took over"); engine.Send("userTookOver"); }, Idle = () => { if (!settings.PauseOnUserInput || settings.Background || team is not null) return; Log("user", "idle"); engine.Send("userResumed"); },
+            TookOver = () => Dispatcher.BeginInvoke(DispatcherPriority.Send, () => Hands(true)), Idle = () => Dispatcher.BeginInvoke(DispatcherPriority.Send, () => Hands(false)),
             DoubleEscape = () => Dispatcher.BeginInvoke(StopWork),
         };
         Stage.Untouched = () => watcher.Untouched;
@@ -118,6 +118,8 @@ internal sealed class ChefApp : Application
         if (task is null) UseConnector();
         if (task is null && settings.AlwaysListen) StartTalk();
         if (task is null) earsWatch.Tick += (_, _) => { if (settings.AlwaysListen && listener is null && setup is null && Environment.TickCount64 > earsAgain && !Desktop.Locked()) StartTalk(); };
+        // Somebody spoke up, or began to write to him, and nothing more came.
+        if (task is null) earsWatch.Tick += (_, _) => { if (held != 0 && Environment.TickCount64 > held && listener is null) LetGo(); };
         if (task is null) earsWatch.Start();
     }
 
@@ -395,7 +397,7 @@ internal sealed class ChefApp : Application
         if (broken) outcome = ChefDriver.Team.Outcome.Failed;
         if (!outside) { } else if (outcome == ChefDriver.Team.Outcome.Failed) sentError = result; else if (result.Length > 0) sentReply = result;
         if (outcome != ChefDriver.Team.Outcome.Solo) engine.Send("teamFinished", new() { ["ok"] = outcome == ChefDriver.Team.Outcome.Finished, ["text"] = text, ["result"] = outcome == ChefDriver.Team.Outcome.Stopped ? "stopped by the user" : result.Length > 0 ? result : "interrupted" });
-        if (outcome == ChefDriver.Team.Outcome.Solo) { panel.Unask(); busy = false; panel.Busy(false); SubmitToOne(text, spoken); return; }
+        if (outcome == ChefDriver.Team.Outcome.Solo) { held = 0; panel.Unask(); busy = false; panel.Busy(false); SubmitToOne(text, spoken); return; }
         chefWorked = outcome == ChefDriver.Team.Outcome.Finished;
         if (outcome == ChefDriver.Team.Outcome.Stopped) stopped = true;
         if (result.Length > 0 && outcome == ChefDriver.Team.Outcome.Finished) { panel.Say(result); Speak(result); }
@@ -425,7 +427,7 @@ internal sealed class ChefApp : Application
             }
         }
         // "How far are you?" is answered from what he knows; the work isn't disturbed, not even a team's.
-        else if (task is null && (string?)(await Route(text))?["kind"] is "progress" or "handled") return; // also "save it as…" for when he is done
+        else if (task is null && (string?)(await Route(text))?["kind"] is "progress" or "handled") { held = 0; team?.Release(); return; } // also "save it as…" for when he is done
         Start(text, spoken);
     }
 
@@ -501,6 +503,7 @@ internal sealed class ChefApp : Application
     {
         if (Desktop.Locked()) { panel.Finish(PanelState.Trouble, "Something needs attention", "This PC is locked. Unlock it, then ask me again."); if (task is not null) Quit(4); return; }
         outside = sending;
+        held = 0; // whatever he waited for is here
         var asTeam = false;
         if (team is not null)
         {
@@ -509,7 +512,9 @@ internal sealed class ChefApp : Application
             team = null;
             busy = false;
             panel.Busy(false);
-            if (spoken && Environment.TickCount64 - teamWords.at < 8000) (text, asTeam) = ($"{teamWords.text} {text}", true);
+            if (spoken && Environment.TickCount64 - teamWords.at < 15000) (text, asTeam) = ($"{teamWords.text} {text}", true);
+            // "No, for Jeddah" means nothing without what they were at.
+            else engine.Send("teamFinished", new() { ["ok"] = false, ["text"] = teamWords.text, ["result"] = "not finished: the user stopped it to say what comes next" });
         }
         overlay.ClearDrawings();
         overlay.Pace = Overlay.PaceOf(settings.MouseSpeed);
@@ -525,6 +530,16 @@ internal sealed class ChefApp : Application
         engine.Send("submit", new() { ["text"] = text, ["voice"] = spoken, ["frontBundle"] = Apps.Of(desktop.Target()).Bundle });
         // A change to the plan instead of a yes: the engine has the words by now, so this no counts for nothing.
         if (panel.IsAsking) panel.Answer(false);
+    }
+
+    /// The user took the mouse or keyboard, or let go of them. Working in the background makes no difference: whoever wants to go on
+    /// meanwhile turns this off.
+    private void Hands(bool on)
+    {
+        if (!busy || on && !settings.PauseOnUserInput) return;
+        Log("user", on ? "took over" : "idle");
+        if (team is not null) team.Hands(on); else { engine.Send(on ? "userTookOver" : "userResumed"); if (on && !panel.IsAsking) desktop.CancelInput(); }
+        if (team is not null && held == 0 && !panel.IsAsking) panel.Status(on ? "Paused while you use the PC" : "Working…");
     }
 
     private void StopWork()
@@ -548,7 +563,7 @@ internal sealed class ChefApp : Application
     /// The microphone button. When he always listens for his name, a click calls him, or lets him go again.
     private void ToggleTalk()
     {
-        if (listener is null) { StartTalk(); return; }
+        if (listener is null) { StartTalk(); if (listener is not null && busy && !panel.IsAsking) Hold(8); return; }
         if (!settings.AlwaysListen) { EndTalk(); return; }
         if (awake) { Tell("sleep"); LetGo(); Wake(false); } else { Tell("called"); OnCalled(); }
     }
@@ -681,7 +696,7 @@ internal sealed class ChefApp : Application
     /// He stands still and listens; when nothing comes he goes on from the same place.
     private void Hold(int seconds)
     {
-        if (held == 0) { if (team is not null) return; Tell("hold"); desktop.CancelInput(); }
+        if (held == 0) { Log("hold", ""); if (team is not null) team.Hold(); else { Tell("hold"); desktop.CancelInput(); } }
         held = Math.Max(held, Environment.TickCount64 + seconds * 1000);
         panel.Status("Listening to you…");
     }
@@ -690,7 +705,7 @@ internal sealed class ChefApp : Application
     private long begunTo;
     private string lastHeard = "";
 
-    private void LetGo() { if (held == 0) return; held = 0; Tell("goOn"); }
+    private void LetGo() { if (held == 0) return; held = 0; if (team is not null) { team.Release(); panel.Status("Working…"); } else Tell("goOn"); }
 
     /// What the brain makes of what was heard.
     private void OnTalk(string name, JsonObject p)
@@ -712,8 +727,8 @@ internal sealed class ChefApp : Application
                 break;
             case "stop": StopWork(); break;
             case "goOn": LetGo(); break;
-            case "approve": Hush(); panel.Answer(true); break;
-            case "decline": Hush(); panel.Answer(false); break;
+            case "approve": Hush(); panel.Answer(true); team?.Release(); break;
+            case "decline": Hush(); panel.Answer(false); team?.Release(); break;
             case "unclear": panel.Unclear(); break;
             case "tryAgain": panel.WrongWord((bool?)p["clickOnly"] == true, lastHeard); break;
             default: LetGo(); break;

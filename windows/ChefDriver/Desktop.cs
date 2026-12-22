@@ -24,6 +24,9 @@ internal sealed class Desktop : IDisposable
     public bool Background { get; set; }
     /// The one app this agent may use (agents of a team).
     public string? App { get; init; }
+    /// Tests: windows that are none of their business.
+    internal Func<nint, bool> Skip { get; init; } = _ => false;
+    internal nint Mine => own;
     /// Its part of the screen, in pixels; its windows are put there.
     public Native.RECT? Place { get; init; }
     /// Asks a teammate, and waits for one.
@@ -78,8 +81,8 @@ internal sealed class Desktop : IDisposable
         if (App is not null) taken[window] = this;
         ownPid = Native.Pid(window);
         shared = App is not null && others.Contains(window);
-        // A window the user had open stays where it is.
-        if (Place is { } place && !shared && Native.GetWindow(window, 4) == 0) Apps.Put(window, place);
+        // Also one the user had open: next to the others, everybody can be seen.
+        if (Place is { } place && Native.GetWindow(window, 4) == 0) Apps.Put(window, place);
         if (App is not null && !shared) Opened(window);
         Working(window);
     }
@@ -120,6 +123,14 @@ internal sealed class Desktop : IDisposable
         if (App is null) Own(Target());
         working = true;
         if (App is not null) Working(own);
+    }
+
+    /// The window of its program that is open already, for the first agent who needs one; 0 when there is none left. The others
+    /// get new ones.
+    private nint OpenAlready()
+    {
+        var open = Apps.Windows().Where(h => Apps.Is(h, App!) && Apps.CanWorkIn(h) && !Skip(h)).OrderBy(Native.IsIconic).FirstOrDefault(h => taken.TryAdd(h, this));
+        return open;
     }
 
     /// Goes on in the window it had before a break. False when that is gone, or is another program's by now.
@@ -370,8 +381,19 @@ internal sealed class Desktop : IDisposable
     {
         if (App is not null && kind == "app" && Apps.Match(target, [App]) < 0 && Apps.Match(App, [target]) < 0) throw new InvalidOperationException($"you work in {App} only; a teammate does the rest");
         actedAt = Environment.TickCount64;
+        if (App is not null && kind == "app")
+        {
+            var has = own != 0 && Native.IsWindow(own) && Native.IsWindowVisible(own);
+            if ((has ? own : OpenAlready()) is not 0 and var open)
+            {
+                await stage.Take(open, false, cancel);
+                Own(open);
+                var program = Apps.Of(open);
+                return new() { ["message"] = has ? $"switched to your window of {program.Name}" : $"{program.Name} was open already: this window is yours now, what is in it is the user's", ["front"] = Native.GetForegroundWindow() == open, ["pid"] = program.Pid, ["app"] = program.Name };
+            }
+        }
         if (working && Background) await stage.Take(0, false, cancel);
-        var result = App is not null && kind == "app" && own == 0 ? await Apps.OpenNew(target, cancel) : kind switch
+        var result = App is not null && kind == "app" ? await Apps.OpenNew(target, cancel) : kind switch
         {
             "url" => await Apps.OpenLink(target, working && Background ? own : Target(), App, cancel),
             "path" => await Apps.OpenPath(target, cancel),

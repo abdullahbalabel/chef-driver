@@ -85,6 +85,8 @@ final class TeamTests: XCTestCase {
         let ready = plan.rules(for: "Basil", windowIsReady: true)
         XCTAssertTrue(ready.contains("never open another window") && ready.contains("new tab"))
         XCTAssertFalse(ready.contains("new window or document"))
+        XCTAssertTrue(ready.contains("What is in it is theirs") && ready.contains("Your first page goes in a new tab."))
+        XCTAssertTrue(plan.rules(for: "Pepper", windowIsReady: true).contains("begin a new document"))
         XCTAssertFalse(plan.rules(for: "Pepper", windowIsReady: true).contains("new tab"), "only for a browser")
         XCTAssertTrue(plan.rules(for: "Basil", windowIsReady: false).contains("Begin with one new window"))
         XCTAssertTrue(TeamPlan.plannerPrompt.contains("count as one app: never give two agents a browser each"))
