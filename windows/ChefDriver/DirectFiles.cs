@@ -191,19 +191,52 @@ internal static partial class DirectFiles
     [DllImport("ole32.dll")] private static extern int CreateBindCtx(int reserved, out IBindCtx context);
 
     /// The workbook as it is open in Excel right now, or null.
-    private static object? OpenNow(string path)
+    internal static object? OpenNow(string path)
     {
         if (GetRunningObjectTable(0, out var table) != 0 || CreateBindCtx(0, out var context) != 0) return null;
         table.EnumRunning(out var all);
         var one = new IMoniker[1];
+        var synced = Synced();
         while (all.Next(1, one, 0) == 0)
         {
             string name;
             try { one[0].GetDisplayName(context, null, out name); } catch (Exception e) when (e is COMException or UnauthorizedAccessException) { continue; }
-            if (name.Equals(path, StringComparison.OrdinalIgnoreCase) && table.GetObject(one[0], out var found) == 0) return found;
+            if (IsSame(name, path, synced) && table.GetObject(one[0], out var found) == 0) return found;
         }
         return null;
     }
+
+    /// Whether Excel's name for an open workbook means this file. In a folder that OneDrive keeps, it is the file's address on the web.
+    internal static bool IsSame(string name, string path, IEnumerable<(string folder, string web, string? id)> synced)
+    {
+        if (name.Equals(path, StringComparison.OrdinalIgnoreCase)) return true;
+        if (!name.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) return false;
+        name = Uri.UnescapeDataString(name);
+        return synced.Any(s =>
+        {
+            var folder = s.folder.TrimEnd('\\') + '\\';
+            if (!path.StartsWith(folder, StringComparison.OrdinalIgnoreCase)) return false;
+            string web = s.web.TrimEnd('/'), rest = "/" + path[folder.Length..].Replace('\\', '/');
+            return name.Equals(web + rest, StringComparison.OrdinalIgnoreCase) || s.id is { Length: > 0 } && name.Equals($"{web}/{s.id}{rest}", StringComparison.OrdinalIgnoreCase);
+        });
+    }
+
+    /// The folders OneDrive keeps on this PC, and where they are on the web.
+    private static List<(string folder, string web, string? id)> Synced()
+    {
+        var found = new List<(string, string, string?)>();
+        using var all = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\SyncEngines\Providers\OneDrive");
+        foreach (var name in all?.GetSubKeyNames() ?? [])
+        {
+            using var one = all!.OpenSubKey(name);
+            if (one?.GetValue("MountPoint") is string { Length: > 3 } folder && one.GetValue("UrlNamespace") is string { Length: > 0 } web) found.Add((folder, web, one.GetValue("CID") as string));
+        }
+        return found;
+    }
+
+    /// One at a time in each file: a team may write into the same one.
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, object> turns = new(StringComparer.OrdinalIgnoreCase);
+    private static JsonObject WriteCells(string path, string at, string text, bool onlyCount, string task) { lock (turns.GetOrAdd(Path.GetFullPath(path), _ => new())) return WriteNow(path, at, text, onlyCount, task); }
 
     private static string ReadCells(string path, string range)
     {
@@ -237,7 +270,7 @@ internal static partial class DirectFiles
         return text.Length > 0 && ("+-@'".Contains(text[0]) || CellDates.WouldTurn(text) || char.IsDigit(text[0]) && text.All(c => char.IsDigit(c) || c is '.' or ',')) ? "'" + text : text;
     }
 
-    private static JsonObject WriteCells(string path, string at, string text, bool onlyCount, string task)
+    private static JsonObject WriteNow(string path, string at, string text, bool onlyCount, string task)
     {
         path = Path.GetFullPath(path);
         var (name, from, _) = Area(at);
@@ -277,7 +310,13 @@ internal static partial class DirectFiles
             OwnCells.Wrote(task, path, (string)page.Name, from, (object?)page.Range[area].Formula);
             return string.Concat(notes.Take(12).Select(n => "\n" + n));
         }
-        if (open is not null) return Busy(() => { var more = Fill(open); return new JsonObject { ["note"] = $"filled in {area} in the workbook that is open in Excel; it is not saved yet{more}" }; });
+        if (open is not null) return Busy(() =>
+        {
+            var more = Fill(open);
+            // Open in an Excel that nobody sees: nobody could save it there either.
+            if (!(bool)((dynamic)open).Application.Visible) { ((dynamic)open).Save(); return new JsonObject { ["note"] = $"filled in {area} of {Path.GetFileName(path)} and saved it{more}" }; }
+            return new JsonObject { ["note"] = $"filled in {area} in the workbook that is open in Excel; it is not saved yet{more}" };
+        });
 
         // Not open: an Excel of its own, out of sight, that is closed again.
         using var own = new OwnExcel();

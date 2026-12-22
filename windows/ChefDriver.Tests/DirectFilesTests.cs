@@ -231,6 +231,32 @@ public sealed class DirectFilesTests : IDisposable
         finally { System.Globalization.CultureInfo.CurrentCulture = before; }
     }
 
+    // OneDrive folders, as the Desktop often is: Excel calls the open file by its address on the web.
+    [Theory]
+    [InlineData("https://d.docs.live.net/12ab/Desktop/%D8%B4%D9%82%D9%82%20March.xlsx", @"C:\Users\me\OneDrive\Desktop\شقق March.xlsx", true)]
+    [InlineData("https://d.docs.live.net/12ab/Desktop/شقق%20March.xlsx", @"c:\users\me\onedrive\desktop\شقق march.xlsx", true)]
+    [InlineData("https://firm-my.sharepoint.com/personal/me/Documents/Plans/a.xlsx", @"C:\Users\me\OneDrive - Firm\Plans\a.xlsx", true)]
+    [InlineData("https://d.docs.live.net/12ab/Desktop/a.xlsx", @"C:\Users\me\OneDrive\a.xlsx", false)]
+    [InlineData("https://d.docs.live.net/99ff/Desktop/a.xlsx", @"C:\Users\me\OneDrive\Desktop\a.xlsx", false)]
+    [InlineData("https://d.docs.live.net/12ab/Desktop/a.xlsx", @"C:\Users\me\OneDriveOld\Desktop\a.xlsx", false)]
+    [InlineData(@"C:\work\a.xlsx", @"C:\Work\A.xlsx", true)]
+    public void AnOpenWorkbookInACloudFolderIsFound(string name, string path, bool isSame) =>
+        Assert.Equal(isSame, DirectFiles.IsSame(name, path, [(@"C:\Users\me\OneDrive", "https://d.docs.live.net", "12ab"), (@"C:\Users\me\OneDrive - Firm\", "https://firm-my.sharepoint.com/personal/me/Documents/", null)]));
+
+    /// Nobody could save what is written into a workbook that a hidden Excel holds open.
+    [Fact]
+    public async Task AWorkbookOpenWhereNobodySeesItIsSaved()
+    {
+        if (!HasExcel) return;
+        var file = UsersBook(_ => { });
+        using var hidden = new OwnExcel();
+        var book = hidden.App.Workbooks.Open(file);
+        var note = (string)(await Do("writeCells", new() { ["path"] = file, ["at"] = "A1", ["text"] = "2026-10-05" }))["note"]!;
+        Assert.DoesNotContain("not saved", note);
+        book.Close(false);
+        Assert.Contains("2026-10-05", (string)(await Do("readCells", new() { ["path"] = file, ["range"] = "" }))["text"]!);
+    }
+
     /// What he wrote himself in this task isn't counted: only the user's cells are asked about.
     [Fact]
     public async Task HisOwnCellsAreNotAskedAbout()
