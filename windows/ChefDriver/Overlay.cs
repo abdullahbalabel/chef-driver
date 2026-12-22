@@ -280,6 +280,7 @@ internal sealed class Overlay
 
     private Window? frame;
     private nint frameHandle, framed;
+    internal nint FrameHandle => frameHandle;
     private readonly System.Windows.Threading.DispatcherTimer follow = new() { Interval = TimeSpan.FromMilliseconds(40) };
     private Native.RECT framedAt;
     private bool follows;
@@ -291,6 +292,7 @@ internal sealed class Overlay
         if (frame is null)
         {
             frame = Look.Floating(false);
+            frame.Topmost = false;
             frame.SizeToContent = SizeToContent.Manual;
             var line = new Border { BorderBrush = Look.Brush(accent), BorderThickness = new(3), CornerRadius = new(10), Margin = new(9), Effect = new DropShadowEffect { Color = accent, BlurRadius = 16, ShadowDepth = 0, Opacity = 0.95 } };
             if (tone is not null) (line.BorderThickness, line.Effect, line.Opacity) = (new(1.6), null, 0.85);
@@ -314,11 +316,26 @@ internal sealed class Overlay
             var middle = Native.GetAncestor(Native.WindowFromPoint(new() { X = (here.Left + here.Right) / 2, Y = here.Top + Math.Min(40, here.Height / 2) }), Native.GA_ROOT);
             if (middle != 0 && Native.Pid(middle) != Environment.ProcessId && Native.Pid(middle) != Native.Pid(framed)) here = default;
         }
-        if (here.Left == framedAt.Left && here.Top == framedAt.Top && here.Right == framedAt.Right && here.Bottom == framedAt.Bottom) return;
+        if (here.Left == framedAt.Left && here.Top == framedAt.Top && here.Right == framedAt.Right && here.Bottom == framedAt.Bottom) { if (here.Width > 0) StayRightAbove(); return; }
         framedAt = here;
         var edge = (int)(9 * Scale);
         if (here.Width == 0) Native.SetWindowPos(frameHandle, 0, -32000, -32000, 0, 0, Native.SWP_NOSIZE | Native.SWP_NOACTIVATE | 4);
-        else Native.SetWindowPos(frameHandle, Native.HWND_TOPMOST, here.Left - edge, here.Top - edge, here.Width + edge * 2, here.Height + edge * 2, Native.SWP_NOACTIVATE);
+        else
+        {
+            Native.SetWindowPos(frameHandle, 0, here.Left - edge, here.Top - edge, here.Width + edge * 2, here.Height + edge * 2, Native.SWP_NOACTIVATE | 4);
+            StayRightAbove();
+        }
+    }
+
+    /// The frame lies directly on the window it belongs to: Chef's own bar, menus and whatever is in front of that window stay over it.
+    private void StayRightAbove()
+    {
+        static bool IsTopmost(nint h) => (Native.GetWindowLongPtr(h, Native.GWL_EXSTYLE) & 8) != 0;
+        var above = Native.GetWindow(framed, 3); // GW_HWNDPREV
+        if (above == frameHandle) return;
+        var topmost = IsTopmost(framed);
+        var after = above != 0 && IsTopmost(above) == topmost ? above : topmost ? Native.HWND_TOPMOST : 0;
+        Native.SetWindowPos(frameHandle, after, 0, 0, 0, 0, Native.SWP_NOSIZE | Native.SWP_NOACTIVATE | 2);
     }
 
     public void Close()

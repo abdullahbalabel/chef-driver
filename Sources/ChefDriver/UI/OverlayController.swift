@@ -1257,8 +1257,10 @@ final class OverlayController: OverlayPresenting {
     /// Recreates one overlay window per display, re-laying out every current annotation.
     private func rebuildWindows() {
         for overlay in overlays {
-            overlay.window.orderOut(nil)
-            overlay.window.close()
+            for window in overlay.windows {
+                window.orderOut(nil)
+                window.close()
+            }
         }
         overlays = NSScreen.screens.map(OverlayScreenLayers.init(screen:))
         windowsShown = false
@@ -1296,7 +1298,7 @@ final class OverlayController: OverlayPresenting {
         guard needed != windowsShown else { return }
         windowsShown = needed
         for overlay in overlays {
-            if needed { overlay.window.orderFrontRegardless() } else { overlay.window.orderOut(nil) }
+            for window in overlay.windows { if needed { window.orderFrontRegardless() } else { window.orderOut(nil) } }
         }
     }
 
@@ -1352,11 +1354,16 @@ private final class OverlayScreenLayers {
     static let glowFadeDuration: CFTimeInterval = 0.25
 
     let window: NSWindow
+    /// Holds what glows around the screen and around the controlled window. It lies below Chef's own bar, so the glow never covers it.
+    private let backWindow: NSWindow
+    var windows: [NSWindow] { [backWindow, window] }
     /// The screen's frame in Quartz global points.
     let quartzFrame: CGRect
     let scale: CGFloat
     /// Sublayer coordinates in this container are Quartz global.
     private let annotationContainer = CALayer()
+    /// The same coordinates, in `backWindow`.
+    private let backContainer = CALayer()
     /// The agent cursor badge; its position is the pointer tip in Quartz global points.
     let cursor = CALayer()
     /// The solid figure on the badge (nil with an own picture, the arrow, or without Metal).
@@ -1373,19 +1380,54 @@ private final class OverlayScreenLayers {
         scale = screen.backingScaleFactor
         let size = screen.frame.size
 
+        let window = Self.makeWindow(on: screen, level: Int(CGWindowLevelForKey(.overlayWindow)))
+        let backWindow = Self.makeWindow(on: screen, level: NSWindow.Level.statusBar.rawValue - 1)
+        self.window = window
+        self.backWindow = backWindow
+        let flipped = Self.hostLayer(in: window, size: size)
+        let back = Self.hostLayer(in: backWindow, size: size)
+
+        withoutImplicitAnimations {
+            glow.frame = back.bounds
+            glow.opacity = 0
+            glow.isHidden = true
+            glowBreath.frame = back.bounds
+            glow.addSublayer(glowBreath)
+            edgeLayers = Self.edgeGradients(size: size)
+            for edge in edgeLayers { glowBreath.addSublayer(edge) }
+            back.addSublayer(glow)
+
+            // Bounds origin = the screen's Quartz origin, so sublayers use global coordinates directly.
+            for (container, parent) in [(annotationContainer, flipped), (backContainer, back)] {
+                container.bounds = CGRect(origin: quartzFrame.origin, size: size)
+                container.position = CGPoint(x: size.width / 2, y: size.height / 2)
+                parent.addSublayer(container)
+            }
+
+            cursor.bounds = .zero
+            cursor.isHidden = true
+            if let hue = AgentIdentity.figureHue, !CalmLook.isOn || CalmLook.form == "chef" { chef = ChefOnScreen(hue: hue, scale: scale) }
+            Self.buildCursorBadge(in: cursor, scale: scale, chef: chef)
+            annotationContainer.addSublayer(cursor)
+        }
+    }
+
+    private static func makeWindow(on screen: NSScreen, level: Int) -> NSWindow {
         let window = OverlayWindow(contentRect: screen.frame, styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.ignoresMouseEvents = true
         window.backgroundColor = .clear
         window.isOpaque = false
         window.hasShadow = false
-        window.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.overlayWindow)))
+        window.level = NSWindow.Level(rawValue: level)
         window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         window.sharingType = ProcessInfo.processInfo.environment["GLIDE_OVERLAY_CAPTURABLE"] == "1" ? .readOnly : .none // capturable only for owner-approved visual checks
         window.animationBehavior = .none
         window.setFrame(screen.frame, display: false)
-        self.window = window
+        return window
+    }
 
+    private static func hostLayer(in window: NSWindow, size: CGSize) -> CALayer {
         // Layer-hosting view. The hosted root stays unflipped (whatever AppKit does with it); our own
         // flipped child gives top-left / y-down local coordinates like Quartz.
         let root = CALayer()
@@ -1395,31 +1437,12 @@ private final class OverlayScreenLayers {
         host.wantsLayer = true
         window.contentView = host
 
-        withoutImplicitAnimations {
+        return withoutImplicitAnimations {
             let flipped = CALayer()
             flipped.isGeometryFlipped = true
             flipped.frame = root.bounds
             root.addSublayer(flipped)
-
-            glow.frame = flipped.bounds
-            glow.opacity = 0
-            glow.isHidden = true
-            glowBreath.frame = flipped.bounds
-            glow.addSublayer(glowBreath)
-            edgeLayers = Self.edgeGradients(size: size)
-            for edge in edgeLayers { glowBreath.addSublayer(edge) }
-            flipped.addSublayer(glow)
-
-            // Bounds origin = the screen's Quartz origin, so sublayers use global coordinates directly.
-            annotationContainer.bounds = CGRect(origin: quartzFrame.origin, size: size)
-            annotationContainer.position = CGPoint(x: size.width / 2, y: size.height / 2)
-            flipped.addSublayer(annotationContainer)
-
-            cursor.bounds = .zero
-            cursor.isHidden = true
-            if let hue = AgentIdentity.figureHue, !CalmLook.isOn || CalmLook.form == "chef" { chef = ChefOnScreen(hue: hue, scale: scale) }
-            Self.buildCursorBadge(in: cursor, scale: scale, chef: chef)
-            annotationContainer.addSublayer(cursor)
+            return flipped
         }
     }
 
@@ -1433,7 +1456,7 @@ private final class OverlayScreenLayers {
                 windowGlow.fillColor = nil
                 windowGlow.lineJoin = .round
                 windowGlow.opacity = 0
-                annotationContainer.insertSublayer(windowGlow, below: cursor)
+                backContainer.addSublayer(windowGlow)
             }
         }
         guard let frame, quartzFrame.intersects(frame) else {
