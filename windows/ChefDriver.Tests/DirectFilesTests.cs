@@ -36,6 +36,10 @@ public sealed class DirectFilesTests : IDisposable
         Assert.Contains("قلم\t12", text);
         Assert.Contains("Sum\t42.5", text);
         Assert.Contains("Code\t007", text);
+        // A sheet that isn't there yet is added; March stays as it is.
+        Assert.Equal(0, (int)(await Do("writeCells", Cells("ملخص!A1", "x", true)))["filled"]!);
+        await Do("writeCells", Cells("ملخص!A1", "Total\t=SUM(March!B2:B3)"));
+        Assert.Equal(2, (int)(await Do("writeCells", Cells("ملخص!A1", "a\tb", true)))["filled"]!);
         await Do("writeCells", Cells("March!D2", "2026-12-22\n+not a formula"));
         Assert.Contains("2026-12-22", (string)(await Do("readCells", new() { ["path"] = file, ["range"] = "" }))["text"]!);
         await Assert.ThrowsAsync<InvalidOperationException>(() => Do("readCells", new() { ["path"] = file, ["range"] = "Nope!A1" }));

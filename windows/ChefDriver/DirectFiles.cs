@@ -114,6 +114,8 @@ internal static partial class DirectFiles
                 if (targets.TryGetValue((string?)s.Attribute(links + "id") ?? "", out var target)) sheets.Add(((string)s.Attribute("name")!, target.StartsWith('/') ? target[1..] : "xl/" + target));
         }
 
+        public bool Has(string name) => sheets.Any(s => s.name.Equals(name, StringComparison.OrdinalIgnoreCase));
+
         public SortedDictionary<(int row, int column), string> Cells(string name)
         {
             var part = name.Length == 0 ? sheets[0].part : sheets.FirstOrDefault(s => s.name.Equals(name, StringComparison.OrdinalIgnoreCase)).part ?? throw new InvalidOperationException($"there is no sheet “{name}”; there are: {string.Join(", ", Sheets)}");
@@ -238,12 +240,21 @@ internal static partial class DirectFiles
         if (Path.GetExtension(path).ToLowerInvariant() is not (".xlsx" or ".xlsm")) throw new InvalidOperationException("only .xlsx files can be filled in this way");
         var open = OpenNow(path);
         var area = $"{Name(from.row, from.column)}:{Name(from.row + height - 1, from.column + width - 1)}";
-        dynamic Page(dynamic book) { try { return name.Length > 0 ? book.Worksheets[name] : book.Worksheets[1]; } catch (COMException) { throw new InvalidOperationException($"there is no sheet “{name}”"); } }
+        // A sheet that isn't there yet is added at the end when it is written to.
+        dynamic? Existing(dynamic book) { try { return name.Length > 0 ? book.Worksheets[name] : book.Worksheets[1]; } catch (COMException) { return null; } }
+        dynamic Page(dynamic book)
+        {
+            if (Existing(book) is { } there) return there;
+            var added = book.Worksheets.Add(After: book.Worksheets[book.Worksheets.Count]);
+            try { added.Name = name; } catch (COMException) { added.Delete(); throw new InvalidOperationException($"“{name}” can't be the name of a sheet"); }
+            return added;
+        }
         if (onlyCount)
         {
             if (open is null && !File.Exists(path)) return new() { ["filled"] = 0 };
-            if (open is not null) return new() { ["filled"] = Busy(() => (int)(double)((dynamic)open).Application.WorksheetFunction.CountA(Page(open).Range[area])) };
-            return new() { ["filled"] = new Book(path).Cells(name).Keys.Count(c => c.row >= from.row && c.row < from.row + height && c.column >= from.column && c.column < from.column + width) };
+            if (open is not null) return new() { ["filled"] = Busy(() => { dynamic? page = Existing(open); return page is null ? 0 : (int)(double)((dynamic)open).Application.WorksheetFunction.CountA(page.Range[area]); }) };
+            if (new Book(path) is var closed && name.Length > 0 && !closed.Has(name)) return new() { ["filled"] = 0 };
+            return new() { ["filled"] = closed.Cells(name).Keys.Count(c => c.row >= from.row && c.row < from.row + height && c.column >= from.column && c.column < from.column + width) };
         }
         var values = new object[height, width];
         for (var r = 0; r < height; r++) for (var c = 0; c < width; c++) values[r, c] = c < rows[r].Length ? Value(rows[r][c]) : "";

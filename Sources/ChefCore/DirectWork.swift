@@ -89,6 +89,7 @@ public final class DirectWork {
 
         excel read "Documents/costs.xlsx" "Sheet1!A1:D20"     without a range: everything
         excel write "Documents/costs.xlsx" "B2" "12\\t30\\n14\\t28"    cells by \\t, rows by \\n; formulas start with =
+        excel write "Documents/costs.xlsx" "Summary!A1" "Total\\t=SUM(Sheet1!B:B)"    a sheet that isn't there yet is added
         """
 
     /// Starts a result with many lines, which goes to the model as they are (see `lines(of:)`).
