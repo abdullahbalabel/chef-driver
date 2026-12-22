@@ -175,4 +175,16 @@ final class OpenTalkTests: XCTestCase {
         XCTAssertTrue(talk.isAwake(at: now + 2))
         XCTAssertEqual(talk.heard("يا شيف افتح الملف", chefSays: "لقيت تلات نتايج", at: now), .ask("افتح الملف"))
     }
+
+    func testAnOrderCountsAlsoWhenHisNameWasHeardWrong() {
+        var talk = OpenTalk()
+        talk.always = true
+        talk.busy = true
+        XCTAssertEqual(talk.heard("نشيف استنى", open: true), .listen)
+        XCTAssertEqual(talk.heard("نعم شيف كمل", open: true), .goOn)
+        XCTAssertEqual(talk.heard("Paychef, stop!", open: true), .stop)
+        XCTAssertEqual(talk.heard("نشيف الهدوم", open: true), .ask("نشيف الهدوم"))
+        talk.sleep()
+        XCTAssertEqual(talk.heard("نشيف استنى", at: Date() + 60), .ignore) // asleep, only his real name counts
+    }
 }

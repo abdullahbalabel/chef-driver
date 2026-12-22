@@ -80,7 +80,7 @@ public enum SpokenOrder: Equatable, Sendable {
 
     private static let fillers: Set<String> = ["يا", "شيف", "chef", "please", "لو", "سمحت", "من", "فضلك", "طيب", "بقي", "الان", "دلوقتي", "now", "hey", "just", "it", "كده", "ده", "دي"]
     private static let stopWords: Set<String> = ["وقف", "اقف", "قف", "وقفه", "كفايه", "كفايا", "وف", "واف", "الغي", "الغيه", "الغاء", "stop", "cancel", "abort", "بطل"]
-    private static let waitWords: Set<String> = ["استني", "استنه", "استنا", "استن", "لحظه", "ثانيه", "دقيقه", "انتظر", "wait", "hold", "on", "pause", "second", "moment", "a", "one"]
+    private static let waitWords: Set<String> = ["استني", "استنه", "استنا", "استن", "استنعي", "لحظه", "ثانيه", "دقيقه", "انتظر", "wait", "hold", "on", "pause", "second", "moment", "a", "one"]
     private static let goOnWords: Set<String> = ["كمل", "كملي", "استمر", "تابع", "continue", "resume", "go", "on", "carry", "ahead", "keep", "going"]
     private static let yesWords: Set<String> = ["ايوه", "ايوا", "ايو", "اه", "نعم", "تمام", "ماشي", "موافق", "اوكي", "اوكيه", "اكيد", "ابعت", "ابعته", "ابعتها", "اعمل", "اعملها", "نفذ", "كمل", "صح",
                                                 "yes", "yeah", "yep", "ok", "okay", "sure", "approve", "approved", "send", "do", "go", "ahead", "continue", "confirm", "confirmed"]
@@ -313,13 +313,19 @@ public final class OpenTalk {
             }
         }
         awakeUntil = now + (busy ? Self.sameBreath : Self.afterAnswer)
-        switch SpokenOrder.of(plain, asked: false) {
+        switch SpokenOrder.of(plain, asked: false) ?? Self.orderAfterSomeName(plain) {
         case .stop where busy: return .stop
         case .wait where busy: (awakeUntil, waits) = (now + 30, true); return .listen
         case .goOn where busy: return .goOn
         case .stop, .wait: return chefSays == nil ? .ignore : .listen // "wait" to somebody who only talks: be quiet
         default: return .ask(words)
         }
+    }
+
+    /// "نشيف استنى": he is awake already, so before an order anything that ends like his name is his name.
+    private static func orderAfterSomeName(_ words: [String]) -> SpokenOrder? {
+        guard let name = words.prefix(2).firstIndex(where: { word in ["شيف", "شف", "chef", "shif"].contains(where: word.hasSuffix) }) else { return nil }
+        return SpokenOrder.of(Array(words[(name + 1)...]), asked: false)
     }
 
     /// Whether what was heard is Chef's own voice: most of its words are among those he is saying.
