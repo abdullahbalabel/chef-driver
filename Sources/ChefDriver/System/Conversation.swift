@@ -9,6 +9,8 @@ enum Hearing { case off, waiting, listening }
 @MainActor
 final class Conversation {
     let talk = OpenTalk()
+    /// Decides what words are for, unless the user turned that off.
+    let understanding = Understanding()
 
     var onAsk: (String) -> Void = { _ in }
     var onStop: () -> Void = {}
@@ -28,7 +30,7 @@ final class Conversation {
 
     private let speaker: Voice
     private var clock: Task<Void, Never>?
-    private var microphoneIsOn = false
+    private(set) var microphoneIsOn = false
     private var hearing = Hearing.off
     private var heldUntil: Date?
     private var awakeUntil = Date.distantPast
@@ -51,6 +53,7 @@ final class Conversation {
         microphoneIsOn = on
         talk.always = AgentOptions.alwaysListen
         (called, open, over, maybe, isAnswered) = (false, false, nil, nil, false)
+        understanding.use(on && AgentOptions.understands)
         clock?.cancel()
         if on {
             clock = Task { [weak self] in
@@ -104,13 +107,21 @@ final class Conversation {
         // Only his name was said, and the second reading made something else of it ("Is she?"): that is no task.
         let isName = called && saying == nil && ChefName.isAlone(soFar) && text.split(separator: " ").count < 3
         soFar = ""
-        let order = talk.heard(isName ? "يا شيف" : text, called: called, open: open, chefSays: saying, gap: gap)
+        let heard = OpenTalk.Heard(isName ? "يا شيف" : text, called: called, open: open, chefSays: saying, gap: gap)
         (called, open, over, maybe) = (false, false, nil, nil)
-        onLiveWords(nil)
+        // While it is decided what they are for, the words stay on the screen and he stands still.
+        weighing += 1
+        understanding.hear(heard, talk: talk) { [weak self] in self?.weighing -= 1; self?.act(on: $0) }
+    }
+
+    private var weighing = 0
+
+    private func act(on order: OpenTalk.Order) {
+        if !called, !open { onLiveWords(nil) }
         awakeUntil = Date() + talk.awakeFor()
         switch order {
         case .ignore, .goOn: release()
-        case .listen: if isBusy(), talk.approval == nil { hold(for: talk.waits ? 30 : 8) }
+        case .listen: if isBusy(), talk.approval == nil { hold(for: talk.waits ? talk.waitsFor : 8) }
         case .ask(let words):
             heldUntil = nil
             onAsk(words)
@@ -138,9 +149,10 @@ final class Conversation {
     func answered() { talk.askedNoMore(); show() }
 
     /// He needs one value: the user can say it without his name.
-    func asksForValue(_ question: String) {
+    func asksForValue(_ question: String, guess: String) {
         guard microphoneIsOn else { return }
-        speaker.speak(question, afterwards: false)
+        speaker.speak(guess.isEmpty ? question : "\(question) \(guess)؟", afterwards: false)
+        (talk.valueQuestion, talk.suggestion) = (question, guess)
         _ = talk.hears("hey chef")
         talk.wantsValue = true
         awakeUntil = Date() + 30
@@ -183,7 +195,7 @@ final class Conversation {
     }
 
     private func tick() {
-        if let heldUntil, Date() > heldUntil, !called, !open { release() }
+        if let heldUntil, Date() > heldUntil, !called, !open, weighing == 0 { release() }
         if let maybe, Date().timeIntervalSince(maybe.since) > 0.6, let saying = over { finished(maybe.text, during: saying); isAnswered = true }
         show()
     }

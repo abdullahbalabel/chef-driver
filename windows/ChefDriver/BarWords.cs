@@ -40,6 +40,7 @@ internal static class BarWords
         ["That wasn't the word. Click Continue or Cancel."] = "مش هي الكلمة. دوس على الزرار بنفسك.",
         ["I heard you, but that wasn't the word. Say:"] = "سمعتك، بس مش هي الكلمة. قول:",
         ["I heard you, but I'm not sure what you mean. Say “start”, or what to change."] = "سمعتك، بس مش متأكد قصدك إيه. قول «ابدأ»، أو قول لي أغيّر إيه.",
+        ["I heard you, but that isn't what I asked for. Say just that, or “yes” or “no”."] = "سمعتك، بس مش ده اللي سألتك عنه. قوله لوحده، أو قول أيوه أو لا.",
         ["I heard you, but I'm not sure what you mean. Say yes or no."] = "سمعتك، بس مش متأكد قصدك إيه. قول أيوه أو لا.",
         ["That wasn't the word. Say:"] = "مش هي الكلمة. قول:",
         ["Or tell Chef what to do instead…"] = "أو قول لي أعمل إيه بدالها",

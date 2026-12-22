@@ -92,7 +92,7 @@ extension AppDelegate {
     private func askValue(_ question: String, guess: String) async -> String? {
         ChefFeelings.feel(.asking)
         defer { ChefFeelings.feel(.happy) }
-        conversation.asksForValue(guess.isEmpty ? question : "\(question) \(guess)؟")
+        conversation.asksForValue(question, guess: guess)
         // Nobody there: a routine that started by itself doesn't wait for ever.
         let limit = Task { [weak self] in try? await Task.sleep(for: .seconds(600)); if !Task.isCancelled { self?.panel.giveValue(nil) } }
         defer { limit.cancel(); conversation.gotValue() }

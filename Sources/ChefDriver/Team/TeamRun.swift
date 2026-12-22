@@ -192,22 +192,27 @@ final class TeamRun {
         agents[member.name] = agent
     }
 
+    /// A model with another system prompt and nothing else.
+    static func bareSession(system: String, modelID: String, settings: AppSettings, effort: String? = nil) -> ClaudeSessioning? {
+        if ModelChoice.apiPreset(for: modelID) != nil {
+            guard var config = DebugOptions.apiConfig(for: modelID, baseURL: nil, settings: settings).config else { return nil }
+            config.systemPrompt = system
+            return makeAPISession(config)
+        }
+        var agent = settings.agentSettings
+        (agent.model, agent.effort) = (modelID, effort ?? agent.effort)
+        guard var config = ClaudeCLI.makeLaunchConfig(settings: agent) else { return nil }
+        config.systemPrompt = system
+        let final = config
+        return ClaudeSession(configProvider: { final }, prewarmStandby: false)
+    }
+
     /// One question to the selected model, without the screen.
     func ask(_ system: String, _ question: String) async throws -> String {
         struct Problem: LocalizedError { var errorDescription: String? }
-        let session: ClaudeSessioning
-        if ModelChoice.apiPreset(for: modelID) != nil {
-            let api = DebugOptions.apiConfig(for: modelID, baseURL: nil, settings: settings)
-            guard var config = api.config else { throw Problem(errorDescription: api.problem ?? "no model") }
-            config.systemPrompt = system
-            session = makeAPISession(config)
-        } else {
-            _ = await ClaudeCLI.status(override: settings.claudePath)
-            var agentSettings = settings.agentSettings
-            agentSettings.model = modelID
-            guard var config = ClaudeCLI.makeLaunchConfig(settings: agentSettings) else { throw ClaudeSessionError.cliNotFound }
-            config.systemPrompt = system
-            session = ClaudeSession(configProvider: { config }, prewarmStandby: false)
+        if ModelChoice.apiPreset(for: modelID) == nil { _ = await ClaudeCLI.status(override: settings.claudePath) }
+        guard let session = Self.bareSession(system: system, modelID: modelID, settings: settings) else {
+            throw ModelChoice.apiPreset(for: modelID) == nil ? ClaudeSessionError.cliNotFound : Problem(errorDescription: DebugOptions.apiConfig(for: modelID, baseURL: nil, settings: settings).problem ?? "no model")
         }
         planning = session
         defer { session.shutdown(); planning = nil }

@@ -15,6 +15,8 @@ public struct EngineSettings: Equatable, Sendable {
     public var customInstructions = ""
     public var claudePath = ""
     public var instantCommands = true
+    /// What is said while he listens goes to the model, which decides what it is for (`Understanding`).
+    public var understands = false
     /// Set for an agent of a team: who else works, and how to talk to them (`TeamPlan.rules`).
     public var teamRules = ""
     /// Its name.
@@ -47,6 +49,7 @@ public struct EngineSettings: Equatable, Sendable {
         customInstructions = json["customInstructions"] as? String ?? ""
         claudePath = json["claudePath"] as? String ?? ""
         instantCommands = json["instantCommands"] as? Bool ?? true
+        understands = json["understands"] as? Bool ?? false
         teamRules = json["teamRules"] as? String ?? ""
         teamName = json["teamName"] as? String ?? ""
         shortWay = json["shortWay"] as? Bool ?? true

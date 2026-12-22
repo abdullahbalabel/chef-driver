@@ -41,22 +41,30 @@ extension Engine {
         host.notify("plan", params)
     }
 
+    /// The selected model with another system prompt and nothing else.
+    private func bareSession(system: String, _ agent: AgentSettings) -> ClaudeSessioning? {
+        if var config = settings.apiConfig() {
+            (config.systemPrompt, config.exampleUser, config.exampleReply) = (system, "", "")
+            let final = config
+            return config.backend == .openCode ? OpenCodeSession(configProvider: { final }) : HTTPModelSession(configProvider: { final })
+        }
+        guard var config = ClaudeCLI.makeLaunchConfig(settings: agent) else { return nil }
+        config.systemPrompt = system
+        let final = config
+        return ClaudeSession(configProvider: { final }, prewarmStandby: false)
+    }
+
+    /// For what heard words are for: with Claude always the model that is quick and good at it, whatever does the work.
+    func quickSession(system: String) -> ClaudeSessioning? {
+        var agent = settings.agent
+        (agent.model, agent.effort) = (ClaudeModels.launchName(Understanding.claudeModel), "low")
+        return bareSession(system: system, agent)
+    }
+
     /// One question to the selected model, without the screen.
     func ask(_ system: String, _ question: String) async throws -> String {
-        let session: ClaudeSessioning
-        if var config = settings.apiConfig() {
-            config.systemPrompt = system
-            config.exampleUser = ""
-            config.exampleReply = ""
-            let final = config
-            session = config.backend == .openCode ? OpenCodeSession(configProvider: { final }) : HTTPModelSession(configProvider: { final })
-        } else {
-            _ = await ClaudeCLI.status(override: settings.claudePath)
-            guard var config = ClaudeCLI.makeLaunchConfig(settings: settings.agent) else { throw ClaudeSessionError.cliNotFound }
-            config.systemPrompt = system
-            let final = config
-            session = ClaudeSession(configProvider: { final }, prewarmStandby: false)
-        }
+        if settings.preset == nil { _ = await ClaudeCLI.status(override: settings.claudePath) }
+        guard let session = bareSession(system: system, settings.agent) else { throw ClaudeSessionError.cliNotFound }
         planner = session
         defer { session.shutdown(); planner = nil }
         var streamed = "", whole = "", isOver = false, problem: String?

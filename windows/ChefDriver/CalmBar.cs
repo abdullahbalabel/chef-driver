@@ -616,7 +616,7 @@ internal sealed class CalmBar : Front
         var question = Words(14.5, tone.Ink, bold: true, wraps: true);
         question.LineHeight = 22;
         var guess = Words(19, tone.Ink, bold: true);
-        var hint = Words(12.5, tone.Soft);
+        var hint = Words(12.5, tone.Soft, wraps: true);
         var card = new Border { CornerRadius = new(12), Background = tone.Fill, Padding = new(13, 8, 13, 9), Margin = new(0, 10, 0, 0), Child = Stack(guess, hint) };
         var has = now.Suggestion is { Length: > 0 };
         var voice = new VoiceLine(tone.Accent, 64, calm);
@@ -625,9 +625,11 @@ internal sealed class CalmBar : Front
         return (Stack(Row(null, question, voice), card, buttons), 350, () =>
         {
             Put(question, now.Question);
-            card.Visibility = has ? Visibility.Visible : Visibility.Collapsed;
+            card.Visibility = has || now.WordHint is not null ? Visibility.Visible : Visibility.Collapsed;
+            guess.Visibility = has ? Visibility.Visible : Visibility.Collapsed;
             Put(guess, now.Suggestion ?? "");
-            Put(hint, T("Say “yes”, or something else"));
+            Put(hint, T(now.WordHint ?? "Say “yes”, or something else"));
+            hint.Foreground = now.WordHint is null ? tone.Soft : tone.Amber;
             hint.Visibility = voice.Visibility = now.Hearing == Hearing.Off ? Visibility.Collapsed : Visibility.Visible;
         });
     }

@@ -210,7 +210,9 @@ internal sealed class ChefApp : Application
         engine.Start(path);
         engine.Send("configure", settings.ForEngine());
         engine.Send("providers");
+        weighing = 0;
         Tell("mode", new() { ["always"] = settings.AlwaysListen });
+        if (listener is not null) Tell("ears", new() { ["on"] = true });
     }
 
     private static string Brief(string method, JsonObject answer) => method == "observe"
@@ -564,7 +566,9 @@ internal sealed class ChefApp : Application
             Finished = (text, byName, over, gap) => Do(() =>
             {
                 if (listener != ears) return;
-                panel.Heard("");
+                // While it is decided what they are for, the words stay on the screen and he stands still (`OnTalk`).
+                if (!awake) panel.Heard("");
+                weighing++;
                 if (tape is not null) Log("tape", text);
                 Tell("heard", new() { ["text"] = text, ["called"] = byName, ["open"] = awake, ["chefSays"] = over ? speaker.Value.Words : null, ["gap"] = gap });
             }),
@@ -583,6 +587,7 @@ internal sealed class ChefApp : Application
         speaker.Value.Wait = () => listener?.InSpeech == true && awake;
         Wake(!settings.AlwaysListen);
         if (!OpenMicrophone()) return;
+        Tell("ears", new() { ["on"] = true });
         lastWords = Environment.TickCount64;
         ShowVoiceState();
         VoiceModel.Changed += ShowVoiceState;
@@ -608,6 +613,8 @@ internal sealed class ChefApp : Application
     private readonly System.Collections.Concurrent.ConcurrentDictionary<int, TaskCompletionSource<(bool called, bool near, string? answer)>> names = new();
     /// Until when he stands still for somebody who spoke up; 0 when he doesn't.
     private long held;
+    /// Things that were said and wait for the brain to know what they are for.
+    private int weighing;
 
     private Task<(bool called, bool near, string? answer)> IsName(string words, bool own)
     {
@@ -666,12 +673,14 @@ internal sealed class ChefApp : Application
         if (name == "approval") { if (tape is not null) Log("approval", p.ToJsonString()); if ((int?)p["id"] == askings) panel.Word((string?)p["arabic"], (string?)p["english"]); return; }
         var order = (string?)p["order"];
         var text = (string?)p["text"] ?? "";
+        if (weighing > 0) weighing--;
+        if (listener?.InSpeech != true) panel.Heard("");
         // What isn't for him is not kept, not even in a log.
         if (order is not ("ignore" or "unclear")) Log("heard", $"{order} {text}");
         if (order is not ("ignore" or "listen" or "tryAgain" or "unclear")) held = order == "goOn" ? held : 0;
         switch (order)
         {
-            case "listen": if (busy && !panel.IsAsking) Hold((bool?)p["wait"] == true ? 30 : 8); break;
+            case "listen": if (busy && !panel.IsAsking) Hold((bool?)p["wait"] == true ? (int)((double?)p["waitFor"] ?? 30) : 8); break;
             case "ask": Submit(text, spoken: true); break;
             case "stop": StopWork(); break;
             case "goOn": LetGo(); break;
@@ -733,13 +742,13 @@ internal sealed class ChefApp : Application
             await Task.Delay(300);
             if (listener != mine) return;
             var now = Environment.TickCount64;
-            if (held != 0 && now > held && !mine.InSpeech) LetGo();
+            if (held != 0 && now > held && !mine.InSpeech && weighing == 0) LetGo();
             var locked = Desktop.Locked();
             if (locked && microphone is not null) { microphone.Dispose(); microphone = null; Wake(false); panel.Ears(Hearing.Off); }
             else if (!locked && microphone is null) { if (!OpenMicrophone()) return; Wake(!settings.AlwaysListen); }
             if (settings.AlwaysListen)
             {
-                if (awake && !panel.IsAsking && !mine.InSpeech && !Speaking && held == 0 && now > awakeTo) Wake(false);
+                if (awake && !panel.IsAsking && !mine.InSpeech && !Speaking && held == 0 && weighing == 0 && now > awakeTo) Wake(false);
                 continue;
             }
             if (busy || Speaking || VoiceModel.Busy) lastWords = now;
@@ -753,6 +762,8 @@ internal sealed class ChefApp : Application
         microphone?.Dispose();
         listener?.Dispose();
         (microphone, listener) = (null, null);
+        weighing = 0;
+        Tell("ears", new() { ["on"] = false });
         LetGo();
         VoiceModel.ReleaseLater();
         panel.Preparing("");

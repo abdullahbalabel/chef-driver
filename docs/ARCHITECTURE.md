@@ -174,6 +174,17 @@ Most of the time is the model round trip, so the design starts it sooner, shorte
 - **Final text.** `UtteranceRecorder` keeps the last 35 s as 16 kHz mono Float32 (`AudioRing`) and remembers where the utterance began and where speech was first heard. At a commit `UtteranceAudioWindow.select` picks the samples from 0.3 s before the first speech to the commit; `VoiceModelStore` transcribes them with Cohere Transcribe 2.0 Nano through FluidAudio's `CoherePipeline` (INT8 encoder `cohere_encoder_v3` and FP16 decoder `cohere_decoder_cache_external_v5` on the Neural Engine, clean transcript mode, the language from the speech locale) on the pipeline's actor, off the main actor. `FinalTranscriptDecision.choose` sends the model's text unless the model wasn't ready, missed the 0.8 s deadline (`firstResult(within:)`), or the text looks like a decoding loop or doesn't fit Apple's (word count far off, too many words per second); then Apple's text goes. Utterances are delivered in the order they were spoken, even when a later one is decided first.
 - **Model lifecycle.** `VoiceModelStore.prepare()` downloads the model once (`ModelHub.download`, resumable) to `~/Library/Application Support/ChefDriver/Models`, loads it, and runs one silent transcription so the Neural Engine compile (seconds to minutes, once per build of the app) happens in the background. It runs at launch for people who use voice, when Best is chosen in Settings, and at the first listen; Settings shows its state.
 
+### What words are for
+
+`OpenTalk` keeps the state of the open conversation (awake, a question is open, he works) and holds the fixed rules. `Understanding` decides with the model, in a session of its own that is started, and warmed up with one empty turn, when the microphone goes on.
+
+- `OpenTalk.weigh` first settles what needs nobody: words before his name while he sleeps (they never leave), the name alone, a clear wait, stop, yes or no, his own voice, a whole sentence that begins with his name while he is idle, and everything while a question about paying or deleting is open. Only the rest is sent, without what was said before the name.
+- With the words go what he is doing (the plan and its steps, the question and the value he proposes, the work and its step, or how long he has been done), the names of the routines and the last two things said. The answer is one short line of JSON (`Meaning`), read as soon as it is complete.
+- What comes of it is still up to `OpenTalk`: an approval counts only for the question that was open when the words were said, never for paying or deleting, and for sending only with a yes among the words. A request goes on in the user's own words; a value is what the model took out of them.
+- After 2.5 seconds, when the session breaks, or when Settings turned it off, the rules decide. Late twice in a row, it is left alone for half a minute. A late or unclear answer is never a yes.
+
+Measured with 126 sentences as our recordings were heard, and 69 written for this, 25 of them after the prompt was finished (`UnderstandingTests.testWithARealModelsAnswers`, `CHEF_JUDGE`): the rules alone get 133 of 195 right, with Sonnet 5.6 187, with Opus 5.6 191; none took anything for a yes that wasn't one. Half of Sonnet's answers came within 1.0 s and 90% within 1.3 s, Opus' within 1.3 and 1.6 s, so Sonnet does it. Haiku 5.5 got 150 of the first 170 right, against Sonnet's 164.
+
 `--transcribe-bench` measures all of this on recorded clips (see the README).
 
 ## Testing

@@ -256,6 +256,7 @@ private struct SettingsView: View {
     @AppStorage(AgentOptions.Key.visualAnswers, store: AgentOptions.store) private var visualAnswers = true
     @AppStorage(AgentOptions.Key.startEarly, store: AgentOptions.store) private var startEarly = true
     @AppStorage(AgentOptions.Key.alwaysListen, store: AgentOptions.store) private var alwaysListen = false
+    @AppStorage(AgentOptions.Key.understands, store: AgentOptions.store) private var understands = true
     @AppStorage(AgentOptions.Key.shortWay, store: AgentOptions.store) private var shortWay = true
     @AppStorage(AgentOptions.Key.showSteps, store: AgentOptions.store) private var showSteps = true
 
@@ -266,6 +267,10 @@ private struct SettingsView: View {
                  ? "The microphone stays on and waits for his name, on this Mac only. What is said before his name is not kept and goes nowhere. A small microphone on Chef shows it all the time."
                  : "The microphone is off until you click it. Then everything you say is for Chef.")
                 .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            SettingsToggleRow(title: "Let Claude find out what is meant for Chef",
+                              detail: "While Chef listens, after his name or while he waits for an answer, the words said around him go to Claude (or the model you chose), which tells him what is for him and what is only talk. Never what is said before his name, and never your voice.\n"
+                                + "وهو صاحي وسامعك، الكلام اللي بيتقال حواليه بيروح لـ Claude عشان يفرّق بين اللي ليه واللي بينكم. لو مش عايز كده اقفله: ساعتها جهازك بس اللي بيقرر، وهيغلط أكتر شوية.",
+                              isOn: $understands)
             GlowMenu(title: "Language", selection: $settings.voiceLocale, options: languages.map { ($0.id, $0.name) })
             GlowMenu(title: "Accuracy", selection: $settings.voiceAccuracy, options: VoiceAccuracy.allCases.map { ($0, $0.displayName) })
             if settings.voiceAccuracy == .best {

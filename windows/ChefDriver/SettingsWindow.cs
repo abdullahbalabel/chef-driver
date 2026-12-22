@@ -375,11 +375,15 @@ internal sealed class SettingsWindow
         Explain();
         var arabic = Small("قول «يا شيف» وبعدها طلبك. وهو شغال: «يا شيف، استنى»، «خليها شهر مارس»، «كمل»، أو «وقف».");
         (arabic.FlowDirection, arabic.TextWrapping) = (FlowDirection.RightToLeft, TextWrapping.Wrap);
+        var understands = Small("وهو صاحي وسامعك، الكلام اللي بيتقال حواليه بيروح لـ Claude عشان يفرّق بين اللي ليه واللي بينكم. لو مش عايز كده اقفله: ساعتها جهازك بس اللي بيقرر، وهيغلط أكتر شوية، والطلبات نفسها بس هي اللي بتروح لـ Claude.");
+        (understands.FlowDirection, understands.TextWrapping) = (FlowDirection.RightToLeft, TextWrapping.Wrap);
         yield return Card("Talking with Chef",
             Glow.Row("Listen", Glow.Choice("Listen", [(false, "When I click"), (true, "Always, for “Hey Chef”")], settings.AlwaysListen, v => { settings.AlwaysListen = v; Keep(); Explain(); host.UseListening(); })),
             way,
             Small("Say “Hey Chef”, then what you want. While he works: “Hey Chef, wait”, “make it March”, “go on” or “stop”. A plain yes is enough to send something; for paying and deleting, say the word that he shows on the screen."),
-            arabic);
+            arabic,
+            Glow.Switch("Let Claude find out what is meant for Chef", "While Chef listens, after his name or while he waits for an answer, the words said around him go to Claude (or the model you chose), which tells him what is for him and what is only talk. Never what is said before his name, and never your voice.", settings.Understands, v => { settings.Understands = v; Keep(); }),
+            understands);
         yield return Card("Listening",
             Glow.Row("Language", new Glow.Menu("Language", languages, settings.VoiceLanguage, v => { settings.VoiceLanguage = v; Keep(); })),
             Glow.Row("Accuracy", Glow.Choice("Accuracy", ChefDriver.VoiceModel.Choices, ChefDriver.VoiceModel.Chosen(settings.VoiceModel), v => { settings.VoiceModel = v; Keep(); Show(); })),
@@ -467,7 +471,7 @@ internal sealed class SettingsWindow
         yield return Card("On this PC",
             Line("\uE7B3", "See the screen", "Reads the front window, and takes a picture when the text isn't enough.", "On", true),
             Line("\uE8B0", "Mouse and keyboard", "Clicks and types for you. Password fields always ask first.", "On", true),
-            Line("\uE720", "Microphone", settings.AlwaysListen ? "Always on, waiting for his name. Nothing leaves this PC." : "Only while you talk to Chef. Your speech is turned into text on this PC.", ears ? "On" : "Off", ears, () => Open("privacy-microphone"), "Open Settings"));
+            Line("\uE720", "Microphone", settings.AlwaysListen ? "Always on, waiting for his name. What is said before it never leaves this PC." : "Only while you talk to Chef. Your speech is turned into text on this PC.", ears ? "On" : "Off", ears, () => Open("privacy-microphone"), "Open Settings"));
         yield return Card("Good to know", Small("Windows doesn't let Chef click in apps that run as administrator, on the lock screen, or in its own permission questions. That is on purpose, and Chef doesn't work around it."));
     }
 

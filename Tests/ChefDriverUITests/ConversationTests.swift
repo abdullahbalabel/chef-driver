@@ -156,7 +156,7 @@ final class ConversationTests: XCTestCase {
         talk.microphone(on: true)
         _ = talk.asks(OpenTalk.planQuestion)
         XCTAssertNil(speaker.saying)
-        talk.asksForValue("فواتير أنهي شهر؟")
+        talk.asksForValue("فواتير أنهي شهر؟", guess: "")
         XCTAssertNil(speaker.saying)
         XCTAssertFalse(speaker.isSpeaking)
         talk.microphone(on: false)

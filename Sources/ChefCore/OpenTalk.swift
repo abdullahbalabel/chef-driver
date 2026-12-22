@@ -179,6 +179,8 @@ public enum SpokenOrder: Equatable, Sendable {
 
     private static let noes: Set<String> = ["لا", "لاء", "لاا", "no", "nope"]
     static func isOnlyNo(_ words: [String]) -> Bool { !words.isEmpty && words.allSatisfy(noes.contains) }
+    /// A yes is among them, and no no.
+    static func hasYes(_ words: [String]) -> Bool { !yesWords.isDisjoint(with: words) && refusals.isDisjoint(with: words) }
 
     /// "خلاص سيبك منها": the task isn't wanted any more.
     static func letsGo(_ words: [String]) -> Bool {
@@ -391,10 +393,14 @@ public final class OpenTalk {
     public var always = false
     /// Chef works on something.
     public var busy = false
-    public private(set) var approval: VoiceApproval?
-    private var awakeUntil = Date.distantPast
+    public internal(set) var approval: VoiceApproval?
+    /// What he asked last, and how many questions there were.
+    private(set) var question = "", questions = 0
+    var awakeUntil = Date.distantPast
     /// He was told to wait, so he waits longer than for a name alone.
-    public private(set) var waits = false
+    public internal(set) var waits = false
+    /// For how long, when nothing else is said.
+    public internal(set) var waitsFor: TimeInterval = 30
     private var lastWord: String?
     /// The question is whether his plan is right. Nothing risky happens by a yes, so it may come while he is still reading it out.
     public private(set) var asksAboutPlan = false
@@ -407,11 +413,16 @@ public final class OpenTalk {
     /// A shorter silence than this between two things said: the same person goes on with the same thing.
     static let oneBreath: TimeInterval = 4
     /// The last words were for him.
-    private var wasForHim = false
+    var wasForHim = false
     /// He woke up because of a "wait" without his name, and until when he had been awake before that.
     private var wokeToWait: Date?
     /// He asks for a value ("Which month?"): a no or "never mind" is an answer too.
-    public var wantsValue = false
+    public var wantsValue = false { didSet { if wantsValue, !oldValue { questions += 1 } } }
+    /// That question, and what he proposes.
+    public var valueQuestion = "", suggestion = ""
+    /// When he was done, or done speaking.
+    private(set) var quietSince: Date?
+    var isWokenToWait: Bool { wokeToWait != nil }
 
     /// What the speech recognizer should expect now. Never the words that approve paying and deleting.
     public var expected: [String] {
@@ -431,7 +442,7 @@ public final class OpenTalk {
     public func awakeFor(at now: Date = Date()) -> TimeInterval { max(0, awakeUntil.timeIntervalSince(now)) }
 
     /// Chef finished, or finished speaking: the user may answer without calling him again.
-    public func answered(at now: Date = Date()) { awakeUntil = max(awakeUntil, now + Self.afterAnswer) }
+    public func answered(at now: Date = Date()) { (awakeUntil, quietSince) = (max(awakeUntil, now + Self.afterAnswer), now) }
 
     /// The first moment of something said while he sleeps, or while he speaks himself (`chefSays`): is it his name?
     public func hears(_ start: String, chefSays: String? = nil, at now: Date = Date()) -> Bool {
@@ -455,6 +466,7 @@ public final class OpenTalk {
         let next = VoiceApproval(question: question, previous: lastWord)
         lastWord = next.word?.arabic ?? lastWord
         approval = next
+        (self.question, questions) = (question, questions + 1)
         asksAboutPlan = question == Self.planQuestion
         return next
     }
@@ -511,12 +523,14 @@ public final class OpenTalk {
     /// `gap`: seconds of silence between what was heard last and these words. Whoever only took a breath still talks to him,
     /// also when his question came up in the meantime.
     public func heard(_ text: String, called: Bool = false, open: Bool = false, chefSays: String? = nil, gap: TimeInterval? = nil, at now: Date = Date()) -> Order {
+        waitsFor = 30
         if let before = wokeToWait {
             wokeToWait = nil
+            waitsFor = 12 // nobody called him, so it may have been for somebody else
             // "استنى يا محمد": it went on, and wasn't for him.
             guard ChefName.after(text) != nil || SpokenOrder.isOnlyWait(SpokenWords.of(text)) else { awakeUntil = before; return .ignore }
         }
-        let goesOn = wasForHim && gap.map { $0 < Self.oneBreath } ?? false
+        let goesOn = goesOn(after: gap)
         let order = meaning(of: text, called: called, open: open || goesOn, chefSays: chefSays, goesOn: goesOn, at: now)
         switch order {
         case .ask, .listen: wasForHim = true
@@ -526,19 +540,27 @@ public final class OpenTalk {
         return order
     }
 
-    private func meaning(of text: String, called: Bool, open: Bool, chefSays: String?, goesOn: Bool, at now: Date) -> Order {
-        waits = false
+    func goesOn(after gap: TimeInterval?) -> Bool { wasForHim && gap.map { $0 < Self.oneBreath } ?? false }
+
+    /// What comes after his name; nil when it isn't in there.
+    func wordsAfterName(in text: String, called: Bool, open: Bool, chefSays: String?, at now: Date) -> String? {
         var rest = ChefName.after(text)
-        if let chefSays, let yes = answers(text, chefSays: chefSays) {
-            approval = nil
-            awakeUntil = now + (yes ? Self.sameBreath : Self.afterAnswer)
-            return yes ? .approve : .decline
-        }
         // The end of his own sentence may come before the name.
         if rest == nil, let chefSays, called || !Self.mentionsHim(chefSays) { rest = ChefName.afterInside(text) ?? (called ? ChefName.afterBareName(text) ?? ChefName.afterBareName(text, whileHeSays: chefSays) ?? Self.withoutEcho(text, of: chefSays) : nil) }
         if rest == nil, chefSays == nil, called || open || isAwake(at: now) { rest = ChefName.afterMisheard(text) ?? (called && ChefName.isOnlyNear(text) ? "" : nil) }
         if rest == nil, called { rest = ChefName.afterBareName(text) }
         if rest == nil, chefSays == nil, open || isAwake(at: now) { rest = ChefName.afterOwnName(text, latin: always) }
+        return rest
+    }
+
+    private func meaning(of text: String, called: Bool, open: Bool, chefSays: String?, goesOn: Bool, at now: Date) -> Order {
+        waits = false
+        if let chefSays, let yes = answers(text, chefSays: chefSays) {
+            approval = nil
+            awakeUntil = now + (yes ? Self.sameBreath : Self.afterAnswer)
+            return yes ? .approve : .decline
+        }
+        let rest = wordsAfterName(in: text, called: called, open: open, chefSays: chefSays, at: now)
         let named = rest != nil || called
         let words = (rest ?? text).trimmingCharacters(in: .whitespacesAndNewlines)
         if let chefSays {
@@ -602,7 +624,7 @@ public final class OpenTalk {
     }
 
     /// "نشيف استنى": he is awake already, so before an order anything that ends like his name is his name.
-    private static func orderAfterSomeName(_ words: [String]) -> SpokenOrder? {
+    static func orderAfterSomeName(_ words: [String]) -> SpokenOrder? {
         guard let name = words.prefix(2).firstIndex(where: { word in ["شيف", "شف", "chef", "shif"].contains(where: word.hasSuffix) }) else { return nil }
         return SpokenOrder.of(Array(words[(name + 1)...]), asked: false)
     }

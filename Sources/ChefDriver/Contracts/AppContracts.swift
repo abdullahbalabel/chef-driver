@@ -140,8 +140,8 @@ struct VoiceAnswerHint: Equatable {
     var word: String?
 
     /// Heard, but no answer: he says so instead of standing there without a sign.
-    static func unclear(word: String?, plan: Bool) -> VoiceAnswerHint {
-        VoiceAnswerHint(text: word != nil ? "I heard you, but that wasn't the word. Say:" : plan ? "I heard you, but I'm not sure what you mean. Say “start”, or what to change." : "I heard you, but I'm not sure what you mean. Say yes or no.", word: word)
+    static func unclear(word: String?, plan: Bool, value: Bool = false) -> VoiceAnswerHint {
+        VoiceAnswerHint(text: value ? "I heard you, but that isn't what I asked for. Say just that, or “yes” or “no”." : word != nil ? "I heard you, but that wasn't the word. Say:" : plan ? "I heard you, but I'm not sure what you mean. Say “start”, or what to change." : "I heard you, but I'm not sure what you mean. Say yes or no.", word: word)
     }
 }
 

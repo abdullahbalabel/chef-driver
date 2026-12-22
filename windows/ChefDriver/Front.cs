@@ -283,8 +283,8 @@ internal abstract class Front
     /// Something was said that is no answer: he shows that he heard it, and the question stays.
     public void Unclear()
     {
-        if (!IsAsking) return;
-        now.WordHint = now.Word is not null ? "I heard you, but that wasn't the word. Say:" : AsksAboutPlan ? "I heard you, but I'm not sure what you mean. Say “start”, or what to change." : "I heard you, but I'm not sure what you mean. Say yes or no.";
+        if (!IsAsking && !AsksValue) return;
+        now.WordHint = AsksValue ? "I heard you, but that isn't what I asked for. Say just that, or “yes” or “no”." : now.Word is not null ? "I heard you, but that wasn't the word. Say:" : AsksAboutPlan ? "I heard you, but I'm not sure what you mean. Say “start”, or what to change." : "I heard you, but I'm not sure what you mean. Say yes or no.";
         Lay();
     }
 
