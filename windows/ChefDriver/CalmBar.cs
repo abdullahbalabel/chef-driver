@@ -195,11 +195,11 @@ internal sealed class CalmBar : Front
 
     private void Tick()
     {
-        if (now.Busy) layer?.Refresh();
+        if (now.Busy || view is View.Listen) layer?.Refresh();
         var area = Area();
         if (!pressed && (area.Bottom != placedIn.Bottom || area.Left != placedIn.Left || area.Right != placedIn.Right)) Place();
         // What he said stays long enough to be read.
-        if (now.State is not (PanelState.Done or PanelState.Stopped or PanelState.Trouble) || typing || now.Busy || Pointed()) { quiet = 0; return; }
+        if (now.State is not (PanelState.Done or PanelState.Stopped or PanelState.Trouble) || typing || now.Busy || Listening || Pointed()) { quiet = 0; return; }
         var limit = now.State switch { PanelState.Done => Math.Clamp(Said.Sum(l => l.Text.Length) / 12, 5, 30), PanelState.Trouble => 20, _ => 2.5 };
         if (++quiet * 0.2 <= limit) return;
         (now.State, now.Trouble) = (PanelState.Idle, "");
@@ -217,6 +217,7 @@ internal sealed class CalmBar : Front
     // What to show
 
     private string T(string text) => BarWords.Of(text, arabic);
+    private string Waits => BarWords.Preparing(now.Preparing, arabic);
     private bool Listening => now.Hearing == Hearing.Listening;
 
     private View Now() => IsAsking ? View.Ask
@@ -240,7 +241,7 @@ internal sealed class CalmBar : Front
             (view, arabic, withField, crewSize) = (next, language, needsField, now.Crew.Count);
             Change(Build(next));
         }
-        placeholder.Text = now.Preparing.Length > 0 ? now.Preparing : T(IsAsking ? "Or tell Chef what to do instead…" : now.Busy ? "Add to the task…" : "What should I do?");
+        placeholder.Text = now.Preparing.Length > 0 ? Waits : T(IsAsking ? "Or tell Chef what to do instead…" : now.Busy ? "Add to the task…" : "What should I do?");
         if (input.Text.Length == 0) Turn(input, placeholder.Text);
         Turn(placeholder, placeholder.Text);
         layer!.Refresh();
@@ -479,7 +480,7 @@ internal sealed class CalmBar : Front
         return (Stack(Row(new Orb(tone, tone.Accent, calm), middle, mic)), double.NaN, () =>
         {
             Put(name, T("Chef"));
-            Put(hint, now.Preparing.Length > 0 ? now.Preparing : T(settings.AlwaysListen && now.Hearing != Hearing.Off ? "Say “Hey Chef”" : "Ask me anything"));
+            Put(hint, now.Preparing.Length > 0 ? Waits : T(settings.AlwaysListen && now.Hearing != Hearing.Off ? "Say “Hey Chef”" : "Ask me anything"));
             refresh();
         });
     }
@@ -507,11 +508,14 @@ internal sealed class CalmBar : Front
         var said = Words(15, tone.Ink, wraps: true);
         (said.FontWeight, said.LineHeight, said.Margin) = (FontWeights.Medium, 24, new(0, 5, 0, 1));
         var shown = new List<string>();
+        var heardAt = 0L;
         return (Stack(Row(null, label, voice, end), said), interrupted ? 340 : 400, () =>
         {
-            Put(label, now.Preparing.Length > 0 ? now.Preparing : T(interrupted ? "I stopped to listen" : "I'm listening"));
+            Put(label, now.Preparing.Length > 0 ? Waits : T(interrupted ? "I stopped to listen" : "I'm listening"));
             var words = now.Words.Split(' ', StringSplitOptions.RemoveEmptyEntries);
             var isEmpty = words.Length == 0;
+            // A finished sentence stays until he does something with it.
+            if (!isEmpty) heardAt = Environment.TickCount64; else if (Environment.TickCount64 - heardAt < 1500) return;
             if (isEmpty) words = [T(interrupted ? "Say “go on”, or change anything" : "Tell me what you need")];
             if (shown.SequenceEqual(words)) return;
             var same = 0;

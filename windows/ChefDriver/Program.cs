@@ -248,7 +248,7 @@ internal sealed class ChefApp : Application
                 var isBusy = (bool?)p["busy"] == true;
                 if (phase == "error") trouble = text.Length > 0 ? text : "The task stopped.";
                 SetBusy(isBusy);
-                if (isBusy && phase is not "confirming") panel.Status(phase switch { "starting" or "thinking" => "Thinking…", "acting" => "Working…", "paused" => "Paused while you use the PC", _ => "" });
+                if (isBusy && phase is not "confirming" && !(held != 0 && phase == "paused")) panel.Status(phase switch { "starting" or "thinking" => "Thinking…", "acting" => "Working…", "paused" => "Paused while you use the PC", _ => "" });
                 if (phase == "error" && !isBusy) { panel.Finish(PanelState.Trouble, "Couldn't finish", trouble); trouble = ""; }
                 if (ChefLife.For(phase) is { } mood) Feel(mood);
                 if (task is not null && taskRan && phase is "idle" or "error") _ = FinishTask(phase == "idle" ? 0 : 1);

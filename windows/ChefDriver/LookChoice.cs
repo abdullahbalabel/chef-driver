@@ -57,7 +57,7 @@ internal sealed class LookChoice : Grid
         var tone = new CalmTone(CalmTone.IsDark(settings));
         var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new(9, 0, 13, 0), Children = { new Orb(tone, tone.Accent, settings.CalmMotion, 16) { Spins = true }, new Border { Width = 58, Height = 5, CornerRadius = new(2.5), Background = tone.Ink, Opacity = 0.75, Margin = new(9, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center }, new Border { Width = 16, Height = 5, CornerRadius = new(2.5), Background = tone.Soft, Opacity = 0.7, VerticalAlignment = VerticalAlignment.Center } } };
         return Desk(
-            new Border { Height = 13, VerticalAlignment = VerticalAlignment.Bottom, Background = Look.Brush(Colors.Black, 0.3) },
+            new Border { Height = 13, CornerRadius = new(0, 0, 13, 13), VerticalAlignment = VerticalAlignment.Bottom, Background = Look.Brush(Colors.Black, 0.3) },
             new Border { Height = 30, CornerRadius = new(15), Background = tone.Bar, BorderBrush = tone.Line, BorderThickness = new(1), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom, Margin = new(0, 0, 0, 21), Child = row, Effect = new DropShadowEffect { BlurRadius = 14, ShadowDepth = 5, Direction = 270, Opacity = 0.45 } });
     }
 }

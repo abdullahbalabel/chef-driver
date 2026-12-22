@@ -19,6 +19,7 @@ final class InArabicTests: XCTestCase {
 
     /// A question he doesn't know stays whole: nothing of it may get lost.
     func testWhatIsNotKnownHasNoArabic() {
-        for text in ["Send the email to Sam?", "Pay 45 EUR to Bolt?", "أبعت الرسالة؟", ""] { XCTAssertNil(InArabic.of(text), text) }
+        XCTAssertEqual(InArabic.of("Click “What now?”"), "بدوس على “What now?”")
+        for text in ["Click something else in Edge?", "Send the email to Sam?", "Pay 45 EUR to Bolt?", "أبعت الرسالة؟", ""] { XCTAssertNil(InArabic.of(text), text) }
     }
 }

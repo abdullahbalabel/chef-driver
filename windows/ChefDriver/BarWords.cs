@@ -54,6 +54,9 @@ internal static class BarWords
     /// Texts that carry something else ("Downloading… 42%") stay as they are.
     public static string Of(string text, bool inArabic) => inArabic && arabic.TryGetValue(text, out var known) ? known : text;
 
+    /// What the speech model is doing before it can listen.
+    public static string Preparing(string text, bool inArabic) => inArabic ? text.Replace("Downloading the voice model", "بنزّل موديل السمع").Replace("Downloading", "بنزّل موديل السمع").Replace("Preparing", "بجهّز السمع") : text;
+
     public static string TeamAtWork(int count, bool inArabic) => !inArabic ? $"{count} agents at work" : count == 2 ? "وكيلين شغالين" : $"{count} وكلاء شغالين";
     public static string TeamPlan(int count, bool inArabic) => !inArabic ? $"{count} parts, and I ask before anything is sent" : count == 2 ? "جزئين، وهسألك قبل أي إرسال" : $"{count} أجزاء، وهسألك قبل أي إرسال";
 }

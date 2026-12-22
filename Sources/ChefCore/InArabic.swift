@@ -5,7 +5,9 @@ import Foundation
 /// sentence is shown, never half of each.
 public enum InArabic {
     public static func of(_ text: String) -> String? {
-        for (pattern, arabic) in patterns {
+        // A question must never read as if he was doing it already.
+        let asks = text.contains(#/\?(\s|$)/#)
+        for (pattern, arabic) in asks ? questions : steps {
             guard let match = text.wholeMatch(of: pattern) else { continue }
             var result = arabic
             for i in 1..<max(match.output.count, 1) { result = result.replacingOccurrences(of: "$\(i)", with: String(match.output[i].substring ?? "")) }
@@ -19,18 +21,21 @@ public enum InArabic {
 
     private static let teammate = #/(\p{Lu}\w+): (.+)/#
 
-    private static let patterns: [(Regex<AnyRegexOutput>, String)] = [
-        // What he does
+    private static func compiled(_ list: [(String, String)]) -> [(Regex<AnyRegexOutput>, String)] { list.compactMap { source, arabic in (try? Regex(source)).map { ($0, arabic) } } }
+
+    private static let steps = compiled([
         (#"Click (.+)"#, "بدوس على $1"), (#"Double-click (.+)"#, "بدوس مرتين على $1"), (#"Triple-click (.+)"#, "بحدد السطر عند $1"), (#"Right-click (.+)"#, "بفتح قايمة $1"),
         (#"Move to (.+)"#, "بروح عند $1"), (#"Drag (.+) → (.+)"#, "بنقل $1 عند $2"),
         (#"Scroll down .*"#, "بنزل في الصفحة"), (#"Scroll up .*"#, "بطلع في الصفحة"), (#"Scroll (?:left|right) .*"#, "بتحرك في الصفحة بالعرض"),
-        (#"Type (“.*”)"#, "بكتب $1"), (#"Set (.+) to (“.*”)"#, "بكتب $2 في $1"), (#"Press (.+)"#, "بدوس $1"), (#"Open (?!the power|Task)([^?]+)"#, "بفتح $1"),
+        (#"Type (“.*”)"#, "بكتب $1"), (#"Set (.+) to (“.*”)"#, "بكتب $2 في $1"), (#"Press (.+)"#, "بدوس $1"), (#"Open (.+)"#, "بفتح $1"),
         (#"Wait \d+ ms"#, "مستني لحظة"), (#"Take a screenshot"#, "باخد صورة للشاشة"), (#"Look at the screen"#, "ببص على الشاشة"), (#"Draw .+"#, "برسم لك على الشاشة"), (#"Clear drawings"#, "بمسح الرسم"),
         (#"Tell (.+?): (.*)"#, "بقول لـ $1: $2"), (#"Wait for a teammate"#, "مستني زميلي"), (#"Wait for (.+)"#, "مستني $1"), (#"Remember: (.*)"#, "بحفظ: $1"), (#"Forget: (.*)"#, "بنسى: $1"),
         (#"Look into (“.+”)"#, "ببص في $1"), (#"Search (“.+”) for (“.+”)"#, "بدوّر في $1 على $2"), (#"Read (“.+”) in Excel"#, "بقرا $1 في الإكسيل"), (#"Fill in (“.+”) in Excel"#, "بملا $1 في الإكسيل"),
         (#"Read (“.+”)"#, "بقرا $1"), (#"Write (“.+”)"#, "بكتب الملف $1"), (#"Add to (“.+”)"#, "بزوّد على $1"), (#"Copy (“.+”) to (“.+”)"#, "بنسخ $1 في $2"), (#"Move (“.+”) to (“.+”)"#, "بنقل $1 إلى $2"),
         (#"Make the folder (“.+”)"#, "بعمل فولدر $1"), (#"Delete (“[^”]+”)"#, "بحذف $1"),
-        // What he asks
+    ])
+
+    private static let questions = compiled([
         (#"Continue\?"#, "أكمّل؟"),
         (#"Delete (“[^”]+”) from (.+)\? It goes to the (?:Recycle Bin|Trash)\."#, "أحذف $1 من $2؟ هيروح سلة المهملات."),
         (#"Delete the folder (“[^”]+”) with (\d+) items from (.+)\? It goes to the (?:Recycle Bin|Trash)\."#, "أحذف فولدر $1 وجواه $2 عناصر من $3؟ هيروح سلة المهملات."),
@@ -46,5 +51,5 @@ public enum InArabic {
         (#"Delete permanently in (.+) \(Shift\+Delete\)\? It skips the Recycle Bin\."#, "أحذفه نهائي في $1؟ مش هيروح سلة المهملات."),
         (#"Type into a (?:field that may be a )?password field\?"#, "أكتب في خانة باسورد؟"), (#"Close (.+) \(Alt\+F4\)\?"#, "أقفل $1؟"), (#"Lock the PC \(Win\+L\)\?"#, "أقفل شاشة الجهاز؟"),
         (#"Open Task Manager .*\?"#, "أفتح Task Manager؟"), (#"Run (“.+”)\?"#, "أشغّل $1؟"), (#"Open (“.+”)\? .+"#, "أفتح $1؟"),
-    ].compactMap { source, arabic in (try? Regex(source)).map { ($0, arabic) } }
+    ])
 }
