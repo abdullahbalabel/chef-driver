@@ -12,7 +12,7 @@ using System.Windows.Threading;
 namespace ChefDriver;
 
 /// What the bubble is showing.
-internal enum PanelState { Idle, Working, Asking, Done, Stopped, Trouble }
+internal enum PanelState { Idle, Working, Asking, Done, Stopped, Trouble, Interrupted }
 
 /// What the microphone does: off, waiting for his name, or listening to the user.
 internal enum Hearing { Off, Waiting, Listening }
@@ -49,7 +49,8 @@ internal sealed class Panel : Front
     private readonly TextBlock status = new() { FontSize = 14, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock clockText = new() { FontSize = 11.5, Opacity = 0.45, VerticalAlignment = VerticalAlignment.Center, Margin = new(8, 0, 8, 0) };
     private readonly Grid statusRow = new() { MinHeight = 30 };
-    private readonly Button stop, teamButton, model, mic, cancel, go, retry, openSettings;
+    private readonly Button stop, teamButton, model, mic, cancel, go, retry, openSettings, goOn, leave;
+    private readonly StepBar steps = new(Look.Brush(Look.Ink, 0.14), Look.Brush(orange)) { Margin = new(34, 2, 12, 6) };
     private readonly TextBlock modelText = new() { FontSize = 12, FontWeight = FontWeights.Medium, Opacity = 0.62, MaxWidth = 116, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
     private readonly Border teamFace, micFace;
     private readonly VoiceBars waves = new(13, 18, Look.Brush(orange), 2.4, 1.8);
@@ -124,16 +125,18 @@ internal sealed class Panel : Front
         Put(inputRow, inputTools, 2);
 
         body = new ScrollViewer { Content = lines, MaxHeight = 300, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, Focusable = false, Margin = new(34, 0, 10, 4) };
-        cancel = Answering("Cancel", false, () => Answer(false));
-        go = Answering("Continue", true, () => Answer(true));
+        cancel = Answering("Cancel", false, () => { if (AsksValue) GiveValue(null); else Answer(false); });
+        go = Answering("Continue", true, () => { if (AsksValue) GiveValue(now.Suggestion is { Length: > 0 } s ? s : null); else Answer(true); });
+        goOn = Answering("Continue", true, () => GoOn());
+        leave = Answering("Leave it", false, () => LeaveIt());
         openSettings = Answering("Settings…", false, () => OpenSettings());
         retry = Answering("Try Again", true, () => { if (now.LastAsked.Length > 0) { ReturnFocus(); Submit(now.LastAsked); } });
-        foreach (var b in new[] { openSettings, cancel, retry, go }) answers.Children.Add(b);
+        foreach (var b in new[] { openSettings, cancel, retry, go, leave, goOn }) answers.Children.Add(b);
 
         var content = new Grid { Width = BubbleWidth - 20 };
         wordCard.Child = new StackPanel { Children = { wordHint, wordText } };
-        for (var i = 0; i < 6; i++) content.RowDefinitions.Add(new() { Height = GridLength.Auto });
-        foreach (var (part, row) in new (UIElement, int)[] { (statusRow, 0), (body, 1), (questionText, 2), (wordCard, 3), (answers, 4), (inputRow, 5) }) { Grid.SetRow(part, row); content.Children.Add(part); }
+        for (var i = 0; i < 7; i++) content.RowDefinitions.Add(new() { Height = GridLength.Auto });
+        foreach (var (part, row) in new (UIElement, int)[] { (statusRow, 0), (body, 1), (questionText, 2), (wordCard, 3), (answers, 5), (steps, 4), (inputRow, 6) }) { Grid.SetRow(part, row); content.Children.Add(part); }
         content.Children.Add(lead);
         lead.HorizontalAlignment = HorizontalAlignment.Left;
         lead.VerticalAlignment = VerticalAlignment.Top;
@@ -348,7 +351,7 @@ internal sealed class Panel : Front
     /// Closes the bubble; an unanswered question keeps it open.
     public async void Close(bool force = false)
     {
-        if (!open || (IsAsking && !force)) return;
+        if (!open || (IsAsking || AsksValue) && !force) return;
         open = false;
         if (listening && !settings.AlwaysListen) talk?.Invoke();
         if (bubble.IsActive) ReturnFocus();
@@ -366,9 +369,9 @@ internal sealed class Panel : Front
         bool Near(nint h) => Native.GetWindowRect(h, out var r) && p.X >= r.Left && p.X <= r.Right && p.Y >= r.Top && p.Y <= r.Bottom;
         // Pointing at an answer brings the line to go on from there.
         if (pointed != Near(bubbleHandle)) { pointed = !pointed; Lay(); }
-        if (busy || IsAsking || bubble.IsActive || listening || input.Text.Length > 0 || Near(iconHandle) || Near(bubbleHandle)) { quiet = 0; return; }
+        if (busy || IsAsking || AsksValue || bubble.IsActive || listening || input.Text.Length > 0 || Near(iconHandle) || Near(bubbleHandle)) { quiet = 0; return; }
         // A reply stays long enough to be read.
-        var limit = state switch { PanelState.Done => Math.Clamp(Said.Sum(l => l.Text.Length) / 12, 5, 30), PanelState.Trouble => 20, PanelState.Stopped => 2.5, _ => 1 };
+        var limit = state switch { PanelState.Done => Math.Clamp(Said.Sum(l => l.Text.Length) / 12, 5, 30), PanelState.Trouble => 20, PanelState.Interrupted => 120, PanelState.Stopped => 2.5, _ => 1 };
         if (++quiet * 0.2 > limit) Close();
     }
 
@@ -381,8 +384,11 @@ internal sealed class Panel : Front
         status.Text = now.Status;
         modelText.Text = now.Model;
         Glow.Named(model, "Model: " + now.Model);
-        questionText.Text = now.Question;
-        questionText.FlowDirection = Look.Direction(now.Question);
+        questionText.Text = AsksAboutPlan ? BarWords.PlanTitle(now.Steps!.Steps.Count, false) + "\n" + string.Join("\n", now.Steps.Steps.Select((s, i) => $"{i + 1}.  {s.Text}")) : now.Question + (now.Suggestion is { Length: > 0 } guess ? $"\n{guess}?" : "");
+        questionText.FlowDirection = Look.Direction(AsksAboutPlan ? now.Steps!.Steps[0].Text : now.Question);
+        Name(go, AsksAboutPlan ? "Start" : AsksValue ? "That's right" : "Continue");
+        if (state == PanelState.Interrupted) status.Text = BarWords.StoppedAt((now.Steps?.At ?? 0) + 1, now.Steps?.Steps.Count ?? 0, false);
+        else if (busy && HasSteps && state == PanelState.Working) status.Text = $"{Math.Min(now.Steps!.At + 1, now.Steps.Steps.Count)}/{now.Steps.Steps.Count}  {(settings.ShowSteps && now.Status is not ("Thinking…" or "Working…") ? now.Status : now.Steps.Steps[Math.Min(now.Steps.At, now.Steps.Steps.Count - 1)].Text)}";
         (wordHint.Text, wordText.Text) = (now.WordHint ?? "", now.Word ?? "");
         wordText.Visibility = now.Word is null ? Visibility.Collapsed : Visibility.Visible;
         wordCard.Opacity = now.WordHint is null ? 0 : 1;
@@ -390,20 +396,22 @@ internal sealed class Panel : Front
         // Once he is spoken to again, the last answer becomes part of the conversation.
         if (state is PanelState.Done or PanelState.Stopped && (bubble.IsActive || listening)) idle = true;
         void See(UIElement e, bool visible) => e.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
-        var asks = idle || engaged || state == PanelState.Trouble && engaged;
+        var asks = idle || engaged || AsksValue || state == PanelState.Trouble && engaged;
         See(statusRow, !idle);
         See(inputRow, asks);
-        Grid.SetRow(inputRow, idle ? 0 : 5);
+        Grid.SetRow(inputRow, idle ? 0 : 6);
+        See(steps, HasSteps && (state is PanelState.Working or PanelState.Interrupted) && !idle);
+        if (HasSteps) steps.Show(now.Steps!.Steps.Count, now.Steps.At, settings.CalmMotion);
         See(small, idle || state == PanelState.Working && status.Text == "Thinking…");
         See(spinner, state == PanelState.Working && status.Text != "Thinking…");
         (sign.Text, sign.Foreground) = state switch
         {
-            PanelState.Asking => ("\uE9CE", Look.Brush(orange)), PanelState.Done => ("\uE73E", Look.Brush(orange)), PanelState.Trouble => ("\uE783", Look.Brush(red)), PanelState.Stopped => ("\uE71A", Look.Brush(Look.Ink, 0.7)), _ => ("", Look.Brush(Look.Ink)),
+            PanelState.Asking => ("\uE9CE", Look.Brush(orange)), PanelState.Done => ("\uE73E", Look.Brush(orange)), PanelState.Trouble => ("\uE783", Look.Brush(red)), PanelState.Interrupted => ("\uE769", Look.Brush(orange)), PanelState.Stopped => ("\uE71A", Look.Brush(Look.Ink, 0.7)), _ => ("", Look.Brush(Look.Ink)),
         };
         See(sign, !idle && state != PanelState.Working);
         See(clockText, busy);
         See(stop, busy);
-        placeholder.Text = preparing.Length > 0 ? preparing : listening ? "Listening…" : state == PanelState.Asking ? "Or tell Chef what to do instead…" : busy ? "Add to the task…" : "What should I do?";
+        placeholder.Text = preparing.Length > 0 ? preparing : listening ? "Listening…" : AsksValue ? "Write the answer…" : AsksAboutPlan ? "Or change the plan…" : state == PanelState.Asking ? "Or tell Chef what to do instead…" : busy ? "Add to the task…" : "What should I do?";
         See(teamButton, idle && team is not null && !listening);
         teamFace.Background = Look.Brush(settings.TeamMode ? orange : Look.Ink, settings.TeamMode ? 0.28 : 0.06);
         See(model, idle && !listening);
@@ -414,10 +422,12 @@ internal sealed class Panel : Front
         See(questionText, state == PanelState.Asking);
         See(wordCard, state == PanelState.Asking && now.Hearing != Hearing.Off);
         See(cancel, state == PanelState.Asking);
-        See(go, state == PanelState.Asking);
+        See(go, state == PanelState.Asking && now.Suggestion != "");
+        See(goOn, state == PanelState.Interrupted && !idle);
+        See(leave, state == PanelState.Interrupted && !idle);
         See(openSettings, state == PanelState.Trouble && !idle);
         See(retry, state == PanelState.Trouble && !idle && now.LastAsked.Length > 0);
-        See(answers, state is PanelState.Asking or PanelState.Trouble && !idle);
+        See(answers, state is PanelState.Asking or PanelState.Trouble or PanelState.Interrupted && !idle);
         Fill(idle);
         ((RotateTransform)spinner.RenderTransform).BeginAnimation(RotateTransform.AngleProperty, spinner.IsVisible || spinner.Visibility == Visibility.Visible ? new DoubleAnimation(0, 360, TimeSpan.FromSeconds(0.9)) { RepeatBehavior = RepeatBehavior.Forever } : null);
     }
@@ -426,7 +436,7 @@ internal sealed class Panel : Front
     private void Fill(bool idle)
     {
         lines.Children.Clear();
-        var shown = state == PanelState.Trouble && now.Trouble.Length > 0 && !idle ? [new Line(now.Trouble, false)] : state == PanelState.Asking ? [] : idle ? (bubble.IsActive ? talkSoFar.TakeLast(14) : []) : state == PanelState.Working ? Said.TakeLast(1) : Said;
+        var shown = state == PanelState.Interrupted ? [new Line(BarWords.Why(now.Trouble, false) + (now.Steps?.GoesOn == true ? " I'll go on by myself in a moment." : " I'll look at the screen first, so nothing is done twice."), false)] : state == PanelState.Trouble && now.Trouble.Length > 0 && !idle ? [new Line(now.Trouble, false)] : state == PanelState.Asking ? [] : idle ? (bubble.IsActive ? talkSoFar.TakeLast(14) : []) : state == PanelState.Working ? Said.TakeLast(1) : Said;
         var first = true;
         foreach (var line in shown)
         {
@@ -439,6 +449,8 @@ internal sealed class Panel : Front
         body.Visibility = lines.Children.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         body.ScrollToEnd();
     }
+
+    private static void Name(Button button, string text) { if (((Border)button.Content).Child is TextBlock block && block.Text != text) { block.Text = text; Glow.Named(button, text); } }
 
     private void ShowClock()
     {
@@ -465,7 +477,7 @@ internal sealed class Panel : Front
         var text = input.Text.Trim();
         if (text.Length == 0) return;
         input.Clear();
-        if (IsAsking) Answer(false); // something else instead
+        if (IsAsking && !AsksAboutPlan) Answer(false); // something else instead
         ReturnFocus();
         Submit(text);
     }

@@ -24,17 +24,19 @@ internal sealed class SettingsHost
     public Action UseListening { get; init; } = () => { };
     /// Shows the chosen look at once.
     public Action UseLook { get; init; } = () => { };
+    public Action<string, string> RunRoutine { get; init; } = (_, _) => { };
 }
 
 /// Settings: Chef and the pages on the left, glass cards over moving light on the right. Saved as you go.
 internal sealed class SettingsWindow
 {
-    private enum Page { General, Look, Behavior, Agents, Voice, Connections, Permissions }
+    private enum Page { General, Look, Behavior, Routines, Agents, Voice, Connections, Permissions }
 
     private static readonly (Page page, string glyph, string tagline, Mood mood)[] pages =
     [
         (Page.General, "\uE9E9", "Which brain to use, and how to wake it up", Mood.Happy), (Page.Look, "\uE790", "Two looks, one Chef", Mood.Proud),
         (Page.Behavior, "\uE8B0", "How fast, how careful and how polite", Mood.Focused),
+        (Page.Routines, "\uE8EE", "What he does again for you, by name or by the clock", Mood.Focused),
         (Page.Agents, "\uE716", "How your agents look and work together", Mood.Proud), (Page.Voice, "\uE720", "Talk to it, and let it talk back", Mood.Talking),
         (Page.Connections, "\uE71B", "Let other apps send it work", Mood.Thinking), (Page.Permissions, "\uEA18", "What Windows lets it see and touch", Mood.Asking),
     ];
@@ -48,6 +50,7 @@ internal sealed class SettingsWindow
     private readonly ScrollViewer scroll = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, Focusable = false };
     private BrainPane? brain;
     private StackPanel? claude;
+    private RoutinesPage? routines;
     private Page page = (Page)(-1);
 
     public SettingsWindow(SettingsHost host, string start = "General")
@@ -117,8 +120,8 @@ internal sealed class SettingsWindow
         }
         var (_, glyphs, tagline, mood) = pages[(int)next];
         chef.Mood = mood;
-        aurora.Phase((int)next / 7.0);
-        (brain, claude) = (null, null);
+        aurora.Phase((int)next / 8.0);
+        (brain, claude, routines) = (null, null, null);
         var stack = new StackPanel { Margin = new(34, 34, 34, 28), MaxWidth = 752 };
         var title = Glow.Text(next.ToString(), 38, FontWeights.Bold);
         var tag = Glow.Text(tagline, 14.5, FontWeights.Medium, 0.62);
@@ -126,7 +129,7 @@ internal sealed class SettingsWindow
         var scene = Scene(next, glyphs);
         DockPanel.SetDock(scene, Dock.Right);
         stack.Children.Add(new DockPanel { MinHeight = 100, Margin = new(0, 0, 0, 14), Children = { scene, new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { title, tag } } } });
-        foreach (var card in next switch { Page.General => General(), Page.Look => Looks(), Page.Behavior => Behavior(), Page.Agents => Agents(), Page.Voice => Voice(), Page.Connections => Connections(), _ => Permissions() }) stack.Children.Add(card);
+        foreach (var card in next switch { Page.General => General(), Page.Look => Looks(), Page.Behavior => Behavior(), Page.Routines => [routines = new RoutinesPage(host)], Page.Agents => Agents(), Page.Voice => Voice(), Page.Connections => Connections(), _ => Permissions() }) stack.Children.Add(card);
         // Cards come in one after another.
         var delay = 0;
         foreach (UIElement card in stack.Children)
@@ -260,6 +263,11 @@ internal sealed class SettingsWindow
             Glow.Switch("Take the short way", "Chef works on files and Excel sheets directly, without opening windows, and uses the mouse only for the rest. Deleting a file or replacing what is in one always asks you first.", settings.ShortWay, v => { settings.ShortWay = v; KeepAndTell(); }),
             Glow.Switch("Say what he is doing", "A line in the bubble shows the step Chef is at. Without it, the bubble only says that he works. He asks before sending, paying or deleting either way.", settings.ShowSteps, v => { settings.ShowSteps = v; Keep(); }),
             Glow.Switch("Keep drawings after a task", "The circles and arrows Chef draws on the screen stay after the task instead of fading away.", settings.KeepDrawings, v => { settings.KeepDrawings = v; Keep(); }));
+        yield return Card("Longer tasks",
+            Glow.Row("The plan, and going on after a break", Glow.Choice("The plan, and going on after a break", [(false, "Ask me first"), (true, "Go on alone")], settings.GoesOnAlone, v => { settings.GoesOnAlone = v; KeepAndTell(); })),
+            Small("Chef splits a longer task into steps, tells you the plan and remembers where he is. After a lost connection, sleep or a restart he goes on from the same step, and always looks at the screen first. Sending, paying and deleting ask you either way."),
+            Glow.Switch("Tell me by voice how far he is", "When you gave him the task by voice, he says the plan and each finished step aloud.", settings.TellsSteps, v => { settings.TellsSteps = v; Keep(); }),
+            Glow.Switch("Show answers in a panel", "When an answer is easier to see, Chef shows a chart, a table, cards, steps or a drawing next to his words. Every number says where it is from. “Save it” keeps it, otherwise it goes away.", settings.VisualAnswers, v => { settings.VisualAnswers = v; KeepAndTell(); }));
         yield return Card("Memory", Memory());
         yield return Card("On this PC",
             Glow.Switch("Start with Windows", "Chef is there when you sign in.", Startup.Enabled, v => { if (!SettingsStore.Trial) Startup.Enabled = v; }), // a trial copy leaves the installed app's start alone
@@ -466,6 +474,7 @@ internal sealed class SettingsWindow
 
     public void Hear(string name, JsonObject p)
     {
+        if (name == "routines") { routines?.Hear(p); return; }
         brain?.Hear(name, p);
         if (name == "claudeStatus") FillClaude();
     }

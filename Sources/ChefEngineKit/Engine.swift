@@ -87,7 +87,7 @@ public final class Engine: AgentUI {
             settings.memory?.finished(message["text"] as? String ?? "", result: message["result"] as? String ?? "")
         case "stopPlanning": planner?.shutdown()
         case "told": executor.told(by: message["from"] as? String ?? "", message["text"] as? String ?? "")
-        case "shutdown": controller.stop()
+        case "shutdown": controller.quit()
         default: host.notify("log", ["text": "unknown message \(message["type"] as? String ?? "?")"])
         }
     }

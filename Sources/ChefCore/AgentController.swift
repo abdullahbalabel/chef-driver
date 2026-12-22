@@ -534,8 +534,11 @@ public final class AgentController: ActionExecutorDelegate {
         leavePlace(nil)
     }
 
+    /// Chef Driver closes: what he is at can go on the next time.
+    public func quit() { if phase.isBusy { suspend(.closed) } else { comeback?.cancel() } }
+
     /// The computer is about to sleep: stops in a clean way.
-    public func suspend() {
+    public func suspend(_ why: TaskPlace.Interruption = .sleep) {
         guard phase.isBusy else { return }
         let left = place
         let asked = unsentTaskInstruction
@@ -543,7 +546,7 @@ public final class AgentController: ActionExecutorDelegate {
         guard var left = left ?? asked.map({ TaskPlace(task: $0) }) else { return }
         if !left.isWorthKeeping { left.since = ["nothing yet"] }
         place = left
-        leavePlace(.sleep)
+        leavePlace(why)
     }
 
     /// What was left when Chef Driver closed or the computer slept: shown, and gone on with when that is wanted.

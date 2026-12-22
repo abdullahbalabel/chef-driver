@@ -14,7 +14,7 @@ namespace ChefDriver;
 /// The calm look: one small bar above the taskbar that becomes what the moment needs, and nothing else on the screen.
 internal sealed class CalmBar : Front
 {
-    private enum View { None, Idle, Type, Listen, Steer, Plan, Work, Team, Ask, Done, Trouble }
+    private enum View { None, Idle, Type, Listen, Steer, Plan, Told, Work, Team, Ask, Agree, Value, Done, Trouble, Interrupted }
 
     /// What the bar holds at the moment. `Refresh` brings it up to date without building it again.
     private sealed record Layer(FrameworkElement Root, double Width, Action Refresh);
@@ -41,6 +41,7 @@ internal sealed class CalmBar : Front
     private bool arabic, typing, withField;
     private (bool talk, bool team) tools;
     private int quiet, crewSize;
+    private int? stepCount;
     private Native.RECT placedIn;
     private readonly List<VoiceLine> voices = [];
 
@@ -195,12 +196,14 @@ internal sealed class CalmBar : Front
 
     private void Tick()
     {
+        if (view == View.Told && !ShowsPlan) Lay();
         if (now.Busy || view is View.Listen) layer?.Refresh();
         var area = Area();
         if (!pressed && (area.Bottom != placedIn.Bottom || area.Left != placedIn.Left || area.Right != placedIn.Right)) Place();
         // What he said stays long enough to be read.
         if (now.State is not (PanelState.Done or PanelState.Stopped or PanelState.Trouble) || typing || now.Busy || Listening || Pointed()) { quiet = 0; return; }
         var limit = now.State switch { PanelState.Done => Math.Clamp(Said.Sum(l => l.Text.Length) / 12, 5, 30), PanelState.Trouble => 20, _ => 2.5 };
+        if (now.CanKeep && now.State == PanelState.Done) limit = Math.Max(limit, 9);
         if (++quiet * 0.2 <= limit) return;
         (now.State, now.Trouble) = (PanelState.Idle, "");
         Lay();
@@ -220,11 +223,13 @@ internal sealed class CalmBar : Front
     private string Waits => BarWords.Preparing(now.Preparing, arabic);
     private bool Listening => now.Hearing == Hearing.Listening;
 
-    private View Now() => IsAsking ? View.Ask
+    private View Now() => AsksValue ? View.Value : IsAsking ? (AsksAboutPlan ? View.Agree : View.Ask)
+        : ShowsPlan && now.Status != "Listening to you…" ? View.Told
         : now.Busy && now.Status == "Listening to you…" ? View.Steer
         : now.Busy ? (now.Crew.Count == 0 ? View.Work : now.Planning ? View.Plan : View.Team)
         : Listening && !typing && (now.State == PanelState.Idle || now.Words.Length > 0) ? View.Listen
         : now.State == PanelState.Trouble ? View.Trouble
+        : now.State == PanelState.Interrupted && !typing ? View.Interrupted
         : typing ? View.Type
         : now.State is PanelState.Done or PanelState.Stopped ? View.Done
         : View.Idle;
@@ -234,14 +239,14 @@ internal sealed class CalmBar : Front
         if (handle == 0) return; // still being built
         if (now.Talk.Count > 0 && now.Talk[^1].Mine && now.Talk[^1].Text.Any(char.IsLetter) && (Look.Direction(now.Talk[^1].Text) == FlowDirection.RightToLeft) is var mine && settings.WroteArabic != mine) { settings.WroteArabic = mine; settings.Save(); }
         var (next, language) = (Now(), BarWords.Arabic(settings));
-        var needsField = next == View.Type || next is View.Work or View.Team or View.Ask or View.Trouble && typing;
-        if (next != view || language != arabic || needsField != withField || next is View.Team or View.Plan && now.Crew.Count != crewSize || tools != (talk is not null, team is not null) || layer is null)
+        var needsField = next is View.Type or View.Value || next is View.Work or View.Team or View.Ask or View.Agree or View.Told or View.Trouble && typing;
+        if (next != view || language != arabic || needsField != withField || next is View.Team or View.Plan && now.Crew.Count != crewSize || next is View.Told or View.Agree or View.Work && now.Steps?.Steps.Count != stepCount || tools != (talk is not null, team is not null) || layer is null)
         {
             tools = (talk is not null, team is not null);
-            (view, arabic, withField, crewSize) = (next, language, needsField, now.Crew.Count);
+            (view, arabic, withField, crewSize, stepCount) = (next, language, needsField, now.Crew.Count, now.Steps?.Steps.Count);
             Change(Build(next));
         }
-        placeholder.Text = now.Preparing.Length > 0 ? Waits : T(IsAsking ? "Or tell Chef what to do instead…" : now.Busy ? "Add to the task…" : "What should I do?");
+        placeholder.Text = now.Preparing.Length > 0 ? Waits : T(AsksValue ? "Say it, or write it" : IsAsking ? "Or tell Chef what to do instead…" : now.Busy ? "Add to the task…" : "What should I do?");
         if (input.Text.Length == 0) Turn(input, placeholder.Text);
         Turn(placeholder, placeholder.Text);
         layer!.Refresh();
@@ -461,7 +466,7 @@ internal sealed class CalmBar : Front
         var (root, width, refresh) = next switch
         {
             View.Type => Typed(), View.Listen => Listen(false), View.Steer => Listen(true), View.Plan => PlanOf(), View.Work => Work(), View.Team => Crew(),
-            View.Ask => Question(), View.Done => Over(), View.Trouble => Wrong(), _ => Rest(),
+            View.Ask => Question(), View.Told or View.Agree => Told(view == View.Agree), View.Value => Value(), View.Interrupted => Broken(), View.Done => Over(), View.Trouble => Wrong(), _ => Rest(),
         };
         if (withField && next != View.Type) ((StackPanel)root).Children.Add(new Border { BorderBrush = tone.Line, BorderThickness = new(0, 1, 0, 0), Margin = new(0, 11, 0, 0), Padding = new(0, 9, 0, 0), Child = Field() });
         var page = new Border { Child = root, Padding = new(16, 10, 16, 11), FlowDirection = arabic ? FlowDirection.RightToLeft : FlowDirection.LeftToRight };
@@ -540,14 +545,20 @@ internal sealed class CalmBar : Front
         var step = Words(14.5, tone.Ink, bold: true);
         var clock = Words(12.5, tone.Soft);
         System.Windows.Documents.Typography.SetNumeralAlignment(clock, FontNumeralAlignment.Tabular);
+        var steps = new StepBar(tone.Track, tone.Accent) { Margin = new(0, 10, 0, 2) };
         var last = Words(13, tone.Soft, wraps: true);
         (last.MaxHeight, last.LineHeight, last.Margin, last.TextTrimming) = (60, 20, new(33, 4, 4, 0), TextTrimming.CharacterEllipsis);
         var (mic, refresh) = Microphone(withLine: false);
-        return (Stack(Row(new Orb(tone, tone.Accent, calm) { Spins = true }, step, clock, mic, Halt()), last), 370, () =>
+        return (Stack(Row(new Orb(tone, tone.Accent, calm) { Spins = true }, step, clock, mic, Halt()), last, steps), 370, () =>
         {
-            Put(step, arabic && now.StatusArabic is not null ? now.StatusArabic : T(now.Status));
-            clock.Text = Clock;
-            var said = Said.LastOrDefault().Text ?? "";
+            var doing = arabic && now.StatusArabic is not null ? now.StatusArabic : T(now.Status);
+            var place = HasSteps ? now.Steps : null;
+            steps.Visibility = place is null ? Visibility.Collapsed : Visibility.Visible;
+            if (place is not null) steps.Show(place.Steps.Count, place.At, calm);
+            // In a longer task the step is what matters; what he clicks on comes below it.
+            Put(step, place is null || now.Status == "Paused while you use the PC" ? doing : place.Steps[Math.Min(place.At, place.Steps.Count - 1)].Text);
+            clock.Text = place is null ? Clock : BarWords.Of(Math.Min(place.At + 1, place.Steps.Count), place.Steps.Count, arabic);
+            var said = place is not null && settings.ShowSteps && now.Status is not ("Thinking…" or "Working…") ? doing : Said.LastOrDefault().Text ?? "";
             last.Visibility = said.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
             Put(last, said);
             refresh();
@@ -557,17 +568,86 @@ internal sealed class CalmBar : Front
     private (FrameworkElement, double, Action) PlanOf()
     {
         var title = Words(14.5, tone.Ink, bold: true);
+        return (Stack(Row(null, title, Halt()), Numbered(now.Crew.Select(one => ($"{one.Name}: {one.Job}", one.Job)))), 390, () => Put(title, BarWords.TeamPlan(now.Crew.Count, arabic)));
+    }
+
+    /// The steps he is going to take. `asks`: he waits for a yes, or for a change.
+    private (FrameworkElement, double, Action) Told(bool asks)
+    {
+        var title = Words(14.5, tone.Ink, bold: true);
+        var steps = now.Steps?.Steps ?? [];
+        var hint = Words(12.5, tone.Soft);
+        var voice = new VoiceLine(tone.Accent, 64, calm);
+        voices.Add(voice);
+        var byVoice = Row(null, hint, voice);
+        byVoice.Margin = new(0, 9, 0, 0);
+        var all = Stack(Row(null, title, asks ? null : Halt()), Numbered(steps.Select(s => (s.Text, s.Text))));
+        if (asks) { all.Children.Add(Buttons(Answering(T("Start"), true, () => Answer(true)), Answering(T("Cancel"), false, () => Answer(false)))); all.Children.Add(byVoice); }
+        return (all, 370, () =>
+        {
+            Put(title, BarWords.PlanTitle(steps.Count, arabic));
+            Put(hint, T("Say “start”, or change any step"));
+            byVoice.Visibility = now.Hearing == Hearing.Off ? Visibility.Collapsed : Visibility.Visible;
+        });
+    }
+
+    /// One value he needs, with what it probably is.
+    private (FrameworkElement, double, Action) Value()
+    {
+        var question = Words(14.5, tone.Ink, bold: true, wraps: true);
+        question.LineHeight = 22;
+        var guess = Words(19, tone.Ink, bold: true);
+        var hint = Words(12.5, tone.Soft);
+        var card = new Border { CornerRadius = new(12), Background = tone.Fill, Padding = new(13, 8, 13, 9), Margin = new(0, 10, 0, 0), Child = Stack(guess, hint) };
+        var has = now.Suggestion is { Length: > 0 };
+        var voice = new VoiceLine(tone.Accent, 64, calm);
+        voices.Add(voice);
+        var buttons = has ? Buttons(Answering(T("That's right"), true, () => GiveValue(now.Suggestion)), Answering(T("Cancel"), false, () => GiveValue(null))) : Buttons(Answering(T("Cancel"), false, () => GiveValue(null)));
+        return (Stack(Row(null, question, voice), card, buttons), 350, () =>
+        {
+            Put(question, now.Question);
+            card.Visibility = has ? Visibility.Visible : Visibility.Collapsed;
+            Put(guess, now.Suggestion ?? "");
+            Put(hint, T("Say “yes”, or something else"));
+            hint.Visibility = voice.Visibility = now.Hearing == Hearing.Off ? Visibility.Collapsed : Visibility.Visible;
+        });
+    }
+
+    /// Something came in between; he knows where he was.
+    private (FrameworkElement, double, Action) Broken()
+    {
+        var title = Words(14.5, tone.Ink, bold: true);
+        var details = Words(13, tone.Soft, wraps: true);
+        (details.LineHeight, details.Margin) = (20, new(33, 3, 0, 0));
+        var steps = new StepBar(tone.Track, tone.Amber) { Margin = new(0, 10, 0, 0) };
+        var hint = Words(12.5, tone.Soft);
+        hint.Margin = new(0, 9, 0, 0);
+        return (Stack(Row(new Orb(tone, tone.Amber, calm), title), details, steps, Buttons(Answering(T("Continue"), true, () => GoOn()), Answering(T("Leave it"), false, () => LeaveIt())), hint), 370, () =>
+        {
+            var place = now.Steps;
+            Put(title, BarWords.StoppedAt((place?.At ?? 0) + 1, place?.Steps.Count ?? 0, arabic));
+            Put(details, BarWords.Why(now.Trouble, arabic) + " " + T(place?.GoesOn == true ? "I'll go on by myself in a moment." : "I'll look at the screen first, so nothing is done twice."));
+            steps.Visibility = HasSteps ? Visibility.Visible : Visibility.Collapsed;
+            if (HasSteps) steps.Show(place!.Steps.Count, place.At, true);
+            Put(hint, T("Say “go on” or “leave it”"));
+            hint.Visibility = now.Hearing == Hearing.Off ? Visibility.Collapsed : Visibility.Visible;
+        });
+    }
+
+    /// Short lines with a number, one after another.
+    private StackPanel Numbered(IEnumerable<(string text, string direction)> lines)
+    {
         var list = new StackPanel { Margin = new(0, 8, 0, 2) };
         var number = 0;
-        foreach (var one in now.Crew)
+        foreach (var (text, direction) in lines)
         {
             var count = Words(13.5, tone.Soft);
             count.Text = $"{++number}";
             count.Width = 14;
             var job = Words(13.5, tone.Ink, wraps: true);
             (job.MaxHeight, job.TextTrimming) = (38, TextTrimming.CharacterEllipsis);
-            job.Text = $"{one.Name}: {one.Job}";
-            Turn(job, one.Job);
+            job.Text = text;
+            Turn(job, direction);
             count.VerticalAlignment = job.VerticalAlignment = VerticalAlignment.Top;
             var row = Row(count, job);
             row.Margin = new(0, 3, 0, 3);
@@ -580,7 +660,7 @@ internal sealed class CalmBar : Front
             settle.BeginTime = TimeSpan.FromMilliseconds(160 + number * 110);
             move.BeginAnimation(TranslateTransform.YProperty, settle);
         }
-        return (Stack(Row(null, title, Halt()), list), 390, () => Put(title, BarWords.TeamPlan(now.Crew.Count, arabic)));
+        return list;
     }
 
     private (FrameworkElement, double, Action) Crew()
@@ -661,8 +741,15 @@ internal sealed class CalmBar : Front
         var answer = Reading(300);
         var (mic, refresh) = Microphone();
         if (mic is not null) mic.VerticalAlignment = VerticalAlignment.Top;
-        return (Stack(Row(lead, new Grid { Children = { title, answer } }, mic)), 380, () =>
+        var keep = Words(12.5, tone.Soft);
+        var keepButton = Glow.Click(keep, T("Say “save it as …” and I'll do it again for you"), () => { Open(focus: true); input.Text = arabic ? "احفظها باسم " : "Save it as "; input.CaretIndex = input.Text.Length; });
+        keepButton.HorizontalAlignment = HorizontalAlignment.Left;
+        keepButton.Margin = new(33, 5, 0, 0);
+        keepButton.Focusable = false;
+        return (Stack(Row(lead, new Grid { Children = { title, answer } }, mic), keepButton), 380, () =>
         {
+            keepButton.Visibility = now.CanKeep && now.State == PanelState.Done ? Visibility.Visible : Visibility.Collapsed;
+            Put(keep, T("Say “save it as …” and I'll do it again for you"));
             var said = Said.ToList();
             var hasWords = said.Count > 0 && now.State == PanelState.Done;
             (title.Visibility, answer.Visibility) = (hasWords ? Visibility.Collapsed : Visibility.Visible, hasWords ? Visibility.Visible : Visibility.Collapsed);
@@ -705,7 +792,7 @@ internal sealed class CalmBar : Front
             if (text.Length == 0) return;
             input.Clear();
             typing = false;
-            if (IsAsking) Answer(false); // something else instead
+            if (IsAsking && !AsksAboutPlan) Answer(false); // something else instead
             ReturnFocus();
             Submit(text);
         }

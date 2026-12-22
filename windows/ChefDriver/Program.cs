@@ -16,6 +16,11 @@ internal sealed class ChefApp : Application
     private Desktop desktop = null!;
     private Overlay overlay = null!;
     private Front panel = null!;
+    private AnswerWindow? answer;
+    /// The task that runs or just ended was spoken.
+    private bool wasSpoken;
+    private int routed;
+    private readonly Dictionary<int, TaskCompletionSource<JsonObject>> routes = [];
     private InputWatcher watcher = null!;
     private Forms.NotifyIcon? tray;
     private Listener? listener;
@@ -88,6 +93,9 @@ internal sealed class ChefApp : Application
         panel = Front.Make(settings);
         (panel.Submit, panel.Stop, panel.NewConversation, panel.OpenSettings, panel.Quit, panel.ModelChoices) = (Submit, StopWork, () => engine.Send("newConversation"), () => OpenSettings(), () => Quit(0), ModelChoices);
         (panel.Talk, panel.Team, panel.ReturnFocus, panel.Typing) = (ToggleTalk, _ => { }, () => desktop.FocusTarget(), () => { if (!prewarmed) { prewarmed = true; engine.Send("prewarm"); } });
+        (panel.GoOn, panel.LeaveIt) = (GoOn, () => { engine.Send("forgetPlace"); panel.Steps(null); });
+        desktop.AskValue = (question, guess) => { Log("value", question); return Dispatcher.InvokeAsync(() => AskValue(question, guess)).Task.Unwrap(); };
+        Microsoft.Win32.SystemEvents.PowerModeChanged += OnPower;
         desktop.ShowCursor = (x, y) => Dispatcher.InvokeAsync(() => overlay.MoveTo(x, y)).Task.Unwrap();
         desktop.ShowClick = (_, _) => Dispatcher.BeginInvoke(overlay.Click);
         desktop.PassThrough = on => panel.PassThrough(on);
@@ -229,7 +237,7 @@ internal sealed class ChefApp : Application
     private void OnEvent(string name, JsonObject p)
     {
         var text = (string?)p["text"] ?? "";
-        if (name is not ("providers" or "models" or "named" or "order" or "approval" or "hints")) Log(name, p.ToJsonString());
+        if (name is not ("providers" or "models" or "routines" or "routed" or "named" or "order" or "approval" or "hints")) Log(name, p.ToJsonString());
         switch (name)
         {
             case "providers":
@@ -254,8 +262,25 @@ internal sealed class ChefApp : Application
                 if (task is not null && taskRan && phase is "idle" or "error") _ = FinishTask(phase == "idle" ? 0 : 1);
                 break;
             }
+            case "place":
+            {
+                var steps = TaskSteps.Read(p);
+                var isNew = steps is { Interrupted: "" } && steps.Steps.Count > 0 && steps.Steps.All(s => !s.Done) && (string?)p["aloud"] is { Length: > 0 };
+                panel.Steps(steps, isNew);
+                if ((string?)p["aloud"] is { Length: > 0 } aloud && settings.TellsSteps && (wasSpoken || settings.SpeakReplies)) speaker.Value.Say(aloud);
+                break;
+            }
+            case "panel":
+                if (p["panel"] is JsonObject shown) { answer ??= new AnswerWindow(settings) { Closed = () => engine.Send("panelClosed") }; answer.Show(shown); }
+                else if ((bool?)p["keep"] == true) answer?.Keep();
+                else answer?.Close();
+                break;
+            case "routines": settingsWindow?.Hear(name, p); break;
+            case "routed": if (routes.Remove((int)p["id"]!, out var route)) route.TrySetResult(p); break;
+            case "routineDue": StartDueRoutine((string)p["routine"]!, (string?)p["name"] ?? ""); break;
+            case "notStarted": preparing = false; if (!busy) { desktop.End(); panel.OfferToKeep(false); } break;
             case "activity": if (text.Length > 0 && held == 0) panel.Status(text, (string?)p["arabic"]); break;
-            case "taskStarted": chefWorked = true; firstAction = null; break;
+            case "taskStarted": chefWorked = true; firstAction = null; panel.Steps(null); break;
             case "plan": team?.Planned(p); break;
             case "metrics": firstAction ??= (int?)p["firstActionMs"]; break;
             case "said": if (outside) sentReply = text; panel.Say(text); if (settings.SpeakReplies) speaker.Value.Say(text); break;
@@ -299,6 +324,7 @@ internal sealed class ChefApp : Application
         if (now) finishing++;
         if (busy == now) return;
         busy = now;
+        preparing = false;
         if (!now) idleSince = Environment.TickCount64;
         watcher.Active = now;
         Tell("busy", new() { ["busy"] = now });
@@ -310,8 +336,10 @@ internal sealed class ChefApp : Application
         {
             if (stopped) panel.Finish(PanelState.Stopped, "Stopped");
             else if (trouble.Length == 0) panel.Finish(PanelState.Done, firstAction is { } ms ? $"Done  ·  first action {ms / 1000.0:0.0} s" : "Done");
+            panel.OfferToKeep(chefWorked && !stopped && trouble.Length == 0 && panel.WasRealWork);
             if (chefWorked && !stopped) Feel(Mood.Proud); else Feel(Mood.Happy);
             chefWorked = false;
+            panel.ShowBreak();
             _ = HideSoon();
         }
     }
@@ -348,7 +376,7 @@ internal sealed class ChefApp : Application
         team = null;
         Log("team", $"{outcome}: {result}");
         if (!outside) { } else if (outcome == ChefDriver.Team.Outcome.Failed) sentError = result; else if (result.Length > 0) sentReply = result;
-        if (outcome != ChefDriver.Team.Outcome.Solo) engine.Send("teamFinished", new() { ["text"] = text, ["result"] = outcome == ChefDriver.Team.Outcome.Stopped ? "stopped by the user" : result });
+        if (outcome != ChefDriver.Team.Outcome.Solo) engine.Send("teamFinished", new() { ["ok"] = outcome == ChefDriver.Team.Outcome.Finished, ["text"] = text, ["result"] = outcome == ChefDriver.Team.Outcome.Stopped ? "stopped by the user" : result });
         if (outcome == ChefDriver.Team.Outcome.Solo) { panel.Unask(); busy = false; panel.Busy(false); SubmitToOne(text, spoken); return; }
         chefWorked = outcome == ChefDriver.Team.Outcome.Finished;
         if (outcome == ChefDriver.Team.Outcome.Stopped) stopped = true;
@@ -361,7 +389,93 @@ internal sealed class ChefApp : Application
 
     private void Submit(string text) => Submit(text, false);
 
-    private void Submit(string text, bool spoken)
+    private async void Submit(string text, bool spoken)
+    {
+        // He asked for one value: this is it.
+        if (panel.AsksValue) { panel.GiveValue(text); return; }
+        wasSpoken = spoken;
+        answer?.Stay();
+        if (!busy && team is null && task is null && !Desktop.Locked())
+        {
+            // A routine by its name, "save it as…", "go on", the open panel: the engine knows.
+            var route = await Route(text);
+            switch ((string?)route?["kind"])
+            {
+                case "handled": sending = false; panel.Asked(text); return;
+                case "goOn": panel.Asked(text); GoOn(); return;
+                case "routine": RunRoutine((string)route!["routine"]!, text, (string?)route["rest"] ?? ""); return;
+            }
+        }
+        Start(text, spoken);
+    }
+
+    private async Task<JsonObject?> Route(string text)
+    {
+        var id = ++routed;
+        var wait = routes[id] = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        engine.Send("route", new() { ["id"] = id, ["text"] = text });
+        try { return await wait.Task.WaitAsync(TimeSpan.FromSeconds(2)); }
+        catch (TimeoutException) { routes.Remove(id); return null; }
+    }
+
+    /// On with the interrupted task.
+    private void GoOn()
+    {
+        if (busy) return;
+        desktop.Background = settings.Background;
+        desktop.Begin();
+        engine.Send("goOn");
+    }
+
+    private bool preparing;
+
+    private void RunRoutine(string id, string words, string rest = "", bool bySchedule = false)
+    {
+        if (busy || team is not null) { panel.Finish(PanelState.Trouble, "Something needs attention", "I'm still busy with another task."); return; }
+        outside = sending;
+        (preparing, stopped) = (true, false);
+        overlay.ClearDrawings();
+        overlay.Pace = Overlay.PaceOf(settings.MouseSpeed);
+        desktop.Background = settings.Background;
+        desktop.Begin();
+        panel.Asked(words);
+        engine.Send("runRoutine", new() { ["routine"] = id, ["rest"] = rest, ["bySchedule"] = bySchedule });
+    }
+
+    /// A routine's time has come. The engine says so again until it really starts.
+    private void StartDueRoutine(string id, string name)
+    {
+        if (busy || team is not null || preparing || sending || panel.IsAsking || panel.AsksValue || setup is not null || Desktop.Locked()) return;
+        Log("routine", "due");
+        wasSpoken = false;
+        RunRoutine(id, name, bySchedule: true);
+    }
+
+    /// Sleep ends the work in a clean way; awake and unlocked again, he goes on or asks.
+    private void OnPower(object sender, Microsoft.Win32.PowerModeChangedEventArgs e)
+    {
+        if (e.Mode == Microsoft.Win32.PowerModes.Suspend) engine.Send("sleep");
+        else if (e.Mode == Microsoft.Win32.PowerModes.Resume) _ = Dispatcher.InvokeAsync(async () =>
+        {
+            await Task.Delay(6000); // the network comes back later than the screen
+            while (Desktop.Locked()) await Task.Delay(1000);
+            engine.Send("woke");
+        });
+    }
+
+    private async Task<string?> AskValue(string question, string guess)
+    {
+        Feel(Mood.Asking);
+        var given = panel.AskValue(question, guess);
+        if (listener is not null) { Tell("called"); OnCalled(); awakeTo = Environment.TickCount64 + 30000; }
+        if (wasSpoken || settings.SpeakReplies) speaker.Value.Say(guess.Length > 0 ? $"{question} {guess}؟" : question);
+        // Nobody there: a routine that started by itself doesn't wait for ever.
+        if (await Task.WhenAny(given, Task.Delay(TimeSpan.FromMinutes(10))) != given) panel.GiveValue(null);
+        Feel(Mood.Happy);
+        return await given;
+    }
+
+    private void Start(string text, bool spoken)
     {
         if (Desktop.Locked()) { panel.Finish(PanelState.Trouble, "Something needs attention", "This PC is locked. Unlock it, then ask me again."); if (task is not null) Quit(4); return; }
         outside = sending;
@@ -384,6 +498,8 @@ internal sealed class ChefApp : Application
         if (!busy) { desktop.Background = settings.Background; desktop.Begin(); }
         panel.Asked(text);
         engine.Send("submit", new() { ["text"] = text, ["voice"] = spoken, ["frontBundle"] = Apps.Of(desktop.Target()).Bundle });
+        // A change to the plan instead of a yes: the engine has the words by now, so this no counts for nothing.
+        if (panel.IsAsking) panel.Answer(false);
     }
 
     private void StopWork()
@@ -395,6 +511,7 @@ internal sealed class ChefApp : Application
         engine.Send("stop");
         desktop.CancelInput();
         panel.Answer(false);
+        panel.GiveValue(null);
         overlay.ClearDrawings();
     }
 
@@ -699,7 +816,7 @@ internal sealed class ChefApp : Application
         ShowModel();
     }
 
-    private SettingsHost Host => new() { Settings = settings, Engine = engine, Providers = () => providers, Reconfigure = Reconfigure, UseShortcut = UseShortcut, UseConnector = UseConnector, UseListening = UseListening, UseLook = UseLook };
+    private SettingsHost Host => new() { Settings = settings, Engine = engine, Providers = () => providers, Reconfigure = Reconfigure, UseShortcut = UseShortcut, UseConnector = UseConnector, UseListening = UseListening, UseLook = UseLook, RunRoutine = (id, name) => RunRoutine(id, name) };
 
     /// The user chose another look, or how the calm one looks. Whatever is going on goes on in it.
     private void UseLook()
@@ -742,6 +859,7 @@ internal sealed class ChefApp : Application
         watcher.Active = false;
         microphone?.Dispose();
         if (tray is not null) tray.Visible = false;
+        Microsoft.Win32.SystemEvents.PowerModeChanged -= OnPower;
         connector?.Dispose();
         engine?.Dispose();
         Shutdown(code);

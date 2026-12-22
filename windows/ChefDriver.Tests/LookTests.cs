@@ -56,6 +56,50 @@ public class LookTests
         Assert.True(failure is null, failure?.ToString());
     }
 
+    private static void Glow_Click(DependencyObject root, string name)
+    {
+        IEnumerable<DependencyObject> All(DependencyObject o) => Enumerable.Range(0, VisualTreeHelper.GetChildrenCount(o)).Select(i => VisualTreeHelper.GetChild(o, i)).SelectMany(c => All(c).Prepend(c));
+        ((FrameworkElement)root).UpdateLayout();
+        All(root).OfType<System.Windows.Controls.Button>().First(b => System.Windows.Automation.AutomationProperties.GetName(b) == name).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+    }
+
+    /// Every kind of part an answer can have, in both directions, and that it goes away and is kept as asked.
+    [Fact]
+    public void AnAnswerShowsEveryPart()
+    {
+        Environment.SetEnvironmentVariable("CHEF_SETTINGS_DIR", Path.Combine(Path.GetTempPath(), "chef-look-tests"));
+        OnScreenThread(() =>
+        {
+            var closed = 0;
+            foreach (var (tone, name, json) in new[]
+            {
+                ("dark", "chart-ar", """{"title":"المصاريف زادت في ديسمبر","parts":[{"kind":"bars","unit":"ر.س","labels":["سبتمبر","أكتوبر","نوفمبر","ديسمبر"],"series":[{"name":"المصاريف","values":[12400,15100,14820,18220]}]},{"kind":"cards","unit":"ر.س","cards":[{"label":"إجمالي ديسمبر","value":"18,220","note":"6 فواتير"},{"label":"الزيادة عن نوفمبر","value":"3,400"}]}],"sources":[{"text":"costs.xlsx"},{"text":"booking.com","url":"https://booking.com/x"}],"computed":true}"""),
+                ("light", "table-en", """{"title":"Three hotels in Madinah","parts":[{"kind":"table","columns":["Hotel","Rating","Price a week"],"rows":[["Diwan Rose","8.6","5,216 SAR"],["Ruh Almadinah","8.2","4,050 SAR"],["Al Ritz","8.4","5,689 SAR"]]},{"kind":"line","title":"Price by week","labels":["1 Jan","8 Jan","15 Jan","22 Jan","29 Jan"],"series":[{"name":"Diwan","values":[5216,5400,4900,null,5100]},{"name":"Ruh","values":[4050,4200,4100,3990,4010]}]}],"sources":[{"text":"booking.com","url":"https://booking.com"}],"fromPicture":true}"""),
+                ("dark", "steps-ar", """{"title":"توصيل السماعة","parts":[{"kind":"steps","steps":["افتح الإعدادات","ادخل على Bluetooth","اختار اسم السماعة"],"at":2},{"kind":"drawing","shapes":[{"kind":"box","x":6,"y":18,"w":28,"h":18,"text":"الجهاز","color":0},{"kind":"circle","x":68,"y":16,"w":24,"h":22,"text":"السماعة","color":1},{"kind":"arrow","x":36,"y":27,"w":66,"h":27,"text":"Bluetooth","color":2}]}],"sources":[]}"""),
+                ("light", "pie-ar", """{"title":"المصاريف بالنوع","parts":[{"kind":"pie","unit":"ر.س","labels":["سكن","أكل","مواصلات"],"series":[{"name":"","values":[5200,2100,900]}]}],"sources":[{"text":"costs.xlsx"}]}"""),
+            })
+            {
+                var answer = new AnswerWindow(new SettingsStore { Tone = tone }) { Closed = () => closed++ };
+                answer.Show((JsonObject)JsonNode.Parse(json)!);
+                Pump(1100);
+                var window = (Window)typeof(AnswerWindow).GetField("window", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(answer)!;
+                Assert.True(window.ActualHeight > 150);
+                Save(window, "answer-" + name);
+                if (name == "pie-ar")
+                {
+                    var folder = Path.Combine(SettingsStore.Folder, "Chef");
+                    if (Directory.Exists(folder)) Directory.Delete(folder, true);
+                    answer.Keep();
+                    Assert.Single(Directory.GetFiles(folder, "*.png"));
+                }
+                answer.Close();
+                Assert.False(answer.IsOpen);
+                window.Close();
+            }
+            Assert.Equal(4, closed);
+        });
+    }
+
     private static readonly List<JsonObject> providers =
     [
         (JsonObject)JsonNode.Parse("""{"id":"claude","title":"Claude Code (your Claude subscription)","defaultModel":"haiku","models":["haiku","sonnet","opus"],"titles":{"haiku":"Fastest","sonnet":"Balanced","opus":"Smartest"},"needsKey":false,"customURL":false,"note":"Install Claude Code, run claude once in a terminal and sign in."}""")!,
@@ -116,6 +160,20 @@ public class LookTests
             Look("done");
             panel.Finish(PanelState.Trouble, "Couldn't finish", "The free usage limit is reached for now. Try again later, or pick another provider in Settings.");
             Look("trouble");
+            panel.Steps(new([("Get the invoices from the mail", true), ("Put them in one table", false), ("Write the mail", false)], 1, "sleep", false, ""));
+            Look("interrupted");
+            panel.Busy(true);
+            panel.Steps(new([("Get the invoices from the mail", true), ("Put them in one table", false), ("Write the mail", false)], 1, "", false, ""));
+            panel.Status("Fill in “costs.xlsx” in Excel");
+            Look("step");
+            _ = panel.Ask(Front.PlanQuestion);
+            Look("plan");
+            panel.Answer(true);
+            panel.Busy(false);
+            var month = panel.AskValue("Which month?", "November 2026");
+            Look("value");
+            panel.GiveValue(null);
+            Assert.Null(month.Result);
             panel.Finish(PanelState.Idle, "");
             panel.Ears(Hearing.Listening);
             panel.Loudness(0.7);
@@ -140,9 +198,20 @@ public class LookTests
                 var settings = new SettingsWindow(Host(provider));
                 settings.Window.ShowActivated = false;
                 settings.Window.Show();
-                foreach (var page in provider == "claude" ? new[] { "General", "Look", "Behavior", "Agents", "Voice", "Connections", "Permissions" } : ["General"])
+                foreach (var page in provider == "claude" ? new[] { "General", "Look", "Behavior", "Routines", "Agents", "Voice", "Connections", "Permissions" } : ["General"])
                 {
                     settings.Show(page);
+                    if (page == "Routines")
+                    {
+                        Save(settings.Window, "settings-routines-none");
+                        settings.Hear("routines", (JsonObject)JsonNode.Parse("""
+                            {"routines":[{"id":"a","name":"فواتير الشهر","task":"هات فواتير {month} من الإيميل واجمعها في جدول وابعتها للحسابات","steps":["أفتح الإيميل وأنزّل فواتير {month}","أجمعها في جدول واحد","أكتب الرسالة"],"asks":[{"name":"month","question":"أنهي شهر؟","last":"نوفمبر 2026"}],
+                              "schedule":{"every":"month","hour":9,"minute":0,"weekday":1,"day":1},"isOn":true,"approval":"limits","recipients":["accounts@firm.example"],"maxAmount":500,"currency":"SAR","next":"2027-01-01T06:00:00Z"},
+                              {"id":"b","name":"Morning start","task":"Open the calendar and the mail","steps":[],"asks":[],"isOn":true,"approval":"ask","recipients":[]}],
+                             "runs":[{"id":"1","routine":"a","started":"2026-12-01T06:00:00Z","ended":"2026-12-01T06:04:00Z","end":"done","result":"الرسالة اتبعتت ومعاها 6 فواتير.","values":{"month":"نوفمبر 2026"},"steps":["أفتح الإيميل: 6 فواتير","أجمعها في جدول: الإجمالي 18,220"],"approved":[{"question":"Send the email to accounts@firm.example?","inAdvance":true}],"bySchedule":true}]}
+                            """)!);
+                        Glow_Click(settings.Window, "Open");
+                    }
                     Pump(1100);
                     Save(settings.Window, $"settings-{provider}-{page}".ToLowerInvariant());
                 }
@@ -209,6 +278,19 @@ public class LookTests
                 bar.Crew([crew[0] with { Doing = "Fill in “costs.xlsx” in Excel", DoingArabic = "بملا “costs.xlsx” في الإكسيل" }, crew[1] with { Over = true }], false);
                 Look("team");
                 bar.Crew([], false);
+                string[] texts = arabic ? ["أفتح الإيميل وأنزّل الفواتير", "أجمعها في جدول واحد", "أراجع الإجمالي", "أكتب الرسالة وأستنى موافقتك"] : ["Get the invoices from the mail", "Put them in one table", "Check the total", "Write the mail and wait for your OK"];
+                TaskSteps Place(int at, string why = "", bool alone = false) => new([.. texts.Select((t, i) => (t, i < at))], at, why, alone, "");
+                bar.Steps(Place(0), isNew: true);
+                Look("told");
+                var start = bar.Ask(Front.PlanQuestion, "أبدأ بالخطة دي؟");
+                bar.Ears(Hearing.Listening);
+                Look("told-asks");
+                bar.Answer(true);
+                Assert.True(start.Result);
+                bar.Steps(Place(2));
+                bar.Status("Read “costs.xlsx” in Excel", "بقرا “costs.xlsx” في الإكسيل");
+                Look("step");
+                bar.Steps(null);
                 var answer = bar.Ask("Send “See you at 6” to Alex?", "أبعت “See you at 6” لـ Alex؟");
                 bar.Ears(Hearing.Listening);
                 bar.Word(null, null);
@@ -240,6 +322,19 @@ public class LookTests
                 Look("done");
                 bar.Finish(PanelState.Trouble, "Couldn't finish", "The free usage limit is reached for now. Try again later, or pick another provider in Settings.");
                 Look("trouble");
+                bar.OfferToKeep(true);
+                bar.Say(arabic ? "الرسالة اتبعتت ومعاها 6 فواتير." : "The mail is sent, with 6 invoices.");
+                bar.Finish(PanelState.Done, "Done");
+                Look("done-keep");
+                bar.Steps(Place(2, "connection", !arabic));
+                Look("interrupted-task");
+                bar.Steps(null);
+                var month = bar.AskValue(arabic ? "أنهي شهر؟" : "Which month?", arabic ? "نوفمبر 2026" : "November 2026");
+                if (arabic) bar.Ears(Hearing.Listening);
+                Look("value");
+                bar.GiveValue("x");
+                Assert.Equal("x", month.Result);
+                bar.Ears(Hearing.Off);
                 bar.Finish(PanelState.Idle, "");
                 // As after a click, but without taking the keyboard from whoever uses this PC.
                 typeof(CalmBar).GetField("typing", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.SetValue(bar, true);

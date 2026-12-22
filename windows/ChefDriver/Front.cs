@@ -6,6 +6,13 @@ namespace ChefDriver;
 /// One agent of a team, for the bar.
 internal sealed record TeamRow(string Name, double Hue, string Job, string Doing, string? DoingArabic, bool Over, bool Failed);
 
+/// Where he is in a longer task: its steps, and why he stopped when he did.
+internal sealed record TaskSteps(IReadOnlyList<(string Text, bool Done)> Steps, int At, string Interrupted, bool GoesOn, string Task)
+{
+    public static TaskSteps? Read(System.Text.Json.Nodes.JsonObject p) => p["steps"] is not System.Text.Json.Nodes.JsonArray steps ? null
+        : new([.. steps.Select(s => ((string?)s!["text"] ?? "", (bool?)s["done"] == true))], (int?)p["at"] ?? 0, (string?)p["interrupted"] ?? "", (bool?)p["goesOn"] == true, (string?)p["task"] ?? "");
+}
+
 /// Where Chef is on the screen and talks with the user. There are two looks, `Panel` (the icon and its bubble) and `CalmBar`; both
 /// show the same `Moment`, so that one can take over from the other in the middle of anything, also of a question.
 internal abstract class Front
@@ -25,6 +32,14 @@ internal abstract class Front
         public IReadOnlyList<TeamRow> Crew = [];
         /// The team agrees on who does what; nobody works yet.
         public bool Planning;
+        public TaskSteps? Steps;
+        /// The plan was just told: it stays on the screen until then.
+        public long PlanUntil;
+        /// He asks for a value, and this is what it probably is; null when he asks for a yes.
+        public string? Suggestion;
+        public TaskCompletionSource<string?>? PendingValue;
+        /// The task that just ended can be kept as a routine.
+        public bool CanKeep;
     }
     protected readonly record struct Line(string Text, bool Mine);
 
@@ -35,6 +50,9 @@ internal abstract class Front
     public Action Quit { get; set; } = () => { };
     public Action Typing { get; set; } = () => { };
     public Func<IEnumerable<(string title, bool current, Action pick)>> ModelChoices { get; set; } = () => [];
+    /// The interrupted task: on with it, or not any more.
+    public Action GoOn { get; set; } = () => { };
+    public Action LeaveIt { get; set; } = () => { };
     /// Puts the app the user was in back in front.
     public Action ReturnFocus { get; set; } = () => { };
     /// Starts or ends listening; null hides the microphone.
@@ -55,6 +73,7 @@ internal abstract class Front
         if (before is null) return;
         (Submit, Stop, NewConversation, OpenSettings, Quit, Typing, ModelChoices, ReturnFocus) = (before.Submit, before.Stop, before.NewConversation, before.OpenSettings, before.Quit, before.Typing, before.ModelChoices, before.ReturnFocus);
         (talk, team) = (before.talk, before.team);
+        (GoOn, LeaveIt) = (before.GoOn, before.LeaveIt);
     }
 
     /// The look the user chose. A running one hands over what is going on.
@@ -112,6 +131,7 @@ internal abstract class Front
     /// The step he is at.
     public void Status(string text, string? arabic = null)
     {
+        WasRealWork |= text is not ("Thinking…" or "Working…" or "Listening to you…" or "Look at the screen" or "Show the answer" or "") && !text.StartsWith("Paused", StringComparison.Ordinal) && !text.StartsWith("Wait", StringComparison.Ordinal);
         (now.Status, now.StatusArabic) = settings.ShowSteps || text is "Thinking…" or "Listening to you…" ? (text, arabic) : ("Working…", null);
         Lay();
     }
@@ -125,8 +145,8 @@ internal abstract class Front
     {
         if (now.Busy == on) return;
         now.Busy = on;
-        if (on) { now.Working.Restart(); now.State = PanelState.Working; now.Trouble = ""; }
-        else { now.Working.Stop(); now.Crew = []; }
+        if (on) { now.Working.Restart(); now.State = PanelState.Working; now.Trouble = ""; now.CanKeep = false; WasRealWork = false; }
+        else { now.Working.Stop(); now.Crew = []; if (now.Steps?.Interrupted.Length == 0) now.Steps = null; }
         Lay();
         if (on) Open(focus: false);
     }
@@ -139,12 +159,68 @@ internal abstract class Front
         if (how != PanelState.Idle) Open(focus: false);
     }
 
+    // A longer task
+
+    public const string PlanQuestion = "Start with this plan?";
+    /// He asks whether his plan is right.
+    protected bool AsksAboutPlan => IsAsking && now.Question == PlanQuestion && now.Steps is not null;
+    /// He told the plan and goes on by himself; it can be read for a moment.
+    protected bool ShowsPlan => now.Busy && !IsAsking && now.Steps is { Steps.Count: > 0, At: 0 } && Environment.TickCount64 < now.PlanUntil;
+    protected bool HasSteps => now.Steps is { Steps.Count: > 1 };
+
+    /// After a task ended: whether it can go on, which is what the user has to see then.
+    public void ShowBreak() { if (now.Steps is { Interrupted: { Length: > 0 } why } && why != "stopped" && !now.Busy) Finish(PanelState.Interrupted, "", why); }
+
+    /// Where he is now. `isNew`: the plan was just made.
+    public void Steps(TaskSteps? steps, bool isNew = false)
+    {
+        now.Steps = steps;
+        if (isNew) now.PlanUntil = Environment.TickCount64 + 5000;
+        if (now.State == PanelState.Interrupted) (now.State, now.Trouble) = (PanelState.Idle, "");
+        Lay();
+        ShowBreak();
+    }
+
+    /// He clicked, typed or changed something in this task, rather than only answering.
+    public bool WasRealWork { get; private set; }
+
+    /// Whether the last task can be kept as a routine.
+    public void OfferToKeep(bool can) { now.CanKeep = can; Lay(); }
+
+    /// Asks for a value ("Which month?"). What the user writes or says is the answer; null when they don't want to.
+    public Task<string?> AskValue(string question, string suggestion)
+    {
+        Answer(false);
+        now.PendingValue = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        (now.Question, now.QuestionArabic, now.Word, now.WordHint, now.Suggestion) = (question, null, null, null, suggestion);
+        (now.State, now.Status, now.StatusArabic) = (PanelState.Asking, "One question", null);
+        Lay();
+        Open(focus: false);
+        System.Media.SystemSounds.Asterisk.Play();
+        return now.PendingValue.Task;
+    }
+
+    public bool AsksValue => now.PendingValue is not null;
+
+    public void GiveValue(string? text)
+    {
+        var pending = now.PendingValue;
+        (now.PendingValue, now.Suggestion) = (null, null);
+        if (pending is null) return;
+        now.State = now.Busy ? PanelState.Working : PanelState.Idle;
+        (now.Status, now.StatusArabic) = ("", null);
+        Lay();
+        if (HasKeyboard) ReturnFocus();
+        pending.TrySetResult(text);
+    }
+
     // His questions
 
     /// Shows a question. Only a click, or the right answer by voice, counts as yes: no key press can answer it by accident.
     public Task<bool> Ask(string text, string? arabic = null)
     {
         Answer(false);
+        GiveValue(null);
         now.Pending = new(TaskCreationOptions.RunContinuationsAsynchronously);
         (now.Question, now.QuestionArabic, now.Word, now.WordHint) = (text, arabic, null, null);
         (now.State, now.Status, now.StatusArabic) = (PanelState.Asking, "Needs your OK", null);

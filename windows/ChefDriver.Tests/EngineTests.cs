@@ -62,10 +62,12 @@ internal sealed class Rig : IDisposable
     public readonly ConcurrentQueue<(string name, JsonObject p)> Events = new();
     public Func<string, JsonObject, JsonObject?> Answer = (_, _) => null;
     private readonly EngineClient engine;
-    private readonly TaskCompletionSource finished = new();
+    private TaskCompletionSource finished = new();
     private bool working;
 
-    public Rig(string key = "")
+    public void Send(string type, JsonObject? p = null) => engine.Send(type, p);
+
+    public Rig(string key = "", JsonObject? more = null)
     {
         engine = new EngineClient
         {
@@ -79,7 +81,9 @@ internal sealed class Rig : IDisposable
             },
         };
         engine.Start(EngineClient.FindEngine() ?? throw new InvalidOperationException("Set CHEF_ENGINE to chef-engine.exe (see docs/WINDOWS.md)."));
-        engine.Send("configure", new() { ["provider"] = "lmstudio", ["model"] = "test", ["baseURL"] = Model.Url + "/v1", ["apiKey"] = key, ["screenshots"] = "never", ["instantCommands"] = false });
+        var settings = new JsonObject { ["provider"] = "lmstudio", ["model"] = "test", ["baseURL"] = Model.Url + "/v1", ["apiKey"] = key, ["screenshots"] = "never", ["instantCommands"] = false };
+        foreach (var (name, value) in more ?? []) settings[name] = value?.DeepClone();
+        engine.Send("configure", settings);
     }
 
     private static JsonObject Default(string method) => method switch
@@ -107,7 +111,14 @@ internal sealed class Rig : IDisposable
 
     public async Task Run(string task, int seconds = 12)
     {
-        engine.Send("submit", new() { ["text"] = task });
+        await Run(() => engine.Send("submit", new() { ["text"] = task }), seconds);
+    }
+
+    /// Starts something and waits until he is done with it.
+    public async Task Run(Action start, int seconds = 12)
+    {
+        (finished, working) = (new(), false);
+        start();
         try { await finished.Task.WaitAsync(TimeSpan.FromSeconds(seconds)); }
         catch (TimeoutException)
         {

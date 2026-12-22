@@ -49,6 +49,27 @@ internal static class BarWords
         ["The microphone is on"] = "الميكروفون شغال",
         ["Work as a team"] = "اشتغلوا فريق",
         ["Model"] = "الموديل",
+        ["Start"] = "ابدأ",
+        ["Leave it"] = "سيبها",
+        ["That's right"] = "تمام",
+        ["Say “start”, or change any step"] = "قول «ابدأ»، أو عدّل أي خطوة",
+        ["Say “go on” or “leave it”"] = "قول «كمّل» أو «سيبها»",
+        ["Say “yes”, or something else"] = "قول «أيوه»، أو قول غيرها",
+        ["Say it, or write it"] = "قولها أو اكتبها",
+        ["Say “save it as …” and I'll do it again for you"] = "قول «احفظها باسم …» وأكررها لك",
+        ["connection"] = "النت قطع.",
+        ["sleep"] = "الجهاز نام.",
+        ["closed"] = "البرنامج اتقفل.",
+        ["limit"] = "الخطوة دي خدت محاولات كتير.",
+        ["failed"] = "حصلت مشكلة.",
+        ["I'll go on by myself in a moment."] = "هكمّل لوحدي بعد شوية.",
+        ["I'll look at the screen first, so nothing is done twice."] = "هبص على الشاشة الأول عشان ما أعملش حاجة مرتين.",
+        ["Keep"] = "احتفظ بها",
+        ["Close"] = "اقفل",
+        ["Saved in Pictures › Chef"] = "اتحفظت في الصور › Chef",
+        ["Worked out here"] = "محسوبة هنا",
+        ["Read from a picture of the screen, so please check"] = "مقرية من صورة الشاشة، راجعها",
+        ["Source"] = "المصدر",
     };
 
     /// Texts that carry something else ("Downloading… 42%") stay as they are.
@@ -56,6 +77,12 @@ internal static class BarWords
 
     /// What the speech model is doing before it can listen.
     public static string Preparing(string text, bool inArabic) => inArabic ? text.Replace("Downloading the voice model", "بنزّل موديل السمع").Replace("Downloading", "بنزّل موديل السمع").Replace("Preparing", "بجهّز السمع") : text;
+
+    private static readonly Dictionary<string, string> why = new() { ["connection"] = "The connection was lost.", ["sleep"] = "The PC went to sleep.", ["closed"] = "Chef Driver was closed.", ["limit"] = "This step took too many tries.", ["failed"] = "Something went wrong." };
+    public static string Why(string reason, bool inArabic) => inArabic ? Of(reason, true) : why.GetValueOrDefault(reason, "");
+    public static string StoppedAt(int step, int count, bool inArabic) => count < 2 ? (inArabic ? "وقفت في نص المهمة" : "Stopped in the middle") : inArabic ? $"وقفت عند خطوة {step} من {count}" : $"Stopped at step {step} of {count}";
+    public static string Of(int done, int count, bool inArabic) => inArabic ? $"{done} من {count}" : $"{done} of {count}";
+    public static string PlanTitle(int count, bool inArabic) => inArabic ? $"{(count == 2 ? "خطوتين" : count <= 10 ? $"{count} خطوات" : $"{count} خطوة")}، وهسألك قبل أي إرسال" : $"{count} steps, and I ask before anything is sent";
 
     public static string TeamAtWork(int count, bool inArabic) => !inArabic ? $"{count} agents at work" : count == 2 ? "وكيلين شغالين" : $"{count} وكلاء شغالين";
     public static string TeamPlan(int count, bool inArabic) => !inArabic ? $"{count} parts, and I ask before anything is sent" : count == 2 ? "جزئين، وهسألك قبل أي إرسال" : $"{count} أجزاء، وهسألك قبل أي إرسال";

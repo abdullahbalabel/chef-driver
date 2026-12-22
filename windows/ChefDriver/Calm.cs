@@ -268,3 +268,34 @@ internal sealed class CalmMark : System.Windows.Controls.Canvas
         (lag.X, lag.Y) = (Math.Clamp(haloX, -70, 70), Math.Clamp(haloY, -70, 70));
     }
 }
+
+/// The steps of a longer task as short lines: full for what is done, and a slow light in the one he is at.
+internal sealed class StepBar : FrameworkElement
+{
+    private static readonly DependencyProperty LightProperty = DependencyProperty.Register("Light", typeof(double), typeof(StepBar), new FrameworkPropertyMetadata(0.0, FrameworkPropertyMetadataOptions.AffectsRender));
+    private readonly Brush track, colour;
+    private int count, at;
+    private bool still = true;
+
+    public StepBar(Brush track, Brush colour) => (this.track, this.colour, Height, IsHitTestVisible) = (track, colour, 3, false);
+
+    public void Show(int steps, int current, bool calm)
+    {
+        if (count == steps && at == current && still == calm) return;
+        (count, at, still) = (steps, current, calm);
+        BeginAnimation(LightProperty, calm || current >= steps ? null : new DoubleAnimation(0.12, 0.85, TimeSpan.FromSeconds(1.6)) { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever, EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut } });
+        InvalidateVisual();
+    }
+
+    protected override void OnRender(DrawingContext c)
+    {
+        if (count == 0) return;
+        double wide = (ActualWidth - (count - 1) * 4) / count;
+        for (var i = 0; i < count && wide > 1; i++)
+        {
+            var r = new Rect(i * (wide + 4), 0, wide, 3);
+            c.DrawRoundedRectangle(i < at ? colour : track, null, r, 1.5, 1.5);
+            if (i == at) c.DrawRoundedRectangle(colour, null, r with { Width = wide * (still ? 0.4 : (double)GetValue(LightProperty)) }, 1.5, 1.5);
+        }
+    }
+}

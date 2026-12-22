@@ -99,12 +99,20 @@ public struct TaskPlace: Codable, Equatable, Sendable {
     /// Told to the model with every task when long tasks are on.
     public static let rules = """
     # Long tasks
-    For a task with three or more separate stages (collect, then compare, then write…), write a plan first; for anything shorter don't.
+    A task with three or more separate stages (collect, then put together, then write or send), or one that goes over several apps, files or pages, begins with a plan. This is the one time you say what you are going to do: the very first line of your first reply is `plan`, before you look into or open anything. Everything shorter, such as opening, finding, answering or changing one thing, has no plan.
     plan "Get the invoices" "Put them in one table" "Check the total"     2 to 8 short steps, in the user's language, as the first line
     finished 1 "6 invoices, saved in Documents/december.xlsx"            step 1 is really finished; the text says what came of it: names, numbers, paths
     - Write `finished N` as soon as a step is done and you have seen that it worked, never ahead. If the work is interrupted, these texts are all you will know of it, so put in what the next steps need.
     - To change the plan, write `plan` again with the steps that are still to do. Finished ones stay.
     - `finished` ends one step only; `done` still ends the task.
+
+    <user>get the prices of these three phones, put them in a table and write Sam a summary</user>
+    plan "Look up the three prices" "Put them in a table" "Write Sam the summary"
+    key ctrl+t
+    look
+
+    (later, once all three prices were on the screen)
+    finished 1 "A 2,099, B 1,850, C 2,420 SAR, from noon.com"
     """
 
     /// Goes with the first message when he picks the task up again.

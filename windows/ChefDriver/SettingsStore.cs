@@ -23,6 +23,12 @@ internal sealed class SettingsStore
     public bool PauseOnUserInput { get; set; } = true;
     /// Keeps what the user asks it to remember, and the last tasks, for later ones.
     public bool Memory { get; set; } = true;
+    /// A longer task: goes on alone after the plan and after an interruption, or asks first.
+    public bool GoesOnAlone { get; set; }
+    /// Says the plan and each finished step aloud when the task was spoken.
+    public bool TellsSteps { get; set; } = true;
+    /// Answers may come as a chart, table, cards, steps or a drawing.
+    public bool VisualAnswers { get; set; } = true;
     public bool KeepDrawings { get; set; }
     /// instant, fast, balanced or deliberate.
     public string MouseSpeed { get; set; } = "balanced";
@@ -121,6 +127,7 @@ internal sealed class SettingsStore
         ["provider"] = provider, ["model"] = model, ["baseURL"] = baseUrl, ["apiKey"] = key, ["screenshots"] = Screenshots, ["customInstructions"] = CustomInstructions,
         ["effort"] = Effort, ["maxSteps"] = MaxSteps, ["instantCommands"] = InstantCommands, ["claudePath"] = ClaudePath, ["screenshotWidth"] = ScreenshotWidth,
         ["shortWay"] = ShortWay, ["memoryFile"] = Memory ? MemoryFile.FilePath : "",
+        ["goesOnAlone"] = GoesOnAlone, ["visualAnswers"] = VisualAnswers, ["placeFile"] = Path.Combine(Folder, "task.json"), ["routinesFolder"] = Folder,
     };
 }
 
