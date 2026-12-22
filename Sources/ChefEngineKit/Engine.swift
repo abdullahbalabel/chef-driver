@@ -172,6 +172,7 @@ public final class Engine: AgentUI {
             if let word = openTalk.asks(text).word { (params["arabic"], params["english"]) = (word.arabic, word.english) }
             host.notify("approval", params)
         case "called": _ = openTalk.hears("يا شيف") // by a click
+        case "value": openTalk.wantsValue = message["asks"] as? Bool ?? false
         case "answered": openTalk.askedNoMore()
         case "quiet": openTalk.answered()
         case "sleep": openTalk.sleep()

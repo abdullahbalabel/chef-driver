@@ -13,6 +13,10 @@ All notable changes to Chef Driver are listed here. The format follows [Keep a C
 - With spoken replies off he is silent in everything, also after a task given by voice, and no chime when he asks.
 - Dates in a sheet are real dates now and never another one: "05/10/2026" used to become 10 May on some computers. They go in as year-month-day, the other dates of the column show which number is the day, and when nothing shows it, nothing is written and he asks.
 - A question in between ("what time is it?") no longer ends the task, and a changed plan is always asked about again before anything is done.
+- Short words are heard better: "لا" and "أيوه" in a tenth of a second, only in Arabic or English, and without words nobody said. "إبداع" counts as "ابدأ" for his plan, never for paying or deleting.
+- "لا لا استنى" and "خلاص سيبك منها" are a no to any question and use up no try; "استنى" makes him stand still while he works, also without his name.
+- He fills in a sheet or a text file he made himself in the same task again without asking, as long as nobody else changed it.
+- "Save it as…" names the task it saved, and talk after the work ("تمام، ماشي") isn't what is saved. "Which month?" takes a month and nothing else.
 - "Save it as…" works without the "يا" before his name, and while he still works: he saves it once he is done.
 - The short way: files, and Excel sheets on Windows, are worked on directly, and the mouse is only for the rest. New commands `file` and `excel`. A line in the bubble says what Chef is doing, or not (Settings > Behavior).
 - Buttons and warnings in Arabic (إرسال, ادفع, حذف…) are asked about like the English ones.

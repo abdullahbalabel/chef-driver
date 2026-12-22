@@ -64,7 +64,7 @@ public final class RoutineDesk {
                     // A yes with a word that isn't a month either ("أيوه. مويف."): a yes, and some noise.
                     let orders = said.split(separator: " ").map { SpokenOrder.of(SpokenWords.of(String($0)), asked: true) }
                     if orders.count <= 3, orders.contains(.yes), !orders.contains(.no), RoutineWords.fits(guess, ask) { answer = guess; break }
-                    answer = await askValue(ask.question, guess)
+                    answer = await askValue((InArabic.isArabic(ask.question) ? "ما فهمتش. " : "I didn't get that. ") + ask.question, guess)
                 }
                 guard let answer, !answer.isEmpty, RoutineWords.fits(answer, ask) else {
                     if bySchedule { note(routine, .stopped, "nobody answered: \(ask.question)") }
@@ -105,7 +105,10 @@ public final class RoutineDesk {
     /// `waits`: it was interrupted and can go on, so the record stays open.
     public func ended(_ ending: AgentController.Ending, _ place: TaskPlace, _ said: String, waits: Bool) {
         // A question he only answered isn't what "save it" means when real work came before it.
-        if ending == .done, place.isWorthKeeping || lastDone == nil {
+        // Neither is "تمام، ماشي", or something he only looked up.
+        let words = SpokenWords.of(ChefName.without(place.task))
+        let isTalk = words.count <= 4 && words.allSatisfy { Self.thanks.contains($0) || SpokenOrder.of([$0], asked: true) != nil } || SideQuestion.isQuestion(place.task) && place.steps.isEmpty
+        if ending == .done, place.isWorthKeeping && !isTalk || lastDone == nil {
             if let last = lastDone?.place, !last.steps.isEmpty || last.task.count > 40 { before = Array((before + [last]).suffix(3)) }
             lastDone = (place, said)
         }
@@ -124,6 +127,8 @@ public final class RoutineDesk {
         changed()
     }
 
+    private static let thanks: Set<String> = ["شكرا", "تسلم", "حلو", "جميل", "ممتاز", "كويس", "برافو", "عظيم", "الف", "thanks", "thank", "you", "great", "good", "nice", "perfect", "cool"]
+
     /// Keeps the last task under a name. Returns what to tell the user.
     public func save(as name: String, ask: (String, String) async throws -> String) async -> String {
         let arabic = InArabic.isArabic(name)
@@ -141,8 +146,9 @@ public final class RoutineDesk {
         book.save(routine)
         changed()
         let asks = routine.asks.map(\.question).joined(separator: " ")
-        return arabic ? "حفظتها باسم «\(name)». قول «يا شيف، \(name)» وأعملها تاني" + (asks.isEmpty ? "." : "، وهسألك بس: \(asks)")
-            : "Saved as “\(name)”. Say “Hey Chef, \(name)” and I'll do it again" + (asks.isEmpty ? "." : ". I'll only ask: \(asks)")
+        let what = done.place.task.truncatedForDisplay(60)
+        return arabic ? "حفظت «\(what)» باسم «\(name)». قول «يا شيف، \(name)» وأعملها تاني" + (asks.isEmpty ? "." : "، وهسألك بس: \(asks)")
+            : "Saved “\(what)” as “\(name)”. Say “Hey Chef, \(name)” and I'll do it again" + (asks.isEmpty ? "." : ". I'll only ask: \(asks)")
     }
 
     // MARK: For the settings page
@@ -214,7 +220,8 @@ public final class RoutineDesk {
         guard !text.isEmpty else { return nil }
         switch SpokenOrder.of(SpokenWords.of(text), asked: true) {
         case .yes?: return suggestion.isEmpty ? nil : suggestion
-        case .no?: return nil
+        case .no?, .wait?: return nil
+        case nil where SpokenOrder.letsGo(SpokenWords.of(text)): return nil
         default: return RoutineWords.value(text)
         }
     }

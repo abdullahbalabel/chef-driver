@@ -81,7 +81,7 @@ public class SpeakOverTests(ITestOutputHelper output)
         var turn = new SemaphoreSlim(1, 1);
         using var ears = new Listener("", "auto", 0.9, true)
         {
-            Asleep = () => !plan && now > awakeTo, Speaking = Talking, NameHint = () => Hint("name"), ShortHint = () => plan ? Hint("start") : ("", ""), ShortFor = () => plan ? 4 : 2.5,
+            Asleep = () => !plan && now > awakeTo, Speaking = Talking, NameHint = () => Hint("name"), ShortHint = () => plan ? Hint("start") : busy ? Hint("orders") : ("", ""), ShortFor = () => plan ? 4 : 2.5,
             Called = () => { output.WriteLine($"  {now / 16000.0:0.0} called"); awakeTo = now + 8 * Listener.Rate; Hush(); },
             IsName = async (text, own) =>
             {
@@ -174,6 +174,50 @@ public class SpeakOverTests(ITestOutputHelper output)
         var (orders, _, _) = await Play("تمام، خلصت.", $"{clip}-{voice}.wav", 3.5, 0.25, plan: false);
         output.WriteLine($"{clip} {voice} after: {string.Join(" | ", orders)}");
         if (clip == "room") Assert.Empty(orders); else Assert.Contains(clip == "save" ? "باسم فواتير الشهر" : "مصاريف", Assert.Single(orders));
+    }
+
+    /// His name, a silence, and then the wish: the wish arrives, whether as one thing or as two.
+    [Theory]
+    [InlineData("hassan")] [InlineData("karim")]
+    public async Task HisNameAndThenASilence(string voice)
+    {
+        if (clips is null || !File.Exists(Path.Combine(clips, $"after-{voice}.wav"))) return;
+        foreach (var silence in new[] { 0.8, 1.2, 2.5 })
+        {
+            float[] name = Sound(File.ReadAllBytes(Path.Combine(clips, $"pause-{voice}.wav"))), wish = Sound(File.ReadAllBytes(Path.Combine(clips, $"after-{voice}.wav")));
+            var both = Path.Combine(Path.GetTempPath(), $"chef-{Guid.NewGuid():N}.wav");
+            try
+            {
+                Save(both, [.. name, .. new float[(int)(silence * Listener.Rate)], .. wish]);
+                var (orders, _, _) = await Play("", both, 0.5, 0, plan: false);
+                output.WriteLine($"{voice} {silence}: {string.Join(" | ", orders)}");
+                Assert.Contains("مقارنة بين أكتوبر", string.Join(" ", orders));
+            }
+            finally { File.Delete(both); }
+        }
+    }
+
+    private static void Save(string file, float[] sound)
+    {
+        using var to = new BinaryWriter(File.Create(file));
+        to.Write("RIFF"u8); to.Write(36 + sound.Length * 2); to.Write("WAVEfmt "u8); to.Write(16); to.Write((short)1); to.Write((short)1); to.Write(Listener.Rate); to.Write(Listener.Rate * 2); to.Write((short)2); to.Write((short)16); to.Write("data"u8); to.Write(sound.Length * 2);
+        foreach (var s in sound) to.Write((short)(Math.Clamp(s, -1, 1) * 32767));
+    }
+
+    /// Short answers to his plan and short orders while he works, by two voices: what was said and nothing that he was only told to expect.
+    [Theory]
+    [InlineData("start", true, "approve")] [InlineData("yes", true, "approve")] [InlineData("cont", true, "approve")] [InlineData("no", true, "decline")] [InlineData("nono", true, "decline")] [InlineData("drop", true, "decline")]
+    [InlineData("nono", false, "listen")] [InlineData("drop", false, "stop")] [InlineData("wait", false, "listen")] [InlineData("room4", true, "unclear")] [InlineData("ok", true, "approve")]
+    public async Task ShortWords(string clip, bool plan, string wanted)
+    {
+        if (clips is null) return;
+        foreach (var voice in new[] { "hassan", "karim" })
+        {
+            if (!File.Exists(Path.Combine(clips, $"{clip}-{voice}.wav"))) continue;
+            var (orders, _, _) = await Play("", $"{clip}-{voice}.wav", 0.5, 0, plan, busy: true);
+            output.WriteLine($"{clip} {voice}: {string.Join(" | ", orders)}");
+            Assert.Equal([wanted], orders);
+        }
     }
 
     /// A long sentence with breaths in it, and his plan comes up after the first: all of it reaches him.

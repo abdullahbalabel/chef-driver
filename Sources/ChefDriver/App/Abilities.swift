@@ -95,7 +95,7 @@ extension AppDelegate {
         conversation.asksForValue(guess.isEmpty ? question : "\(question) \(guess)؟")
         // Nobody there: a routine that started by itself doesn't wait for ever.
         let limit = Task { [weak self] in try? await Task.sleep(for: .seconds(600)); if !Task.isCancelled { self?.panel.giveValue(nil) } }
-        defer { limit.cancel() }
+        defer { limit.cancel(); conversation.gotValue() }
         return await panel.askValue(question, guess: guess).flatMap { RoutineDesk.answer($0, suggestion: guess) }
     }
 }

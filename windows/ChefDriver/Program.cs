@@ -474,10 +474,12 @@ internal sealed class ChefApp : Application
         Feel(Mood.Asking);
         var given = panel.AskValue(question, guess);
         if (listener is not null) { Tell("called"); OnCalled(); awakeTo = Environment.TickCount64 + 30000; }
+        Tell("value", new() { ["asks"] = true });
         Speak(guess.Length > 0 ? $"{question} {guess}؟" : question);
         // Nobody there: a routine that started by itself doesn't wait for ever.
         if (await Task.WhenAny(given, Task.Delay(TimeSpan.FromMinutes(10))) != given) panel.GiveValue(null);
         Feel(Mood.Happy);
+        Tell("value", new() { ["asks"] = panel.AsksValue });
         return await given;
     }
 
@@ -572,7 +574,7 @@ internal sealed class ChefApp : Application
             IsName = IsName,
             NameHint = () => Hint("name"),
             // A question is open, or he works: then a single word is likely.
-            ShortHint = () => panel.AsksAboutPlan ? Hint("start") : panel.AsksValue ? ($"أيوه، موافق. {panel.Guess}. لا.", $"Yes. {panel.Guess}. No.") : panel.IsAsking && panel.NeedsWord ? Hint("words") : panel.IsInterrupted ? Hint("break") : panel.IsAsking || busy ? Hint("orders") : answer?.IsOpen == true ? ("يا شيف، اقفلها. احفظها. خليها جدول.", "Hey Chef, close it. Save it. Make it a table.") : ("", ""),
+            ShortHint = () => panel.AsksAboutPlan ? Hint("start") : panel.AsksValue ? ($"كمل. أيوه. موافق. {panel.Guess}. لا.", $"Go on. Yes. {panel.Guess}. No.") : panel.IsAsking && panel.NeedsWord ? Hint("words") : panel.IsInterrupted ? Hint("break") : panel.IsAsking || busy ? Hint("orders") : answer?.IsOpen == true ? ("خليها جدول. اقفلها. يا شيف.", "Make it a table. Close it. Hey Chef.") : ("", ""),
             ShortFor = () => panel.AsksValue || panel.AsksAboutPlan || panel.IsInterrupted ? 4 : 2.5,
             IsWhole = async text => (await Named("whole", new() { ["text"] = text })).called,
             Called = () => Do(() => { if (listener == ears) OnCalled(); }),

@@ -142,9 +142,12 @@ final class Conversation {
         guard microphoneIsOn else { return }
         speaker.speak(question, afterwards: false)
         _ = talk.hears("hey chef")
+        talk.wantsValue = true
         awakeUntil = Date() + 30
         show()
     }
+
+    func gotValue() { talk.wantsValue = false }
 
     func busy(_ busy: Bool) {
         guard talk.busy != busy else { return }

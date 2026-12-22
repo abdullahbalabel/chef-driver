@@ -309,7 +309,9 @@ internal sealed partial class Listener : IDisposable
                     almost |= near && t == "ar" && words.TrimStart().FirstOrDefault() is >= '\u0621' and <= '\u064A'; // "chief" is somebody else
                     if (!called && near && own) half = "name"; // the rest of it may be in what comes next
                     if (!called) continue;
-                    if (language == "auto") tongue = t == "ar" && words.TrimStart().FirstOrDefault() is 'ي' or 'إ' or 'أ' ? "ar" : "en";
+                    // "شيف" alone is what "Hey Chef" sounds like in Arabic, too: it says nothing about the language.
+                    if (language == "auto" && t == "en") tongue = "en";
+                    else if (language == "auto" && words.Any(c => c is >= '\u0621' and <= '\u064A') && !(words.Trim(' ', '.', '،', '؟') is "شيف" or "شف")) tongue = "ar";
                     return (true, answer, words);
                 }
                 return (false, half, "");
@@ -318,8 +320,13 @@ internal sealed partial class Listener : IDisposable
             async Task<string> Words(float[] piece)
             {
                 var (arabic, english) = ShortHint();
-                if (language is "auto" or "ar" or "en" && piece.Length < Rate * ShortFor() && arabic.Length > 0 && (tongue ?? "ar") is var t) return await Read(looks.For(t, t == "ar" ? arabic : english, slow ? 640 : 0), piece);
-                return await Read(quick is not null && piece.Length < Rate * 11 ? quick : processor, piece);
+                if (language is "auto" or "ar" or "en" && piece.Length < Rate * ShortFor() && arabic.Length > 0 && (tongue ?? "ar") is var t) return await Read(looks.For(t, t == "ar" ? arabic : english, slow ? 640 : 0, once: true), piece);
+                var words = await Read(quick is not null && piece.Length < Rate * 11 ? quick : processor, piece);
+                if (language != "auto" || words.Length == 0) return words;
+                // Something short in Arabic comes back as Czech or Portuguese, or as a word or two of English. He is spoken to in Arabic or
+                // English; which of them, the words before say better than two words of something new.
+                var isSure = readAs is "ar" or "en" && (tongue is null || readAs == tongue || words.Count(c => c == ' ') >= 3);
+                return isSure ? words : await Read(looks.For(tongue ?? "ar", "", slow ? 640 : 0, once: true), piece);
             }
             var text = "";
             var isWhole = false;
@@ -389,17 +396,21 @@ internal sealed partial class Listener : IDisposable
                 }
                 else if (speaks || !called && text.Length == 0 && Asleep()) continue;
                 int silence, spoken, length, end;
+                // "لا" and "أيوه" are that short. While one is expected, a tenth of a second is enough; noise is never read as one of them.
+                var least = ShortHint().arabic.Length > 0 ? Rate / 10 : Rate / 5 + 1;
                 lock (gate)
                 {
                     (length, end, spoken) = (sound.Count, lastVoice, voiced);
                     silence = end < 0 ? 0 : length - end;
                     // Something was said, and there is news since the last look.
-                    if (spoken > Rate / 5 && end > heardTo && (end - heardTo > Rate * 6 / 10 && !slow || silence > Rate / 4)) piece = [.. sound.Take(Math.Min(length, end + Rate / 4))];
+                    if (spoken >= least && end > heardTo && (end - heardTo > Rate * 6 / 10 && !slow || silence > Rate / 4)) piece = [.. sound.Take(Math.Min(length, end + Rate / 4))];
                 }
                 if (piece is not null)
                 {
                     heardTo = end;
                     var now = await Words(piece);
+                    // His name, a long silence, and then the wish: read in one go, sometimes only the name comes back.
+                    if (called && !over && nameTo > 0 && end > nameTo + Rate * 6 / 10 && now.Count(c => c == ' ') < 2) now = await Words(piece[Math.Min(nameTo, piece.Length - 1)..]) is { Length: > 0 } rest ? rest : now;
                     if (now != text) { text = now; Heard(text); isWhole = text.Length > 0 && text.Count(c => c == ' ') < 6 && await IsWhole(text); }
                     continue;
                 }
@@ -454,12 +465,15 @@ internal sealed partial class Listener : IDisposable
         public async ValueTask DisposeAsync() { foreach (var (_, reader) in made.Values) await reader.DisposeAsync(); }
     }
 
+    /// The language the last thing was read in.
+    private string? readAs;
+
     private async Task<string> Read(WhisperProcessor processor, float[] piece)
     {
         // The model wants at least a second.
         if (piece.Length < Rate * 11 / 10) Array.Resize(ref piece, Rate * 11 / 10);
         var parts = new List<string>();
-        await foreach (var part in processor.ProcessAsync(piece, stop.Token)) parts.Add(part.Text.Trim());
+        await foreach (var part in processor.ProcessAsync(piece, stop.Token)) { parts.Add(part.Text.Trim()); readAs = part.Language; }
         return Tidy(string.Join(' ', parts), piece.Length / (double)Rate);
     }
 
@@ -476,7 +490,7 @@ internal sealed partial class Listener : IDisposable
         if (words.Length / Math.Max(seconds, 0.5) > 8) return "";
         for (int i = 1, run = 1; i < words.Length; i++) if ((run = words[i] == words[i - 1] ? run + 1 : 1) >= 5) return "";
         var line = string.Join(' ', words);
-        return line is "thank you" or "thanks for watching" or "you" or "thank you for watching" or "شكرا" or "شكرا للمشاهدة" or "اشتركوا في القناة" or "ترجمة نانسي قنقر" or "نانسي قنقر" ? "" : text;
+        return line is "thank you" or "thanks for watching" or "you" or "thank you for watching" or "شكرا" or "شكرا للمشاهدة" or "اشتركوا في القناة" or "ترجمة نانسي قنقر" or "نانسي قنقر" or "موسيقى" or "المترجمات لكثير من الوصف" ? "" : text;
     }
 
     public void Dispose() => stop.Cancel();

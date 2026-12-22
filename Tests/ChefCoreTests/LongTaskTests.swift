@@ -142,6 +142,47 @@ final class LongTaskTests: XCTestCase {
         controller.stop()
     }
 
+    /// The plan is on the screen and the user wants out, in words that nobody foresaw: it ends, and isn't asked about for ever.
+    func testThereIsAWayOutOfThePlan() async {
+        settings.goesOnAlone = false
+        ui.holdsConfirm = true
+        for replies in [["done\n"], ["say \"تمام، مش هعملها.\"\ndone\n", "done\n"]] {
+            make()
+            ui.holdsConfirm = true
+            await begin()
+            session.reply(Self.plan)
+            await waitUntil { ui.questions.count == 1 }
+            controller.submit("لا أنا غيّرت رأيي في الحكاية دي كلها", source: .voice)
+            ui.answerConfirm(false)
+            for (i, reply) in replies.enumerated() {
+                await waitUntil { session.sent.count == 2 + i }
+                session.reply(reply)
+            }
+            await waitUntil("it is over") { controller.phase == .idle }
+            XCTAssertEqual(ui.questions.count, 1, "not asked again")
+            XCTAssertEqual(session.sent.count, 1 + replies.count)
+            XCTAssertNil(file.load())
+            XCTAssertFalse(controller.canGoOn)
+            XCTAssertFalse(executor.performed.contains { $0.touchesUI || $0.changesFiles })
+        }
+        // He only didn't understand: the plan comes back.
+        make()
+        ui.holdsConfirm = true
+        await begin()
+        session.reply(Self.plan)
+        await waitUntil { ui.questions.count == 1 }
+        controller.submit("ساكم دلوت", source: .voice)
+        ui.answerConfirm(false)
+        await waitUntil { session.sent.count == 2 }
+        session.reply("say \"مش فاهم قصدك\"\ndone\n")
+        await waitUntil { session.sent.count == 3 }
+        XCTAssertTrue(session.sentTexts[2].contains("still waits for the user's yes"))
+        session.reply("look\n")
+        await waitUntil { ui.questions.count == 2 }
+        ui.answerConfirm(false)
+        await waitUntil { controller.phase == .idle }
+    }
+
     func testDatesTypedIntoASheet() async {
         await begin()
         session.reply("open \"Microsoft Excel\"\ntype \"Day\\n23/10/2026\\n05/10/2026\"\nlook\n")

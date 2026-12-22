@@ -155,6 +155,8 @@ public final class AgentController: ActionExecutorDelegate {
     private var voiceBegan: Date?
     /// The plan was told, and nobody agreed to it yet.
     private var planIsOpen = false
+    /// He was asked whether the user's last words mean that they don't want the plan at all.
+    private var askedIfLeft = false
     /// The change came by voice while he worked: the plan changes, what is done stays done.
     private var steerInterrupts = false
     /// It only asks something: the task stays as it is.
@@ -242,6 +244,7 @@ public final class AgentController: ActionExecutorDelegate {
         if !phase.isBusy, canGoOn, SpokenOrder.of(SpokenWords.of(text), asked: false) == .goOn, goOn() { return }
         if phase.isBusy {
             let asks = SideQuestion.isQuestion(text)
+            askedIfLeft = false
             steerAsks = asks && (pendingSteer == nil || steerAsks)
             if !asks {
                 place?.task += "; " + text
@@ -682,18 +685,20 @@ public final class AgentController: ActionExecutorDelegate {
             guard let self else { return }
             let approved = await self.ui.agentConfirm(Self.planQuestion)
             guard gen == self.generation else { return }
-            guard approved else {
-                self.leavePlace(nil)
-                self.stop()
-                self.ui.agentSaid("Okay, I stopped there.")
-                return
-            }
+            guard approved else { return self.leavePlan(said: false) }
             self.planIsOpen = false
             self.phase = .thinking
             self.lookTask = Task { [weak self] in
                 await self?.observeAndSend(.continuation(extraFeedback: ["the user agreed to the plan: start with step 1"]), wantScreenshot: false, generation: gen)
             }
         }
+    }
+
+    /// The user doesn't want what the plan is for: nothing of it was done, and nothing waits.
+    private func leavePlan(said: Bool) {
+        leavePlace(nil)
+        stop()
+        if !said { ui.agentSaid("Okay, I stopped there.") }
     }
 
     /// Starts a task whose steps are known already (a routine).
@@ -729,8 +734,9 @@ public final class AgentController: ActionExecutorDelegate {
         phaseBeforeConfirm = nil
         taskAwaitsCLI = false
         executor.isPaused = false
+        if left == nil { executor.beginTask() }
         unsentTaskInstruction = instruction
-        (taskInWords, lastSaid, doingNow, planIsOpen) = (instruction, "", nil, false)
+        (taskInWords, lastSaid, doingNow, planIsOpen, askedIfLeft) = (instruction, "", nil, false, false)
         ui.agentTaskStarted(instruction)
         if let left, !left.steps.isEmpty { var shown = left; shown.interrupted = nil; ui.agentPlace(shown, aloud: "", goesOn: false) }
 
@@ -1506,7 +1512,21 @@ public final class AgentController: ActionExecutorDelegate {
         if finished.asksAboutPlan, failure == nil { askAboutPlan(generation: gen); return }
         let onlyTalked = !finished.sawUIAction && !finished.sawLook && finished.invalid.isEmpty
         // The question about the plan was put aside for something else: it comes again.
-        if planIsOpen, failure == nil, onlyTalked, place?.steps.isEmpty == false { askAboutPlan(generation: gen); return }
+        if planIsOpen, failure == nil, onlyTalked, place?.steps.isEmpty == false {
+            // Unless what they said means that they don't want it any more. Then it ends here, and nothing was done. When he also said
+            // something ("I didn't get that"), he is asked once whether that is what they meant.
+            if finished.sawDone, !finished.answersQuestion {
+                guard finished.said, !askedIfLeft else { return leavePlan(said: finished.said || askedIfLeft) }
+                askedIfLeft = true
+                stepCount += 1
+                let feedback = "your plan still waits for the user's yes. If they don't want the task any more, reply with done alone; if they want it changed, reply with one `plan`; if you only answered or didn't understand, reply with look"
+                lookTask = Task { [weak self] in await self?.observeAndSend(.continuation(extraFeedback: [feedback]), wantScreenshot: false, generation: gen) }
+                return
+            }
+            askAboutPlan(generation: gen)
+            return
+        }
+        if askedIfLeft, planIsOpen, failure == nil, !finished.sawUIAction { askAboutPlan(generation: gen); return }
         // He answered something said in between, and would stop there. The task isn't finished by that, unless he says so once more.
         if finished.answersUser, failure == nil, onlyTalked && finished.said || finished.answersQuestion && finished.sawDone, place.map({ $0.steps.isEmpty || $0.current < $0.steps.count }) ?? true {
             stepCount += 1

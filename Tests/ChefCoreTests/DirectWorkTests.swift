@@ -7,12 +7,15 @@ final class DirectWorkTests: XCTestCase {
     private final class Host: DirectHost {
         var trashed: [String] = [], written: [String] = []
         var filled = 0
+        /// Writes a file like Excel does, and what is said about it.
+        var makes = false, state = ""
         func trash(_ path: String) async throws { trashed.append(path); try FileManager.default.removeItem(atPath: path) }
         func documentText(_ path: String) async throws -> String { "from the app" }
         func readCells(_ path: String, range: String) async throws -> String { "a\tb" }
         func writeCells(_ path: String, at: String, text: String, onlyCount: Bool) async throws -> (filled: Int, note: String) {
             if !onlyCount { written.append("\(at)=\(text)") }
-            return (filled, "wrote it")
+            if !onlyCount, makes { try Data(text.utf8).write(to: URL(fileURLWithPath: path)) }
+            return (filled, onlyCount ? state : "wrote it")
         }
     }
     private struct No: Error {}
@@ -60,8 +63,11 @@ final class DirectWorkTests: XCTestCase {
         XCTAssertEqual(questions, [])
     }
 
+    /// A file that was there before he came.
+    private func theirs(_ path: String, _ text: String) throws { try Data(text.utf8).write(to: home.appendingPathComponent(path)) }
+
     func testReplacingAsksAndANoChangesNothing() async throws {
-        _ = try await work.run(.write("Desktop/a.txt", text: "old"))
+        try theirs("Desktop/a.txt", "old")
         says = false
         do { _ = try await work.run(.write("Desktop/a.txt", text: "new")); XCTFail("replaced it") } catch is No {}
         XCTAssertEqual(text("Desktop/a.txt"), "old")
@@ -111,8 +117,40 @@ final class DirectWorkTests: XCTestCase {
         XCTAssertEqual(host.trashed, [])
     }
 
+    /// What he made himself in this task has nothing of the user's in it.
+    func testHisOwnNewFileIsFilledAgainWithoutAsking() async throws {
+        let made = DirectWork.Made()
+        let work = DirectWork(host: host, home: home, made: made) { [unowned self] question in questions.append(question); if !says { throw No() } }
+        host.makes = true
+        _ = try await work.run(.writeCells("Documents/new.xlsx", at: "A1", text: "1"))
+        host.filled = 5
+        _ = try await work.run(.writeCells("Documents/new.xlsx", at: "A1", text: "2"))
+        _ = try await work.run(.write("Documents/new.txt", text: "a"))
+        _ = try await work.run(.add("Documents/new.txt", text: "b"))
+        _ = try await work.run(.write("Documents/new.txt", text: "c"))
+        XCTAssertEqual(questions, [])
+        // Open in Excel, or touched by somebody else in the meantime: asked about again.
+        host.state = "open"
+        _ = try await work.run(.writeCells("Documents/new.xlsx", at: "A1", text: "3"))
+        XCTAssertEqual(questions.count, 1)
+        host.state = ""
+        for name in ["new.xlsx", "new.txt"] { try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: 60)], ofItemAtPath: home.appendingPathComponent("Documents/\(name)").path) }
+        _ = try await work.run(.writeCells("Documents/new.xlsx", at: "A1", text: "4"))
+        _ = try await work.run(.write("Documents/new.txt", text: "d"))
+        XCTAssertEqual(questions.count, 3)
+        // Another task, or a file that was there before: always.
+        _ = try await work.run(.write("Documents/two.txt", text: "a"))
+        made.forget()
+        _ = try await work.run(.write("Documents/two.txt", text: "b"))
+        XCTAssertEqual(questions.count, 4)
+        // Deleting asks also when it is his own.
+        _ = try await work.run(.write("Documents/three.txt", text: "a"))
+        _ = try await work.run(.trash("Documents/three.txt"))
+        XCTAssertEqual(questions.count, 5)
+    }
+
     func testFilledCellsAskFirst() async throws {
-        _ = try await work.run(.write("Documents/c.csv", text: "1"))
+        try theirs("Documents/c.csv", "1")
         _ = try await work.run(.writeCells("Documents/c.csv", at: "B2", text: "5"))
         XCTAssertEqual(questions, [])
         host.filled = 3

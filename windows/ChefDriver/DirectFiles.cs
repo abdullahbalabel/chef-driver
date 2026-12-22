@@ -263,7 +263,7 @@ internal static partial class DirectFiles
         if (onlyCount)
         {
             if (open is null && !File.Exists(path)) return new() { ["filled"] = 0 };
-            if (open is not null) return new() { ["filled"] = Busy(() => { dynamic? page = Existing(open); return page is null ? 0 : (int)(double)((dynamic)open).Application.WorksheetFunction.CountA(page.Range[area]); }) };
+            if (open is not null) return new() { ["filled"] = Busy(() => { dynamic? page = Existing(open); return page is null ? 0 : (int)(double)((dynamic)open).Application.WorksheetFunction.CountA(page.Range[area]); }), ["note"] = "open" };
             if (new Book(path) is var closed && name.Length > 0 && !closed.Has(name)) return new() { ["filled"] = 0 };
             return new() { ["filled"] = closed.Cells(name).Keys.Count(c => c.row >= from.row && c.row < from.row + height && c.column >= from.column && c.column < from.column + width) };
         }

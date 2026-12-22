@@ -232,7 +232,12 @@ public enum RoutineWords {
                 best = (routine, left == 0 ? "" : ChefName.drop(from + name.count, from: text), name.count)
             }
         }
-        return best.map { ($0.routine, $0.rest) }
+        if let best { return (best.routine, best.rest) }
+        // The whole of it is nearly one name: "فواتير الشخ". Two letters off are fine in a long one, when no other name is as close.
+        let whole = Array(words[(words.count > skipped ? skipped : 0)...].joined())
+        let near = routines.filter(\.isOn).map { ($0, VoiceApproval.distance(whole, Array(SpokenWords.of($0.name).joined()))) }.sorted { $0.1 < $1.1 }
+        guard whole.count >= 9, let first = near.first, first.1 <= 2, near.count < 2 || near[1].1 > first.1 else { return nil }
+        return (first.0, "")
     }
 
     private static func same(_ a: String, _ b: String) -> Bool {
@@ -245,6 +250,8 @@ public enum RoutineWords {
     public static func value(_ text: String) -> String {
         let words = SpokenWords.of(text)
         let count = words.prefix { ["ل", "لشهر", "شهر", "بتاع", "بتاعه", "عن", "for", "of", "in", "from"].contains($0) }.count
+        // "أكتوبر، لا، قصدي نوفمبر": the last one.
+        if let at = words.lastIndex(where: { ["قصدي", "اقصد", "لا"].contains($0) }), at > 0, at < words.count - 1 { return value(ChefName.drop(at + 1, from: text)) }
         var value = (count < words.count ? ChefName.drop(count, from: text) : text).trimmingCharacters(in: CharacterSet(charactersIn: " .،,!؟?"))
         if count == 0, value.hasPrefix("لل") { value = "ال" + value.dropFirst(2) } else if count == 0, value.hasPrefix("ل"), value.count > 4, !value.contains(" ") { value = String(value.dropFirst()) }
         return value
@@ -258,7 +265,11 @@ public enum RoutineWords {
     /// Whether an answer can be what was asked for: where a date belongs, something like a date.
     static func fits(_ answer: String, _ ask: Routine.Ask) -> Bool {
         let wantsDate = [.thisMonth, .lastMonth, .today, .yesterday].contains(ask.rule) || isDate(ask.last)
-        return !wantsDate || isDate(answer)
+        guard wantsDate else { return true }
+        // Talk with a "today" somewhere in it, or another wish, is no month.
+        let words = SpokenWords.of(answer)
+        let known = words.filter { $0.contains(where: \.isNumber) || months.contains($0) || days.contains($0) || ["ده", "دي", "اللي", "فات", "الماضي", "الجاي", "شهر", "سنه", "يوم", "this", "last", "next", "the"].contains($0) }
+        return isDate(answer) && words.count - known.count <= 1 && !(words.count == 2 && known == ["الشهر"]) // "فواتير الشهر" is a name
     }
 
     /// The waiting task shall go on: "كمّل", also as it is often heard ("شيف، كمّلت").
