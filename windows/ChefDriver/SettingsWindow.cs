@@ -18,6 +18,8 @@ internal sealed class SettingsHost
     public required Action Reconfigure { get; init; }
     /// Tries the chosen shortcut; false when another app has it.
     public Func<bool> UseShortcut { get; init; } = () => true;
+    /// Opens, moves or closes the connector's door; what is wrong with it, or null.
+    public Func<string?> UseConnector { get; init; } = () => null;
 }
 
 /// Settings: Chef and the pages on the left, glass cards over moving light on the right. Saved as you go.
@@ -298,7 +300,62 @@ internal sealed class SettingsWindow
         yield return Card("Answering",
             Glow.Switch("Speak replies", "Chef reads his answers out loud, with the voices of Windows." + (Speaker.HasVoice("ar") ? "" : " For Arabic, add an Arabic voice in Windows Settings > Time & language > Speech."), settings.SpeakReplies, v => { settings.SpeakReplies = v; Keep(); }));
     }
-    private IEnumerable<FrameworkElement> Connections() { yield break; }
+    private IEnumerable<FrameworkElement> Connections()
+    {
+        var details = new StackPanel();
+        var problem = Small("");
+        var more = new StackPanel { Children = { details } };
+        void Apply()
+        {
+            Keep();
+            problem.Text = host.UseConnector() ?? "";
+            problem.Visibility = problem.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+            more.Visibility = settings.Connector ? Visibility.Visible : Visibility.Collapsed;
+        }
+        var port = new TextBox { Text = settings.ConnectorPort.ToString(), MaxLength = 5 };
+        var examples = new StackPanel();
+        void Examples()
+        {
+            var ask = "$token = Get-Content \"$env:APPDATA\\Chef Driver\\connector-token\"\nInvoke-RestMethod http://127.0.0.1:" + settings.ConnectorPort;
+            examples.Children.Clear();
+            examples.Children.Add(Glow.Code(ask + "/v1/tasks -Method Post -Headers @{Authorization=\"Bearer $token\"} `\n  -Body '{\"task\":\"open Calculator\"}'"));
+            examples.Children.Add(Glow.Code(ask + "/v1/status -Headers @{Authorization=\"Bearer $token\"}"));
+        }
+        port.LostKeyboardFocus += (_, _) =>
+        {
+            if (int.TryParse(port.Text, out var number) && number is >= 1024 and <= 65535 && number != settings.ConnectorPort) { settings.ConnectorPort = number; Examples(); Apply(); }
+            port.Text = settings.ConnectorPort.ToString();
+        };
+        Button copy = null!, renew = null!;
+        copy = Glow.Button("Copy", async () => { ConnectorToken.Copy(); Glow.Retitle(copy, "Copied"); await Task.Delay(1500); Glow.Retitle(copy, "Copy"); });
+        var sure = false;
+        renew = Glow.Button("Make a new one", async () =>
+        {
+            if (!sure) { sure = true; Glow.Retitle(renew, "Sure? Connected apps stop working"); await Task.Delay(4000); if (sure) { sure = false; Glow.Retitle(renew, "Make a new one"); } return; }
+            sure = false;
+            ConnectorToken.Renew();
+            Glow.Retitle(renew, "New one made");
+            await Task.Delay(1500);
+            Glow.Retitle(renew, "Make a new one");
+        });
+        renew.Margin = new(8, 0, 0, 0);
+        details.Children.Add(Glow.Row("Port on this PC (127.0.0.1)", Glow.Field(port, "Port", 84)));
+        details.Children.Add(Glow.Row("Secret token", new StackPanel { Orientation = Orientation.Horizontal, Children = { copy, renew } }));
+        yield return Card("Connector",
+            Glow.Switch("Let other apps send tasks", "Opens a small door that works on this PC only. An app such as OpenBot or Claude Code can then hand Chef a task and read the result. Risky steps still ask you on the screen.", settings.Connector, v => { settings.Connector = v; Apply(); }),
+            problem, more,
+            Small("The token is a long secret. Only apps you give it to can use the door."));
+        yield return Card("Connect an app that speaks MCP",
+            Small("It gets three tools: run_task, get_status and stop_task."),
+            Glow.Code("{\n  \"mcpServers\": {\n    \"chef-driver\": {\n      \"command\": " + System.Text.Json.JsonSerializer.Serialize(Environment.ProcessPath ?? "ChefDriver.exe", new System.Text.Json.JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }) + ",\n      \"args\": [\"--mcp-stdio\"]\n    }\n  }\n}"));
+        yield return Card("Connect with a web request",
+            Small("Any program can send a task. The token is read from its file, so it never appears in the command."), examples,
+            Small("GET /v1/manifest describes everything for a program, and POST /v1/stop stops the task."));
+        Examples();
+        problem.Text = settings.Connector ? host.UseConnector() ?? "" : "";
+        problem.Visibility = problem.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        more.Visibility = settings.Connector ? Visibility.Visible : Visibility.Collapsed;
+    }
 
     private IEnumerable<FrameworkElement> Permissions()
     {

@@ -37,6 +37,7 @@ internal sealed class ChefApp : Application
     private static int Main(string[] args)
     {
         string? Option(string name) => Array.IndexOf(args, name) is >= 0 and var i && i + 1 < args.Length ? args[i + 1] : null;
+        if (args.Contains("--mcp-stdio")) return ConnectorMcp.Run().GetAwaiter().GetResult();
         var task = Option("--run-task");
         using var single = new Mutex(true, "Local\\ChefDriver", out var first);
         using var show = new EventWaitHandle(false, EventResetMode.AutoReset, "Local\\ChefDriver.Show");
@@ -89,7 +90,47 @@ internal sealed class ChefApp : Application
         if (task is null) MakeTray();
         Apps.Prewarm();
         StartEngine();
+        if (task is null) UseConnector();
     }
+
+    // Other apps send tasks
+
+    private Connector? connector;
+    private int sentTasks;
+    private string? sentTask, sentReply, sentError;
+    private string phaseNow = "idle";
+    private bool sending, outside; // outside: what runs now came through the connector
+    private long idleSince;
+
+    private string? UseConnector()
+    {
+        connector ??= new Connector
+        {
+            Submit = text => Dispatcher.InvokeAsync(() =>
+            {
+                if (Working) return (0, "the agent is busy with another task");
+                if (Desktop.Locked()) return (0, (string?)"this PC is locked");
+                (sentTask, sentReply, sentError, sending) = (text, null, null, true);
+                Log("connector", "a task from another app");
+                Submit(text);
+                return (++sentTasks, null);
+            }).Task,
+            Stop = () => Dispatcher.BeginInvoke(StopWork),
+            Status = () => Dispatcher.InvokeAsync(() =>
+            {
+                var status = new JsonObject { ["state"] = team is not null ? "acting" : sending ? "starting" : phaseNow, ["busy"] = Working, ["task_id"] = sentTasks };
+                if (sentTask is not null) status["task"] = sentTask;
+                if (sentReply is not null) status["reply"] = sentReply;
+                if (sentError is not null) status["error"] = sentError;
+                return status;
+            }).Task,
+        };
+        connector.Use(settings.Connector ? settings.ConnectorPort : null);
+        return connector.Problem;
+    }
+
+    /// Between two turns the engine is idle for a moment, which is not the end.
+    private bool Working => busy || team is not null || sending || Environment.TickCount64 - idleSince < 1400;
 
     /// Asks Windows for the chosen shortcut; false when another app has it.
     private bool UseShortcut()
@@ -176,6 +217,8 @@ internal sealed class ChefApp : Application
             case "phase":
             {
                 var phase = (string?)p["phase"];
+                (phaseNow, sending) = (phase ?? "idle", false);
+                if (phase == "error" && outside) sentError = text.Length > 0 ? text : "The task stopped.";
                 var isBusy = (bool?)p["busy"] == true;
                 if (phase == "error") trouble = text.Length > 0 ? text : "The task stopped.";
                 SetBusy(isBusy);
@@ -189,8 +232,8 @@ internal sealed class ChefApp : Application
             case "taskStarted": chefWorked = true; firstAction = null; break;
             case "plan": team?.Planned(p); break;
             case "metrics": firstAction ??= (int?)p["firstActionMs"]; break;
-            case "said": panel.Say(text); if (settings.SpeakReplies) speaker.Value.Say(text); break;
-            case "error": if (busy) panel.Say(text); else panel.Finish(PanelState.Trouble, "Couldn't finish", text); break;
+            case "said": if (outside) sentReply = text; panel.Say(text); if (settings.SpeakReplies) speaker.Value.Say(text); break;
+            case "error": if (outside) sentError = text; if (busy) panel.Say(text); else panel.Finish(PanelState.Trouble, "Couldn't finish", text); break;
             case "testResult" or "models" or "claudeStatus": setup?.Hear(name, p); settingsWindow?.Hear(name, p); break;
             case "annotate":
                 overlay.Draw((string?)p["kind"] ?? "box", p["rect"]?.AsArray().Select(v => (double)v!).ToArray(),
@@ -229,6 +272,7 @@ internal sealed class ChefApp : Application
         if (now) finishing++;
         if (busy == now) return;
         busy = now;
+        if (!now) idleSince = Environment.TickCount64;
         watcher.Active = now;
         if (!now) desktop.End();
         panel.Busy(now);
@@ -262,6 +306,7 @@ internal sealed class ChefApp : Application
         var mine = team = new Team(settings, engine, overlay, panel.PassThrough, step => { if (team is not null) panel.Status(step); },
             async question => { Feel(Mood.Asking); try { return await panel.Ask(question); } finally { Feel(Mood.Focused); } }, (who, what) => Log(who, what));
         panel.Asked(text);
+        sending = false;
         SetBusy(true);
         panel.Status("Putting a team together");
         panel.Feel(Mood.Thinking);
@@ -271,6 +316,7 @@ internal sealed class ChefApp : Application
         if (team != mine) return;
         team = null;
         Log("team", $"{outcome}: {result}");
+        if (!outside) { } else if (outcome == ChefDriver.Team.Outcome.Failed) sentError = result; else if (result.Length > 0) sentReply = result;
         if (outcome == ChefDriver.Team.Outcome.Solo) { panel.Unask(); busy = false; panel.Busy(false); SubmitToOne(text, spoken); return; }
         chefWorked = outcome == ChefDriver.Team.Outcome.Finished;
         if (outcome == ChefDriver.Team.Outcome.Stopped) stopped = true;
@@ -286,6 +332,7 @@ internal sealed class ChefApp : Application
     private void Submit(string text, bool spoken)
     {
         if (Desktop.Locked()) { panel.Finish(PanelState.Trouble, "Something needs attention", "This PC is locked. Unlock it, then ask me again."); if (task is not null) Quit(4); return; }
+        outside = sending;
         if (team is not null) { team.Stop(); team = null; busy = false; panel.Busy(false); } // a new wish while a team works: start over with it
         overlay.ClearDrawings();
         overlay.Pace = Overlay.PaceOf(settings.MouseSpeed);
@@ -303,6 +350,7 @@ internal sealed class ChefApp : Application
     {
         if (speaker.IsValueCreated) speaker.Value.Stop();
         stopped = true;
+        sending = false;
         team?.Stop();
         engine.Send("stop");
         desktop.CancelInput();
@@ -420,7 +468,7 @@ internal sealed class ChefApp : Application
         ShowModel();
     }
 
-    private SettingsHost Host => new() { Settings = settings, Engine = engine, Providers = () => providers, Reconfigure = Reconfigure, UseShortcut = UseShortcut };
+    private SettingsHost Host => new() { Settings = settings, Engine = engine, Providers = () => providers, Reconfigure = Reconfigure, UseShortcut = UseShortcut, UseConnector = UseConnector };
 
     private void OpenSettings(string? page = null)
     {
@@ -455,6 +503,7 @@ internal sealed class ChefApp : Application
         watcher.Active = false;
         microphone?.Dispose();
         if (tray is not null) tray.Visible = false;
+        connector?.Dispose();
         engine?.Dispose();
         Shutdown(code);
     }

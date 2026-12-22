@@ -44,6 +44,9 @@ internal sealed class SettingsStore
     /// Simple, flat movements. Also on when Windows' own animations are off.
     public bool ReduceMotion { get; set; }
     [System.Text.Json.Serialization.JsonIgnore] public bool CalmMotion => ReduceMotion || !System.Windows.SystemParameters.ClientAreaAnimation;
+    /// Whether other apps on this PC may send tasks.
+    public bool Connector { get; set; }
+    public int ConnectorPort { get; set; } = 47615;
     public bool Welcomed { get; set; }
     /// Where the icon sits, in physical pixels.
     public int? IconX { get; set; }
