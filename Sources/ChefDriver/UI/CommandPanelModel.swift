@@ -445,7 +445,7 @@ final class CommandPanelModel: ObservableObject {
         case .confirming:
             return ("Needs your OK", true)
         case .error:
-            return (newestError?.id == taskErrorID && taskErrorID != nil ? "Couldn't finish" : "Something needs attention", true)
+            return (isBroken ? "Something came in between" : newestError?.id == taskErrorID && taskErrorID != nil ? "Couldn't finish" : "Something needs attention", true)
         case .finished:
             return (outcome == .stopped ? "Stopped" : "Done", true)
         default:

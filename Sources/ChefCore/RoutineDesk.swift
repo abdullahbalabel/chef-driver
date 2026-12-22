@@ -41,8 +41,9 @@ public final class RoutineDesk {
                 // "أيها" for a month is a word heard wrong: better asked once more than done for a month that isn't one.
                 for _ in 0..<2 {
                     guard let said = answer, !RoutineWords.fits(said, ask) else { break }
-                    // "Yes." with a word after it that isn't a month either: a yes, and some noise.
-                    if let first = said.split(separator: " ").first, SpokenOrder.of(SpokenWords.of(String(first)), asked: true) == .yes, RoutineWords.fits(guess, ask) { answer = guess; break }
+                    // A yes with a word that isn't a month either ("أيوه. مويف."): a yes, and some noise.
+                    let orders = said.split(separator: " ").map { SpokenOrder.of(SpokenWords.of(String($0)), asked: true) }
+                    if orders.count <= 3, orders.contains(.yes), !orders.contains(.no), RoutineWords.fits(guess, ask) { answer = guess; break }
                     answer = await askValue(ask.question, guess)
                 }
                 guard let answer, !answer.isEmpty, RoutineWords.fits(answer, ask) else {

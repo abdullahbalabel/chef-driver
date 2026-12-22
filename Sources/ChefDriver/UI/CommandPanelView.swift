@@ -926,7 +926,7 @@ private struct CommandBarSheet: View {
                     }
                 case .error:
                     if let message = model.newestError {
-                        CommandBarErrorBody(message: message,
+                        CommandBarErrorBody(message: model.isBroken ? .init(role: .error, text: model.breakText ?? message.text) : message,
                                             retryInstruction: model.isBroken ? model.place?.task : model.retryInstruction,
                                             goesOn: model.isBroken,
                                             onRetry: { model.isBroken ? model.onGoOn() : model.onRetry() },

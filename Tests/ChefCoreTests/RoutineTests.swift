@@ -186,10 +186,14 @@ final class RoutineDeskTests: XCTestCase {
         XCTAssertEqual(run.approved, [.init(question: "Send it?", inAdvance: false)])
         XCTAssertEqual(desk.book!.routines.first?.asks.first?.last, "January", "what it was the last time")
         // A yes with some noise after it is still a yes.
-        desk.askValue = { RoutineDesk.answer("أيوه. مويف.", suggestion: $1) }
-        let again = await desk.start(desk.book!.routines[0])
-        XCTAssertTrue(again)
-        XCTAssertEqual(desk.run?.values, ["month": "January"])
+        for noisy in ["أيوه. مويف.", "أعلم. موافق."] {
+            desk.askValue = { RoutineDesk.answer(noisy, suggestion: $1) }
+            let again = await desk.start(desk.book!.routines[0])
+            XCTAssertTrue(again, noisy)
+            XCTAssertEqual(desk.run?.values, ["month": "January"], noisy)
+            await waitUntil { controller.phase.isBusy }
+            controller.stop()
+        }
     }
 
     func testNoAnswerStartsNothingAndARunThatWaitsStaysOpen() async {
