@@ -253,6 +253,7 @@ internal static partial class DirectFiles
         // Not open: an Excel of its own, out of sight, that is closed again.
         var type = Type.GetTypeFromProgID("Excel.Application") ?? throw new InvalidOperationException("Excel isn't installed on this PC");
         dynamic excel = Activator.CreateInstance(type)!;
+        var process = Native.Pid((nint)(int)excel.Hwnd);
         try
         {
             (excel.Visible, excel.DisplayAlerts, excel.ScreenUpdating) = (false, false, false);
@@ -270,7 +271,19 @@ internal static partial class DirectFiles
             return new() { ["note"] = $"filled in {area} of {Path.GetFileName(path)} and saved it" };
         }
         catch (COMException e) { throw new InvalidOperationException("Excel says: " + e.Message); }
-        finally { excel.Quit(); Marshal.FinalReleaseComObject(excel); }
+        finally { excel.Quit(); Marshal.FinalReleaseComObject(excel); _ = Leave(process); }
+    }
+
+    /// The Excel started here sometimes stays behind without a window. Never one that shows something.
+    private static async Task Leave(int process)
+    {
+        await Task.Delay(3000);
+        try
+        {
+            using var excel = System.Diagnostics.Process.GetProcessById(process);
+            if (excel.ProcessName.Equals("EXCEL", StringComparison.OrdinalIgnoreCase) && excel.MainWindowHandle == 0) excel.Kill();
+        }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception) { } // gone already
     }
 
     /// While somebody edits a cell, Excel takes no orders.

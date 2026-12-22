@@ -920,6 +920,8 @@ public final class AgentController: ActionExecutorDelegate {
         /// Any command or prose (anything but invalid lines).
         var hadValidOutput = false
         var invalid: [String] = []
+        /// It said in plain words that it is about to begin.
+        var announced = false
         /// Text of a CLI-generated (`<synthetic>`) message, usually an error notice.
         var syntheticText: String?
         /// The text of a `confirm` that is the latest command touching the UI: it stands in for the risk
@@ -1037,6 +1039,7 @@ public final class AgentController: ActionExecutorDelegate {
                 if turn.halted {
                     turn.notRun.append(text.truncatedForDisplay(40))
                 } else {
+                    if Self.announcesWork(text) { turn.announced = true }
                     enqueue(.say(text))
                 }
             case let .invalid(line, reason):
@@ -1174,8 +1177,10 @@ public final class AgentController: ActionExecutorDelegate {
             }
             return
         }
-        let problems = finished.invalid + Self.skippedLineNotes(finished, failure: failure)
-        let onlyInvalid = !finished.invalid.isEmpty && !finished.hadValidOutput
+        let problems = finished.invalid + (finished.announced && !finished.sawUIAction && !finished.sawLook ? ["you said what you are going to do, but wrote no command"] : []) + Self.skippedLineNotes(finished, failure: failure)
+        // "Let me start by reading the file.", and then nothing: that is no answer, it only forgot the commands.
+        let onlyAnnounced = finished.announced && failure == nil && !finished.sawUIAction && !finished.sawLook && formatRetries < 1
+        let onlyInvalid = !finished.invalid.isEmpty && !finished.hadValidOutput || onlyAnnounced
         guard (failure != nil && !onlyInvalid) || finished.sawUIAction || finished.sawLook
                 || (onlyInvalid && formatRetries < 1) else {
             if onlyInvalid { ui.agentSaid("I couldn't turn Claude's reply into commands, so I stopped.") }
@@ -1226,6 +1231,10 @@ public final class AgentController: ActionExecutorDelegate {
             guard let self, gen == self.generation else { return }
             await self.observeAndSend(outgoing, wantScreenshot: finished.wantScreenshot, generation: gen, settle: settle)
         }
+    }
+
+    static func announcesWork(_ text: String) -> Bool {
+        text.range(of: #"(?i)\b(let me|i'll|i’ll|i will|i'm going to|i’m going to|first, i)\b|(هبدأ|هبتدي|سأبدأ|سأقوم|خليني|دعني|هقوم)"#, options: .regularExpression) != nil
     }
 
     /// Feedback about lines of the turn that were not run: after a refused line, and after `done` or `look`.

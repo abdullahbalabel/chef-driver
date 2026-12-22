@@ -103,10 +103,12 @@ internal sealed class Rig : IDisposable
 
     public void Submit(string task, bool spoken = false) => engine.Send("submit", new() { ["text"] = task, ["voice"] = spoken });
 
-    public async Task Run(string task)
+    public void Configure(JsonObject settings) => engine.Send("configure", settings);
+
+    public async Task Run(string task, int seconds = 12)
     {
         engine.Send("submit", new() { ["text"] = task });
-        try { await finished.Task.WaitAsync(TimeSpan.FromSeconds(12)); }
+        try { await finished.Task.WaitAsync(TimeSpan.FromSeconds(seconds)); }
         catch (TimeoutException)
         {
             throw new TimeoutException("The task didn't end. Events: " + string.Join("\n", Events.Where(e => e.name != "providers").Select(e => e.name + " " + e.p.ToJsonString()))
@@ -232,6 +234,30 @@ public class EngineTests
             Assert.Contains("confirm", rig.Methods);
             Assert.DoesNotContain("trash", rig.Methods);
             Assert.DoesNotContain("click", rig.Methods);
+        }
+        finally { Directory.Delete(folder, true); }
+    }
+
+    /// With CHEF_LIVE=1: a real model (Claude Code, Haiku) on real files, with a pretend screen. Does it take the short way?
+    [Theory]
+    [InlineData("في فولدر {0} فيه ملف إكسل اسمه costs. اجمع عمود Cost واكتب المجموع في ملف نصي جديد اسمه total.txt في نفس الفولدر")]
+    [InlineData("In the Excel file costs in the folder {0}, add a row for Pens with cost 7, then write total.txt next to it with the new sum of Cost")]
+    public async Task ARealModelTakesTheShortWay(string task)
+    {
+        if (Environment.GetEnvironmentVariable("CHEF_LIVE") != "1") return;
+        var folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "chef-live-" + Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(folder);
+        try
+        {
+            await DirectFiles.Handle("writeCells", new() { ["path"] = Path.Combine(folder, "costs.xlsx"), ["at"] = "A1", ["text"] = "Item\tCost\nPaper\t12\nInk\t30" });
+            using var rig = new Rig();
+            rig.Configure(new() { ["provider"] = "claude", ["model"] = "haiku", ["screenshots"] = "never" });
+            rig.Answer = (method, p) => method == "confirm" ? new() { ["approved"] = true } : method is "readCells" or "writeCells" or "documentText" ? DirectFiles.Handle(method, p).GetAwaiter().GetResult() : null;
+            await rig.Run(string.Format(task, folder.Replace('\\', '/')), 90);
+            var calls = string.Join(" ", rig.Methods);
+            Assert.True(File.Exists(Path.Combine(folder, "total.txt")), calls + "\n" + string.Join("\n", rig.Events.Where(e => e.name != "providers").Select(e => e.p.ToJsonString())));
+            Assert.Contains(task.Contains("Pens") ? "49" : "42", File.ReadAllText(Path.Combine(folder, "total.txt")));
+            Assert.DoesNotContain(rig.Methods, m => m is "click" or "type" or "press" or "open");
         }
         finally { Directory.Delete(folder, true); }
     }

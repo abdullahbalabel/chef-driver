@@ -1279,6 +1279,16 @@ final class AgentControllerTests: XCTestCase {
         XCTAssertNotEqual(controller.phase, .idle)
     }
 
+    func testAnnouncingTheWorkIsNotDoingIt() async {
+        await startTask("add a row")
+        session.reply("I'll help you add a row. Let me start by reading the file.")
+        await waitUntil { session.sent.count == 2 }
+        XCTAssertTrue(session.sentTexts[1].contains("wrote no command"))
+        session.reply("Let me look at it first.")
+        await waitUntil { controller.phase == .idle } // once is enough
+        XCTAssertEqual(session.sent.count, 2)
+    }
+
     func testWritingAFileAndDoneEndsTheTask() async {
         await startTask("note it")
         session.reply("file write \"Desktop/a.txt\" \"hi\"\ndone")
