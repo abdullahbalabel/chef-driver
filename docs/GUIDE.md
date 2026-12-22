@@ -68,7 +68,7 @@ He finds his name by turning the first two seconds of a phrase into text on your
 
 ### The short way
 
-Settings > Behavior > "Take the short way" (on by default) lets Chef work on files, and on Windows also in Excel sheets, directly instead of clicking through windows. He uses the mouse for the rest. "Say what he is doing" shows each step as a line in the bubble; he asks before sending, paying or deleting with it on or off.
+Settings > Behavior > "Take the short way" (on by default) lets Chef work on files and Excel sheets directly instead of clicking through windows. He uses the mouse for the rest. "Say what he is doing" shows each step as a line in the bubble; he asks before sending, paying or deleting with it on or off.
 
 ### Longer tasks
 
@@ -114,6 +114,7 @@ The first launch opens a six-step setup where Chef walks you through picking a m
 | Permission | Required | Why |
 | --- | --- | --- |
 | Accessibility | Yes | Read the controls of the frontmost app (buttons, fields, menus), move the pointer, click and type. Also needed to notice your key presses in other apps (double Escape, pause on typing). |
+| Automation (Microsoft Excel) | No | Read and fill in Excel sheets directly. macOS asks the first time; without it Chef uses the mouse in Excel. |
 | Screen Recording | Yes | Take a screenshot when the controls alone are not enough, for example in games, canvases or apps with poor accessibility support. |
 | Microphone | Only for voice | Hear your instructions while the microphone is on. |
 | Speech Recognition | Only for voice | Turn your speech into text. macOS does this on your Mac when the language model for your language is installed. Chef Driver's own voice model (see [Settings](#settings)) also runs on your Mac. |

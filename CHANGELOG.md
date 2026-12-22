@@ -20,7 +20,7 @@ All notable changes to Chef Driver are listed here. The format follows [Keep a C
 - He fills in a sheet or a text file he made himself in the same task again without asking, as long as nobody else changed it.
 - "Save it as…" names the task it saved, and talk after the work ("تمام، ماشي") isn't what is saved. "Which month?" takes a month and nothing else.
 - "Save it as…" works without the "يا" before his name, and while he still works: he saves it once he is done.
-- The short way: files, and Excel sheets on Windows, are worked on directly, and the mouse is only for the rest. New commands `file` and `excel`. A line in the bubble says what Chef is doing, or not (Settings > Behavior).
+- The short way: files and Excel sheets are worked on directly, and the mouse is only for the rest. New commands `file` and `excel`. A line in the bubble says what Chef is doing, or not (Settings > Behavior).
 - Buttons and warnings in Arabic (إرسال, ادفع, حذف…) are asked about like the English ones.
 - A second, calm look beside the playful one: a quiet bar above the taskbar on Windows and around the notch on the Mac, in Arabic (right to left) or English, dark or light, with agents as a ring, a coloured pointer or Chef himself. Pick it in Setup or Settings > Look and switch at any time, also while Chef works. The playful look stays as it was and is still the default.
 - Longer tasks: Chef tells you the steps, shows which one he is at, and after a lost connection, sleep or a restart goes on from the same step instead of starting over. A team does so too: only the unfinished parts come back. He asks first, or goes on alone (Settings > Behavior). New commands `plan` and `finished`.

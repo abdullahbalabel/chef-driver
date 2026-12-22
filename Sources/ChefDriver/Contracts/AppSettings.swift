@@ -276,7 +276,7 @@ final class AppSettings: ObservableObject {
     /// The user's own, and how to take the short way, plan longer tasks and show answers, when those are on.
     var allInstructions: String {
         let alone = AgentOptions.worksAlone
-        return [customInstructions, AgentOptions.shortWay ? DirectWork.rules : "", alone ? TaskPlace.rules : "", alone && AgentOptions.visualAnswers ? AnswerPanel.rules : ""].filter { !$0.isEmpty }.joined(separator: "\n\n")
+        return [customInstructions, AgentOptions.shortWay ? DirectWork.rules(withExcel: MacExcel.isInstalled) : "", alone ? TaskPlace.rules : "", alone && AgentOptions.visualAnswers ? AnswerPanel.rules : ""].filter { !$0.isEmpty }.joined(separator: "\n\n")
     }
 
     /// The snapshot the agent loop reads at the start of every turn.

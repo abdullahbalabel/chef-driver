@@ -30,8 +30,10 @@ import os
 @MainActor
 final class ActionExecutor: ActionExecuting {
     weak var delegate: ActionExecutorDelegate?
-    private let made = DirectWork.Made()
-    func beginTask() { made.forget() }
+    func beginTask() {
+        ownWork.taskStarted()
+        directFiles.taskStarted()
+    }
 
     var isPaused = false {
         didSet {
@@ -190,6 +192,8 @@ final class ActionExecutor: ActionExecuting {
     }
 
     private let directFiles = MacDirectFiles()
+    /// What he wrote himself in this task: replacing that isn't asked about.
+    private let ownWork = OwnWork()
 
     // MARK: - Queue
 
@@ -464,7 +468,8 @@ final class ActionExecutor: ActionExecuting {
         case .direct(let job):
             announce(action, action.shortDescription)
             guard AgentOptions.shortWay else { throw ExecutorError.failed("the user turned the short way off; use the app's window") }
-            let work = DirectWork(host: directFiles, made: made) { [weak self] question in try await self?.askUser(question, generation: gen) }
+            directFiles.tellUser = { [weak self] in self?.delegate?.executorDidSay($0) }
+            let work = DirectWork(host: directFiles, own: ownWork) { [weak self] question in try await self?.askUser(question, generation: gen) }
             do {
                 let result = try await work.run(job)
                 try Task.checkCancellation()

@@ -1444,8 +1444,8 @@ public final class AgentController: ActionExecutorDelegate {
     private func withClearDates(_ action: Action) throws -> Action {
         guard SheetDates.isSheet(app: screenForGate?.bundleID, opened: turn.openedApp) else { return action }
         switch action {
-        case .type(let text): return .type(try SheetDates.clean(text).text)
-        case let .set(target, text): return .set(target, try SheetDates.clean(text).text)
+        case .type(let text): return .type(try SheetDates.clean(text))
+        case let .set(target, text): return .set(target, try SheetDates.clean(text))
         default: return action
         }
     }

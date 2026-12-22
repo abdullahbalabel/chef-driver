@@ -6,16 +6,16 @@ import XCTest
 final class DirectWorkTests: XCTestCase {
     private final class Host: DirectHost {
         var trashed: [String] = [], written: [String] = []
-        var filled = 0
-        /// Writes a file like Excel does, and what is said about it.
-        var makes = false, state = ""
+        var filled = 0, note = "wrote it"
+        /// There is nothing in the sheet that shows how its dates are meant.
+        var unknown = false
         func trash(_ path: String) async throws { trashed.append(path); try FileManager.default.removeItem(atPath: path) }
         func documentText(_ path: String) async throws -> String { "from the app" }
         func readCells(_ path: String, range: String) async throws -> String { "a\tb" }
         func writeCells(_ path: String, at: String, text: String, onlyCount: Bool) async throws -> (filled: Int, note: String) {
+            if unknown { _ = try CellDates.find(in: [[text]], name: { _, _ in at }, there: { _ in [] }) }
             if !onlyCount { written.append("\(at)=\(text)") }
-            if !onlyCount, makes { try Data(text.utf8).write(to: URL(fileURLWithPath: path)) }
-            return (filled, onlyCount ? state : "wrote it")
+            return (filled, note)
         }
     }
     private struct No: Error {}
@@ -117,38 +117,6 @@ final class DirectWorkTests: XCTestCase {
         XCTAssertEqual(host.trashed, [])
     }
 
-    /// What he made himself in this task has nothing of the user's in it.
-    func testHisOwnNewFileIsFilledAgainWithoutAsking() async throws {
-        let made = DirectWork.Made()
-        let work = DirectWork(host: host, home: home, made: made) { [unowned self] question in questions.append(question); if !says { throw No() } }
-        host.makes = true
-        _ = try await work.run(.writeCells("Documents/new.xlsx", at: "A1", text: "1"))
-        host.filled = 5
-        _ = try await work.run(.writeCells("Documents/new.xlsx", at: "A1", text: "2"))
-        _ = try await work.run(.write("Documents/new.txt", text: "a"))
-        _ = try await work.run(.add("Documents/new.txt", text: "b"))
-        _ = try await work.run(.write("Documents/new.txt", text: "c"))
-        XCTAssertEqual(questions, [])
-        // Open in Excel, or touched by somebody else in the meantime: asked about again.
-        host.state = "open"
-        _ = try await work.run(.writeCells("Documents/new.xlsx", at: "A1", text: "3"))
-        XCTAssertEqual(questions.count, 1)
-        host.state = ""
-        for name in ["new.xlsx", "new.txt"] { try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: 60)], ofItemAtPath: home.appendingPathComponent("Documents/\(name)").path) }
-        _ = try await work.run(.writeCells("Documents/new.xlsx", at: "A1", text: "4"))
-        _ = try await work.run(.write("Documents/new.txt", text: "d"))
-        XCTAssertEqual(questions.count, 3)
-        // Another task, or a file that was there before: always.
-        _ = try await work.run(.write("Documents/two.txt", text: "a"))
-        made.forget()
-        _ = try await work.run(.write("Documents/two.txt", text: "b"))
-        XCTAssertEqual(questions.count, 4)
-        // Deleting asks also when it is his own.
-        _ = try await work.run(.write("Documents/three.txt", text: "a"))
-        _ = try await work.run(.trash("Documents/three.txt"))
-        XCTAssertEqual(questions.count, 5)
-    }
-
     func testFilledCellsAskFirst() async throws {
         try theirs("Documents/c.csv", "1")
         _ = try await work.run(.writeCells("Documents/c.csv", at: "B2", text: "5"))
@@ -161,13 +129,53 @@ final class DirectWorkTests: XCTestCase {
         host.filled = 0
         let note = try await work.run(.writeCells("Documents/c.csv", at: "A1", text: "05/10/2026\n23/10/2026"))
         XCTAssertEqual(host.written.last, "A1=2026-10-05\n2026-10-23")
-        XCTAssertTrue(note.contains("day first"), note)
+        XCTAssertTrue(note.contains("A1 read as day/month") && note.contains("5 October 2026"), note)
         questions = []
         host.filled = 3
+        host.unknown = true
         await fails(.writeCells("Documents/c.csv", at: "A1", text: "05/10/2026"), "nothing was written")
+        host.unknown = false
+        await fails(.writeCells("Documents/c.csv", at: "A1", text: "05/10/26"), "nothing was written")
         XCTAssertEqual(host.written.count, 2)
         XCTAssertEqual(questions, [], "refused before anybody is asked")
         await fails(.writeCells("Documents/c.csv", at: "B2", text: "=WEBSERVICE(\"http://x\")"), "outside the sheet")
+    }
+
+    func testAFileHeWroteInThisTaskIsNotAskedAbout() async throws {
+        let own = OwnWork()
+        work = DirectWork(host: host, home: home, own: own) { [unowned self] in questions.append($0) }
+        _ = try await work.run(.write("Documents/mail.txt", text: "one"))
+        _ = try await work.run(.write("Documents/Mail.txt", text: "one"))
+        _ = try await work.run(.write("Documents/mail.txt", text: "two"))
+        _ = try await work.run(.add("Documents/mail.txt", text: "three"))
+        _ = try await work.run(.write("Documents/mail.txt", text: "four"))
+        XCTAssertEqual(questions, [])
+        // The user wrote in it since then.
+        try Data("the user's".utf8).write(to: home.appendingPathComponent("Documents/mail.txt"))
+        _ = try await work.run(.add("Documents/mail.txt", text: "more"))
+        _ = try await work.run(.write("Documents/mail.txt", text: "five"))
+        XCTAssertEqual(questions.count, 1)
+        _ = try await work.run(.write("Documents/mail.txt", text: "six"))
+        XCTAssertEqual(questions.count, 1)
+        // Another task, another answer; and deleting is always asked about.
+        let before = own.task
+        own.taskStarted()
+        XCTAssertNotEqual(own.task, before)
+        _ = try await work.run(.write("Documents/mail.txt", text: "seven"))
+        XCTAssertEqual(questions.count, 2)
+        _ = try await work.run(.trash("Documents/mail.txt"))
+        XCTAssertEqual(questions.count, 3)
+        XCTAssertTrue(questions[2].hasPrefix("Delete"))
+    }
+
+    func testWhatIsToKnowAboutTheCellsReachesTheModelWhole() async throws {
+        let more = "B2 and 7 more below it read as day/month: 05/10/2026 is 5 October 2026. Only if that is wrong, write it again as yyyy-MM-dd"
+        host.note = "filled in A1:F20 of \(String(repeating: "فاتورة ", count: 25)).xlsx and saved it\n\(more)"
+        let result = try await work.run(.writeCells("Documents/new.xlsx", at: "A1", text: "x"))
+        XCTAssertEqual(DirectWork.lines(of: result)?.last, "  | " + more)
+        host.note = "filled in A1:A1 of new.xlsx and saved it"
+        let short = try await work.run(.writeCells("Documents/new.xlsx", at: "A1", text: "x"))
+        XCTAssertEqual(short, host.note)
     }
 
     func testAFileCannotPassForTheUser() {
@@ -189,8 +197,12 @@ final class DirectWorkTests: XCTestCase {
 
     func testTheRulesNameWhatTheDesktopCanDo() {
         XCTAssertTrue(DirectWork.rules.contains(#"excel write "Documents/costs.xlsx" "B2" "12\t30\n14\t28""#), DirectWork.rules)
+        XCTAssertTrue(DirectWork.rules.contains("Dates in cells always as yyyy-MM-dd"))
         HostPlatform.current = .mac
+        XCTAssertFalse(DirectWork.rules.contains("yyyy-MM-dd"))
         XCTAssertFalse(DirectWork.rules.lowercased().contains("excel"))
         XCTAssertTrue(DirectWork.rules.contains("file read"))
+        let withExcel = DirectWork.rules(withExcel: true)
+        XCTAssertTrue(withExcel.contains("excel write") && withExcel.contains("Dates in cells always as yyyy-MM-dd") && withExcel.contains("Files and Excel sheets"))
     }
 }

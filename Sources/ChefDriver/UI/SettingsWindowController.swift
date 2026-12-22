@@ -226,7 +226,7 @@ private struct SettingsView: View {
                               detail: "Requests like “open Safari”, “new tab” or “scroll down” run straight away, without asking the AI model first.",
                               isOn: $settings.instantCommands)
             SettingsToggleRow(title: "Take the short way",
-                              detail: "Chef works on files directly, without opening windows, and uses the mouse only for the rest. Deleting a file or replacing what is in one always asks you first.",
+                              detail: "Chef works on files and Excel sheets directly, without opening windows, and uses the mouse only for the rest. Deleting a file or replacing what you have in one always asks you first.",
                               isOn: $shortWay)
             SettingsToggleRow(title: "Say what he is doing",
                               detail: "A line in the bar shows the step Chef is at. Without it, the bar only says that he works. He asks before sending, paying or deleting either way.",

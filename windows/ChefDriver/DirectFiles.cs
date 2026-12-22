@@ -20,7 +20,7 @@ internal static partial class DirectFiles
         "trash" => await Task.Run(() => { Trash((string)p["path"]!); return new JsonObject(); }),
         "documentText" => await Task.Run(() => new JsonObject { ["text"] = DocumentText((string)p["path"]!) }),
         "readCells" => new() { ["text"] = await OnSta(() => ReadCells((string)p["path"]!, (string?)p["range"] ?? "")) },
-        "writeCells" => await OnSta(() => WriteCells((string)p["path"]!, (string)p["at"]!, (string)p["text"]!, (bool?)p["onlyCount"] ?? false)),
+        "writeCells" => await OnSta(() => WriteCells((string)p["path"]!, (string)p["at"]!, (string)p["text"]!, (bool?)p["onlyCount"] ?? false, (string?)p["task"] ?? "")),
         _ => null,
     };
 
@@ -95,7 +95,7 @@ internal static partial class DirectFiles
         private readonly HashSet<int> dates = [];
         private readonly List<(string name, string part)> sheets = [];
         private readonly string path;
-        private readonly bool from1904;
+        private readonly int early; // days, in a workbook that counts from 1904
 
         public IEnumerable<string> Sheets => sheets.Select(s => s.name);
 
@@ -111,15 +111,18 @@ internal static partial class DirectFiles
                 foreach (var style in styles.Element(sheet + "cellXfs")?.Elements() ?? []) { if ((int?)style.Attribute("numFmtId") is { } id && (id is >= 14 and <= 22 or >= 45 and <= 47 || own.Contains(id))) dates.Add(i); i++; }
             }
             var targets = Part(zip, "xl/_rels/workbook.xml.rels")?.Root?.Elements().ToDictionary(r => (string)r.Attribute("Id")!, r => (string)r.Attribute("Target")!) ?? [];
-            var workbook = Part(zip, "xl/workbook.xml")?.Root;
-            from1904 = (string?)workbook?.Element(sheet + "workbookPr")?.Attribute("date1904") is "1" or "true";
-            foreach (var s in workbook?.Element(sheet + "sheets")?.Elements() ?? [])
+            var root = Part(zip, "xl/workbook.xml")?.Root;
+            early = (string?)root?.Element(sheet + "workbookPr")?.Attribute("date1904") is "1" or "true" ? 1462 : 0;
+            foreach (var s in root?.Element(sheet + "sheets")?.Elements() ?? [])
                 if (targets.TryGetValue((string?)s.Attribute(links + "id") ?? "", out var target)) sheets.Add(((string)s.Attribute("name")!, target.StartsWith('/') ? target[1..] : "xl/" + target));
         }
 
         public bool Has(string name) => sheets.Any(s => s.name.Equals(name, StringComparison.OrdinalIgnoreCase));
 
-        public SortedDictionary<(int row, int column), string> Cells(string name)
+        public string Named(string name) => sheets.FirstOrDefault(s => s.name.Equals(name, StringComparison.OrdinalIgnoreCase)).name ?? sheets[0].name;
+
+        /// What the cells show, or with `asWritten` what was put into them: formulas, and dates as numbers.
+        public SortedDictionary<(int row, int column), string> Cells(string name, bool asWritten = false)
         {
             var part = name.Length == 0 ? sheets[0].part : sheets.FirstOrDefault(s => s.name.Equals(name, StringComparison.OrdinalIgnoreCase)).part ?? throw new InvalidOperationException($"there is no sheet “{name}”; there are: {string.Join(", ", Sheets)}");
             var cells = new SortedDictionary<(int, int), string>();
@@ -131,7 +134,8 @@ internal static partial class DirectFiles
                 if (kind == "s" && int.TryParse(value, out var at) && at < shared.Count) value = shared[at];
                 else if (kind == "inlineStr") value = string.Concat(cell.Descendants(sheet + "t").Select(t => t.Value));
                 else if (kind == "b") value = value == "1" ? "TRUE" : "FALSE";
-                else if (kind is null or "n" && dates.Contains((int?)cell.Attribute("s") ?? -1) && double.TryParse(value, CultureInfo.InvariantCulture, out var day) && day is > 0 and < 2_900_000) value = Show(DateTime.FromOADate(day + (from1904 ? 1462 : 0)));
+                else if (!asWritten && kind is null or "n" && dates.Contains((int?)cell.Attribute("s") ?? -1) && double.TryParse(value, CultureInfo.InvariantCulture, out var day) && day is > 0 and < 2_900_000) value = Show(DateTime.FromOADate(day + early));
+                if (asWritten && cell.Element(sheet + "f") is { } formula) value = "=" + formula.Value;
                 if (value.Length > 0 && Reference((string?)cell.Attribute("r") ?? "") is { } where) cells[where] = value;
             }
             return cells;
@@ -187,19 +191,52 @@ internal static partial class DirectFiles
     [DllImport("ole32.dll")] private static extern int CreateBindCtx(int reserved, out IBindCtx context);
 
     /// The workbook as it is open in Excel right now, or null.
-    private static object? OpenNow(string path)
+    internal static object? OpenNow(string path)
     {
         if (GetRunningObjectTable(0, out var table) != 0 || CreateBindCtx(0, out var context) != 0) return null;
         table.EnumRunning(out var all);
         var one = new IMoniker[1];
+        var synced = Synced();
         while (all.Next(1, one, 0) == 0)
         {
             string name;
             try { one[0].GetDisplayName(context, null, out name); } catch (Exception e) when (e is COMException or UnauthorizedAccessException) { continue; }
-            if (name.Equals(path, StringComparison.OrdinalIgnoreCase) && table.GetObject(one[0], out var found) == 0) return found;
+            if (IsSame(name, path, synced) && table.GetObject(one[0], out var found) == 0) return found;
         }
         return null;
     }
+
+    /// Whether Excel's name for an open workbook means this file. In a folder that OneDrive keeps, it is the file's address on the web.
+    internal static bool IsSame(string name, string path, IEnumerable<(string folder, string web, string? id)> synced)
+    {
+        if (name.Equals(path, StringComparison.OrdinalIgnoreCase)) return true;
+        if (!name.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) return false;
+        name = Uri.UnescapeDataString(name);
+        return synced.Any(s =>
+        {
+            var folder = s.folder.TrimEnd('\\') + '\\';
+            if (!path.StartsWith(folder, StringComparison.OrdinalIgnoreCase)) return false;
+            string web = s.web.TrimEnd('/'), rest = "/" + path[folder.Length..].Replace('\\', '/');
+            return name.Equals(web + rest, StringComparison.OrdinalIgnoreCase) || s.id is { Length: > 0 } && name.Equals($"{web}/{s.id}{rest}", StringComparison.OrdinalIgnoreCase);
+        });
+    }
+
+    /// The folders OneDrive keeps on this PC, and where they are on the web.
+    private static List<(string folder, string web, string? id)> Synced()
+    {
+        var found = new List<(string, string, string?)>();
+        using var all = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\SyncEngines\Providers\OneDrive");
+        foreach (var name in all?.GetSubKeyNames() ?? [])
+        {
+            using var one = all!.OpenSubKey(name);
+            if (one?.GetValue("MountPoint") is string { Length: > 3 } folder && one.GetValue("UrlNamespace") is string { Length: > 0 } web) found.Add((folder, web, one.GetValue("CID") as string));
+        }
+        return found;
+    }
+
+    /// One at a time in each file: a team may write into the same one.
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, object> turns = new(StringComparer.OrdinalIgnoreCase);
+    private static JsonObject WriteCells(string path, string at, string text, bool onlyCount, string task) { lock (turns.GetOrAdd(Path.GetFullPath(path), _ => new())) return WriteNow(path, at, text, onlyCount, task); }
 
     private static string ReadCells(string path, string range)
     {
@@ -225,23 +262,16 @@ internal static partial class DirectFiles
     }
 
     /// What goes into a cell: a number, a formula, or text that Excel must not turn into something else.
-    /// A date only as year-month-day, which means the same everywhere (the brain takes care of the others). Excel itself would
-    /// read "05/10/2026" by the region of this PC, and "1/2" or "Oct 2026" as a date too.
     internal static object Value(string text)
     {
         if (text.StartsWith('=')) return text;
-        if (IsoDate().IsMatch(text) && DateTime.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.None, out var date) && date.Year > 1900) return date;
-        if (PercentOrTime().IsMatch(text) || text.Length > 1 && text[0] == '\'' && text.Any(char.IsDigit)) return text;
+        if (text.Length > 1 && text[0] == '\'' && text.Any(char.IsDigit)) return text; // meant to stay text already
         var isPlain = Regex.IsMatch(text, @"^-?(0|[1-9]\d{0,14})(\.\d+)?$");
         if (isPlain && double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var number)) return number;
-        return text.Length > 0 && ("+-@'".Contains(text[0]) || text.Any(char.IsDigit)) ? "'" + text : text;
+        return text.Length > 0 && ("+-@'".Contains(text[0]) || CellDates.WouldTurn(text) || char.IsDigit(text[0]) && text.All(c => char.IsDigit(c) || c is '.' or ',')) ? "'" + text : text;
     }
 
-    [GeneratedRegex(@"^\d{4}-\d{2}-\d{2}([ T]\d{2}:\d{2}(:\d{2})?)?$")] private static partial Regex IsoDate();
-    [GeneratedRegex(@"^(-?\d+(\.\d+)?%|\d{1,2}:\d{2}(:\d{2})?)$")] private static partial Regex PercentOrTime();
-    private static bool IsDateFormat(string format) => Regex.IsMatch(Regex.Replace(format, "\"[^\"]*\"|\\[[^\\]]*\\]", ""), "[ymd]", RegexOptions.IgnoreCase) && format != "General";
-
-    private static JsonObject WriteCells(string path, string at, string text, bool onlyCount)
+    private static JsonObject WriteNow(string path, string at, string text, bool onlyCount, string task)
     {
         path = Path.GetFullPath(path);
         var (name, from, _) = Area(at);
@@ -260,72 +290,118 @@ internal static partial class DirectFiles
             try { added.Name = name; } catch (COMException) { added.Delete(); throw new InvalidOperationException($"“{name}” can't be the name of a sheet"); }
             return added;
         }
+        // Before anything changes, and before anybody is asked: it throws when a date can't be known.
+        (CellDates.Cell[,] cells, List<string> notes) Dates(Func<int, IEnumerable<string>> there) => CellDates.Find(rows, (r, c) => Name(from.row + r, from.column + c), c => there(from.column + c));
+        (CellDates.Cell[,] cells, List<string> notes) DatesOn(dynamic? page) => Dates(c => page is null ? [] : Texts(page, c));
+        // Cells this task filled in itself don't count, as long as nobody changed them.
         if (onlyCount)
         {
-            if (open is null && !File.Exists(path)) return new() { ["filled"] = 0 };
-            if (open is not null) return new() { ["filled"] = Busy(() => { dynamic? page = Existing(open); return page is null ? 0 : (int)(double)((dynamic)open).Application.WorksheetFunction.CountA(page.Range[area]); }), ["note"] = "open" };
-            if (new Book(path) is var closed && name.Length > 0 && !closed.Has(name)) return new() { ["filled"] = 0 };
-            return new() { ["filled"] = closed.Cells(name).Keys.Count(c => c.row >= from.row && c.row < from.row + height && c.column >= from.column && c.column < from.column + width) };
+            if (open is null && !File.Exists(path)) { Dates(_ => []); return new() { ["filled"] = 0 }; }
+            if (open is not null) return new() { ["filled"] = Busy(() => { dynamic? page = Existing(open); DatesOn(page); return page is null ? 0 : OwnCells.OfOthers(task, path, (string)page.Name, OwnCells.Filled(from, (object?)page.Range[area].Formula)); }) };
+            var closed = new Book(path);
+            if (name.Length > 0 && !closed.Has(name)) { Dates(_ => []); return new() { ["filled"] = 0 }; }
+            var there = closed.Cells(name, asWritten: true);
+            Dates(column => there.Where(c => c.Key.column == column).Select(c => c.Value));
+            return new() { ["filled"] = OwnCells.OfOthers(task, path, closed.Named(name), there.Where(c => c.Key.row >= from.row && c.Key.row < from.row + height && c.Key.column >= from.column && c.Key.column < from.column + width).Select(c => (c.Key.row, c.Key.column, c.Value))) };
         }
         var values = new object[height, width];
         for (var r = 0; r < height; r++) for (var c = 0; c < width; c++) values[r, c] = c < rows[r].Length ? Value(rows[r][c]) : "";
-        void Fill(dynamic book)
+        // Fills in the cells and gives what the model has to know about them, on lines of their own.
+        string Fill(dynamic book)
         {
+            (CellDates.Cell[,] dates, List<string> notes) = DatesOn(Existing(book));
             var page = Page(book);
-            var from1904 = (bool)book.Date1904;
-            var raw = (object[,])values.Clone();
-            for (var c = 0; c < width; c++)
-                for (var r = 0; r < height; r++)
-                {
-                    if (values[r, c] is not DateTime) continue;
-                    // A run of dates in a column. One that shows dates already keeps the way it shows them.
-                    var first = r;
-                    for (; r < height && values[r, c] is DateTime date; r++) raw[r, c] = date.ToOADate() - (from1904 ? 1462 : 0);
-                    var run = page.Range[$"{Name(from.row + first, from.column + c)}:{Name(from.row + r - 1, from.column + c)}"];
-                    if (run.NumberFormat is not string format || !IsDateFormat(format)) run.NumberFormat = values.Cast<object>().OfType<DateTime>().Any(d => d.TimeOfDay != TimeSpan.Zero) ? "yyyy-mm-dd hh:mm" : "yyyy-mm-dd";
-                }
-            page.Range[area].Formula = raw;
+            Date(book, page, from, dates, values);
+            page.Range[area].Formula = values;
+            Widen(page, from, dates);
+            OwnCells.Wrote(task, path, (string)page.Name, from, (object?)page.Range[area].Formula);
+            return string.Concat(notes.Take(12).Select(n => "\n" + n));
         }
-        if (open is not null) return Busy(() => { Fill(open); return new JsonObject { ["note"] = $"filled in {area} in the workbook that is open in Excel; it is not saved yet" }; });
+        if (open is not null) return Busy(() =>
+        {
+            var more = Fill(open);
+            // Open in an Excel that nobody sees: nobody could save it there either.
+            if (!(bool)((dynamic)open).Application.Visible) { ((dynamic)open).Save(); return new JsonObject { ["note"] = $"filled in {area} of {Path.GetFileName(path)} and saved it{more}" }; }
+            return new JsonObject { ["note"] = $"filled in {area} in the workbook that is open in Excel; it is not saved yet{more}" };
+        });
 
         // Not open: an Excel of its own, out of sight, that is closed again.
-        var type = Type.GetTypeFromProgID("Excel.Application") ?? throw new InvalidOperationException("Excel isn't installed on this PC");
-        dynamic excel = Activator.CreateInstance(type)!;
-        var process = Native.Pid((nint)(int)excel.Hwnd);
+        using var own = new OwnExcel();
         try
         {
-            (excel.Visible, excel.DisplayAlerts, excel.ScreenUpdating) = (false, false, false);
+            var excel = own.App;
+            Busy(() => (excel.Visible, excel.DisplayAlerts, excel.ScreenUpdating) = (false, false, false));
             excel.AutomationSecurity = 3; // macros stay off
             var isNew = !File.Exists(path);
-            dynamic book = isNew ? excel.Workbooks.Add() : excel.Workbooks.Open(path, 0);
+            string more;
+            // Without the empty passwords a protected workbook asks for one, where nobody sees it.
+            dynamic book = Busy(() => isNew ? excel.Workbooks.Add() : excel.Workbooks.Open(path, 0, Password: "", WriteResPassword: ""));
             try
             {
                 if (!isNew && (bool)book.ReadOnly) throw new InvalidOperationException("that workbook is in use or read-only, so nothing was written");
                 if (isNew && name.Length > 0) book.Worksheets[1].Name = name;
-                Fill(book);
-                if (isNew) { Directory.CreateDirectory(Path.GetDirectoryName(path)!); book.SaveAs(path, 51); } else book.Save();
+                more = Busy(() => Fill(book));
+                if (isNew) Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                Busy<object?>(() => { if (isNew) book.SaveAs(path, 51); else book.Save(); return null; });
             }
-            finally { book.Close(false); }
-            return new() { ["note"] = $"filled in {area} of {Path.GetFileName(path)} and saved it" };
+            finally { try { Busy<object?>(() => { book.Close(false); return null; }); } catch (InvalidOperationException) { } } // Excel is closed anyway; what was saved is saved
+            return new() { ["note"] = $"filled in {area} of {Path.GetFileName(path)} and saved it{more}" };
         }
+        catch (Exception e) when (own.TookTooLong) { throw new InvalidOperationException("Excel didn't answer for minutes and was closed; look at the file before you write again", e); }
         catch (COMException e) { throw new InvalidOperationException("Excel says: " + e.Message); }
-        finally { excel.Quit(); Marshal.FinalReleaseComObject(excel); _ = Leave(process); }
     }
 
-    /// The Excel started here sometimes stays behind without a window. Never one that shows something.
-    private static async Task Leave(int process)
+    /// The text in a column of a sheet.
+    private static IEnumerable<string> Texts(dynamic page, int column)
     {
-        await Task.Delay(3000);
-        try
+        dynamic? part = page.Application.Intersect(page.UsedRange, page.Columns[column]);
+        object? values = part?.Value;
+        return values is object?[,] many ? many.OfType<string>() : values is string one ? [one] : [];
+    }
+
+    /// Puts the dates into `values` as the numbers Excel keeps them in, and gives their cells the look of a date. A look for dates that is there already stays.
+    private static void Date(dynamic book, dynamic page, (int row, int column) from, CellDates.Cell[,] dates, object[,] values)
+    {
+        var early = (bool)book.Date1904 ? 1462 : 0;
+        foreach (var (top, bottom, c, hasTime) in Runs(dates))
         {
-            using var excel = System.Diagnostics.Process.GetProcessById(process);
-            if (excel.ProcessName.Equals("EXCEL", StringComparison.OrdinalIgnoreCase) && excel.MainWindowHandle == 0) excel.Kill();
+            var isShown = true;
+            void Look(int first, int last)
+            {
+                dynamic part = page.Range[$"{Name(from.row + first, from.column + c)}:{Name(from.row + last, from.column + c)}"];
+                if ((object?)part.NumberFormat is string look) { if (!CellDates.Shows(look)) part.NumberFormat = hasTime ? "yyyy-mm-dd hh:mm" : "yyyy-mm-dd"; }
+                else { var middle = (first + last) / 2; Look(first, middle); Look(middle + 1, last); }
+            }
+            try { Look(top, bottom); } catch (COMException e) when ((uint)e.HResult == 0x800A03EC) { isShown = false; } // a protected sheet: Excel gives the look itself
+            for (var r = top; r <= bottom; r++) values[r, c] = isShown ? dates[r, c].Date!.Value.ToOADate() - early : Show(dates[r, c].Date);
         }
-        catch (Exception e) when (e is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception) { } // gone already
+    }
+
+    /// Dates that would only show as ###.
+    private static void Widen(dynamic page, (int row, int column) from, CellDates.Cell[,] dates)
+    {
+        foreach (var (top, bottom, c, _) in Runs(dates))
+            try
+            {
+                if (((string?)page.Cells[from.row + top, from.column + c].Text)?.StartsWith('#') == true) page.Range[$"{Name(from.row + top, from.column + c)}:{Name(from.row + bottom, from.column + c)}"].Columns.AutoFit();
+            }
+            catch (COMException e) when ((uint)e.HResult == 0x800A03EC) { } // protected
+    }
+
+    private static IEnumerable<(int top, int bottom, int column, bool hasTime)> Runs(CellDates.Cell[,] dates)
+    {
+        for (var c = 0; c < dates.GetLength(1); c++)
+            for (var r = 0; r < dates.GetLength(0); r++)
+            {
+                if (dates[r, c].Date is null) continue;
+                var top = r;
+                while (r + 1 < dates.GetLength(0) && dates[r + 1, c].Date is not null && dates[r + 1, c].HasTime == dates[top, c].HasTime) r++;
+                yield return (top, r, c, dates[top, c].HasTime);
+            }
     }
 
     /// While somebody edits a cell, Excel takes no orders.
-    private static T Busy<T>(Func<T> work)
+    internal static T Busy<T>(Func<T> work)
     {
         for (var i = 0; ; i++)
             try { return work(); }
