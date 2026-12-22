@@ -494,7 +494,7 @@ internal sealed class ChefApp : Application
         overlay.ClearDrawings();
         overlay.Pace = Overlay.PaceOf(settings.MouseSpeed);
         // One agent, unless a team was asked for: in words, with the button (for one task), or once and for all in Settings.
-        if (!busy && (settings.TakeTeamNext() || asTeam || settings.SplitsByItself || ChefDriver.Team.IsWanted(text))) StartTeam(text, spoken); else SubmitToOne(text, spoken);
+        if (!busy && (settings.TakeTeamNext() || asTeam || settings.SplitsAlone || ChefDriver.Team.IsWanted(text))) StartTeam(text, spoken); else SubmitToOne(text, spoken);
     }
 
     private void SubmitToOne(string text, bool spoken)

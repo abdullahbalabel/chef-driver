@@ -143,12 +143,12 @@ internal static class Apps
     /// `New`: the window wasn't there before.
     public readonly record struct Opened(string Message, Info? App, bool Front, nint Window = 0, bool New = false);
 
-    private static readonly HashSet<string> browsers = new(StringComparer.OrdinalIgnoreCase) { "edge", "chrome", "firefox", "brave", "safari", "opera", "arc", "vivaldi", "chromium", "duckduckgo", "browser", "متصفح", "المتصفح" };
+    private static readonly HashSet<string> browsers = new(StringComparer.OrdinalIgnoreCase) { "edge", "msedge", "chrome", "firefox", "brave", "safari", "opera", "arc", "vivaldi", "chromium", "duckduckgo", "browser", "متصفح", "المتصفح" };
     /// Any web browser, by the names people and models use. The same names as `TeamPlan.isBrowser`.
     public static bool IsBrowser(string app) => System.Text.RegularExpressions.Regex.Split(app, @"[^\p{L}\p{Nd}]+").Any(browsers.Contains);
     private static bool IsAnyBrowser(string name) => name.Trim().ToLowerInvariant() is "browser" or "web browser" or "the browser" or "متصفح" or "المتصفح";
     /// A browser's ordinary window.
-    private static bool IsBrowserWindow(nint window) => Of(window).Bundle is "win.msedge" or "win.chrome" or "win.firefox" or "win.brave" or "win.opera" or "win.arc" or "win.vivaldi" or "win.chromium" && !IsWebApp(window);
+    private static bool IsBrowserWindow(nint window) => BrowserOf(window) is not null && !IsWebApp(window);
 
     /// A web app in a window of its own (no address bar): not what "open Edge" means.
     private static bool IsWebApp(nint window)
@@ -227,11 +227,15 @@ internal static class Apps
         Native.SetWindowPos(window, 0, place.Left - (seen.Left - full.Left), place.Top - (seen.Top - full.Top), place.Width + full.Width - seen.Width, place.Height + full.Height - seen.Height, Native.SWP_NOACTIVATE | 4);
     }
 
+    /// The program behind a browser's window, or null when it isn't one.
+    public static string? BrowserOf(nint window) => window != 0 && Of(window).Bundle is "win.msedge" or "win.chrome" or "win.brave" or "win.firefox" or "win.opera" or "win.vivaldi" or "win.arc" or "win.chromium" ? Of(window).Bundle[4..] + ".exe" : null;
+
     /// A web page in the browser that is there already, as a new tab: the one in `own`, or (without `agent`) the one the
     /// user used last. An agent of a team never leaves his own browser. Only when none is open Windows chooses one.
     public static async Task<Opened> OpenLink(string url, nint own, string? agent, CancellationToken cancel)
     {
-        if (!url.StartsWith("http", StringComparison.OrdinalIgnoreCase)) return await OpenUrl(url, cancel);
+        // Only a web address goes on a browser's command line.
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var address) || address.Scheme is not ("http" or "https")) return await OpenUrl(url, cancel);
         if (agent is not null && !IsBrowser(agent)) throw new InvalidOperationException($"you work in {agent} only; a teammate does the web");
         var window = own != 0 && IsBrowserWindow(own) ? own : agent is null ? Windows().FirstOrDefault(IsBrowserWindow) : 0;
         if (window == 0)

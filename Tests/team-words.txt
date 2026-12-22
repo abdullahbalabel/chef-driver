@@ -21,6 +21,13 @@
 + فريق: اعمل الجدول والعرض
 + نفّذها بكذا وكيل
 + استخدم أكتر من وكيل
++ team: compare two phones
++ اشتغلوا كفريق وهاتوا الأسعار
++ اشتغلوا كـفريق
++ عايز أكتر من وكيل على المهمة دي
++ Use several agents for this
++ use a team for this report
++ استخدم فريق في المهمة دي
 + خلي الوكلاء مع بعض يخلصوها
 - open the Teams app
 - send the file to the sales team
@@ -44,3 +51,13 @@
 - schedule a meeting with your team lead
 - invite the design team to lunch
 - افتح تيمز
+- ابعت الملف لفريق المبيعات
+- نتيجة ماتش فريق الأهلي
+- Email the sales team: the meeting moved
+- book a meeting with a team in Riyadh
+- عايزك تدورلي على شقة في المدينة
+- دور على شقة من غير فريق
+- do it yourself, not as a team
+- اعملها لوحدك، مش كفريق
+- اعملها بلاش فريق
+- افتح ملف فريق التصميم

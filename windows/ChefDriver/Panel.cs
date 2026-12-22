@@ -109,7 +109,7 @@ internal sealed class Panel : Front
         input.PreviewKeyDown += OnKey;
         teamFace = new Border { CornerRadius = new(10), Padding = new(6, 3, 6, 4), Child = new TextBlock { Text = "\uE716", FontFamily = Glow.Icons, FontSize = 13, Foreground = Look.Brush(orange) } };
         teamButton = Glow.Click(teamFace, "Work as a team", () => { if (team is null) return; settings.TeamNext = !settings.TeamNext; team(settings.TeamNext); Lay(); });
-        teamButton.ToolTip = "Work as a team: several agents share the task";
+        teamButton.ToolTip = "Work as a team: several agents share your next task";
         model = Glow.Click(new StackPanel { Orientation = Orientation.Horizontal, Margin = new(7, 4, 7, 4), Children = { modelText, new TextBlock { Text = "\uE70D", FontFamily = Glow.Icons, FontSize = 7.5, Opacity = 0.55, Margin = new(5, 1, 0, 0), VerticalAlignment = VerticalAlignment.Center } } }, "Model", () => ShowModels(model!));
         var micGlyph = new TextBlock { Text = "\uE720", FontFamily = Glow.Icons, FontSize = 15, Opacity = 0.75, Margin = new(5, 3, 5, 3) };
         micFace = new Border { CornerRadius = new(11), Child = new Grid { Children = { micGlyph, waves } } };

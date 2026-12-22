@@ -8,6 +8,8 @@ import ChefCore
 final class AnswerPanelController {
     /// How long it stays when nobody points at it or asks about it.
     private static let stays = 180
+    /// Over the glow around the screen and the controlled window (`OverlayController`), like the bar.
+    static let level = NSWindow.Level.statusBar
     private var window: NSPanel?
     private let model = AnswerPanelModel()
     private var watch: Task<Void, Never>?
@@ -86,7 +88,7 @@ final class AnswerPanelController {
 
     private func make() -> NSPanel {
         let window = NSPanel(contentRect: CGRect(x: 0, y: 0, width: 492, height: 300), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
-        window.level = .floating
+        window.level = Self.level
         window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         (window.backgroundColor, window.isOpaque, window.hasShadow) = (.clear, false, false)
         window.isMovableByWindowBackground = true

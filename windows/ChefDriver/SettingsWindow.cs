@@ -337,7 +337,7 @@ internal sealed class SettingsWindow
     private IEnumerable<FrameworkElement> Agents()
     {
         yield return Card("Working together",
-            Glow.Switch("Split work by himself when it pays", "Off: one Chef does the task, unless you say “as a team” or press the three-people button, which counts for your next task only. On: he may split a task between several agents by himself, each in its own app. Work on the web is always done by one.", settings.SplitsByItself, v => { settings.SplitsByItself = v; Keep(); }),
+            Glow.Switch("Split work without asking", "Off: one agent does your task, and a team starts only when you say “as a team” or press the three-people button, which counts for the next task only. On: a task that needs several apps may go to several agents by itself.", settings.SplitsAlone, v => { settings.SplitsAlone = v; Keep(); }),
             Glow.Switch("Share the screen between agents", "When several agents work at the same time, each one gets its own part of the screen, so they never get in each other's way.", settings.SplitScreen, v => { settings.SplitScreen = v; Keep(); }),
             Glow.Switch("Work in the background", "Chef works in his own window and borrows your mouse and keyboard only for a moment, when your hands are still. You can go on in another app. Turn it off and any move you make pauses him.", settings.Background, v => { settings.Background = v; Keep(); }),
             Small("These take effect for the next task."));

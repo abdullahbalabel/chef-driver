@@ -67,6 +67,6 @@ final class TeamTests: XCTestCase {
         XCTAssertFalse(ready.contains("new window or document"))
         XCTAssertFalse(plan.rules(for: "Pepper", windowIsReady: true).contains("new tab"), "only for a browser")
         XCTAssertTrue(plan.rules(for: "Basil", windowIsReady: false).contains("Begin with one new window"))
-        XCTAssertTrue(TeamPlan.plannerPrompt.contains("All web browsers count as one app"))
+        XCTAssertTrue(TeamPlan.plannerPrompt.contains("count as one app: never give two agents a browser each"))
     }
 }

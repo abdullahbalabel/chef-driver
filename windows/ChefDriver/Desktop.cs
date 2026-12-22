@@ -107,6 +107,10 @@ internal sealed class Desktop
         if (App is not null) Working(own);
     }
 
+    /// A second window next to the one it already has: Ctrl+N in a browser. More pages are tabs.
+    internal static bool AsksForSecondWindow(string[] modifiers, string key) =>
+        key.Equals("n", StringComparison.OrdinalIgnoreCase) && modifiers.Any(m => m == "control");
+
     public void End() { working = false; stage.GiveBack(); own = 0; Working(0); }
 
     /// The window the user is working in: the front one, or the one before it while this app's own bubble has the focus.
@@ -223,6 +227,8 @@ internal sealed class Desktop
             }
             case "type": await Front(false, cancel); await InputSender.Type((string)p["text"]!, cancel); return new();
             case "press":
+                if (App is not null && Apps.BrowserOf(own) is not null && p["keys"]!.AsArray().Any(k => AsksForSecondWindow(Strings(k!["modifiers"]), (string)k["key"]!)))
+                    throw new InvalidOperationException("you already have a window of your own; press ctrl+t for a new tab in it");
                 await Front(false, cancel);
                 foreach (var key in p["keys"]!.AsArray()) await InputSender.Press(Strings(key!["modifiers"]), (string)key["key"]!, (int?)key["repeat"] ?? 1, cancel);
                 return new();

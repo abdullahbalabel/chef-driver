@@ -41,14 +41,14 @@ public struct TeamPlan: Codable, Equatable, Sendable {
 
     Rules:
     - Never give two agents the same app. Agents can only work in their own app.
-    - All web browsers count as one app: never give two agents a browser each, whatever the user has installed.
+    - All web browsers (Edge, Chrome, Safari, Firefox…) count as one app: never give two agents a browser each, whatever the user has installed.
     - Searching the web, or comparing websites, prices, hotels or flats, is work for one agent with several tabs: reply solo, also when the user asks for a team.
     - A job is complete by itself: exact names, values, addresses and the wording wanted. It says which result to tell which teammate, and what the agent waits for.
     - An agent that needs a teammate's result first prepares everything else it can, then waits for it.
     - Divide for speed: independent parts side by side, as little waiting as possible.
     - The sentences are natural, under 12 words, in the user's language, and mention what is passed to whom.
     - No `|` inside a field and no line breaks.
-    - If one app is enough, or the steps can't overlap at all, reply with the single word: solo
+    - If one app is enough (everything happens in the browser, for example), or the steps can't overlap at all, reply with the single word: solo
     """
 
     /// The plan in a planner's reply, or nil when one agent should do it alone (or the reply is no use).
@@ -89,7 +89,7 @@ public struct TeamPlan: Codable, Equatable, Sendable {
 
     /// Any web browser, by the names people and models use.
     public static func isBrowser(_ app: String) -> Bool {
-        let names: Set<String> = ["edge", "chrome", "firefox", "brave", "safari", "opera", "arc", "vivaldi", "chromium", "duckduckgo", "browser", "متصفح", "المتصفح"]
+        let names: Set<String> = ["edge", "msedge", "chrome", "firefox", "brave", "safari", "opera", "arc", "vivaldi", "chromium", "duckduckgo", "browser", "متصفح", "المتصفح"]
         // "Microsoft Edge", "Brave Browser", "Opera GX", "Google Chrome.app"
         return app.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }).contains { names.contains(String($0)) }
     }
@@ -103,9 +103,11 @@ public struct TeamPlan: Codable, Equatable, Sendable {
         #"(?<!\p{L})(اشتغلوا|اشتغل|اعملوها|اعملها|اعملوا|خلصوها|خلصها|نفذوها|نفذها|خليكم|خلوها)( (كلها|كله|ده|دي|سوا|مع بعض))? (ك|ب|بال)?فريق(?!\p{L})"#,
         #"(?<!\p{L})كفريق(?!\p{L})"#, #"^\s*بالفريق(?!\p{L})"#, #"(?<!\p{L})بالفريق\W*$"#, #"(?<!\p{L})(شغل|استخدم|هات) (الفريق|فريق (من )?(ال)?وكلاء)(?!\p{L})"#,
         #"(?<!\p{L})(ب|شغل |استخدم |خلي |هات )(كذا|اكتر من) وكيل(?!\p{L})"#, #"(?<!\p{L})الوكلاء( يشتغلوا)? مع بعض(?!\p{L})"#,
+        #"\b(use|work with) (a|your|the) team\b(?=\W*$|\s*[,:]| (to|for|on|and)\b)"#, #"(?<!\p{L})(استخدم|استخدموا|شغل) (ال)?فريق(?!\p{L})(?! ال)"#, #"(?<!\p{L})(عايز|محتاج) (كذا|اكتر من) وكيل(?= (علي|في|ل|عشان|يشتغل|يعمل)|\W*$)"#,
     ]
-    /// The same words in a text that only tells about a team.
+    /// The same words in a text that only tells about a team, or wants none.
     static let tells = [
+        #"\b(not as|without|no need for) a team\b"#, #"(?<!\p{L})(من غير|بدون|بلاش|مش|مش عايز) (ك|ال)?فريق"#,
         #"\b(we|they|us|our|their|he|she|how)\b.*\bas a team\b"#,
         #"(?<!\p{L})(احنا|اننا|انهم|كنا|كانوا|بنشتغل|بيشتغلوا|اشتغلنا|لعبنا|لعبوا)(?!\p{L}).*كفريق"#,
         #"(?<!\p{L})(اتصل|رحب|رحبوا|اهتم|اجتمع|التقي|عرف|عرفه|عرفهم|عرفني|خاص|الخاص|خاصه|الخاصه|يتعلق|تتعلق|علاقه|صوره) بالفريق"#,

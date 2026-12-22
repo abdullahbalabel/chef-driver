@@ -32,16 +32,6 @@ public class ArtTests
         Dispatcher.PushFrame(frame);
     }
 
-    private static void OnScreenThread(Action work)
-    {
-        Exception? failure = null;
-        var thread = new Thread(() => { try { SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext()); work(); } catch (Exception e) { failure = e; } });
-        thread.SetApartmentState(ApartmentState.STA);
-        thread.Start();
-        thread.Join();
-        Assert.True(failure is null, failure?.ToString());
-    }
-
     /// One loop: `mood` and `pose` by the moment (0 to 1). It runs twice, so that the fur's swing at the end meets the start.
     private static void Loop(string name, double side, double hue, int frames, Func<double, Mood> mood, Func<double, Pose> pose)
     {
@@ -67,7 +57,7 @@ public class ArtTests
     public void Characters()
     {
         if (folder is null) return;
-        OnScreenThread(() =>
+        LookTests.OnScreenThread(() =>
         {
             // 100 frames at 20 a second.
             Loop("hero", 560, 97, 100, t => t switch { < 0.22 => Mood.Happy, < 0.40 => Mood.Thinking, < 0.74 => Mood.Focused, _ => Mood.Proud },
@@ -86,9 +76,9 @@ public class ArtTests
         Environment.SetEnvironmentVariable("CHEF_SETTINGS_DIR", Path.Combine(Path.GetTempPath(), "chef-art-tests"));
         Directory.CreateDirectory(SettingsStore.Folder);
         File.WriteAllText(MemoryFile.FilePath, """{"notes":[{"text":"My reports go in Excel, with bold titles"},{"text":"Keep replies to Sam short and friendly"},{"text":"رد عليا بالعربي دايما"}],"tasks":[{"text":"a","result":"b"},{"text":"c","result":""},{"text":"d","result":""}]}""");
-        OnScreenThread(() =>
+        LookTests.OnScreenThread(() =>
         {
-            var app = Application.Current ?? new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+            var app = Application.Current;
             void Shoot(Window w, string name)
             {
                 var content = (FrameworkElement)w.Content;

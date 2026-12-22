@@ -1,5 +1,4 @@
 import ChefCore
-import Combine
 import Foundation
 
 /// The on/off choices for how agents look and behave on screen, plus the connector for other apps.
@@ -22,8 +21,9 @@ enum AgentOptions {
         static let playfulBar = "barPlayful"
         static let windowGlow = "agentsWindowGlow"
         static let followScreen = "barFollowScreen"
-        /// A new name: the old "teamMode" was easily left on and split every task.
-        static let splitsByItself = "teamSplitsByItself"
+        // "teamMode" was the old name: the button switched it on for good.
+        static let splitsAlone = "teamSplitsAlone"
+        static let teamNext = "teamForNextTask"
         static let memory = "keepsMemory"
         static let startEarly = "voiceStartEarly"
         static let alwaysListen = "voiceAlwaysListen"
@@ -63,8 +63,16 @@ enum AgentOptions {
     /// The bar moves to the screen the pointer is on.
     static var followScreen: Bool { flag(Key.followScreen) }
 
-    /// Chef may split a task between several agents without being asked.
-    static var splitsByItself: Bool { flag(Key.splitsByItself, default: false) }
+    /// A task that can be split may go to several agents without being asked for.
+    static var splitsAlone: Bool { flag(Key.splitsAlone, default: false) }
+
+    /// The team button: only the next task.
+    static var teamNext: Bool {
+        get { flag(Key.teamNext, default: false) }
+        set { if newValue != teamNext { store.set(newValue, forKey: Key.teamNext) } }
+    }
+    /// A task begins: whether the button was pressed for it. It goes off again.
+    static func takeTeamNext() -> Bool { defer { teamNext = false }; return teamNext }
 
     /// What he remembers, the task he is at and the routines. Tests use a folder of their own.
     static let folder = ProcessInfo.processInfo.environment["CHEF_DATA_DIR"].map { URL(fileURLWithPath: $0, isDirectory: true) }
@@ -106,13 +114,4 @@ enum AgentOptions {
         let port = store.integer(forKey: Key.connectorPort)
         return (1024...65535).contains(port) ? port : defaultConnectorPort
     }
-}
-
-/// The team button: for the next task only, and never saved.
-@MainActor
-final class TeamWish: ObservableObject {
-    static let shared = TeamWish()
-    @Published var isNext = false
-    /// A task begins: the button goes off again.
-    func take() -> Bool { defer { if isNext { isNext = false } }; return isNext }
 }

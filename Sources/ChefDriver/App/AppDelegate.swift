@@ -577,7 +577,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if source == .voice, Date().timeIntervalSince(teamWords.at) < 8 { (text, asTeam) = ("\(teamWords.text) \(text)", true) }
         }
         // One agent, unless a team was asked for: in words, with the button (for one task), or once and for all in Settings.
-        if !agent.phase.isBusy, TeamWish.shared.take() || asTeam || AgentOptions.splitsByItself || TeamPlan.isWanted(text),
+        if !agent.phase.isBusy, AgentOptions.takeTeamNext() || asTeam || AgentOptions.splitsAlone || TeamPlan.isWanted(text),
            InstantCommands.actions(for: text, frontmostBundleID: nil) == nil {
             startTeam(text, source: source)
             return

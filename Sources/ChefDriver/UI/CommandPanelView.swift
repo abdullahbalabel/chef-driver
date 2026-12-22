@@ -626,12 +626,11 @@ private struct CommandBarIconButtonStyle: ButtonStyle {
 
 /// Work as a team: the next task, and only that one, is split between agents that work side by side.
 private struct CommandBarTeamButton: View {
-    @ObservedObject private var wish = TeamWish.shared
-    private var isOn: Bool { wish.isNext }
+    @AppStorage(AgentOptions.Key.teamNext, store: AgentOptions.store) private var isOn = false
 
     var body: some View {
         CommandBarHoverReader { hovered in
-            Button { wish.isNext.toggle() } label: {
+            Button { isOn.toggle() } label: {
                 Image(systemName: isOn ? "person.3.fill" : "person.3")
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(isOn ? AnyShapeStyle(Color.uiAccent) : AnyShapeStyle(hovered ? HierarchicalShapeStyle.primary : .secondary))

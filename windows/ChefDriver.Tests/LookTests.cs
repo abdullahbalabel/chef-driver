@@ -14,7 +14,7 @@ namespace ChefDriver.Tests;
 /// Builds the real windows. With CHEF_RENDER=<folder> their pictures are saved there for a look.
 public class LookTests
 {
-    private static void Pump(int milliseconds)
+    internal static void Pump(int milliseconds)
     {
         var frame = new DispatcherFrame();
         var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(milliseconds) };
@@ -41,22 +41,30 @@ public class LookTests
         png.Save(file);
     }
 
-    private static void OnScreenThread(Action work)
+    /// An app has one `Application` and it belongs to one thread, so all tests with windows share that thread.
+    private static readonly Lazy<Dispatcher> screen = new(() =>
     {
-        Exception? failure = null;
+        var ready = new TaskCompletionSource<Dispatcher>();
         var thread = new Thread(() =>
         {
-            try
-            {
-                SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext()); // as in the running app
-                work();
-            }
-            catch (Exception e) { failure = e; }
-        });
+            _ = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+            ready.SetResult(Dispatcher.CurrentDispatcher);
+            Dispatcher.Run();
+        }) { IsBackground = true };
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
-        Assert.True(thread.Join(TimeSpan.FromSeconds(60)));
-        Assert.True(failure is null, failure?.ToString());
+        return ready.Task.Result;
+    });
+
+    internal static void OnScreenThread(Action work)
+    {
+        var done = screen.Value.InvokeAsync(() =>
+        {
+            try { work(); }
+            finally { foreach (var left in Application.Current.Windows.Cast<Window>().ToList()) left.Close(); }
+        });
+        Assert.True(((IAsyncResult)done.Task).AsyncWaitHandle.WaitOne(TimeSpan.FromSeconds(60)), "the windows took too long");
+        done.Task.GetAwaiter().GetResult();
     }
 
     private static void Glow_Click(DependencyObject root, string name)
@@ -123,7 +131,7 @@ public class LookTests
         File.WriteAllText(MemoryFile.FilePath, """{"notes":[{"text":"My reports go in Excel, with bold titles"},{"text":"رد عليا بالعربي دايما"}],"tasks":[{"text":"a","result":"b"},{"text":"c","result":""}]}""");
         OnScreenThread(() =>
         {
-            var app = Application.Current ?? new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+            var app = Application.Current;
             var panel = new Panel(new SettingsStore { IconX = 900, IconY = 500 }) { ModelTitle = "Fastest", Talk = () => { }, Team = _ => { } };
             Window Bubble() => app.Windows.Cast<Window>().ElementAt(1);
             void Look(string name) { Pump(520); Save(Bubble(), "bubble-" + name); }
@@ -245,7 +253,7 @@ public class LookTests
         Environment.SetEnvironmentVariable("CHEF_SETTINGS_DIR", Path.Combine(Path.GetTempPath(), "chef-look-tests"));
         OnScreenThread(() =>
         {
-            var app = Application.Current ?? new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+            var app = Application.Current;
             foreach (var tone in new[] { "dark", "light" })
             {
                 var arabic = tone == "dark";

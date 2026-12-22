@@ -6,6 +6,7 @@ extension AppDelegate {
     var desk: RoutineDesk { RoutineStore.shared.desk }
 
     func wireAbilities() {
+        AgentOptions.teamNext = false // pressed before the last quit: that task never came
         agent.placeFile = { AgentOptions.placeFile }
         agent.onEnded = { [weak self] ending, place, said in
             guard let self else { return }
@@ -70,7 +71,7 @@ extension AppDelegate {
 
     func runRoutine(_ routine: Routine, rest: String = "", bySchedule: Bool = false) {
         guard !agent.phase.isBusy, team == nil else { return panel.agentError("I'm still busy with another task.") }
-        if !bySchedule { _ = TeamWish.shared.take() }
+        if !bySchedule { _ = AgentOptions.takeTeamNext() }
         Task { [weak self] in _ = await self?.desk.start(routine, rest: rest, bySchedule: bySchedule) }
     }
 

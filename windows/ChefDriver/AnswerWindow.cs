@@ -38,6 +38,7 @@ internal sealed class AnswerWindow
 
     public Action Closed { get; set; } = () => { };
     public bool IsOpen { get; private set; }
+    internal nint Handle => handle;
 
     public AnswerWindow(SettingsStore settings)
     {

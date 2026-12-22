@@ -144,14 +144,14 @@ struct SettingsAgentsTab: View {
     @AppStorage(AgentOptions.Key.playfulBar, store: AgentOptions.store) private var playfulBar = true
     @AppStorage(AgentOptions.Key.windowGlow, store: AgentOptions.store) private var windowGlow = true
     @AppStorage(AgentOptions.Key.followScreen, store: AgentOptions.store) private var followScreen = true
-    @AppStorage(AgentOptions.Key.splitsByItself, store: AgentOptions.store) private var splitsByItself = false
+    @AppStorage(AgentOptions.Key.splitsAlone, store: AgentOptions.store) private var splitsAlone = false
 
     var body: some View {
         Section {
             SettingsToggleRow(
-                title: "Split work by himself when it pays",
-                detail: "Off: one Chef does the task, unless you say “as a team” or press the three-people button, which counts for your next task only. On: he may split a task between several agents by himself, each in its own app. Work on the web is always done by one.",
-                isOn: $splitsByItself)
+                title: "Split work without asking",
+                detail: "Off: one agent does your task, and a team starts only when you say “as a team” or press the three-people button, which counts for the next task only. On: a task that needs several apps may go to several agents by itself.",
+                isOn: $splitsAlone)
             SettingsToggleRow(
                 title: "Share the screen between agents",
                 detail: "When two or more agents work at the same time, each one gets its own part of the screen (halves for two, quarters for four) using macOS window tiling, so they never get in each other's way. Turn off to let every agent use the whole screen.",

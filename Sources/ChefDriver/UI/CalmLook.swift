@@ -607,11 +607,10 @@ private struct CalmButton: View {
 }
 
 private struct CalmTeamButton: View {
-    @ObservedObject private var wish = TeamWish.shared
-    private var isOn: Bool { wish.isNext }
+    @AppStorage(AgentOptions.Key.teamNext, store: AgentOptions.store) private var isOn = false
     let colour, chosen, fill: Color
     let name: String
-    var body: some View { CalmButton(symbol: isOn ? "person.3.fill" : "person.3", colour: isOn ? chosen : colour, fill: fill, name: name) { wish.isNext.toggle() }.accessibilityAddTraits(isOn ? .isSelected : []) }
+    var body: some View { CalmButton(symbol: isOn ? "person.3.fill" : "person.3", colour: isOn ? chosen : colour, fill: fill, name: name) { isOn.toggle() }.accessibilityAddTraits(isOn ? .isSelected : []) }
 }
 
 private struct CalmAnswer: View {
