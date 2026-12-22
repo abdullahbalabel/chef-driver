@@ -335,10 +335,8 @@ struct UIProviderSetup: View {
     // MARK: Screenshots
 
     private var imageRow: some View {
-        Picker("Image input", selection: Binding(get: { settings.imageMode(for: preset) },
-                                                 set: { settings.setImageMode($0, for: preset) })) {
-            ForEach(ProviderImageMode.allCases) { Text($0.displayName).tag($0) }
-        }
+        GlowMenu(title: "Image input", selection: Binding(get: { settings.imageMode(for: preset) }, set: { settings.setImageMode($0, for: preset) }),
+                 options: ProviderImageMode.allCases.map { ($0, $0.displayName) })
         .help(preset.isTextOnly(model: currentModel)
               ? "Automatic: \(currentModel) can't read images, so it gets the element list only."
               : "Automatic: screenshots are sent when needed; if the model rejects images, Chef Driver falls back to the element list.")

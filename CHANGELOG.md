@@ -66,6 +66,7 @@ All notable changes to Chef Driver are listed here. The format follows [Keep a C
 
 ### Fixed
 
+- The menus in Setup and Settings (provider, model, language and others) can be used again: their entries were all greyed out.
 - A reply that goes on with a made-up screen is cut off there: nothing after it runs, and its "done" is not believed.
 - Windows: Delete is the Delete key, not Backspace. In File Explorer it asks once and names what is selected.
 - Windows: tabbing through Excel cells no longer asks about a possible password field, and renaming a file keeps its ending right.

@@ -347,8 +347,13 @@ struct GlowMenu<Value: Hashable>: View {
     var body: some View {
         LabeledContent(title) {
             Menu {
-                Picker(title, selection: $selection) { ForEach(options, id: \.value) { Text($0.name).tag($0.value) } }
-                    .pickerStyle(.inline).labelsHidden()
+                // Plain buttons, not a Picker: inside a menu a Picker's rows take on the page's `GlowRowStyle`,
+                // which splits each one into two items that can't be chosen.
+                ForEach(options, id: \.value) { option in
+                    Button { selection = option.value } label: {
+                        if option.value == selection { Label(option.name, systemImage: "checkmark") } else { Text(option.name) }
+                    }
+                }
             } label: {
                 HStack(spacing: 8) {
                     Text(options.first { $0.value == selection }?.name ?? "Choose…").lineLimit(1)
