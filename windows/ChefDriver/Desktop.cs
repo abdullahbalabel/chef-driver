@@ -71,7 +71,7 @@ internal sealed class Desktop : IDisposable
         if (!working || !Background || lastFront == own || Apps.IsShell(lastFront) || Stage.Returned(lastFront) || IsTeammates(lastFront)) return;
         // Its own dialogs and new windows, and what its last step opened; not where the person went.
         var acted = Environment.TickCount64 - actedAt < 1500;
-        if (App is not null ? acted && Apps.Is(lastFront, App) : own != 0 && acted && (Native.Pid(lastFront) == Native.Pid(own) || Stage.Untouched() > 1500)) Own(lastFront);
+        if (App is not null ? acted && Apps.Is(lastFront, App) && (!stage.AnotherWorks || own != 0 && Native.GetWindow(lastFront, 4) == own) : own != 0 && acted && (Native.Pid(lastFront) == Native.Pid(own) || Stage.Untouched() > 1500)) Own(lastFront);
     }
 
     private void Own(nint window)

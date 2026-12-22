@@ -163,7 +163,7 @@ public enum SpokenOrder: Equatable, Sendable {
     /// that could be stopped itself ("وقف الموسيقى").
     private static let aroundStop: Set<String> = ["خلاص", "خلص", "خالص", "هنا", "الشغل", "شغل", "المهمه", "اللي", "الي", "بتعمله", "بتعمليه", "انت", "كل", "حاجه", "فورا", "حالا", "بس", "بقي",
                                                   "right", "there", "here", "working", "everything", "what", "youre", "you", "are", "doing", "the", "task", "that", "this", "all"]
-    private static let waitWords: Set<String> = ["استني", "استنه", "اصبر", "ثواني", "شويه", "استنا", "استن", "استنعي", "استنو", "استنوا", "لحظه", "ثانيه", "دقيقه", "انتظر", "wait", "hold", "on", "pause", "second", "moment", "a", "one"]
+    private static let waitWords: Set<String> = ["استني", "استنه", "ستني", "ستنا", "ستان", "اصبر", "ثواني", "شويه", "استنا", "استن", "استنعي", "استنو", "استنوا", "لحظه", "ثانيه", "دقيقه", "انتظر", "wait", "hold", "on", "pause", "second", "moment", "a", "one"]
     private static let goOnWords: Set<String> = ["كمل", "كملي", "استمر", "تابع", "continue", "resume", "go", "on", "carry", "ahead", "keep", "going"]
     private static let yesWords: Set<String> = ["ايوه", "ايوا", "ايو", "اه", "نعم", "تمام", "ماشي", "موافق", "اوكي", "اوكيه", "اكيد", "ابعت", "ابعته", "ابعتها", "اعمل", "اعملها", "نفذ", "كمل", "صح",
                                                 "ابدا", "ابدء", "ابدي", "يلا", "start", "begin", "yes", "yeah", "yep", "ok", "okay", "sure", "approve", "approved", "send", "do", "go", "ahead", "continue", "confirm", "confirmed"]

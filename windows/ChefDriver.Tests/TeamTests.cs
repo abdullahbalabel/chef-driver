@@ -44,12 +44,13 @@ public class TeamTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public async Task TwoBrowsersAreOneAgent()
+    public async Task TwoBrowsersAreOneBrowser()
     {
         using var rig = new Rig();
         rig.Model.Replies.Enqueue("member | Basil | Google Chrome | search flats | ok\nmember | Pepper | Microsoft Edge | search hotels | ok\nlead | go");
         rig.Send("plan", new() { ["text"] = "as a team, find a flat in Medina", ["screen"] = new JsonArray(0, 0, 1600, 900) });
-        Assert.True((bool?)(await rig.Next("plan"))["solo"]);
+        var both = (await rig.Next("plan"))["members"]!.AsArray();
+        Assert.Equal(["Google Chrome", "Google Chrome"], both.Select(m => (string)m!["app"]!)); // a window each in one browser
         rig.Model.Replies.Enqueue("member | Basil | Microsoft Edge | find the price and tell Pepper | ok\nmember | Pepper | Excel | write it down | ok\nlead | go");
         rig.Send("plan", new() { ["text"] = "as a team, find a price and put it in Excel", ["screen"] = new JsonArray(0, 0, 1600, 900) });
         var members = (await rig.Next("plan", 1))["members"]!.AsArray();
