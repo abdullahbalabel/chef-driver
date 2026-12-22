@@ -121,6 +121,7 @@ final class ConversationTests: XCTestCase {
 
     /// While he works, alone or as a team: "wait" and "stop" always count, and writing to him makes him wait.
     func testInterruptedAtAnyTime() {
+        func says(_ text: String) { conversation.partial(text); conversation.finished(text) }
         var holds = 0, releases = 0, stops = 0
         conversation.onHold = { holds += 1 }
         conversation.onRelease = { releases += 1 }

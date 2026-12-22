@@ -6,7 +6,7 @@ import ChefCore
 /// others get new ones, so several can work in the same browser and never take each other's.
 @MainActor
 enum OwnWindow {
-    private static let lock = NSLock()
+    nonisolated private static let lock = NSLock()
     nonisolated(unsafe) private static var held: AXUIElement?
     /// Read from the accessibility queue too.
     nonisolated static var element: AXUIElement? {
