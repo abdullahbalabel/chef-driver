@@ -125,7 +125,7 @@ internal sealed class BrainPane : StackPanel
         void Link(string text, Action act)
         {
             var words = Glow.Text(text, 12, FontWeights.SemiBold);
-            words.Foreground = Look.Brush(Glow.Lime);
+            words.Wear(s => words.Foreground = s.AccentWords);
             var link = Glow.Click(words, text, act);
             link.Margin = new(12, 0, 0, 0);
             line.Children.Add(link);

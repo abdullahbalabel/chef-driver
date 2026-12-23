@@ -10,8 +10,8 @@ using System.Windows.Shapes;
 
 namespace ChefDriver;
 
-/// The look shared by Setup and Settings: moving light behind glass and one bright colour, Chef's own.
-/// The same pieces as Aurora.swift in the Mac app.
+/// The parts of Setup and Settings. In the first look: moving light behind glass and one bright colour, Chef's own, the
+/// same pieces as Aurora.swift in the Mac app. What each one looks like comes from the `Skin` its window wears.
 internal static class Glow
 {
     public static readonly Color Lime = Look.FromHue(97, 0.6, 0.97), Mint = Color.FromRgb(0x3D, 0xE0, 0xAD), Night = Color.FromRgb(0x09, 0x0B, 0x11);
@@ -21,19 +21,35 @@ internal static class Glow
     public static LinearGradientBrush Shine(double angle = 25) { var b = new LinearGradientBrush(Lime, Mint, angle); b.Freeze(); return b; }
     public static SolidColorBrush White(double opacity) => Look.Brush(Colors.White, opacity);
 
-    public static TextBlock Text(string text, double size = 13.5, FontWeight? weight = null, double opacity = 1) => new()
-    { Text = text, FontSize = size, FontWeight = weight ?? FontWeights.Normal, Foreground = White(opacity), TextWrapping = TextWrapping.Wrap };
+    public static TextBlock Text(string text, double size = 13.5, FontWeight? weight = null, double opacity = 1)
+    {
+        var words = new TextBlock { Text = text, FontSize = size, FontWeight = weight ?? FontWeights.Normal, TextWrapping = TextWrapping.Wrap };
+        return words.Wear(s => words.Foreground = s.Ink(opacity));
+    }
 
-    public static TextBlock Icon(string glyph, double size = 15, Brush? brush = null) => new()
-    { Text = glyph, FontFamily = Icons, FontSize = size, Foreground = brush ?? White(1), VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
+    /// The name of a page: large and bold, or smaller and quieter.
+    public static TextBlock Title(string text, double size)
+    {
+        var words = Text(text, size, FontWeights.Bold);
+        return words.Wear(s => (words.FontSize, words.FontWeight) = s.IsCalm ? (Math.Round(size * 0.74), FontWeights.SemiBold) : (size, FontWeights.Bold));
+    }
+
+    public static TextBlock Icon(string glyph, double size, Brush brush) => new()
+    { Text = glyph, FontFamily = Icons, FontSize = size, Foreground = brush, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
+
+    public static TextBlock Icon(string glyph, double size = 15, Func<Skin, Brush>? paint = null)
+    {
+        var sign = Icon(glyph, size, Brushes.White);
+        return sign.Wear(s => sign.Foreground = paint?.Invoke(s) ?? s.Ink());
+    }
 
     public static T Named<T>(T element, string name) where T : DependencyObject { AutomationProperties.SetName(element, name); return element; }
 
-    /// A pane of glass: a light edge at the top that fades downwards.
+    /// A pane of glass, or a quiet card.
     public static Border Glass(UIElement child, double radius = 22, bool lit = false)
     {
-        var edge = lit ? new LinearGradientBrush(Lime, Color.FromArgb(90, Lime.R, Lime.G, Lime.B), 90) : new LinearGradientBrush(Color.FromArgb(62, 255, 255, 255), Color.FromArgb(10, 255, 255, 255), 90);
-        return new() { Child = child, CornerRadius = new(radius), Background = White(lit ? 0.09 : 0.055), BorderBrush = edge, BorderThickness = new(lit ? 1.5 : 1) };
+        var pane = new Border { Child = child };
+        return pane.Wear(s => s.Pane(pane, radius, lit));
     }
 
     public static void Fade(UIElement e, double to, int ms = 180, int delay = 0) =>
@@ -52,43 +68,55 @@ internal static class Glow
         return new ControlTemplate(type) { VisualTree = frame };
     }
 
-    private static Style? focusRing;
     /// A thin bright line around what the keyboard is on.
-    public static Style FocusRing(double radius = 12)
+    public static Style FocusRing(Brush colour)
     {
-        if (focusRing is not null) return focusRing;
         var line = new FrameworkElementFactory(typeof(Rectangle));
-        line.SetValue(Shape.StrokeProperty, Look.Brush(Lime));
+        line.SetValue(Shape.StrokeProperty, colour);
         line.SetValue(Shape.StrokeThicknessProperty, 2.0);
-        line.SetValue(Rectangle.RadiusXProperty, radius);
-        line.SetValue(Rectangle.RadiusYProperty, radius);
+        line.SetValue(Rectangle.RadiusXProperty, 12.0);
+        line.SetValue(Rectangle.RadiusYProperty, 12.0);
         line.SetValue(FrameworkElement.MarginProperty, new Thickness(-3));
-        return focusRing = new Style { Setters = { new Setter(Control.TemplateProperty, new ControlTemplate { VisualTree = line }) } };
+        var style = new Style { Setters = { new Setter(Control.TemplateProperty, new ControlTemplate { VisualTree = line }) } };
+        style.Seal();
+        return style;
     }
 
     /// Anything that can be clicked, without the look of a Windows button.
     public static Button Click(UIElement content, string name, Action act)
     {
-        var button = new Button { Content = content, Template = bare, Cursor = Cursors.Hand, FocusVisualStyle = FocusRing() };
+        var button = new Button { Content = content, Template = bare, Cursor = Cursors.Hand };
+        button.Wear(s => button.FocusVisualStyle = s.Ring);
         button.Click += (_, _) => act();
         return Named(button, name);
     }
 
-    /// The one bright button of a page (filled), or a quiet glass one.
+    /// The one bright button of a page (filled), or a quiet one.
     public static Button Button(string text, Action act, bool filled = false, bool large = false)
     {
-        var label = new TextBlock { Text = text, FontSize = large ? 15.5 : 13, FontWeight = FontWeights.SemiBold, Foreground = filled ? Look.Brush(Colors.Black, 0.85) : White(1), HorizontalAlignment = HorizontalAlignment.Center };
+        var label = new TextBlock { Text = text, FontSize = large ? 15.5 : 13, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center };
         var glow = new DropShadowEffect { Color = Lime, BlurRadius = 16, ShadowDepth = 3, Direction = 270, Opacity = 0.32 };
         var face = new Border
         {
-            Child = label, CornerRadius = new(large ? 23 : 16), Padding = large ? new(26, 12, 26, 13) : new(15, 6, 15, 7), Background = filled ? Shine() : White(0.08),
-            BorderBrush = filled ? new LinearGradientBrush(Color.FromArgb(190, 255, 255, 255), Color.FromArgb(0, 255, 255, 255), 90) : White(0.12), BorderThickness = new(1), Effect = filled ? glow : null,
-            RenderTransformOrigin = new(0.5, 0.5), RenderTransform = new ScaleTransform(),
+            Child = label, Padding = large ? new(26, 12, 26, 13) : new(15, 6, 15, 7), BorderThickness = new(1), RenderTransformOrigin = new(0.5, 0.5), RenderTransform = new ScaleTransform(),
         };
         var button = Click(face, text, act);
-        void Size(double s) { foreach (var p in new[] { ScaleTransform.ScaleXProperty, ScaleTransform.ScaleYProperty }) ((ScaleTransform)face.RenderTransform).BeginAnimation(p, Spring(s, 220)); }
-        button.MouseEnter += (_, _) => { Size(1.03); if (filled) glow.BeginAnimation(DropShadowEffect.OpacityProperty, new DoubleAnimation(0.65, TimeSpan.FromMilliseconds(180))); else face.Background = White(0.14); };
-        button.MouseLeave += (_, _) => { Size(1); if (filled) glow.BeginAnimation(DropShadowEffect.OpacityProperty, new DoubleAnimation(0.32, TimeSpan.FromMilliseconds(180))); else face.Background = White(0.08); };
+        void Paint(Skin s)
+        {
+            var isOver = button.IsMouseOver;
+            face.CornerRadius = new(s.IsCalm ? large ? 12 : 10 : large ? 23 : 16);
+            // The calm look's one strong button is ink on its ground, as in the bar.
+            label.Foreground = !filled ? s.Ink() : s.OnAccent(0.85);
+            face.Background = !filled ? s.Fill(isOver ? 0.14 : 0.08) : s.Tone?.Ink ?? s.Accent();
+            face.BorderBrush = s.IsCalm ? Brushes.Transparent : filled ? new LinearGradientBrush(Color.FromArgb(190, 255, 255, 255), Color.FromArgb(0, 255, 255, 255), 90) : White(0.12);
+            face.Effect = filled && !s.IsCalm ? glow : null;
+            face.Opacity = filled && s.IsCalm && isOver ? 0.84 : 1;
+        }
+        face.Wear(Paint);
+        void Size(double to) { foreach (var p in new[] { ScaleTransform.ScaleXProperty, ScaleTransform.ScaleYProperty }) ((ScaleTransform)face.RenderTransform).BeginAnimation(p, Skin.Now(face).Size(to, 220)); }
+        void Over(bool isOver) { Size(isOver ? 1.03 : 1); Paint(Skin.Now(face)); if (filled) glow.BeginAnimation(DropShadowEffect.OpacityProperty, new DoubleAnimation(isOver ? 0.65 : 0.32, TimeSpan.FromMilliseconds(180))); }
+        button.MouseEnter += (_, _) => Over(true);
+        button.MouseLeave += (_, _) => Over(false);
         button.PreviewMouseLeftButtonDown += (_, _) => Size(0.95);
         button.PreviewMouseLeftButtonUp += (_, _) => Size(1.03);
         button.IsEnabledChanged += (_, _) => button.Opacity = button.IsEnabled ? 1 : 0.4;
@@ -107,15 +135,24 @@ internal static class Glow
 
     private static Grid Track(out Action<bool, bool> show)
     {
-        var on = new Border { CornerRadius = new(14), Background = Shine(0), Opacity = 0, Effect = new DropShadowEffect { Color = Lime, BlurRadius = 14, ShadowDepth = 0, Opacity = 0.5 } };
-        var knob = new Border { Width = 22, Height = 22, CornerRadius = new(11), Background = Brushes.White, HorizontalAlignment = HorizontalAlignment.Left, Margin = new(3), RenderTransform = new TranslateTransform(),
+        var on = new Border { CornerRadius = new(14), Opacity = 0 };
+        on.Wear(s => (on.Background, on.Effect) = (s.Accent(0), s.Shine(14, 0.5)));
+        var off = new Border { CornerRadius = new(14) };
+        off.Wear(s => off.Background = s.Fill(0.13));
+        var knob = new Border { Width = 22, Height = 22, CornerRadius = new(11), HorizontalAlignment = HorizontalAlignment.Left, Margin = new(3), RenderTransform = new TranslateTransform(),
             Effect = new DropShadowEffect { BlurRadius = 5, ShadowDepth = 1.5, Direction = 270, Opacity = 0.35 } };
+        var lit = false;
+        // On the pale green of the calm dark look a white knob would be lost.
+        void Paint(Skin s) => knob.Background = s.Tone is { Dark: true } tone ? lit ? tone.Bar : tone.Ink : Brushes.White;
+        knob.Wear(Paint);
         show = (isOn, animated) =>
         {
+            lit = isOn;
+            Paint(Skin.Now(knob));
             Fade(on, isOn ? 1 : 0, animated ? 180 : 0);
-            ((TranslateTransform)knob.RenderTransform).BeginAnimation(TranslateTransform.XProperty, Spring(isOn ? 20 : 0, animated ? 320 : 1));
+            ((TranslateTransform)knob.RenderTransform).BeginAnimation(TranslateTransform.XProperty, Skin.Now(knob).Move(isOn ? 20 : 0, animated ? 320 : 1));
         };
-        return new Grid { Width = 48, Height = 28, VerticalAlignment = VerticalAlignment.Center, Children = { new Border { CornerRadius = new(14), Background = White(0.13) }, on, knob } };
+        return new Grid { Width = 48, Height = 28, VerticalAlignment = VerticalAlignment.Center, Children = { off, on, knob } };
     }
 
     /// A switch by itself, for pictures.
@@ -129,7 +166,8 @@ internal static class Glow
         DockPanel.SetDock(track, Dock.Right);
         var words = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { Text(title, 14, FontWeights.SemiBold) } };
         if (detail.Length > 0) { var small = Text(detail, 12, opacity: 0.6); small.Margin = new(0, 3, 0, 0); words.Children.Add(small); }
-        var row = new ToggleButton { Content = new DockPanel { Children = { track, words } }, IsChecked = isOn, Template = bareToggle, Cursor = Cursors.Hand, FocusVisualStyle = FocusRing(), HorizontalContentAlignment = HorizontalAlignment.Stretch };
+        var row = new ToggleButton { Content = new DockPanel { Children = { track, words } }, IsChecked = isOn, Template = bareToggle, Cursor = Cursors.Hand, HorizontalContentAlignment = HorizontalAlignment.Stretch };
+        row.Wear(s => row.FocusVisualStyle = s.Ring);
         show(isOn, false);
         row.Checked += (_, _) => { show(true, true); changed(true); };
         row.Unchecked += (_, _) => { show(false, true); changed(false); };
@@ -153,7 +191,14 @@ internal static class Glow
     /// A choice between a few values: a pill slides under the chosen one.
     public static FrameworkElement Choice<T>(string title, IReadOnlyList<(T value, string name)> options, T chosen, Action<T> changed)
     {
-        var pill = new Border { CornerRadius = new(14), Background = Shine(0), HorizontalAlignment = HorizontalAlignment.Left, Width = 0, RenderTransform = new TranslateTransform(), Effect = new DropShadowEffect { Color = Lime, BlurRadius = 12, ShadowDepth = 0, Opacity = 0.4 } };
+        var pill = new Border { HorizontalAlignment = HorizontalAlignment.Left, Width = 0, RenderTransform = new TranslateTransform() };
+        pill.Wear(s =>
+        {
+            pill.CornerRadius = new(s.IsCalm ? 8 : 14);
+            // Calm: a small raised card, not a second bright thing on the page.
+            pill.Background = s.Tone is null ? Shine(0) : s.Tone.Dark ? s.Tone.Track : s.Tone.Bar;
+            pill.Effect = s.Tone is { Dark: false } ? new DropShadowEffect { BlurRadius = 5, ShadowDepth = 1, Direction = 270, Opacity = 0.22 } : s.Shine(12, 0.4);
+        });
         var row = new StackPanel { Orientation = Orientation.Horizontal };
         var inside = new Grid { Children = { pill, row } };
         var group = Guid.NewGuid().ToString();
@@ -161,27 +206,29 @@ internal static class Glow
         {
             if (!to.IsLoaded || to.ActualWidth == 0) return;
             var x = to.TranslatePoint(new(0, 0), row).X;
-            ((TranslateTransform)pill.RenderTransform).BeginAnimation(TranslateTransform.XProperty, Spring(x, animated ? 340 : 1, 0.25));
+            ((TranslateTransform)pill.RenderTransform).BeginAnimation(TranslateTransform.XProperty, Skin.Now(pill).Move(x, animated ? 340 : 1, 0.25));
             pill.BeginAnimation(FrameworkElement.WidthProperty, new DoubleAnimation(to.ActualWidth, TimeSpan.FromMilliseconds(animated ? 220 : 1)));
         }
         foreach (var (value, name) in options)
         {
             var label = new TextBlock { Text = name, FontSize = 12.5, FontWeight = FontWeights.SemiBold, Margin = new(14, 5, 14, 6) };
-            var one = new RadioButton { Content = label, GroupName = group, Template = bareRadio, Cursor = Cursors.Hand, FocusVisualStyle = FocusRing(), IsChecked = Equals(value, chosen) };
-            void Paint() => label.Foreground = one.IsChecked == true ? Look.Brush(Colors.Black, 0.85) : White(0.62);
-            Paint();
+            var one = new RadioButton { Content = label, GroupName = group, Template = bareRadio, Cursor = Cursors.Hand, IsChecked = Equals(value, chosen) };
+            one.Wear(s => one.FocusVisualStyle = s.Ring);
+            void Paint() { var s = Skin.Now(one); label.Foreground = one.IsChecked != true ? s.Ink(0.62) : s.IsCalm ? s.Ink() : s.OnAccent(0.85); }
+            one.Wear(_ => Paint());
             one.Checked += (_, _) => { Paint(); Move(one, true); changed(value); };
             one.Unchecked += (_, _) => Paint();
             one.SizeChanged += (_, _) => { if (one.IsChecked == true) one.Dispatcher.BeginInvoke(() => Move(one, false)); };
             row.Children.Add(Named(one, $"{title}: {name}"));
         }
-        return new Border { CornerRadius = new(17), Background = White(0.08), Padding = new(3), Child = inside };
+        var track = new Border { Padding = new(3), Child = inside };
+        return track.Wear(s => (track.CornerRadius, track.Background) = (new(s.IsCalm ? 11 : 17), s.Fill(0.08)));
     }
 
     /// A choice from a longer list, in a glass menu.
     public sealed class Menu : Button
     {
-        private readonly TextBlock label = new() { FontSize = 13, FontWeight = FontWeights.Medium, Foreground = White(1), TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 300, VerticalAlignment = VerticalAlignment.Center };
+        private readonly TextBlock label = new() { FontSize = 13, FontWeight = FontWeights.Medium, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 300, VerticalAlignment = VerticalAlignment.Center };
         private readonly Popup popup;
         private readonly StackPanel list = new();
         private readonly string title;
@@ -192,15 +239,24 @@ internal static class Glow
         public Menu(string title, IReadOnlyList<(string id, string name)> options, string chosen, Action<string> changed)
         {
             (this.title, this.changed) = (title, changed);
-            var face = new Border { CornerRadius = new(16), Background = White(0.08), BorderBrush = White(0.1), BorderThickness = new(1), Padding = new(14, 6, 12, 7),
-                Child = new StackPanel { Orientation = Orientation.Horizontal, Children = { label, new TextBlock { Text = "\uE70D", FontFamily = Icons, FontSize = 9, Foreground = White(0.6), Margin = new(9, 1, 0, 0), VerticalAlignment = VerticalAlignment.Center } } } };
-            (Content, Template, Cursor, FocusVisualStyle) = (face, bare, Cursors.Hand, FocusRing());
-            MouseEnter += (_, _) => face.Background = White(0.14);
-            MouseLeave += (_, _) => face.Background = White(0.08);
-            var pane = new Border { CornerRadius = new(14), Background = new SolidColorBrush(Color.FromRgb(0x1B, 0x22, 0x2B)), BorderBrush = White(0.16), BorderThickness = new(1), Padding = new(5), Margin = new(14, 4, 14, 20),
+            var down = new TextBlock { Text = "\uE70D", FontFamily = Icons, FontSize = 9, Margin = new(9, 1, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+            var face = new Border { BorderThickness = new(1), Padding = new(14, 6, 12, 7), Child = new StackPanel { Orientation = Orientation.Horizontal, Children = { label, down } } };
+            (Content, Template, Cursor) = (face, bare, Cursors.Hand);
+            void Paint() => face.Background = Skin.Now(this).Fill(IsMouseOver ? 0.14 : 0.08);
+            MouseEnter += (_, _) => Paint();
+            MouseLeave += (_, _) => Paint();
+            var pane = new Border { BorderThickness = new(1), Padding = new(5), Margin = new(14, 4, 14, 20),
                 Child = new ScrollViewer { Content = list, MaxHeight = 330, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, Focusable = false },
                 Effect = new DropShadowEffect { BlurRadius = 20, ShadowDepth = 6, Direction = 270, Opacity = 0.5 } };
             popup = new Popup { PlacementTarget = this, Placement = PlacementMode.Bottom, StaysOpen = false, AllowsTransparency = true, Child = pane, PopupAnimation = PopupAnimation.Fade };
+            this.Wear(s =>
+            {
+                Paint();
+                (face.CornerRadius, face.BorderBrush, label.Foreground, down.Foreground, FocusVisualStyle) = (new(s.IsCalm ? 10 : 16), s.IsCalm ? Brushes.Transparent : White(0.1), s.Ink(), s.Ink(0.6), s.Ring);
+                (pane.CornerRadius, pane.Background, pane.BorderBrush) = (new(s.IsCalm ? 12 : 14), s.Tone?.Bar ?? Look.Brush(Color.FromRgb(0x1B, 0x22, 0x2B)), s.Line(0.16));
+                if (s.IsCalm) System.Windows.Documents.TextElement.SetFontFamily(popup!, s.Font); else popup!.ClearValue(System.Windows.Documents.TextElement.FontFamilyProperty);
+                Skin.SetNow(popup!, s); // it is no part of the window's own tree
+            });
             Click += (_, _) => Open();
             popup.PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) { popup.IsOpen = false; Focus(); e.Handled = true; } };
             Fill(options, chosen);
@@ -220,14 +276,15 @@ internal static class Glow
         public void Open()
         {
             list.Children.Clear();
+            var skin = Skin.Now(this);
             Button? current = null;
             foreach (var (id, name) in options)
             {
                 var isOn = id == chosen;
                 var line = new Border { CornerRadius = new(9), Padding = new(10, 7, 16, 8), Background = Brushes.Transparent, MinWidth = Math.Max(120, ActualWidth - 12),
-                    Child = new StackPanel { Orientation = Orientation.Horizontal, Children = { new TextBlock { Text = isOn ? "\uE73E" : "", FontFamily = Icons, FontSize = 11, Width = 20, Foreground = Look.Brush(Lime), VerticalAlignment = VerticalAlignment.Center }, new TextBlock { Text = name, FontSize = 13, Foreground = White(isOn ? 1 : 0.85) } } } };
+                    Child = new StackPanel { Orientation = Orientation.Horizontal, Children = { new TextBlock { Text = isOn ? "\uE73E" : "", FontFamily = Icons, FontSize = 11, Width = 20, Foreground = skin.AccentWords, VerticalAlignment = VerticalAlignment.Center }, new TextBlock { Text = name, FontSize = 13, Foreground = skin.Ink(isOn ? 1 : 0.85) } } } };
                 var item = Glow.Click(line, name, () => { popup.IsOpen = false; if (id == this.chosen) return; Fill(this.options, id); changed(id); });
-                item.MouseEnter += (_, _) => line.Background = White(0.1);
+                item.MouseEnter += (_, _) => line.Background = skin.Fill(0.1);
                 item.MouseLeave += (_, _) => line.Background = Brushes.Transparent;
                 list.Children.Add(item);
                 if (isOn) current = item;
@@ -243,33 +300,36 @@ internal static class Glow
     public static Border Field(Control input, string name, double width = double.NaN, string hint = "")
     {
         Named(input, name);
-        (input.Background, input.BorderThickness, input.Foreground, input.FontSize, input.Padding) = (Brushes.Transparent, new(0), White(1), 13, new(9, 6, 9, 7));
+        (input.Background, input.BorderThickness, input.FontSize, input.Padding) = (Brushes.Transparent, new(0), 13, new(9, 6, 9, 7));
+        input.Wear(s => input.Foreground = s.Ink());
         input.FocusVisualStyle = null;
         var prompt = Text(hint, 13, opacity: 0.38);
         (prompt.Margin, prompt.IsHitTestVisible, prompt.TextWrapping, prompt.TextTrimming) = (new(11, 6, 9, 7), false, TextWrapping.NoWrap, TextTrimming.CharacterEllipsis);
         if (input is TextBox box)
         {
-            (box.CaretBrush, box.SelectionBrush) = (Look.Brush(Lime), Look.Brush(Lime, 0.5));
+            box.Wear(s => (box.CaretBrush, box.SelectionBrush) = (Look.Brush(s.Colour), Look.Brush(s.Colour, 0.5)));
             void Hint() => prompt.Visibility = box.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
             box.TextChanged += (_, _) => { Hint(); box.FlowDirection = Look.Direction(box.Text); };
             Hint();
         }
         if (input is PasswordBox secret)
         {
-            (secret.CaretBrush, secret.SelectionBrush) = (Look.Brush(Lime), Look.Brush(Lime, 0.5));
+            secret.Wear(s => (secret.CaretBrush, secret.SelectionBrush) = (Look.Brush(s.Colour), Look.Brush(s.Colour, 0.5)));
             secret.PasswordChanged += (_, _) => prompt.Visibility = secret.Password.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         }
-        var frame = new Border { CornerRadius = new(10), Background = White(0.07), BorderBrush = White(0.12), BorderThickness = new(1.2), Width = width, Child = new Grid { Children = { prompt, input } } };
-        input.GotKeyboardFocus += (_, _) => frame.BorderBrush = Look.Brush(Lime, 0.8);
-        input.LostKeyboardFocus += (_, _) => frame.BorderBrush = White(0.12);
-        return frame;
+        var frame = new Border { CornerRadius = new(10), BorderThickness = new(1.2), Width = width, Child = new Grid { Children = { prompt, input } } };
+        void Edge() { var s = Skin.Now(frame); frame.BorderBrush = input.IsKeyboardFocused ? Look.Brush(s.Colour, 0.8) : s.Line(0.12); }
+        input.GotKeyboardFocus += (_, _) => Edge();
+        input.LostKeyboardFocus += (_, _) => Edge();
+        return frame.Wear(s => { frame.Background = s.Fill(0.07); Edge(); });
     }
 
     /// A short text the user can copy.
     public static FrameworkElement Code(string text)
     {
-        var words = new TextBox { Text = text, IsReadOnly = true, FontFamily = new("Cascadia Mono, Consolas"), FontSize = 12, Background = Brushes.Transparent, BorderThickness = new(0), Foreground = White(0.85), TextWrapping = TextWrapping.Wrap };
-        var sign = Icon("\uE8C8", 13, White(0.8));
+        var words = new TextBox { Text = text, IsReadOnly = true, FontFamily = new("Cascadia Mono, Consolas"), FontSize = 12, Background = Brushes.Transparent, BorderThickness = new(0), TextWrapping = TextWrapping.Wrap };
+        words.Wear(s => words.Foreground = s.Ink(0.85));
+        var sign = Icon("\uE8C8", 13, s => s.Ink(0.8));
         var copy = Click(sign, "Copy", async () =>
         {
             try { Clipboard.SetText(text); } catch (System.Runtime.InteropServices.COMException) { return; }
@@ -280,32 +340,41 @@ internal static class Glow
         copy.VerticalAlignment = VerticalAlignment.Top;
         copy.Margin = new(10, 1, 0, 0);
         DockPanel.SetDock(copy, Dock.Right);
-        return new Border { CornerRadius = new(10), Background = White(0.06), Padding = new(12, 9, 12, 9), Child = new DockPanel { Children = { copy, words } } };
+        var pane = new Border { CornerRadius = new(10), Padding = new(12, 9, 12, 9), Child = new DockPanel { Children = { copy, words } } };
+        return pane.Wear(s => pane.Background = s.Fill(0.06));
     }
 
     /// A frame without Windows' title bar: the page goes up to the edges and can be dragged at the top.
-    public static Window Window(string title, double width, double height, bool resizable, UIElement page)
+    public static Window Window(string title, double width, double height, bool resizable, UIElement page, SettingsStore settings)
     {
         var window = new Window
         {
-            Title = title, Icon = Look.Chef, Width = width, Height = height, FontFamily = Display, FontSize = 13.5, Background = Look.Brush(Night), WindowStartupLocation = WindowStartupLocation.CenterScreen,
+            Title = title, Icon = Look.Chef, Width = width, Height = height, FontSize = 13.5, WindowStartupLocation = WindowStartupLocation.CenterScreen,
             ResizeMode = resizable ? ResizeMode.CanResize : ResizeMode.CanMinimize, UseLayoutRounding = true, WindowStyle = WindowStyle.SingleBorderWindow,
         };
         TextOptions.SetTextFormattingMode(window, TextFormattingMode.Ideal);
         System.Windows.Shell.WindowChrome.SetWindowChrome(window, new() { CaptionHeight = 44, GlassFrameThickness = new(0, 0, 0, 1), CornerRadius = new(0), UseAeroCaptionButtons = false, ResizeBorderThickness = resizable ? new(6) : new(0) });
-        Button Corner(string glyph, string name, Color over, Action act)
+        Button Corner(string glyph, string name, Color? over, Action act)
         {
-            var face = new Border { Width = 46, Height = 34, Child = Icon(glyph, 10, White(0.75)) };
+            var sign = Icon(glyph, 10, s => s.Ink(0.75));
+            var face = new Border { Width = 46, Height = 34, Child = sign };
             var button = Click(face, name, act);
             button.IsTabStop = false;
-            button.MouseEnter += (_, _) => face.Background = Look.Brush(over);
-            button.MouseLeave += (_, _) => face.Background = null;
+            void Over(bool isOver)
+            {
+                var s = Skin.Now(face);
+                face.Background = !isOver ? null : over is { } colour ? Look.Brush(colour) : s.IsCalm ? s.Fill(0.14) : Look.Brush(Color.FromArgb(40, 255, 255, 255));
+                if (over is not null) sign.Foreground = isOver && s.IsCalm ? Brushes.White : s.Ink(0.75); // white on red
+            }
+            button.MouseEnter += (_, _) => Over(true);
+            button.MouseLeave += (_, _) => Over(false);
             System.Windows.Shell.WindowChrome.SetIsHitTestVisibleInChrome(button, true);
             return button;
         }
         var corner = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
-            Children = { Corner("\uE921", "Minimize", Color.FromArgb(40, 255, 255, 255), () => window.WindowState = WindowState.Minimized), Corner("\uE8BB", "Close", Color.FromRgb(0xC4, 0x2B, 0x1C), window.Close) } };
+            Children = { Corner("\uE921", "Minimize", null, () => window.WindowState = WindowState.Minimized), Corner("\uE8BB", "Close", Color.FromRgb(0xC4, 0x2B, 0x1C), window.Close) } };
         window.Content = new Grid { Children = { page, corner } };
+        Skin.Follow(window, settings);
         return window;
     }
 }
@@ -416,6 +485,19 @@ internal sealed class Keycaps : StackPanel
     {
         Orientation = Orientation.Horizontal;
         Glow.Named(this, shortcut);
+        this.Wear(s => { Children.Clear(); if (s.Tone is { } tone) Flat(shortcut, size, tone); else Lay(shortcut, size, calm); }, Skin.Shown);
+    }
+
+    /// Quiet keys that stand still.
+    private void Flat(string shortcut, double size, CalmTone tone)
+    {
+        foreach (var key in shortcut.Split(" + "))
+            Children.Add(new Border { Width = key.Length > 4 ? size * 2.1 : size * 1.15, Height = size, Margin = new(0, 0, size * 0.14, size * 0.1), CornerRadius = new(size * 0.2), Background = tone.Bar, BorderBrush = tone.Track, BorderThickness = new(1, 1, 1, 2.5),
+                Child = new TextBlock { Text = key, FontSize = size * 0.27, FontWeight = FontWeights.SemiBold, Foreground = tone.Ink, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } });
+    }
+
+    private void Lay(string shortcut, double size, bool calm)
+    {
         var number = 0;
         foreach (var key in shortcut.Split(" + "))
         {
