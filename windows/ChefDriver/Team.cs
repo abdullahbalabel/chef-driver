@@ -164,7 +164,7 @@ internal sealed class Team
         var scale = Native.GetDpiForSystem() / 96.0;
         lead.Send("plan", new() { ["text"] = task, ["goesOn"] = goesOn, ["asked"] = asked, ["split"] = settings.SplitScreen, ["browser"] = Apps.UsualBrowser(), ["screen"] = new JsonArray(area.Left / scale, area.Top / scale, area.Width / scale, area.Height / scale) });
         JsonObject answer;
-        try { answer = await plan.Task.WaitAsync(TimeSpan.FromSeconds(45)); }
+        try { answer = await plan.Task.WaitAsync(TimeSpan.FromSeconds(135)); }
         catch (OperationCanceledException) { return (broken.Length > 0 ? Outcome.Broken : Outcome.Stopped, ""); }
         catch (TimeoutException) { return (Outcome.Failed, "I couldn't plan this: the model didn't answer."); }
         if ((string?)answer["error"] is { } problem) return (Outcome.Failed, "I couldn't plan this: " + problem);

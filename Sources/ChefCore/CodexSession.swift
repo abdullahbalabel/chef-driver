@@ -558,7 +558,7 @@ public final class CodexSession: ClaudeSessioning {
         if method == "turn/completed", let old = leaving, old.id == nil || old.id == id { leaving = nil; return next() }
         guard let turn = active, turn.id == nil || id == nil || turn.id == id else { return }
         turn.heard = .now
-        turn.waits = method == "error" && p["willRetry"] as? Bool == true
+        if method == "error" { turn.waits = p["willRetry"] as? Bool == true } else if method.hasPrefix("item/") || method.hasPrefix("turn/") { turn.waits = false }
         switch method {
         case "item/agentMessage/delta":
             guard var text = p["delta"] as? String, !text.isEmpty else { return }
@@ -576,7 +576,7 @@ public final class CodexSession: ClaudeSessioning {
             (turn.input, turn.output, turn.cached) = ((CodexCLI.whole(last["inputTokens"]) ?? cached) - cached, CodexCLI.whole(last["outputTokens"]), cached)
             if let all = CodexCLI.whole(last["totalTokens"]), let room = CodexCLI.whole(usage["modelContextWindow"]), room > 0 { isNearlyFull = all * 10 > room * 6 }
         case "error":
-            // ChatGPT allows so many requests a minute, and a team reaches that quickly: Codex waits until the minute is over.
+            // ChatGPT allows so many requests a minute, and a team reaches that quickly: Codex waits until the minute is over. It says the same when the connection broke.
             if turn.waits { outbox.append(.waiting); tell() } else { turn.problem = Self.problem(p["error"], turn) }
         case "turn/completed":
             switch ended?["status"] as? String {

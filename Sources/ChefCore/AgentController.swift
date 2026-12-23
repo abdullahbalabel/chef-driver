@@ -1354,7 +1354,7 @@ public final class AgentController: ActionExecutorDelegate {
             }
         case let .result(result):
             handleResult(result)
-        case .waiting: if acceptingStream { ui.agentActivity("The model needs a short break and goes on by itself") }
+        case .waiting: if acceptingStream { ui.agentActivity("Waiting for the model's server, then it goes on by itself") }
         case .initialized, .blockStart, .controlResponse, .controlRequest, .other:
             break
         }

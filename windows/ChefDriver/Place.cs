@@ -42,7 +42,7 @@ internal sealed class Place(Native.RECT area)
             if (window == 0 || !Native.IsWindow(window) || !Native.IsWindowVisible(window) || Native.IsHungAppWindow(window)) return true;
             if (Native.GetAsyncKeyState(1) < 0) return true; // somebody is dragging it
             var now = Now();
-            if (Same(now, belongs)) { tries = 0; return true; }
+            if (Same(now, belongs)) { (tries, gaveUp) = (0, null); return true; }
             var time = Environment.TickCount64;
             // Only a click or a key moves a window; and what this asked for itself may still be on its way.
             if (Stage.Unpressed() < Hands && time - Math.Max(actedAt, asked) > Reaction) { (belongs, tries) = (now, 0); return true; }

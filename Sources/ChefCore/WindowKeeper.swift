@@ -54,7 +54,7 @@ public struct WindowKeeper: Sendable {
     /// `actedAt`: the agent's last step; `touchedAt`: when the user last clicked or pressed a key. All in seconds of one clock.
     public mutating func step(_ now: State, at time: Double, actedAt: Double, touchedAt: Double) -> Step {
         if quiet == -.infinity { quiet = time + Self.reaction } // where a window was before is nobody's choice
-        if Self.isSame(now, belongs) { tries = 0; return .fine }
+        if Self.isSame(now, belongs) { (tries, gaveUp) = (0, nil); return .fine }
         if time - touchedAt < Self.hands, time - actedAt > Self.reaction, time > quiet { (belongs, tries) = (now, 0); return .fine }
         guard time >= next else { return .wait }
         if tries < 3 {

@@ -131,7 +131,10 @@ final class AppLauncher {
 
         if let url = Self.explicitURL(from: query) {
             // "mailto:", "whatsapp:"… belong to another program.
-            if Stage.isOn, url.isFileURL ? url.pathExtension.lowercased() == "app" : !["http", "https"].contains(url.scheme?.lowercased() ?? "") { throw Self.notHis(query) }
+            if Stage.isOn, url.isFileURL ? url.pathExtension.lowercased() == "app" : !["http", "https"].contains(url.scheme?.lowercased() ?? "") {
+                let program = url.isFileURL ? url : NSWorkspace.shared.urlForApplication(toOpen: url)
+                guard let program, Self.isHis(.installed(program, name: program.deletingPathExtension().lastPathComponent)) else { throw Self.notHis(query) }
+            }
             if let prompt = Self.approvalPrompt(for: url) { try await approve(prompt) }
             return try await openURL(url)
         }
@@ -176,8 +179,11 @@ final class AppLauncher {
         case let .running(app, name): (normalize(name), app.bundleURL)
         case let .installed(url, name): (normalize(name), Optional(url))
         }
+        // By its names first: "Notes" is called something else on a Mac in Arabic, and only its file still says so.
+        let names = [name, url.map { normalize($0.deletingPathExtension().lastPathComponent) } ?? name]
+        if names.contains(own) || aliases[own].map({ names.contains(normalize($0)) }) == true { return true }
         if let mine = TargetApp.resolve()?.bundleURL, let url { return mine.standardizedFileURL == url.standardizedFileURL }
-        return name == own || name.contains(own) || own.contains(name) || aliases[own].map(normalize) == name
+        return names.contains { $0.contains(own) || own.contains($0) }
     }
 
     private func launch(_ target: LaunchTarget) async throws -> OpenResult {
@@ -505,7 +511,11 @@ final class AppLauncher {
         func isBrowser(_ app: NSRunningApplication) -> Bool { app.bundleIdentifier.map(KnownApps.browserBundleIDs.contains) ?? false }
         let front = frontmostBrowserWithWindow()
         if let own = TargetApp.query?.trimmingCharacters(in: .whitespaces), !own.isEmpty {
-            guard let app = TargetApp.resolve() else { return nil }
+            guard let app = TargetApp.resolve() else {
+                // Else it would open in another browser.
+                if Stage.isOn { throw AppLauncherError.openFailed("a web page", reason: "\(own) isn't open; open it first") }
+                return nil
+            }
             guard isBrowser(app) else { throw AppLauncherError.openFailed("a web page", reason: "you work in \(own) only; a teammate does the web") }
             return (made(app), front?.pid == app.processIdentifier)
         }

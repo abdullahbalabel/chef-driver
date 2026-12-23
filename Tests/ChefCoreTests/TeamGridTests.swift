@@ -86,6 +86,9 @@ final class WindowKeeperTests: XCTestCase {
         for i in 0..<3 { XCTAssertEqual(keeper.step(asked, at: 10 + Double(i), actedAt: 0, touchedAt: 0), .put(narrow)) }
         XCTAssertEqual(keeper.step(asked, at: 13, actedAt: 0, touchedAt: 0), .put(CGRect(x: 1012, y: 33, width: 500, height: 949)))
         for i in 0..<5 { XCTAssertEqual(keeper.step(state(1012, 33, 500, 949), at: 14 + Double(i), actedAt: 0, touchedAt: 0), .fine, "nobody fights with it") }
+        // Made larger and put back: again it must not stick out.
+        for i in 0..<3 { XCTAssertEqual(keeper.step(asked, at: 30 + Double(i), actedAt: 29, touchedAt: 0), .put(narrow)) }
+        XCTAssertEqual(keeper.step(asked, at: 33, actedAt: 29, touchedAt: 0), .put(CGRect(x: 1012, y: 33, width: 500, height: 949)))
     }
 
     /// He clicks while the window is still on its way: that isn't where he wants it.

@@ -54,6 +54,7 @@ final class TeamLink {
     /// This agent's window, ready when the work starts: the one that is open already, or a new one when a teammate has that.
     /// An app that isn't running opens behind the others while they talk.
     func openApp() async {
+        WindowPlace.start() // also for a window that comes later
         let launched = TargetApp.resolve() == nil
         if launched {
             await AppLauncher().openQuietly(member.app)
@@ -61,7 +62,6 @@ final class TeamLink {
         }
         guard let app = TargetApp.resolve() else { return }
         await OwnWindow.find(in: app, on: board, launched: launched)
-        WindowPlace.start() // also for a window that comes later
         if OwnWindow.element != nil { Stage.place() }
     }
 

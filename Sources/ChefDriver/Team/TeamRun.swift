@@ -236,19 +236,21 @@ final class TeamRun {
         }
         planning = session
         defer { session.shutdown(); planning = nil }
-        var streamed = "", whole = "", isOver = false, problem: String?
+        var streamed = "", whole = "", isOver = false, problem: String?, seconds = 30.0
         session.eventHandler = { event in
             switch event {
             case let .textDelta(text): streamed += text
             case let .assistant(text, _): whole += text
             case .result: isOver = true
+            case .waiting: seconds = 120 // too many requests this minute
             default: break
             }
         }
         session.terminationHandler = { problem = $0 ?? "the model stopped"; isOver = true }
         try session.start()
         try session.send(text: question, imageJPEG: nil, priority: nil)
-        for _ in 0..<1200 where !isOver && !isStopped { try await Task.sleep(for: .milliseconds(25)) }
+        let began = ContinuousClock.now
+        while !isOver, !isStopped, ContinuousClock.now - began < .seconds(seconds) { try await Task.sleep(for: .milliseconds(25)) }
         if let problem { throw Problem(errorDescription: problem) }
         guard isOver else { throw Problem(errorDescription: "the model didn't answer") }
         return streamed.isEmpty ? whole : streamed

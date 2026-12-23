@@ -18,12 +18,16 @@ enum Stage {
     static var isMine: Bool { mine }
     private static var givingBack: Task<Void, Never>?
     private static var placing: Task<Void, Never>?
+    /// Also when the agent is stopped meanwhile: another window in front would be tiled instead.
+    private static var isPlacing = false
 
     /// When the work begins each window goes to its part of the screen, also that of an agent who waits for a teammate first.
     static func place() {
         guard isOn, placing == nil, AgentRegion.current != nil else { return }
+        isPlacing = true
         placing = Task {
             try? await bringForward()
+            isPlacing = false
             giveBack()
         }
     }
@@ -82,7 +86,7 @@ enum Stage {
 
     static func giveBack() {
         givingBack?.cancel()
-        guard mine else { return }
+        guard mine, !isPlacing else { return }
         if let app = TargetApp.resolve() { OwnWindow.noteFocus(in: app) }
         flock(file, LOCK_UN)
         mine = false

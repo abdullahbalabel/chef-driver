@@ -198,7 +198,6 @@ public class WebTests(ITestOutputHelper output)
         for (var i = 0; i < 30 && !Apps.IsFullScreen(desktop.Mine); i++) await Task.Delay(50);
         Assert.True(Apps.IsFullScreen(desktop.Mine));
         await desktop.Handle("observe", []);
-        await desktop.Handle("observe", []);
         var seen = Apps.Seen(desktop.Mine);
         output.WriteLine($"{seen.Left},{seen.Top} – {seen.Right},{seen.Bottom}");
         Assert.True(Math.Abs(seen.Left - part.Left) < 5 && Math.Abs(seen.Right - part.Right) < 5 && Math.Abs(seen.Bottom - part.Bottom) < 5);

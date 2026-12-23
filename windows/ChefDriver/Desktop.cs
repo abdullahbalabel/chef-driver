@@ -111,11 +111,13 @@ internal sealed class Desktop : IDisposable
     /// What the agent sees and what he clicks is always the window in its part. It takes a moment after a change.
     private async Task InPlace(CancellationToken cancel)
     {
+        var pressed = false;
         for (var i = 0; place is not null && i < 24 && !place.Keep(actedAt); i++)
         {
             // Once: pressed again too soon, the same key would bring full screen back.
-            if (i == 0 && place.IsFullScreen)
+            if (!pressed && place.IsFullScreen)
             {
+                pressed = true;
                 try { await stage.Take(own, false, cancel); await InputSender.Press([], Apps.BrowserOf(own) is null ? "escape" : "f11", 1, cancel); await HasRead(own, cancel); }
                 finally { stage.GiveBackSoon(() => false); }
             }
@@ -447,6 +449,7 @@ internal sealed class Desktop : IDisposable
     private async Task<JsonObject> Open(string kind, string target, CancellationToken cancel)
     {
         if (App is not null && kind == "app" && Apps.Match(target, [App]) < 0 && Apps.Match(App, [target]) < 0) throw new InvalidOperationException($"you work in {App} only; a teammate does the rest");
+        if (App is not null && kind == "path" && System.IO.Path.GetExtension(target.Trim()).ToLowerInvariant() is ".exe" or ".lnk" or ".com" or ".bat" or ".cmd" or ".msi" or ".appref-ms") throw new InvalidOperationException($"you work in {App} only; that starts another program");
         actedAt = Environment.TickCount64;
         if (App is not null && kind == "app")
         {

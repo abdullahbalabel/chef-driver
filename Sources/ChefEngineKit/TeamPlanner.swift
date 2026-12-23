@@ -76,19 +76,21 @@ extension Engine {
         guard let session = bareSession(system: system, settings.agent) else { throw ClaudeSessionError.cliNotFound }
         planner = session
         defer { session.shutdown(); if planner === session { planner = nil } }
-        var streamed = "", whole = "", isOver = false, problem: String?
+        var streamed = "", whole = "", isOver = false, problem: String?, seconds = 30.0
         session.eventHandler = { event in
             switch event {
             case let .textDelta(text): streamed += text
             case let .assistant(text, _): whole += text
             case .result: isOver = true
+            case .waiting: seconds = 120 // too many requests this minute
             default: break
             }
         }
         session.terminationHandler = { problem = $0 ?? "the model stopped"; isOver = true }
         try session.start()
         try session.send(text: question, imageJPEG: nil, priority: nil)
-        for _ in 0..<1200 where !isOver {
+        let began = ContinuousClock.now
+        while !isOver, ContinuousClock.now - began < .seconds(seconds) {
             guard planner === session else { throw CancellationError() }
             try await Task.sleep(for: .milliseconds(25))
         }
