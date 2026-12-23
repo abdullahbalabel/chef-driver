@@ -7,7 +7,7 @@ All notable changes to Chef Driver are listed here. The format follows [Keep a C
 ### Added
 
 - Windows, experimental, off by default: ChatGPT's live voice can hear and speak for Chef (Settings > Voice), through the Codex or ChatGPT app you have and your own plan. It opens after his name or a click, a sign shows when your voice leaves the PC, it closes after a silence and has a limit for each day. His name, "stop", "wait", "no", "go on" and every approval are still heard on the PC only, and he says nothing that isn't his. When anything goes wrong, he goes on with the voice of the PC.
-- Experimental: ChatGPT's models as another brain, through the same Codex. No key; it counts against the Codex limit of your ChatGPT plan. Claude stays the one he begins with.
+- Experimental: ChatGPT's models as another brain, through the same Codex. No key; it counts against the Codex limit of your ChatGPT plan. Claude stays the one he begins with. It needs a recent Codex (tried with 0.180); an older one says that it has to be updated.
 - Mac: a speech model made for Egyptian Arabic (QwenCleo-ASR) reads what you said, on this Mac only (Settings > Voice > Listens with: Egyptian, or Apple). It takes the place of Cohere Transcribe. A sentence takes 0.2 to 0.7 seconds on an M6. Download it once in Settings (2.5 GB).
 - Mac: the answer card stays 30 seconds, 1 or 3 minutes or until you close it, small, medium or large, on the left, in the middle or on the right, and is as see-through as the calm bar. Drawings on the screen can be turned off, or stay 10 or 30 seconds or until you clear them (“Clear the Card and Drawings” in the menu).
 - Open conversation: "Hey Chef" or "يا شيف" starts it, and you can interrupt, change the task and approve by voice. Paying and deleting take a word shown on the screen. Off until you turn it on in Settings > Voice; what is said before his name never leaves the computer.
@@ -30,7 +30,7 @@ All notable changes to Chef Driver are listed here. The format follows [Keep a C
 - Longer tasks: Chef tells you the steps, shows which one he is at, and after a lost connection, sleep or a restart goes on from the same step instead of starting over. A team does so too: only the unfinished parts come back. He asks first, or goes on alone (Settings > Behavior). New commands `plan` and `finished`.
 - Routines: "save it as Monthly invoices" (احفظها باسم فواتير الشهر) keeps a task, and its name does it again, by voice or on a schedule. He asks only about what changed. Settings > Routines has their steps, times, limits for sending and paying, and records.
 - Answers in a panel: charts, tables, cards, steps and drawings, with checked numbers and their source. New command `show`.
-- On the Mac these seven build and pass the unit tests, but have not been tried in the running app yet.
+- On the Mac, teams, the answer panel and single tasks have been tried in the running app. Open conversation and routines pass their tests there, but have not been tried with a real voice yet.
 - Windows: `build.ps1 -Trial` makes a copy to try beside the installed app.
 - Memory between tasks: "remember that…" keeps a note, and the last tasks with their results are there for "the same again". It is a small file on your computer; Settings > Behavior shows it, removes single notes, empties it or turns it off. Passwords, codes and card numbers are not kept. New commands `remember` and `forget`.
 - Start while you are still talking: a short breath is enough for Chef to begin, and what you say next is added to the task (Settings > Voice).

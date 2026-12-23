@@ -59,7 +59,15 @@ Chef has his own pointer and works in his own window, even when yours is on top.
   <img src="assets/voice.webp" alt="Chef listens. Two speech bubbles show the same request, in English and in Arabic" width="100%">
 </p>
 
-Press the microphone and talk. He starts at your first short breath, adds the rest while he already works, and can answer out loud. Your speech is turned into text on your own computer, so no recording goes to the AI model.
+Press the microphone and talk, or turn on open conversation and call him: "Hey Chef" or "يا شيف". He starts at your first short breath, takes a correction while he already works ("October, no, I mean November"), stops when you say stop and can answer out loud. A speech model made for Egyptian Arabic is there too. Your speech is turned into text on your own computer, so no recording goes to the AI model.
+
+Experimental, on Windows and off by default: ChatGPT's live voice can do the hearing and speaking, on your own ChatGPT plan. Only then does your voice leave the PC, and a sign shows it. [Details](docs/WINDOWS.md)
+
+### Finishes long jobs, and does them again
+
+Chef tells you the steps before he starts and shows which one he is at. After a lost connection, sleep or a restart he goes on from the same step. Say "save it as Monthly invoices" and it becomes a routine: its name does it again, by voice or on a schedule, and he asks only about what changed.
+
+Excel sheets and text files are filled in directly, without the mouse, and dates stay the dates you meant. Charts, tables and lists come back in a panel with their source. [More in the guide](docs/GUIDE.md#longer-tasks)
 
 ### Shows you where
 
@@ -116,6 +124,11 @@ One brain, two native apps: Swift on the Mac, C# on Windows. The part that think
 | Works behind your windows | ✓ | ✓ |
 | Voice, turned into text on your computer | ✓ | ✓ |
 | Starts while you are still talking | ✓ | ✓ |
+| Open conversation: call him, interrupt him, correct him | ✓ | ✓ |
+| Long tasks that go on after a break, and routines | ✓ | ✓ |
+| Excel and text files filled in directly | ✓ | ✓ |
+| Answers in a panel: charts, tables, steps | ✓ | ✓ |
+| A playful look and a calm one, dark or light | ✓ | ✓ |
 | Reads answers out loud | ✓ | ✓ |
 | Circles, arrows and notes on screen | ✓ | ✓ |
 | Memory between tasks | ✓ | ✓ |
@@ -131,7 +144,8 @@ What is different:
 | Status | Main version | Preview |
 | System | macOS 14 or later, Apple Silicon or Intel | Tested on Windows 11, 64-bit |
 | Call Chef | Control + Option + Space | Ctrl + Alt + Space |
-| Speech to text | Apple's recognizer and an Egyptian Arabic model | Whisper |
+| Speech to text | Apple's recognizer or an Egyptian Arabic model | Whisper, Windows' own, or an Egyptian Arabic model you set up |
+| ChatGPT's live voice (experimental) | Not yet | Off until you turn it on |
 | API keys are kept in | Keychain | Credential Manager |
 
 ## Quick start
@@ -199,7 +213,7 @@ Use the Claude plan you already have, bring an API key, take a free model from O
 | --- | --- | --- | --- |
 | Claude Code | Install Claude Code, run `claude` in a terminal once and sign in | Claude Haiku 5.5 | Uses your Claude Pro or Max subscription through the local CLI. No API key in Chef Driver. |
 | OpenCode (free models) | Install [OpenCode](https://opencode.ai/download) | `deepseek-v4.1-flash-free` | No key. Chef Driver runs `opencode serve` on this computer and uses OpenCode's free models, which are rate-limited. Models you've signed in to with `opencode auth login` (for example `github-copilot/<model>`) work too. Steps take about 0.7 to 2 s once warm. |
-| ChatGPT (your plan, through Codex) | Install the ChatGPT app or [Codex](https://openai.com/codex/) and sign in with ChatGPT | `gpt-6.1-terra` | Experimental. No key: it counts against the Codex limit of your ChatGPT plan. |
+| ChatGPT (your plan, through Codex) | Install the ChatGPT app or [Codex](https://openai.com/codex/) and sign in with ChatGPT | `gpt-6.1-terra` | Experimental. Needs a recent Codex (tried with 0.180). No key: it counts against the Codex limit of your ChatGPT plan. |
 | MiniMax | [platform.minimax.io](https://platform.minimax.io) | `DeepSeek-Flash` | DeepSeek Flash on MiniMax is the fastest setup we have measured: about 0.8 to 1.3 s from instruction to first action. |
 | DeepSeek | [platform.deepseek.com/api_keys](https://platform.deepseek.com/api_keys) | `deepseek-flash` | Direct from DeepSeek. DeepSeek models are text only: they work from the element list, without screenshots. |
 | Kimi (Moonshot) | [platform.moonshot.ai/console/api-keys](https://platform.moonshot.ai/console/api-keys) | `kimi-k2.7-code-highspeed` | Mainland China keys: use "Other Anthropic-compatible API" with `https://api.moonshot.cn/anthropic`. |
@@ -236,7 +250,7 @@ He reads the names of buttons and fields first and takes a screenshot only when 
 ## Your data
 
 - **No Chef Driver server.** What he reads from the screen goes straight from your computer to the model you picked, or nowhere with a local model.
-- **Your voice** is turned into text on your computer. The one exception: on a Mac, a language that isn't installed can use Apple's speech service.
+- **Your voice** is turned into text on your computer. Two exceptions: on a Mac, a language that isn't installed can use Apple's speech service, and on Windows ChatGPT's live voice, when you turn it on, sends what it hears to OpenAI.
 - **Keys** are kept in the Mac's Keychain or the Windows Credential Manager.
 - **On disk** there are only your settings, the voice model and the memory file. No recordings and no screenshots.
 
