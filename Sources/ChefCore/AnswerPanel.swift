@@ -238,6 +238,9 @@ public struct AnswerPanel: Codable, Equatable, Sendable {
         (next.isResult, next.about, next.sources, next.computed, next.fromPicture) = (true, about, sources, false, false)
         let known = Set(sources.compactMap(\.url))
         for (i, part) in next.parts.enumerated() { for (j, item) in part.items.enumerated() where item.url.map({ !known.contains($0) }) == true { next.parts[i].items[j].url = nil } }
+        // A link that stands in its box needs no second place.
+        let used = Set(next.parts.flatMap(\.items).compactMap(\.url))
+        next.sources.removeAll { $0.url.map(used.contains) == true }
         // The figures carry the result; a card without them would be prettier than it is true.
         var shown = KnownFacts()
         shown.add(next.title)

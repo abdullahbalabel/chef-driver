@@ -267,7 +267,7 @@ internal sealed class AnswerWindow
             if ((string?)c["note"] is { Length: > 0 } note) inside.Children.Add(Text(note, 12, tone.Soft));
             grid.Children.Add(new Border { CornerRadius = new(12), Background = tone.Fill, Padding = new(12, 9, 12, 10), Margin = new(4), Child = inside });
         }
-        return grid;
+        return new Grid { Children = { grid } }; // its place is set from outside, and the grid reaches beyond it
     }
 
     /// What a task came to, in Chef's own words.

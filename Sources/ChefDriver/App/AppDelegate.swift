@@ -1170,6 +1170,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             await lookPictures(save)
             exit(0)
         }
+        // Only the cards with an answer; nothing comes up on the screen.
+        if CommandLine.arguments.contains("--answers-only") {
+            for (tone, arabic) in [("dark", true), ("light", false)] {
+                CalmLook.preview = ["look": "calm", CalmLook.Key.tone: tone, CalmLook.Key.language: arabic ? "ar" : "en"]
+                NSApp.appearance = CalmLook.appearance
+                for (i, answer) in Self.demoAnswers(arabic).enumerated() {
+                    panel.answer.show(answer, on: nil, arabic: arabic, visibly: false)
+                    save("answer-\(tone)-\(i)") { url in do { try panel.answer.write(to: url); return "saved" } catch { return "\(error)" } }
+                }
+            }
+            exit(0)
+        }
         for (appearanceName, appearance) in CommandLine.arguments.contains("--calm-only") ? [] : [("light", NSAppearance.Name.aqua), ("dark", NSAppearance.Name.darkAqua)] {
             NSApp.appearance = NSAppearance(named: appearance)
             func shot(_ state: String) { save("\(state)-\(appearanceName)") { panel.debugSnapshot(to: $0) } }

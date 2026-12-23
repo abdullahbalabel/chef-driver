@@ -87,7 +87,7 @@ final class AnswerPanelTests: XCTestCase {
             XCTAssertEqual(made.title, "القبلتين أفضل شقة")
             XCTAssertTrue(made.isResult)
             XCTAssertEqual(made.about, "دور على شقة")
-            XCTAssertEqual(made.sources, plain.sources)
+            XCTAssertEqual(made.sources, [plain.sources[1]], "what stands in a box isn't listed again")
             XCTAssertEqual(made.parts[1].items.map(\.isBest), [true, false])
             XCTAssertEqual(made.parts[1].items.map(\.url), ["https://www.airbnb.com/rooms/123", nil], "only a link of the result opens")
         }
