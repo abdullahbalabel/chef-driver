@@ -44,7 +44,7 @@ enum OwnWindow {
     /// The first window nobody has, those in the Dock last. Of the user's own only one goes to a team; the other agents get
     /// what agents left open before (`made`), or a new one. `before`: only one that has come since.
     private static func takeOpen(_ app: NSRunningApplication, before: Set<CGWindowID>? = nil) -> Bool {
-        let windows = (value(AXUIElementCreateApplication(app.processIdentifier), kAXWindowsAttribute) as? [AXUIElement] ?? []).filter(isOrdinary)
+        let windows = (value(AXUIElementCreateApplication(app.processIdentifier), kAXWindowsAttribute) as? [AXUIElement] ?? []).filter { isOrdinary($0) && value($0, "AXFullScreen") as? Bool != true } // one of those is a desktop of its own
         for window in windows.filter({ !isMinimized($0) }) + windows.filter(isMinimized) {
             guard let id = number(window) else { continue }
             if let before { if !before.contains(id), take(window) { board?.made(window: id); return true }; continue }

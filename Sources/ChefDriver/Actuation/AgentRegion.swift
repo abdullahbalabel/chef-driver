@@ -1,5 +1,6 @@
 import AppKit
 import ApplicationServices
+import ChefCore
 
 /// When several agents work at the same time the screen is shared: agent `index` of `count` (in the order they
 /// started) gets the index-th vertical band of the main display, the same band as its part of the screen glow.
@@ -16,13 +17,12 @@ enum AgentRegion {
     /// A point on the display a team shares (Quartz), chosen by its lead.
     static var sharedPoint: CGPoint?
 
-    /// Agent `index` of a team of `count`: its place is known from the start.
+    /// Agent `index` of a team of `count`: its place is known from the start. `WindowPlace` puts the window there.
     static func fix(index: Int, count: Int) {
         fixedSlot = (index, count)
         sharedScreen = screenOfTarget()
         slice = (index, count)
         lastTiled = (index, count)
-        startPlacement()
     }
 
     /// The display the agents share: the one with the target app's window (not always the main display).
@@ -34,36 +34,28 @@ enum AgentRegion {
         return frame.width / max(1, frame.height) > 2
     }
 
-    /// The macOS window-tiling item for this agent and its part of the screen. Two agents: left and right half.
-    /// Three: the first takes the left half, the others the right quarters. Four or more: the four quarters.
-    private static func layout(index: Int, count: Int) -> (menu: String, unit: CGRect) {
-        // An ultrawide screen is better cut into vertical columns than into halves and quarters.
-        if isWide, count >= 2 {
-            let n = min(count, 4)
-            let i = index % n
-            return ("", CGRect(x: CGFloat(i) / CGFloat(n), y: 0, width: 1 / CGFloat(n), height: 1))
-        }
-        switch count {
-        case ...1: return ("", CGRect(x: 0, y: 0, width: 1, height: 1))
-        case 2: return index == 0 ? ("Left", CGRect(x: 0, y: 0, width: 0.5, height: 1)) : ("Right", CGRect(x: 0.5, y: 0, width: 0.5, height: 1))
-        case 3:
-            switch index {
-            case 0: return ("Left", CGRect(x: 0, y: 0, width: 0.5, height: 1))
-            case 1: return ("Top Right", CGRect(x: 0.5, y: 0, width: 0.5, height: 0.5))
-            default: return ("Bottom Right", CGRect(x: 0.5, y: 0.5, width: 0.5, height: 0.5))
-            }
-        default:
-            let names = ["Top Left", "Top Right", "Bottom Left", "Bottom Right"]
-            let i = index % 4
-            return (names[i], CGRect(x: i % 2 == 0 ? 0 : 0.5, y: i < 2 ? 0 : 0.5, width: 0.5, height: 0.5))
-        }
+    /// This agent's part of the screen, from 0 to 1 (see `TeamGrid`). Agents that work side by side without a team have
+    /// columns on an ultrawide screen: each keeps the one its window is in.
+    private static var unit: CGRect {
+        let n = max(1, min(slice.count, 4)), i = slice.index % n
+        if isWide, !Stage.isOn { return CGRect(x: CGFloat(i) / CGFloat(n), y: 0, width: 1 / CGFloat(n), height: 1) }
+        return TeamGrid.units(n, on: usableFrame().size)[i]
+    }
+
+    /// What macOS calls that part in its Window menu, in every language; nil when it has none (thirds).
+    static var tilingItem: String? {
+        let unit = unit
+        let across = unit.width == 1 ? "" : unit.minX == 0 ? "Left" : "Right", down = unit.height == 1 ? "" : unit.minY == 0 ? "Top" : "Bottom"
+        guard [0.5, 1].contains(unit.width), [0.5, 1].contains(unit.height), across + down != "" else { return nil }
+        return "_zoom\(down)\(across):"
     }
 
     /// This agent's part of the screen in Quartz coordinates, or nil when it works alone.
     static var current: CGRect? {
         guard slice.count > 1, AgentOptions.splitScreen else { return nil }
         let frame = usableFrame()
-        let u = layout(index: slice.index, count: slice.count).unit
+        if !isWide || Stage.isOn { return TeamGrid.places(min(slice.count, 4), in: frame)[slice.index % min(slice.count, 4)] }
+        let u = unit
         return CGRect(x: frame.minX + frame.width * u.minX, y: frame.minY + frame.height * u.minY, width: frame.width * u.width, height: frame.height * u.height)
     }
 
@@ -108,7 +100,7 @@ enum AgentRegion {
             return
         }
         if ProcessInfo.processInfo.environment["CHEF_NO_TILE"] == nil, let app = TargetApp.resolve(), let region = current {
-            let name = layout(index: index, count: count).menu
+            let item = tilingItem
             // The macOS tiling items only work for the front app, so bring it forward for a moment first.
             placement += 1
             let mine = placement
@@ -123,7 +115,7 @@ enum AgentRegion {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.7) {
                 MainActor.assumeIsolated {
                     guard mine == placement else { return }
-                    let usedMenu = pressTilingItem(app: app, name: name)
+                    let usedMenu = item.map { WindowPlace.press($0, in: app) } ?? false
                     // Fall back to placing the window by hand when the app has no tiling menu or the item did nothing.
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) {
                         MainActor.assumeIsolated {
@@ -154,7 +146,7 @@ enum AgentRegion {
     }
 
     /// The shared display below the menu bar and above the Dock, in Quartz coordinates.
-    private static func usableFrame() -> CGRect {
+    static func usableFrame() -> CGRect {
         guard let screen = sharedScreen ?? NSScreen.screens.first else { return .zero }
         return ScreenGeometry.quartzRect(fromCocoa: screen.visibleFrame)
     }
@@ -193,34 +185,6 @@ enum AgentRegion {
         }
         let mouse = NSEvent.mouseLocation
         return NSScreen.screens.first { $0.frame.contains(mouse) }
-    }
-
-    /// Window > Move & Resize > `name` (the same tiling macOS offers), pressed through accessibility.
-    private static func pressTilingItem(app: NSRunningApplication, name: String) -> Bool {
-        let axApp = AXUIElementCreateApplication(app.processIdentifier)
-        func children(_ e: AXUIElement) -> [AXUIElement] {
-            var ref: CFTypeRef?
-            guard AXUIElementCopyAttributeValue(e, kAXChildrenAttribute as CFString, &ref) == .success else { return [] }
-            return ref as? [AXUIElement] ?? []
-        }
-        func title(_ e: AXUIElement) -> String? {
-            var ref: CFTypeRef?
-            guard AXUIElementCopyAttributeValue(e, kAXTitleAttribute as CFString, &ref) == .success else { return nil }
-            return ref as? String
-        }
-        func child(_ e: AXUIElement, titled t: String) -> AXUIElement? {
-            for c in children(e) {
-                if title(c) == t { return c }
-                if let inner = children(c).first, title(inner) == nil || true, let hit = children(c).first(where: { title($0) == t }) { return hit }
-            }
-            return nil
-        }
-        var bar: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(axApp, kAXMenuBarAttribute as CFString, &bar) == .success, let bar else { return false }
-        guard let windowMenu = children(bar as! AXUIElement).first(where: { title($0) == "Window" }),
-              let moveResize = child(windowMenu, titled: "Move & Resize"),
-              let item = child(moveResize, titled: name) else { return false }
-        return AXUIElementPerformAction(item, kAXPressAction as CFString) == .success
     }
 
     private static func windowMatches(app: NSRunningApplication, region: CGRect) -> Bool {
@@ -276,7 +240,6 @@ enum AgentRegion {
     }
 
     private static func mainWindow(of app: NSRunningApplication) -> AXUIElement? {
-        if let own = OwnWindow.element { return own }
         let axApp = AXUIElementCreateApplication(app.processIdentifier)
         var ref: CFTypeRef?
         let found = AXUIElementCopyAttributeValue(axApp, kAXMainWindowAttribute as CFString, &ref) == .success
@@ -301,8 +264,6 @@ enum AgentRegion {
     }
 
     private static func placementTick() {
-        // In a team: the user's window stays where it is until the agent has used its app (and opened its own).
-        guard !Stage.isOn || Stage.hasActed else { return }
         guard !sliding, slice.count > 1, let column = current?.insetBy(dx: 12, dy: 12) else { return }
         guard let app = TargetApp.resolve(), let window = mainWindow(of: app), let now = frame(of: window),
               now.width > 80, now.height > 60 else { return }

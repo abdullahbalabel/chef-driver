@@ -148,6 +148,7 @@ final class PerceptionEngine: Perceiving, ElementResolving {
         issuedObservations += 1
         let sequence = issuedObservations
 
+        await WindowPlace.settle()
         let app = targetApplication()
         if let app { yieldActivationIfGlideIsActive(to: app) }
         let screens = NSScreen.screens

@@ -15,11 +15,29 @@ enum Stage {
 
     private static var file: Int32 = -1
     private static var mine = false
+    static var isMine: Bool { mine }
     private static var givingBack: Task<Void, Never>?
+    private static var placing: Task<Void, Never>?
+
+    /// When the work begins each window goes to its part of the screen, also that of an agent who waits for a teammate first.
+    static func place() {
+        guard isOn, placing == nil else { return }
+        placing = Task {
+            try? await bringForward()
+            giveBack()
+        }
+    }
 
     /// Waits for this agent's turn and brings its app to the front.
     static func take() async throws {
         guard isOn else { return }
+        await placing?.value
+        try await bringForward()
+        if !hasActed { TeamLink.shared?.markUsed() }
+        hasActed = true
+    }
+
+    private static func bringForward() async throws {
         givingBack?.cancel()
         let early = opensAt - Date().timeIntervalSince1970
         if early > 0 { try await Task.sleep(for: .seconds(early)) }
@@ -33,13 +51,12 @@ enum Stage {
             while flock(file, LOCK_EX | LOCK_NB) != 0 { try await Task.sleep(for: .milliseconds(12)) }
             mine = true
         }
-        if !hasActed { TeamLink.shared?.markUsed() }
-        hasActed = true
         guard let app = TargetApp.resolve() else { return }
         for attempt in 0..<40 {
             if NSWorkspace.shared.frontmostApplication?.processIdentifier == app.processIdentifier {
                 if attempt > 0 { try await Task.sleep(for: .milliseconds(45)) } // the keyboard follows the menu bar
                 try await OwnWindow.raise(in: app)
+                await WindowPlace.arrive(in: app)
                 return
             }
             if attempt % 12 == 0 {
@@ -67,6 +84,7 @@ enum Stage {
         if let app = TargetApp.resolve() { OwnWindow.noteFocus(in: app) }
         flock(file, LOCK_UN)
         mine = false
+        WindowPlace.letGo()
     }
 
     private static func menuIsOpen() -> Bool {

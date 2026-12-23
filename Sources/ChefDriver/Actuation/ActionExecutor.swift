@@ -384,6 +384,7 @@ final class ActionExecutor: ActionExecuting {
             guard unknown.isEmpty else {
                 throw ExecutorError.failed("unknown key " + unknown.map { "\"\($0)\"" }.joined(separator: ", "))
             }
+            if Stage.isOn, combos.contains(where: { $0.rearrangesWindows(in: TargetApp.query ?? "") }) { throw ExecutorError.failed(KeyCombo.staysInPlace) }
             let held = heldConfirm
             heldConfirm = nil
             if var prompt = await Self.guardedShortcutPrompt(for: combos) {

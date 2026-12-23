@@ -52,3 +52,46 @@ final class TeamGridTests: XCTestCase {
         for ready in [true, false] { XCTAssertTrue(plan.rules(for: "Basil", windowIsReady: ready).contains("never go to another desktop")) }
     }
 }
+
+/// The window stays in its part, and the user has the last word.
+final class WindowKeeperTests: XCTestCase {
+    private let area = CGRect(x: 756, y: 33, width: 756, height: 474), screen = CGRect(x: 0, y: 33, width: 1512, height: 949)
+    private func state(_ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ height: CGFloat) -> WindowKeeper.State { .init(frame: CGRect(x: x, y: y, width: width, height: height)) }
+
+    func testGoesBackAndThenItIsFine() {
+        var keeper = WindowKeeper(area: area, on: screen)
+        XCTAssertEqual(keeper.step(state(0, 33, 1512, 949), at: 10, actedAt: 9.9, touchedAt: 0), .put(area))
+        XCTAssertEqual(keeper.step(state(300, 33, 1100, 700), at: 10.1, actedAt: 9.9, touchedAt: 0), .wait, "it is on its way")
+        XCTAssertEqual(keeper.step(state(764, 41, 740, 458), at: 10.4, actedAt: 9.9, touchedAt: 0), .fine, "with the margin of macOS")
+        XCTAssertEqual(keeper.step(state(756, 33, 756, 949), at: 11, actedAt: 9.9, touchedAt: 0), .put(area), "a window as wide but twice as high isn't in its quarter")
+    }
+
+    func testFullScreenAndMinimizedWindowsComeBack() {
+        var keeper = WindowKeeper(area: area, on: screen)
+        var whole = state(0, 0, 1512, 982)
+        whole.isFullScreen = true
+        XCTAssertEqual(keeper.step(whole, at: 10, actedAt: 9.9, touchedAt: 0), .leaveFullScreen)
+        XCTAssertEqual(keeper.step(whole, at: 11, actedAt: 9.9, touchedAt: 0), .wait, "that takes longer")
+        XCTAssertEqual(keeper.step(state(0, 33, 1512, 949), at: 11.7, actedAt: 9.9, touchedAt: 0), .put(area))
+        var hidden = state(756, 33, 756, 474)
+        hidden.isMinimized = true
+        XCTAssertEqual(keeper.step(hidden, at: 13, actedAt: 12.9, touchedAt: 0), .unminimize)
+    }
+
+    func testAWindowThatIsTooLargeStaysOnTheScreen() {
+        let narrow = CGRect(x: 1134, y: 33, width: 378, height: 949)
+        var keeper = WindowKeeper(area: narrow, on: screen)
+        let asked = state(1134, 33, 500, 949)
+        for i in 0..<3 { XCTAssertEqual(keeper.step(asked, at: 10 + Double(i), actedAt: 0, touchedAt: 0), .put(narrow)) }
+        XCTAssertEqual(keeper.step(asked, at: 13, actedAt: 0, touchedAt: 0), .put(CGRect(x: 1012, y: 33, width: 500, height: 949)))
+        for i in 0..<5 { XCTAssertEqual(keeper.step(state(1012, 33, 500, 949), at: 14 + Double(i), actedAt: 0, touchedAt: 0), .fine, "nobody fights with it") }
+    }
+
+    func testWhereTheUserPutItItStays() {
+        var keeper = WindowKeeper(area: area, on: screen)
+        let his = state(100, 100, 900, 600)
+        XCTAssertEqual(keeper.step(his, at: 20, actedAt: 15, touchedAt: 19.8), .fine)
+        XCTAssertEqual(keeper.step(his, at: 60, actedAt: 59.9, touchedAt: 19.8), .fine, "also later")
+        XCTAssertEqual(keeper.step(state(0, 33, 1512, 949), at: 61, actedAt: 60.9, touchedAt: 60.8), .put(area), "a step of the agent did that, though the mouse moved")
+    }
+}

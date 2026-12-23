@@ -61,6 +61,9 @@ final class TeamLink {
         }
         guard let app = TargetApp.resolve() else { return }
         await OwnWindow.find(in: app, on: board, launched: launched)
+        guard OwnWindow.element != nil else { return }
+        WindowPlace.start()
+        Stage.place()
     }
 
     // MARK: Messages
