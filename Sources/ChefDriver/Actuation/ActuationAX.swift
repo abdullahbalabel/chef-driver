@@ -1,5 +1,6 @@
 import AppKit
 import ApplicationServices
+import Carbon.HIToolbox
 import ChefCore
 
 /// Accessibility helpers for the executor.
@@ -27,7 +28,8 @@ enum ActuationAX {
     enum FieldSecurity: Sendable {
         case secure
         case notSecure
-        /// The focus couldn't be read (the app didn't answer, or AX failed): it may be secure.
+        /// The focus couldn't be read (the app didn't answer, or AX failed) while macOS protects typing
+        /// (`IsSecureEventInputEnabled`), as every password field makes it do: it may be secure.
         case unknown
     }
 
@@ -63,6 +65,8 @@ enum ActuationAX {
     /// Second try for a focus read that timed out. Focus reads run off the main thread, so the
     /// longer limit never stalls the UI.
     static let retryTimeout: Float = 1
+    /// How long an app that just opened gets to answer who has the focus.
+    static let readyTimeout: TimeInterval = 1
     /// Per-element timeout for AXPress. Pressing a menu bar item (or an item that opens a modal)
     /// blocks until the menu or modal closes. The request is already delivered when the timeout
     /// hits, so a timeout counts as performed and this short value just bounds the wait.
@@ -91,8 +95,9 @@ enum ActuationAX {
     }
 
     /// The system-wide keyboard focus and whether it is a password field, read off the main
-    /// thread. A read that times out is retried once with a longer limit; a focus that still
-    /// can't be read is `.unknown`, never "not secure". Focus inside Chef Driver counts as not
+    /// thread. A read that times out is retried with a longer limit, and an app that can't answer yet
+    /// (it just opened) gets up to `readyTimeout`. A focus that still can't be read is `.unknown` only
+    /// while macOS protects typing, which it does whenever a password field has the keyboard. Focus inside Chef Driver counts as not
     /// secure: keys sent there never reach another app's password field (and the executor hands
     /// the keyboard back to the controlled app before it reads the focus).
     ///
@@ -241,12 +246,15 @@ enum ActuationAX {
         let ownPID: pid_t
         /// True when `frontmostPID` is the pinned app rather than the app in front.
         let pinned: Bool
+        /// The app that gets the keys is behind others: macOS protects typing only for the app in front.
+        let isBehind: Bool
 
         @MainActor
         static func current() -> FocusContext {
             let pinnedPID = TargetApp.resolve()?.processIdentifier
-            return FocusContext(frontmostPID: pinnedPID ?? NSWorkspace.shared.frontmostApplication?.processIdentifier,
-                                ownPID: ProcessInfo.processInfo.processIdentifier, pinned: pinnedPID != nil)
+            let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
+            return FocusContext(frontmostPID: pinnedPID ?? front, ownPID: ProcessInfo.processInfo.processIdentifier,
+                                pinned: pinnedPID != nil, isBehind: pinnedPID != nil && pinnedPID != front)
         }
     }
 
@@ -283,24 +291,38 @@ enum ActuationAX {
     }
 
     private static func readFocusedField(_ context: FocusContext) -> FocusedField {
-        for timeout in [queryTimeout, retryTimeout] {
+        let deadline = ProcessInfo.processInfo.systemUptime + readyTimeout
+        var timeout = queryTimeout
+        repeat {
+            let started = ProcessInfo.processInfo.systemUptime
             switch lookUpFocus(context, timeout: timeout) {
             case .element(let element):
-                if let field = describe(element, timeout: timeout) { return field }
+                if let field = describe(element, timeout: timeout, context) { return field }
             case .ownProcess, .nothing:
                 return FocusedField(element: nil, role: nil, security: .notSecure)
-            case .timedOut:
-                continue
-            case .failed:
-                return FocusedField(element: nil, role: nil, security: .unknown)
+            case .timedOut, .failed:
+                break
             }
-        }
-        return FocusedField(element: nil, role: nil, security: .unknown)
+            // An app that is still opening refuses at once: ask again shortly. A busy one used up the limit.
+            if ProcessInfo.processInfo.systemUptime - started < Double(queryTimeout) / 2 {
+                Thread.sleep(forTimeInterval: 0.05)
+            } else {
+                timeout = retryTimeout
+            }
+        } while ProcessInfo.processInfo.systemUptime < deadline
+        return FocusedField(element: nil, role: nil, security: unreadable(context))
+    }
+
+    /// What a field that can't be read counts as. A password field that has the keyboard turns on macOS's
+    /// protected typing, in native apps and in browsers alike, so without it this is an ordinary field.
+    /// An app behind others gets no such protection, so there it stays unknown.
+    private static func unreadable(_ context: FocusContext) -> FieldSecurity {
+        context.isBehind || IsSecureEventInputEnabled() ? .unknown : .notSecure
     }
 
     /// Role and secure-ness of the focused element; nil when it didn't answer in time or went
     /// away mid-read (focus moved), so the caller tries again.
-    private static func describe(_ element: AXUIElement, timeout: Float) -> FocusedField? {
+    private static func describe(_ element: AXUIElement, timeout: Float, _ context: FocusContext) -> FocusedField? {
         AXUIElementSetMessagingTimeout(element, timeout)
         let attributes = [kAXRoleAttribute, kAXSubroleAttribute] as CFArray
         var values: CFArray?
@@ -310,10 +332,10 @@ enum ActuationAX {
         case .cannotComplete, .invalidUIElement:
             return nil
         default:
-            return FocusedField(element: element, role: nil, security: .unknown)
+            return FocusedField(element: element, role: nil, security: unreadable(context))
         }
         guard let list = values as? [AnyObject], list.count == 2 else {
-            return FocusedField(element: element, role: nil, security: .unknown)
+            return FocusedField(element: element, role: nil, security: unreadable(context))
         }
         let secure = kAXSecureTextFieldSubrole as String
         let isSecure = list.contains { ($0 as? String) == secure }

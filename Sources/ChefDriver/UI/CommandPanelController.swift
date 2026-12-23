@@ -258,9 +258,7 @@ final class CommandPanelController: PanelPresenting {
         model.onEscape = { [weak self] in self?.handleEscape() }
         model.onStop = { [weak self] in
             guard let self else { return }
-            // Stopping answers a pending confirmation with no (the task ends either way).
-            self.resolveConfirmation(false, restoreFocus: false)
-            self.giveValue(nil)
+            self.dropQuestion()
             self.delegate?.panelRequestedStop()
         }
         model.onToggleVoice = { [weak self] in self?.delegate?.panelToggledVoice() }
@@ -690,6 +688,12 @@ final class CommandPanelController: PanelPresenting {
         (model.guess, model.confirmation) = (nil, nil)
         continuation.resume(returning: text)
         resignKeyFocus()
+    }
+
+    /// Stopping, however it was asked for, answers a waiting question with no and takes it off the screen.
+    func dropQuestion() {
+        resolveConfirmation(false, restoreFocus: false)
+        giveValue(nil)
     }
 
     func agentConfirm(_ question: String) async -> Bool {
