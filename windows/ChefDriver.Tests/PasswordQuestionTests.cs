@@ -16,6 +16,9 @@ public class PasswordQuestionTests
     [InlineData("win.game", "Login", true)]
     [InlineData("win.app", "تسجيل الدخول", true)]
     [InlineData("win.app", "أدخل كلمة المرور", true)]
+    [InlineData("win.app", "الرقم السري", true)]
+    [InlineData("win.app", "Unlock Vault", true)]
+    [InlineData("win.anydesk", "123 456 789", true)]
     [InlineData("win.credentialuibroker", "", true)]
     [InlineData("win.mstsc", "server - Remote Desktop", true)]
     public void OnlyASignInWindowSpeaksForAPassword(string bundle, string title, bool asks) => Assert.Equal(asks, ScreenReader.SignsIn(bundle, title));

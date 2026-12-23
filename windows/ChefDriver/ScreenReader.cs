@@ -474,15 +474,18 @@ internal sealed partial class ScreenReader
             var field = automation.CreateAndCondition(automation.CreatePropertyCondition(IsPassword, true), automation.CreatePropertyCondition(Offscreen, false));
             return automation.ElementFromHandle(window)?.FindFirst(TreeScope.TreeScope_Descendants, field) is not null;
         }
-        catch (Exception x) when (x is COMException or InvalidOperationException) { return false; }
+        catch (Exception x) when (x is COMException or InvalidOperationException or TimeoutException) { return true; } // can't tell: ask
     });
 
-    /// Windows' own password box, a remote computer's screen (nothing on it can be read), or a title about signing in.
+    /// Windows' own password box, a password manager, a screen of another computer (nothing on it can be read), or a
+    /// title about signing in.
     internal static bool SignsIn(string bundle, string title) =>
-        bundle is "win.credentialuibroker" or "win.logonui" or "win.consent" or "win.mstsc" or "win.msrdc"
+        bundle is "win.credentialuibroker" or "win.logonui" or "win.consent" or "win.mstsc" or "win.msrdc" or "win.vmconnect" or "win.virtualboxvm"
+            or "win.vmware" or "win.vmplayer" or "win.vncviewer" or "win.tvnviewer" or "win.anydesk" or "win.teamviewer" or "win.rustdesk"
+            or "win.1password" or "win.bitwarden" or "win.keepass" or "win.keepassxc"
         || SignInTitle().IsMatch(title);
 
-    [System.Text.RegularExpressions.GeneratedRegex(@"\b(sign|log)[ -]?(in|on)\b|\bpass(word|code|phrase)\b|تسجيل الدخول|كلم[ةه] (ال)?(مرور|سر)|باسورد", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
+    [System.Text.RegularExpressions.GeneratedRegex(@"\b(sign|log)[ -]?(in|on)\b|\bpass(word|code|phrase)\b|\bunlock\b|تسجيل (ال)?دخول|كلم[ةه] (ال)?(مرور|سر)|(ال)?رقم (ال)?سري|باسورد", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
     private static partial System.Text.RegularExpressions.Regex SignInTitle();
 
     /// What Return or Space would press: the focused control, the dialog's default button and the dialog's text.
