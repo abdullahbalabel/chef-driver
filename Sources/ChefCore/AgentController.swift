@@ -198,6 +198,8 @@ public final class AgentController: ActionExecutorDelegate {
 
     /// Everything the model could read in this conversation, for the numbers of a panel.
     private var facts = KnownFacts()
+    /// What a team told the user, until the model has read it with the user's next words.
+    private var teamResult: String?
     /// The answer that is open on the screen; the app says when the user closed it.
     public private(set) var panel: AnswerPanel?
     public func panelClosed() { panel = nil }
@@ -309,6 +311,7 @@ public final class AgentController: ActionExecutorDelegate {
     /// Stops and continues with a fresh CLI process (pre-warmed when possible).
     public func newConversation() {
         stop()
+        teamResult = nil
         do {
             try session.restart(config: nil)
             launchSettings = settings()
@@ -662,8 +665,19 @@ public final class AgentController: ActionExecutorDelegate {
         leavePlace(why == .stopped && now.finished == 0 ? nil : why)
     }
 
-    /// All parts are finished.
-    public func teamOver() { if !phase.isBusy, place?.team != nil { leavePlace(nil) } }
+    /// All parts are finished. `result`: what the team told the user, for what the user says next.
+    public func teamOver(_ task: String = "", result: String = "") {
+        if !result.isEmpty {
+            teamResult = """
+            <team_result> (agents working beside you just finished this for the user; you didn't do it yourself)
+            Task: \(task.replacingOccurrences(of: "<", with: "‹"))
+            \(String(result.prefix(6000)).replacingOccurrences(of: "<", with: "‹"))
+            </team_result>
+            "Them", "the results", "put it in a table" and the like mean all of this, not what happens to be on the screen.
+            """
+        }
+        if !phase.isBusy, place?.team != nil { leavePlace(nil) }
+    }
 
     /// The user doesn't want the interrupted task any more.
     public func forgetPlace() {
@@ -1155,8 +1169,8 @@ public final class AgentController: ActionExecutorDelegate {
             lastScreenFingerprint = ScreenFingerprint.of(observation)
             let screen = screenText(observation, feedback: results(), forceFull: true)
             let block = picksUp ? place.map { var now = $0; now.interrupted = now.interrupted ?? .renewed; return now.block() } : place.flatMap { now in now.routineName.map { now.opening($0) } }
-            text = TurnMessage.task(instruction, observation: [screen, memoryIsKnown ? nil : memory()?.block(), panel?.forModel, block].compactMap { $0 }.joined(separator: "\n\n"))
-            memoryIsKnown = true
+            text = TurnMessage.task(instruction, observation: [screen, memoryIsKnown ? nil : memory()?.block(), teamResult, panel?.forModel, block].compactMap { $0 }.joined(separator: "\n\n"))
+            (memoryIsKnown, teamResult) = (true, nil)
         case .steer:
             guard let instruction = pendingSteer else { return }
             lastScreenFingerprint = ScreenFingerprint.of(observation)
