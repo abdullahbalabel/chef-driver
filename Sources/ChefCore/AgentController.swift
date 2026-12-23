@@ -179,6 +179,8 @@ public final class AgentController: ActionExecutorDelegate {
 
     /// Where he is in the task that runs, or in one that was interrupted.
     public private(set) var place: TaskPlace?
+    /// What he works on right now, in the user's words.
+    public var taskNow: String? { phase.isBusy ? taskInWords ?? place?.task : nil }
     /// Where that is kept; nil keeps it in memory only. The app sets it.
     public var placeFile: @MainActor () -> TaskPlaceFile? = { nil }
     /// An interrupted task that steps back for a small one ("open the calculator", or a word heard wrong). It waits again

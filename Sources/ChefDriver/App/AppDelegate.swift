@@ -773,14 +773,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 if let task = self.connectorTask { result["task"] = task }
                 if let reply = self.connectorReply { result["reply"] = reply }
                 if let error { result["error"] = error }
-                if let asks = self.panel.asks { result["asks"] = asks }
+                if let asks = self.panel.asks { result["asks"] = asks; if let id = self.panel.askID { result["ask_id"] = id } }
+                if let now = self.agent.taskNow { result["now"] = now }
+                if self.speech.isListening { result["listens"] = self.conversation.isAwake ? "awake" : "name" }
                 return result
             },
-            answer: { [weak self] yes in self?.panel.answerPlan(yes) ?? false },
-            listen: { [weak self] in
-                guard let self else { return }
-                if self.speech.isListening { self.conversation.clicked() } else { self.speaker.stop(); self.startVoice(clicked: true) }
-            },
+            answer: { [weak self] yes, id in self?.panel.answerPlan(yes, id: id) ?? false },
+            listen: { [weak self] in self?.listensForAWhile() ?? false },
             closeCard: { [weak self] in
                 guard let self, self.panel.answer.isOpen else { return false }
                 self.panel.answer.close()
@@ -969,7 +968,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         conversation.understanding.moment = { [weak self] in self.map { $0.agent.heardMoment(routines: $0.desk.book?.routines ?? []) } ?? HeardMoment() }
         uiFanout.onSaid = { [weak self] in self?.conversation.understanding.said($0) }
         conversation.understanding.onRequest = { [weak self] in self?.agent.understood = ($0, $1) }
-        conversation.onLiveWords = { [weak self] in self?.panel.setLiveTranscript($0) }
+        conversation.onLiveWords = { [weak self] in if $0?.isEmpty == false { self?.lastWords = Date() }; self?.panel.setLiveTranscript($0) }
         // Told to wait while it was still being weighed: then it goes on at once, and the wait comes after it.
         conversation.onAsk = { [weak self] in
             guard let self else { return }
@@ -1071,6 +1070,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             conversation.microphone(on: false)
             panel.setLiveTranscript(nil)
         }
+    }
+
+    /// When words were last seen coming in.
+    private var lastWords = Date.distantPast
+    /// Asked for by another app (a hand at the ear). Nobody clicked, so nobody would think of closing it again: it closes by itself.
+    private func listensForAWhile() -> Bool {
+        guard (CGSessionCopyCurrentDictionary() as? [String: Any])?["CGSSessionScreenIsLocked"] as? Bool != true else { return false }
+        if speech.isListening {
+            if AgentOptions.alwaysListen, !conversation.isAwake { conversation.toggleAwake() } else { conversation.clicked() }
+            return true
+        }
+        speaker.stop()
+        startVoice(clicked: true)
+        guard !AgentOptions.alwaysListen else { return true }
+        let opened = Date()
+        Task { [weak self] in
+            while true {
+                try? await Task.sleep(for: .seconds(2))
+                guard let self else { return }
+                if !self.speech.isListening { if Date().timeIntervalSince(opened) > 12 { return }; continue }
+                if self.agent.phase.isBusy || self.team != nil || Date().timeIntervalSince(max(opened, self.lastWords)) < 15 { continue }
+                return self.toggleVoice()
+            }
+        }
+        return true
     }
 
     private func startVoice(clicked: Bool = false) {

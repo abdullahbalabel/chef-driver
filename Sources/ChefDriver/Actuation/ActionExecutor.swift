@@ -495,8 +495,10 @@ final class ActionExecutor: ActionExecuting {
             try await team.untilAgreed()
             if let note = try await team.hear(name) { addFeedback(note) }
 
-        case .confirm(let message):
+        case .confirm(let asked):
             announce(action, action.shortDescription)
+            // The question about a plan is the app's own: a yes to it can come from a gesture, and allows nothing risky.
+            let message = asked.trimmingCharacters(in: .whitespacesAndNewlines).caseInsensitiveCompare(AgentController.planQuestion) == .orderedSame ? "Go on with this step?" : asked
             if try await guardedShortcutIsNext(generation: gen) {
                 heldConfirm = message
                 break
