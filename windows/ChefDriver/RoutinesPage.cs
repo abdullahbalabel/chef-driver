@@ -183,7 +183,7 @@ internal sealed class RoutinesPage : StackPanel
         foreach (var run in runs.Take(12))
         {
             var good = (string?)run["end"] == "done";
-            var sign = Glow.Icon(good ? "\uE73E" : (string?)run["end"] is null ? "\uE769" : "\uE783", 12, good ? Look.Brush(Glow.Lime) : Look.Brush(System.Windows.Media.Color.FromRgb(0xF2, 0xB0, 0x5E)));
+            var sign = Glow.Icon(good ? "\uE73E" : (string?)run["end"] is null ? "\uE769" : "\uE783", 12, s => good ? s.AccentWords : s.Warning);
             (sign.VerticalAlignment, sign.Margin) = (VerticalAlignment.Top, new(0, 4, 12, 0));
             DockPanel.SetDock(sign, Dock.Left);
             var words = new StackPanel { Children = { Glow.Text($"{When(run["started"])}   ·   {Ending(run)}" + ((bool?)run["bySchedule"] == true ? "   ·   by itself" : ""), 13, FontWeights.SemiBold) } };

@@ -929,6 +929,8 @@ internal sealed class ChefApp : Application
         overlay.Dress(settings);
         answer?.Dress();
         team?.Dress();
+        settingsWindow?.Dress();
+        setup?.Dress();
     }
 
     private void OpenSettings(string? page = null)

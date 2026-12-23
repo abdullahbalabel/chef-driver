@@ -14,6 +14,14 @@ internal sealed class CalmTone
 
     public CalmTone(bool dark) => Show(dark, false);
 
+    /// Colours that stay as they are, for everything that takes another tone when it changes.
+    public static CalmTone Fixed(bool dark)
+    {
+        var tone = new CalmTone(dark);
+        foreach (var brush in new[] { tone.Bar, tone.Ink, tone.Soft, tone.Line, tone.Fill, tone.Track, tone.Accent, tone.Amber, tone.Glass }) brush.Freeze();
+        return tone;
+    }
+
     private string seeThrough = "none";
 
     public void Show(bool dark, bool animated = true) => Show(dark, seeThrough, animated);
