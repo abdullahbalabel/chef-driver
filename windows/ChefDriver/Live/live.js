@@ -2,7 +2,7 @@
 // may be heard outside (`mic`) and when the answer may be heard in the room (`gate`); both start closed.
 const tell = (what, more = {}) => chrome.webview.postMessage({ what, turn, ...more });
 const rate = 48000, held = 0.25;
-const pace = 0.92; // how fast the answer is read: as it comes, it is a little hurried
+const pace = 0.9; // how fast the answer is read: as it comes, it is a little hurried
 let context, peer, events, outgoing, micGate, speakerGate, fed, stream, isLoud = false, quietSince = 0, slow, waits = false;
 let turn = 0; // which opening it is: one that was shut while it began ends without a sound
 

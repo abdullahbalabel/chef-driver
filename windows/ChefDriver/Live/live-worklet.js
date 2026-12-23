@@ -86,7 +86,7 @@ class Slow extends AudioWorkletProcessor {
     const isQuiet = this.isQuiet(this.need);
     this.quiet = isQuiet ? this.quiet + ready.length : 0;
     // Too far behind, it goes as fast as it comes: what is stopped in the middle must not lose much. A pause keeps a third of a second.
-    const step = ready.length * (behind > 0.5 * sampleRate ? 1 : this.pace) + this.part;
+    const step = ready.length * (behind > 0.6 * sampleRate ? 1 : this.pace) + this.part;
     let on = Math.floor(step);
     this.part = step - on;
     if (this.quiet > 0.33 * sampleRate) on = Math.max(on, Math.min(this.need - this.seek, on + Math.max(0, behind - 128))); // never past what is known to be quiet
