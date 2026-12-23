@@ -689,6 +689,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 AgentOptions.memory?.finished(text, result: result)
                 self.desk.finishedByTeam(text, result)
                 self.uiFanout.agentSaid(result)
+                self.agent.showResult(result, of: text)
                 self.panel.agentPhaseChanged(.idle)
             case let .failed(problem):
                 AgentOptions.memory?.finished(text, result: "failed: \(problem)")
@@ -828,9 +829,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func makeSpeaker() -> LiveTalk {
         let settings = self.settings, here = ReplySpeaker(settings: settings)
-        let live = LiveVoice(settings: LiveSettings(isChosen: { settings.liveVoice }, voiceName: { settings.liveVoiceName }, minutes: { settings.liveMinutes }),
+        let live = LiveVoice(settings: LiveSettings(isChosen: { settings.liveVoice }, voiceName: { settings.liveVoiceName }, minutes: { settings.liveMinutes }, usesCredits: { AgentOptions.liveCredits }),
                              use: LiveUse(folder: Self.liveFolder), makeSound: { WebLiveSound() })
-        return LiveTalk(live: live, here: .init(say: { here.speak($0, afterwards: $1, always: true) }, saying: { here.saying }, stop: { here.stop() }))
+        return LiveTalk(live: live, here: .init(say: { here.speak($0, afterwards: $1) }, saying: { here.saying }, stop: { here.stop() }))
     }
 
     /// The live voice beside the conversation: when it may hear, and whose words count.
@@ -842,7 +843,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         speaker.state.isBusy = { [weak self] in self?.agent.phase.isBusy == true || self?.team != nil }
         speaker.state.isLocked = { [weak self] in self?.isLocked == true }
         speaker.state.isArabic = { CalmLook.isArabic }
-        speaker.state.speaksReplies = { [settings] in settings.speakReplies }
+        // An agent of a team works beside others: only the one who leads tells the user about it.
+        speaker.state.speaks = { [settings] in TeamLink.shared == nil ? settings.speaks : .never }
+        speaker.state.localHelps = { AgentOptions.localHelps }
         speaker.onWish = { [weak self] text in
             CalmLook.wrote(text)
             self?.panel.voiceCommitted(text)
@@ -862,7 +865,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         speaker.onChange = { [weak self] in
             guard let self, let live = self.speaker?.live else { return }
             taker.isOn = live.hears
-            self.panel.setLive(LiveSign(live.state, hears: live.hears, used: live.use.minutes, limit: self.settings.liveMinutes))
+            self.panel.setLive(LiveSign(live.state, hears: live.hears, used: live.use.minutes, limit: self.settings.liveMinutes) ?? self.speaker.silence.map { LiveSign($0) })
         }
         conversation.onCalled = { [weak self] in if $0 { self?.speaker.called() } else { self?.speaker.calledByNobody() } }
         conversation.onNoWish = { [weak self] in self?.speaker.wasNoWish($0, everything: $1) }
@@ -1665,7 +1668,7 @@ final class AgentUIFanout: AgentUI {
         // With speech bubbles on, the reply is shown in the bubble on the agent's picture, not in the bar.
         panel.agentSaid(text, inBubble: AgentOptions.speechBubbles && overlay != nil)
         overlay?.showAgentReply(text)
-        speaker.speak(text) // `Conversation` knows his own voice when the microphone hears it
+        speaker.speak(AgentOptions.saysShort ? LiveWords.short(text, arabic: InArabic.isArabic(text)) : text) // `Conversation` knows his own voice when the microphone hears it
     }
 
     func agentError(_ text: String) {
@@ -1676,7 +1679,11 @@ final class AgentUIFanout: AgentUI {
         panel.agentPlace(place, aloud: aloud, goesOn: goesOn)
         if !aloud.isEmpty, AgentOptions.tellsSteps { speaker.speak(aloud) }
     }
-    func agentPanel(_ answer: AnswerPanel?) { panel.agentPanel(answer) }
+    func agentPanel(_ answer: AnswerPanel?) {
+        panel.agentPanel(answer)
+        // The card says it all: the same words don't stand twice on the screen.
+        if answer?.isResult == true, !AgentOptions.resultsInBubble { overlay?.endAgentReply() }
+    }
 
     func agentConfirm(_ question: String) async -> Bool {
         if await allows(question) { onApproved(question, true); return true }

@@ -156,8 +156,9 @@ private struct SettingsView: View {
             case .agents:
                 SettingsAgentsTab()
             case .voice:
-                voiceSection
                 LiveVoiceCard(settings: settings)
+                SpokenAnswersCard(settings: settings)
+                voiceSection
             case .connections:
                 SettingsConnectionsTab()
             case .permissions:
@@ -242,14 +243,10 @@ private struct SettingsView: View {
             GlowChoice(title: "The plan, and going on after a break", selection: $goesOnAlone, options: [(false, "Ask me first"), (true, "Go on alone")])
             Text("Chef splits a longer task into steps, tells you the plan and remembers where he is. After a lost connection, sleep or a restart he goes on from the same step, and always looks at the screen first. Sending, paying and deleting ask you either way.")
                 .font(.system(size: 11.5)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            SettingsToggleRow(title: "Tell me by voice how far he is",
-                              detail: "With “Speak replies” on, he says the plan and each finished step aloud.",
-                              isOn: $tellsSteps)
         }
     }
 
     @AppStorage(AgentOptions.Key.goesOnAlone, store: AgentOptions.store) private var goesOnAlone = false
-    @AppStorage(AgentOptions.Key.tellsSteps, store: AgentOptions.store) private var tellsSteps = true
     @AppStorage(AgentOptions.Key.startEarly, store: AgentOptions.store) private var startEarly = true
     @AppStorage(AgentOptions.Key.alwaysListen, store: AgentOptions.store) private var alwaysListen = false
     @AppStorage(AgentOptions.Key.understands, store: AgentOptions.store) private var understands = true
@@ -285,9 +282,8 @@ private struct SettingsView: View {
             SettingsToggleRow(title: "Start while I'm still talking",
                               detail: "Chef begins at your first short breath, and adds the rest of what you say while he already works.",
                               isOn: $startEarly)
-            SettingsToggleRow(title: "Speak replies", detail: "Chef reads his answers out loud.", isOn: $settings.speakReplies)
         } header: {
-            Text("Listening and answering")
+            Text("Listening")
         } footer: {
             Text(voiceFooter)
                 .font(.system(size: 11))

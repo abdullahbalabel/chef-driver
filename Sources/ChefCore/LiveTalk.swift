@@ -1,5 +1,8 @@
 import Foundation
 
+/// When Chef says his answers aloud: always, only when he was spoken to, or never.
+public enum Speaks: String, Sendable, CaseIterable { case always, spoken, never }
+
 /// The live voice beside the ears and the voice of this computer: when its line opens, what it may hear, and which of two
 /// readings of a wish counts. The ears here go on listening beside it. They know his name, the short orders and the approvals;
 /// the live voice adds the better words for a wish, and speaks. The app says what is so and does what comes out of it.
@@ -18,8 +21,11 @@ public final class LiveTalk {
         public var isWeighing: () -> Bool = { false }
         public var isLocked: () -> Bool = { false }
         public var isArabic: () -> Bool = { true }
-        /// Answers are read out also without the live voice.
-        public var speaksReplies: () -> Bool = { false }
+        /// When answers are said aloud, with whichever voice was chosen.
+        public var speaks: () -> Speaks = { .spoken }
+        /// The voice of this computer helps out when the live one can't speak. Otherwise the answer stays written: two voices are worse
+        /// than one that is quiet for a while.
+        public var localHelps: () -> Bool = { false }
         public init() {}
     }
     /// The voice of this computer.
@@ -38,8 +44,10 @@ public final class LiveTalk {
     public var understand: (String) -> Void = { _ in }
     /// He was told to wait after the wish that he has only now.
     public var onWait: () -> Void = {}
-    /// One line for the user: the live voice can't go on.
+    /// One line for the user: the live voice can't go on, and the voice of this computer does.
     public var onTrouble: (String) -> Void = { _ in }
+    /// Why an answer is only written now, for a moment: the bar says it. nil when there is nothing to explain.
+    public private(set) var silence: LiveSilence?
     /// The line, what it hears or the time used changed: the sign on the screen follows.
     public var onChange: () -> Void = {}
     public var log: (String) -> Void = { _ in }
@@ -54,6 +62,7 @@ public final class LiveTalk {
     /// The words now being spoken began while the live voice heard them, too.
     private var inWords = false, heardLive = false, askedLive = false
     private var wasOpen = false, noticed = "", toldToday: Set<String> = []
+    private var silentTo = 0, lastTrouble: LiveSilence?
     /// The last task was spoken, so the answer is, too.
     private var spokenTask = false
     /// What he said lately, with whichever voice: it comes back through the microphone.
@@ -67,7 +76,7 @@ public final class LiveTalk {
         live.changed = { [weak self] in self?.changed() }
         live.asked = { [weak self] in self?.asked($0) }
         live.broke = { [weak self] kind, details in self?.broke(kind, details) }
-        live.unsaid = { [weak self] in self?.sayHere($0, afterwards: false) }
+        live.unsaid = { [weak self] in self?.unsaid($0, afterwards: false) }
         live.log = { [weak self] in self?.log($0) }
         live.isWorking = { [weak self] in self?.state.isBusy() ?? false }
         live.mustWait = { [weak self] in
@@ -86,6 +95,7 @@ public final class LiveTalk {
         (invited, calledAt) = (true, clock())
         hearsOn(20)
         live.open()
+        if live.state == .off, !state.localHelps() { isSilent() } // it was tried a moment ago: he sees why nobody answers aloud
     }
 
     /// He was woken by a "wait" or a question of his own: that opens no line to anywhere.
@@ -118,6 +128,7 @@ public final class LiveTalk {
         if !isChosen || live.state != .off && state.isLocked() { live.close() }
         mayHear()
         live.tick()
+        if silence != nil, clock() >= silentTo || !isChosen { endSilence() }
         // What only the live voice heard waits until the question is answered.
         guard !state.asksSomething(), let due = turns.due(clock(), stillSpeaking: state.isHearing() || state.isWeighing()) else { return }
         guard due.isOrphan else { return wish(due.text) }
@@ -132,6 +143,7 @@ public final class LiveTalk {
     private func changed() {
         if live.isOn, !wasOpen, invited, clock() < calledAt + 25000 { onOpened() } // a new line for an answer wakes nobody
         wasOpen = live.isOn
+        if live.isOn { (lastTrouble, silence) = (nil, nil) }
         onChange()
     }
 
@@ -210,7 +222,7 @@ public final class LiveTalk {
 
     public func speak(_ text: String, afterwards: Bool) {
         let text = LiveWords.aloud(text, arabic: state.isArabic())
-        guard !text.isEmpty, state.speaksReplies() || isChosen && spokenTask else { return }
+        guard !text.isEmpty, state.speaks() == .always || state.speaks() == .spoken && spokenTask else { return }
         remember(text)
         // The line may have been closed meanwhile (a long task), or he was asked in writing: it opens again for the answer. The user's
         // voice still goes nowhere before he is called.
@@ -218,8 +230,27 @@ public final class LiveTalk {
             if live.state == .off { invited = false } // the call of before is over with its line
             live.open(toSpeak: true)
         }
-        if isChosen, live.say(text) { return }
-        sayHere(text, afterwards: afterwards)
+        guard isChosen else { return sayHere(text, afterwards: afterwards) }
+        if !live.say(text) { unsaid(text, afterwards: afterwards) }
+    }
+
+    /// The live voice was chosen and can't say this. The words are on the screen already; another voice comes in only when the user
+    /// wants that.
+    private func unsaid(_ text: String, afterwards: Bool) {
+        if state.localHelps() { return sayHere(text, afterwards: afterwards) }
+        log("only written")
+        isSilent()
+        mayHear()
+    }
+
+    private func isSilent() {
+        (silence, silentTo) = (lastTrouble ?? LiveSilence(), clock() + 20000)
+        onChange()
+    }
+
+    private func endSilence() {
+        silence = nil
+        onChange()
     }
 
     /// Quiet at once, with both voices.
@@ -241,8 +272,10 @@ public final class LiveTalk {
 
     /// One line, and on with the voice of this computer. What was already heard isn't lost.
     private func broke(_ kind: LiveTrouble, _ details: String) {
-        let line = LiveTexts.why(kind, arabic: state.isArabic(), now: true)
+        lastTrouble = LiveSilence(why: kind, backAt: kind == .planLimit ? live.backAt : nil)
         beforeQuestion()
+        guard state.localHelps() else { return isSilent() }
+        let line = LiveTexts.why(kind, arabic: state.isArabic(), now: true)
         if case .dayLimit = kind {
             let today = Date().formatted(.iso8601.year().month().day())
             if noticed == today { return }

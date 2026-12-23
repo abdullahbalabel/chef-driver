@@ -204,6 +204,10 @@ public final class AgentController: ActionExecutorDelegate {
     private var teamResult: String?
     /// The answer that is open on the screen; the app says when the user closed it.
     public private(set) var panel: AnswerPanel?
+    /// What a task came to was said in this conversation already.
+    private var panelForModel: String? { panel?.isResult == true ? nil : panel?.forModel }
+    /// The task that runs has shown a panel itself.
+    private var panelIsNew = false
     public func panelClosed() { panel = nil }
 
     static let takeoverFeedback = "The user took over the mouse and keyboard: your commands that hadn't run yet were dropped, "
@@ -809,6 +813,7 @@ public final class AgentController: ActionExecutorDelegate {
         if left == nil { executor.beginTask() }
         unsentTaskInstruction = instruction
         (taskInWords, lastSaid, doingNow, planIsOpen, askedIfLeft) = (instruction, "", nil, false, false)
+        panelIsNew = false
         ui.agentTaskStarted(instruction)
         if let left, !left.steps.isEmpty { var shown = left; shown.interrupted = nil; ui.agentPlace(shown, aloud: "", goesOn: false) }
 
@@ -1185,13 +1190,13 @@ public final class AgentController: ActionExecutorDelegate {
             lastScreenFingerprint = ScreenFingerprint.of(observation)
             let screen = screenText(observation, feedback: results(), forceFull: true)
             let block = picksUp ? place.map { var now = $0; now.interrupted = now.interrupted ?? .renewed; return now.block() } : place.flatMap { now in now.routineName.map { now.opening($0) } }
-            text = TurnMessage.task(instruction, observation: [screen, memoryIsKnown ? nil : memory()?.block(), teamResult, panel?.forModel, block].compactMap { $0 }.joined(separator: "\n\n"))
+            text = TurnMessage.task(instruction, observation: [screen, memoryIsKnown ? nil : memory()?.block(), teamResult, panelForModel, block].compactMap { $0 }.joined(separator: "\n\n"))
             (memoryIsKnown, teamResult) = (true, nil)
         case .steer:
             guard let instruction = pendingSteer else { return }
             lastScreenFingerprint = ScreenFingerprint.of(observation)
             let screen = screenText(observation, feedback: results(), forceFull: true)
-            text = TurnMessage.steer(instruction, observation: [screen, panel?.forModel].compactMap { $0 }.joined(separator: "\n\n"), goesOn: steerGoesOn, interrupts: steerInterrupts, asks: steerAsks, planIsOpen: planIsOpen,
+            text = TurnMessage.steer(instruction, observation: [screen, panelForModel].compactMap { $0 }.joined(separator: "\n\n"), goesOn: steerGoesOn, interrupts: steerInterrupts, asks: steerAsks, planIsOpen: planIsOpen,
                                      place: place?.soFar)
         case let .continuation(extraFeedback):
             // A step failed or was refused: the model may have misread the screen, so it gets the whole list.
@@ -1487,6 +1492,7 @@ public final class AgentController: ActionExecutorDelegate {
                 guard settings().visualAnswers else { throw AnswerPanel.Problem(message: "the user turned panels off; answer with say") }
                 let next = try AnswerPanel.read(json, known: facts)
                 panel = next
+                panelIsNew = true
                 ui.agentPanel(next)
             } catch {
                 let problem = (error as? AnswerPanel.Problem)?.message ?? error.localizedDescription
@@ -1791,6 +1797,14 @@ public final class AgentController: ActionExecutorDelegate {
         }
     }
 
+    /// What a task or a team came to, in a card, when the user wants that.
+    public func showResult(_ said: String, of task: String) {
+        let current = settings()
+        guard current.showsResults, let result = AnswerPanel.result(said, of: task, withSmall: current.showsSmallResults) else { return }
+        panel = result
+        ui.agentPanel(result)
+    }
+
     /// Puts the task that ended into the memory.
     private func keepTask(result: String? = nil) {
         guard let task = taskInWords else { return }
@@ -1805,6 +1819,7 @@ public final class AgentController: ActionExecutorDelegate {
         let ended = taskInWords == nil ? nil : place
         defer { if let ended { onEnded?(ending, ended, lastSaid) } }
         if place?.interrupted == nil { leavePlace(nil) }
+        if ending == .done, !settings().isInTeam, let task = taskInWords, !panelIsNew { showResult(lastSaid, of: task) }
         keepTask()
         if !keepFeedback { _ = executor.takeFeedback() }
         executor.isPaused = false

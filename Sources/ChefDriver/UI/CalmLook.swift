@@ -94,7 +94,7 @@ enum CalmWords {
         "Start": "ابدأ", "Leave it": "سيبها", "That's right": "تمام", "Say “start”, or change any step": "قول «ابدأ»، أو عدّل أي خطوة", "Say “go on” or “leave it”": "قول «كمّل» أو «سيبها»",
         "Say “yes”, or something else": "قول «أيوه»، أو قول غيرها", "Say it, or write it": "قولها أو اكتبها", "Say “save it as …” and I'll do it again for you": "قول «احفظها باسم …» وأكررها لك",
         "I'll go on by myself in a moment.": "هكمّل لوحدي بعد شوية.", "I'll look at the screen first, so nothing is done twice.": "هبص على الشاشة الأول عشان ما أعملش حاجة مرتين.",
-        "Keep": "احتفظ بها", "Close": "اقفل", "Saved in Pictures › Chef": "اتحفظت في الصور › Chef", "Worked out here": "محسوبة هنا",
+        "Keep": "احتفظ بها", "Close": "اقفل", "Links": "اللينكات", "Saved in Pictures › Chef": "اتحفظت في الصور › Chef", "Worked out here": "محسوبة هنا",
         "Read from a picture of the screen, so please check": "مقرية من صورة الشاشة، راجعها", "Source": "المصدر",
     ]
     static func why(_ why: TaskPlace.Interruption, _ isArabic: Bool) -> String {
@@ -589,7 +589,7 @@ struct CalmBarView: View {
 struct LiveDot: View {
     let sign: LiveSign
     let on, soft: Color
-    var body: some View { Circle().fill(sign.hears ? Color(red: 0.95, green: 0.33, blue: 0.29) : sign.isOpening ? soft : on).frame(width: 7, height: 7) }
+    var body: some View { Circle().fill(sign.hears ? Color(red: 0.95, green: 0.33, blue: 0.29) : sign.silence != nil ? Color(red: 0.93, green: 0.64, blue: 0.2) : sign.isOpening ? soft : on).frame(width: 7, height: 7) }
 }
 
 /// The last line of the bar, in both looks, while the live voice is open.
@@ -600,7 +600,7 @@ struct LiveLine: View {
     var body: some View {
         HStack(spacing: 7) {
             LiveDot(sign: sign, on: on, soft: soft)
-            Text(sign.words(isArabic)).foregroundStyle(sign.hears ? ink : soft)
+            Text(sign.words(isArabic)).foregroundStyle(sign.hears || sign.silence != nil ? ink : soft)
             Spacer(minLength: 8)
             Text(sign.time(isArabic)).monospacedDigit().foregroundStyle(soft)
         }

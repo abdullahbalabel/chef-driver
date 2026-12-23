@@ -258,6 +258,23 @@ public enum LiveWords {
         return said.unicodeScalars.contains(where: isLetterOrDigit) || !text.unicodeScalars.contains(where: isLetterOrDigit) ? said : arabic ? "اللينك" : "the link"
     }
 
+    /// The text as it is, without the signs of its form ("**", "- ", "# "), for a card.
+    static func withoutForm(_ text: String) -> String { trimmed(marks.replace(bold.replace(text) { $0 }) { _ in "" }) }
+
+    /// The point of a long answer: its first sentences, and a question at its end, which waits for the user. The rest is read.
+    public static func short(_ text: String, arabic: Bool, most: Int = 170) -> String {
+        guard text.unicodeScalars.count > most * 5 / 4 else { return text }
+        let all = sentenceEnd.split(trimmed(text))
+        var said: [String] = []
+        for sentence in all {
+            if !said.isEmpty, (said + [sentence]).joined(separator: " ").unicodeScalars.count > most { break }
+            said.append(sentence)
+        }
+        guard said.count < all.count else { return text }
+        if let last = all.last, last.hasSuffix("?") || last.hasSuffix("؟") { return (said + [last]).joined(separator: " ") }
+        return (said + [arabic ? "والباقي مكتوب قدامك." : "The rest is on the screen."]).joined(separator: " ")
+    }
+
     /// Only the names of his agents: "Not sent: …" is no name.
     private static let label = LivePattern(#"^\s*(?:Basil|Pepper|Mango|Olive|Chef):\s+"#)
     /// "Basil: the table is ready": without who says it.

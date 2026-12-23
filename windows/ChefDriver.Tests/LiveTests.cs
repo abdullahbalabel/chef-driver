@@ -210,6 +210,49 @@ public sealed class LiveTests : IDisposable
         var live = Open();
         Assert.Equal((LiveState.Off, LiveTrouble.PlanLimit), (live.State, Assert.Single(broke)));
         Assert.DoesNotContain(codex.Asks, a => a.method == "thread/realtime/start");
+        Assert.Null(live.BackAt);
+    }
+
+    [Theory]
+    [InlineData(false, true, false), InlineData(true, false, false), InlineData(true, true, true)]
+    public void CreditsAreOnlySpentWhenTheUserSaysSo(bool wants, bool has, bool opens)
+    {
+        settings.LiveCredits = wants;
+        codex.Answers["account/rateLimits/read"] = _ => new() { ["ordinaryUsageAllowed"] = false, ["rateLimits"] = new JsonObject { ["primary"] = new JsonObject { ["usedPercent"] = 100, ["resetsAt"] = 1798046064 }, ["credits"] = new JsonObject { ["hasCredits"] = has } } };
+        var live = Open();
+        Assert.Equal(opens, live.IsOn);
+        Assert.Equal(opens ? null : DateTimeOffset.FromUnixTimeSeconds(1798046064), live.BackAt);
+    }
+
+    [Fact]
+    public void TheFullestLimitCounts()
+    {
+        static LiveLimits Limits(double first, double second) => LiveLimits.Of(new() { ["rateLimits"] = new JsonObject { ["primary"] = new JsonObject { ["usedPercent"] = first, ["resetsAt"] = 1000 }, ["secondary"] = new JsonObject { ["usedPercent"] = second, ["resetsAt"] = 9000 } } });
+        Assert.Equal((100, DateTimeOffset.FromUnixTimeSeconds(1000)), (Limits(100, 39).Used, Limits(100, 39).BackAt));
+        Assert.Equal(DateTimeOffset.FromUnixTimeSeconds(9000), Limits(100, 100).BackAt);
+        Assert.Equal((40, null), (Limits(12, 40).Used, Limits(12, 40).BackAt));
+        Assert.Null(LiveLimits.Of([]).Used);
+        var back = DateTimeOffset.FromUnixTimeSeconds(1798046064).ToOffset(TimeSpan.FromHours(3));
+        Assert.Equal(("8:14 PM", "8:14 م", "Wed 8:14 PM"), (LiveSign.Clock(back, false, back), LiveSign.Clock(back, true, back), LiveSign.Clock(back, false, back.AddDays(-1))));
+        var sign = new LiveSign(LiveState.Off, false, 0, 0, new(LiveTrouble.PlanLimit, back));
+        Assert.Equal((true, "حد ChatGPT خلص، فالرد مكتوب بس"), (sign.Shows, sign.Words(true)));
+        Assert.StartsWith("بيرجع ", sign.Time(true));
+    }
+
+    /// One setting for both voices; what was never touched follows the older switch.
+    [Theory]
+    [InlineData(null, false, "local", "never"), InlineData(null, false, "live", "spoken"), InlineData(null, true, "live", "always"), InlineData("never", true, "live", "never"), InlineData("spoken", false, "local", "spoken")]
+    public void WhenHeSpeaksIsOneSetting(string? chosen, bool older, string voice, string when) => Assert.Equal(when, new SettingsStore { Speaks = chosen, SpeakReplies = older, VoiceServer = voice }.SpeaksWhen);
+
+    [Fact]
+    public void OfALongAnswerThePointIsSaid()
+    {
+        const string text = "لقيت تلات شقق في المدينة، وأحسنهم القبلتين بـ 1580 ريال. تقييمها 5 من 5 والضيوف بيقولوا إنها هادية. التانية بـ 1740 ريال وأقرب للحرم بخمس دقايق. التالتة بـ 1900 ريال وفيها أوضتين وصالة كبيرة ومطبخ كامل. الروابط كلها في الكارت قدامك دلوقتي.";
+        var said = LiveWords.Short(text, true);
+        Assert.StartsWith("لقيت تلات شقق في المدينة، وأحسنهم القبلتين بـ 1580 ريال.", said);
+        Assert.EndsWith("والباقي مكتوب قدامك.", said);
+        Assert.EndsWith("أحجز الأولى؟", LiveWords.Short(text + " أحجز الأولى؟", true));
+        Assert.Equal("خلصت الشيت.", LiveWords.Short("خلصت الشيت.", true));
     }
 
     [Fact]

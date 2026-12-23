@@ -28,6 +28,8 @@ internal sealed class LiveVoice(SettingsStore settings, LiveUse use, Func<Task<I
     public Action<string> Asked { get; set; } = _ => { };
     /// It can't go on; Chef goes on with the voice of this PC.
     public Action<LiveTrouble, string> Broke { get; set; } = (_, _) => { };
+    /// When the plan's limit is over, as far as ChatGPT says so.
+    public DateTimeOffset? BackAt { get; private set; }
     /// What it didn't say, or said wrongly: somebody else has to.
     public Action<string> Unsaid { get; set; } = _ => { };
     /// The microphone without Chef's own voice, for the ears on this PC. Any thread.
@@ -130,7 +132,7 @@ internal sealed class LiveVoice(SettingsStore settings, LiveUse use, Func<Task<I
                 made.Ended = () => post(() => { if (codex != made) return; codex = null; if (State != LiveState.Off) Fail(LiveTrouble.Changed, "Codex ended"); });
             }
             var link = codex;
-            var limits = Limits(link);
+            var limits = Limits(link, settings.LiveCredits);
             var off = new JsonObject();
             if ((await link.Ask("config/read", new() { ["includeLayers"] = false }))["config"]?["mcp_servers"] is JsonObject servers) foreach (var (name, _) in servers) off[name] = new JsonObject { ["enabled"] = false };
             if (mine != session) return;
@@ -167,7 +169,7 @@ internal sealed class LiveVoice(SettingsStore settings, LiveUse use, Func<Task<I
             Changed();
             Next();
         }
-        catch (LiveProblem p) { if (mine == session) Fail(p.Kind, p.Message); }
+        catch (LiveProblem p) { if (mine == session) { BackAt = p.BackAt; Fail(p.Kind, p.Message); } }
         catch (TimeoutException) { if (mine == session) Fail(LiveTrouble.Network, "it took too long"); }
         catch (OperationCanceledException) { } // hung up while it opened
         // Whatever else it is: he must never wait for a line that doesn't open.
@@ -186,10 +188,15 @@ internal sealed class LiveVoice(SettingsStore settings, LiveUse use, Func<Task<I
         return await from.Open(true);
     }
 
-    private static async Task Limits(ICodex link)
+    private static async Task Limits(ICodex link, bool credits)
     {
-        try { if ((bool?)(await link.Ask("account/rateLimits/read", []))["ordinaryUsageAllowed"] == false) throw new LiveProblem(LiveTrouble.PlanLimit); }
-        catch (LiveProblem p) when (p.Kind != LiveTrouble.PlanLimit) { } // then the call itself will say so
+        JsonObject known;
+        try { known = await link.Ask("account/rateLimits/read", []); }
+        catch (LiveProblem) { return; } // then the call itself will say so
+        if ((bool?)known["ordinaryUsageAllowed"] != false) return;
+        var limits = LiveLimits.Of(known);
+        if (credits && limits.HasCredits) return;
+        throw new LiveProblem(LiveTrouble.PlanLimit, limits.BackAt is { } back ? $"back at {back:u}" : "", limits.BackAt);
     }
 
     /// The voice belongs to the user's ChatGPT, not to one call. Another one is lent for the moment in which the call begins,

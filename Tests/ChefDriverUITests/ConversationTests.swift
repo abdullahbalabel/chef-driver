@@ -186,7 +186,7 @@ final class ConversationTests: XCTestCase {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: "chef-silence-test"))
         defer { defaults.removePersistentDomain(forName: "chef-silence-test") }
         let settings = AppSettings(defaults: defaults)
-        settings.speakReplies = false
+        settings.speaks = .never
         let speaker = ReplySpeaker(settings: settings)
         let talk = Conversation(speaker: speaker)
         talk.microphone(on: true)

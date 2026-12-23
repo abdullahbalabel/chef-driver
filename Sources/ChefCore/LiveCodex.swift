@@ -19,7 +19,31 @@ public enum LiveTrouble: Sendable, CaseIterable {
 public struct LiveProblem: Error, Sendable {
     public let kind: LiveTrouble
     public let details: String
-    public init(_ kind: LiveTrouble, _ details: String = "") { (self.kind, self.details) = (kind, details) }
+    /// When it is over, where that is known.
+    public let backAt: Date?
+    public init(_ kind: LiveTrouble, _ details: String = "", backAt: Date? = nil) { (self.kind, self.details, self.backAt) = (kind, details, backAt) }
+}
+
+/// What ChatGPT says about the plan's limits: how much of the fullest one is used, when that one begins again, and whether the
+/// user has bought credits.
+struct LiveLimits {
+    var used: Int?
+    var backAt: Date?
+    var hasCredits = false
+
+    init(_ known: [String: Any]) {
+        let all = known["rateLimits"] as? [String: Any] ?? [:]
+        let windows = ["primary", "secondary"].compactMap { name -> (used: Double, back: Double)? in
+            guard let one = all[name] as? [String: Any], let used = (one["usedPercent"] as? NSNumber)?.doubleValue else { return nil }
+            return (used, (one["resetsAt"] as? NSNumber)?.doubleValue ?? 0)
+        }
+        // With both used up, it is the later one that counts.
+        guard let fullest = windows.max(by: { (min($0.used, 100), $0.back) < (min($1.used, 100), $1.back) }) else { return }
+        used = Int(fullest.used)
+        if fullest.used >= 100, fullest.back > 0 { backAt = Date(timeIntervalSince1970: fullest.back) }
+        let credits = all["credits"] as? [String: Any]
+        hasCredits = credits?["hasCredits"] as? Bool == true || credits?["unlimited"] as? Bool == true
+    }
 }
 
 /// What the live voice needs from Codex. Tests put a pretend one here.

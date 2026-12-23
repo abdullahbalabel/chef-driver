@@ -104,6 +104,8 @@ internal sealed class AnswerWindow
         tools.Children.Add(Sign("\uE711", BarWords.Of("Close", arabic), Close));
         DockPanel.SetDock(tools, Dock.Right);
         next.Children.Add(new DockPanel { Children = { tools, head } });
+        var isResult = (bool?)panel["isResult"] == true;
+        if ((string?)panel["about"] is { Length: > 0 } about) { var asked = Text(about, 12, tone.Soft); asked.Margin = new(0, 3, 8, 0); next.Children.Add(asked); }
         foreach (var part in parts)
         {
             if ((string?)part["title"] is { Length: > 0 } name) { var small = Text(name, 12.5, tone.Soft); small.Margin = new(0, 12, 4, -4); next.Children.Add(small); }
@@ -111,7 +113,7 @@ internal sealed class AnswerWindow
             body.Margin = new(0, 12, 4, 0);
             next.Children.Add(body);
         }
-        next.Children.Add(Sources(panel));
+        if (!isResult || panel["sources"] is JsonArray { Count: > 0 }) next.Children.Add(Sources(panel));
         (saved.Parent as System.Windows.Controls.Panel)?.Children.Remove(saved);
         saved.Visibility = Visibility.Collapsed;
         saved.Foreground = tone.Accent;
@@ -201,7 +203,7 @@ internal sealed class AnswerWindow
 
     private FrameworkElement Part(JsonObject part) => (string?)part["kind"] switch
     {
-        "table" => Table(part), "cards" => Cards(part), "steps" => Steps(part), "drawing" => Drawing(part), _ => Chart(part),
+        "table" => Table(part), "cards" => Cards(part), "steps" => Steps(part), "drawing" => Drawing(part), "text" => Paragraphs(part), _ => Chart(part),
     };
 
     private static List<string> Strings(JsonNode? list) => (list as JsonArray ?? []).Select(v => (string?)v ?? "").ToList();
@@ -261,6 +263,14 @@ internal sealed class AnswerWindow
             grid.Children.Add(new Border { CornerRadius = new(12), Background = tone.Fill, Padding = new(12, 9, 12, 10), Margin = new(4), Child = inside });
         }
         return grid;
+    }
+
+    /// What a task came to, in Chef's own words.
+    private FrameworkElement Paragraphs(JsonObject part)
+    {
+        var list = new StackPanel();
+        foreach (var line in Strings(part["lines"])) { var words = Text(line, 14, tone.Ink); words.Margin = new(0, 0, 0, 7); words.LineHeight = 21; list.Children.Add(words); }
+        return list;
     }
 
     private FrameworkElement Steps(JsonObject part)
@@ -323,7 +333,7 @@ internal sealed class AnswerWindow
         words.FlowDirection = arabic ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
         words.TextAlignment = TextAlignment.Left;
         void Add(string text) => words.Inlines.Add(new System.Windows.Documents.Run(text));
-        if (sources.Count > 0) Add(BarWords.Of("Source", arabic) + ": ");
+        if (sources.Count > 0) Add(BarWords.Of((bool?)panel["isResult"] == true ? "Links" : "Source", arabic) + ": ");
         for (var i = 0; i < sources.Count; i++)
         {
             if (i > 0) Add(arabic ? "، " : ", ");

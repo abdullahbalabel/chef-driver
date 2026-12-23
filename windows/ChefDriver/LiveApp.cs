@@ -38,6 +38,7 @@ internal sealed partial class ChefApp
         HearsOn(20);
         LiveMayHear();
         _ = Live().Open();
+        if (live!.State == LiveState.Off && !settings.LocalVoiceHelps) OnlyWritten(); // it was tried a moment ago: he sees why nobody answers aloud
     }
 
     private LiveVoice Live()
@@ -45,7 +46,7 @@ internal sealed partial class ChefApp
         if (live is not null) return live;
         live = new LiveVoice(settings, new LiveUse(SettingsStore.Folder), async () => await CodexLink.Open(), () => new LiveSound(), act => Dispatcher.BeginInvoke(act))
         {
-            Fed = tape is not null, Changed = ShowLive, Asked = OnLiveAsked, Broke = OnLiveBroke, Unsaid = SayHere, Heard = piece => TakeIn(piece, clean: true), Log = text => { Log("live", text); live?.Use.Note(text); },
+            Fed = tape is not null, Changed = ShowLive, Asked = OnLiveAsked, Broke = OnLiveBroke, Unsaid = Unsaid, Heard = piece => TakeIn(piece, clean: true), Log = text => { Log("live", text); live?.Use.Note(text); },
             Working = () => busy || team is not null, Wait = () => listener?.InSpeech == true && awake || speaker.IsValueCreated && speaker.Value.Busy,
         };
         liveWatch.Tick += (_, _) => WatchLive();
@@ -80,6 +81,7 @@ internal sealed partial class ChefApp
         if (!LiveChosen || live.State != LiveState.Off && (sessionLocked || Desktop.Locked())) live.Close();
         LiveMayHear();
         live.Tick();
+        if (silence is not null && (Environment.TickCount64 >= silentTo || !LiveChosen)) { silence = null; ShowLive(); }
         // What only the live voice heard waits until the question is answered.
         if (IsQuestionOpen || turns.Due(Environment.TickCount64, listener?.InSpeech == true || weighed.Count > 0) is not { } due) return;
         if (!due.orphan) { Wish(due.text); return; }
@@ -111,7 +113,8 @@ internal sealed partial class ChefApp
 
     private void ShowLive()
     {
-        if (live is null || live.State == LiveState.Off) { (usesClean, wasOpen) = (false, false); panel.Live(default); LiveMayHear(); return; }
+        if (live is null || live.State == LiveState.Off) { (usesClean, wasOpen) = (false, false); panel.Live(silence is null ? default : new(LiveState.Off, false, 0, 0, silence)); LiveMayHear(); return; }
+        if (live.IsOn) (silence, lastTrouble) = (null, null);
         if (live.IsOn && !wasOpen && invited && awake) awakeTo = Math.Max(awakeTo, Environment.TickCount64 + 8000);
         wasOpen = live.IsOn;
         if (!wasOpen) usesClean = false;
@@ -147,8 +150,10 @@ internal sealed partial class ChefApp
     /// One line, and on with the voice of this PC. What was already heard isn't lost.
     private void OnLiveBroke(LiveTrouble kind, string details)
     {
-        var line = LivePane.Why(kind, BarWords.Arabic(settings), now: true);
+        lastTrouble = new(kind, kind == LiveTrouble.PlanLimit ? live?.BackAt : null);
         WishFirst();
+        if (!settings.LocalVoiceHelps) { OnlyWritten(); return; }
+        var line = LivePane.Why(kind, BarWords.Arabic(settings), now: true);
         var today = $"{DateTime.Now:yyyy-MM-dd} {line}";
         if (today == noticed && kind is LiveTrouble.DayLimit) return;
         if (live is { OnlySpeaks: true } && !toldToday.Add(today)) return; // he only wanted to answer: once a day is enough
@@ -157,10 +162,29 @@ internal sealed partial class ChefApp
         SayHere(line);
     }
 
-    /// With the voice of this PC, whatever the live one was to say.
+    /// Why an answer is only written now, for a moment: the bar says it.
+    private LiveSilence? silence, lastTrouble;
+    private long silentTo;
+
+    private void OnlyWritten()
+    {
+        (silence, silentTo) = (lastTrouble ?? new(), Environment.TickCount64 + 20000);
+        ShowLive();
+    }
+
+    /// The live voice was chosen and can't say this. The words are on the screen already; another voice comes in only when the user
+    /// wants that: two voices are worse than one that is quiet for a while.
+    private void Unsaid(string text)
+    {
+        if (settings.LocalVoiceHelps) { SayHere(text); return; }
+        Log("live", "only written");
+        OnlyWritten();
+    }
+
+    /// With the voice of this PC.
     private void SayHere(string text)
     {
-        speaker.Value.Allowed = () => settings.SpeakReplies || LiveChosen;
+        speaker.Value.Allowed = () => settings.SpeaksWhen != "never";
         speaker.Value.Say(text);
         LiveMayHear();
     }

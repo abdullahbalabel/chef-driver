@@ -215,7 +215,7 @@ internal abstract class Front
     }
 
     /// With spoken replies off he makes no sound at all.
-    private void Chime() { if (settings.SpeakReplies) System.Media.SystemSounds.Asterisk.Play(); }
+    private void Chime() { if (settings.SpeaksWhen == "always") System.Media.SystemSounds.Asterisk.Play(); }
 
     public bool AsksValue => now.PendingValue is not null;
     /// What the answer probably is.

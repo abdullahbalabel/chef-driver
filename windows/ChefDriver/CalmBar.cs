@@ -495,7 +495,7 @@ internal sealed class CalmBar : Front
     }
 
     private static readonly Brush leaves = Look.Brush(Color.FromRgb(0xF2, 0x54, 0x49));
-    private Brush LiveColour => now.Live.Hears ? leaves : now.Live.State == LiveState.Opening ? tone.Soft : tone.Accent;
+    private Brush LiveColour => now.Live.Hears ? leaves : now.Live.Silence is not null ? tone.Amber : now.Live.State == LiveState.Opening ? tone.Soft : tone.Accent;
 
     /// The last line of the bar while the live voice is open: a point that is red when the user's voice leaves this PC, and the time.
     private (FrameworkElement line, Action refresh) LiveLine()
@@ -510,7 +510,7 @@ internal sealed class CalmBar : Front
             line.Visibility = now.Live.Shows ? Visibility.Visible : Visibility.Collapsed;
             if (!now.Live.Shows) return;
             dot.Fill = LiveColour;
-            words.Foreground = now.Live.Hears ? tone.Ink : tone.Soft;
+            words.Foreground = now.Live.Hears || now.Live.Silence is not null ? tone.Ink : tone.Soft;
             Put(words, now.Live.Words(arabic));
             time.Text = now.Live.Time(arabic);
             line.ToolTip = now.Live.Meaning(arabic);

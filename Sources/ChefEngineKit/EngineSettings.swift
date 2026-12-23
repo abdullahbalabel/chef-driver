@@ -32,6 +32,8 @@ public struct EngineSettings: Equatable, Sendable {
     public var goesOnAlone = false
     /// Answers may come as a panel.
     public var visualAnswers = true
+    /// What a task came to is shown in a card, also a small one.
+    public var showsResults = false, showsSmallResults = true
     /// Where the place in a longer task is kept, and the folder with the routines; empty for neither.
     public var placeFile = "", routinesFolder = ""
 
@@ -59,6 +61,8 @@ public struct EngineSettings: Equatable, Sendable {
         memoryFile = json["memoryFile"] as? String ?? ""
         goesOnAlone = json["goesOnAlone"] as? Bool ?? false
         visualAnswers = json["visualAnswers"] as? Bool ?? true
+        showsResults = json["showsResults"] as? Bool ?? false
+        showsSmallResults = json["showsSmallResults"] as? Bool ?? true
         placeFile = json["placeFile"] as? String ?? ""
         routinesFolder = json["routinesFolder"] as? String ?? ""
         screenshotWidth = min(max(JSON.int(json["screenshotWidth"]) ?? screenshotWidth, 640), 2048)
@@ -87,6 +91,7 @@ public struct EngineSettings: Equatable, Sendable {
                              customInstructions: allInstructions, claudePath: claudePath,
                              instantCommands: instantCommands && teamRules.isEmpty, headStart: instantCommands && teamRules.isEmpty)
         (agent.goesOnAlone, agent.visualAnswers, agent.isInTeam) = (goesOnAlone || !worksAlone, visualAnswers && worksAlone, !worksAlone)
+        (agent.showsResults, agent.showsSmallResults) = (showsResults && worksAlone, showsSmallResults)
         return agent
     }
 

@@ -209,7 +209,13 @@ final class AppSettings: ObservableObject {
     @Published var liveVoice: Bool { didSet { defaults.set(liveVoice, forKey: Keys.liveVoice) } }
     @Published var liveVoiceName: String { didSet { defaults.set(liveVoiceName, forKey: Keys.liveVoiceName) } }
     @Published var liveMinutes: Int { didSet { defaults.set(liveMinutes, forKey: Keys.liveMinutes) } }
-    @Published var speakReplies: Bool { didSet { defaults.set(speakReplies, forKey: Keys.speak) } }
+    /// When he says his answers aloud, with whichever voice. One setting for both: what was never touched follows the older switch, and
+    /// with the live voice he answers aloud when he was spoken to.
+    var speaks: Speaks {
+        get { chosenSpeaks ?? (defaults.bool(forKey: Keys.speak) ? .always : liveVoice ? .spoken : .never) }
+        set { chosenSpeaks = newValue }
+    }
+    @Published private var chosenSpeaks: Speaks? { didSet { defaults.set(chosenSpeaks?.rawValue, forKey: Keys.speaks) } }
     @Published var hotKey: HotKeyPreset { didSet { defaults.set(hotKey.rawValue, forKey: Keys.hotKey) } }
     /// Pause the agent while the user moves the mouse or types.
     @Published var pauseOnUserInput: Bool { didSet { defaults.set(pauseOnUserInput, forKey: Keys.pauseOnInput) } }
@@ -251,7 +257,7 @@ final class AppSettings: ObservableObject {
         liveVoiceName = defaults.string(forKey: Keys.liveVoiceName) ?? ""
         let minutes = defaults.integer(forKey: Keys.liveMinutes)
         liveMinutes = minutes > 0 ? minutes : 15
-        speakReplies = defaults.bool(forKey: Keys.speak)
+        chosenSpeaks = defaults.string(forKey: Keys.speaks).flatMap(Speaks.init(rawValue:))
         hotKey = HotKeyPreset(rawValue: defaults.string(forKey: Keys.hotKey) ?? "") ?? .controlOptionSpace
         pauseOnUserInput = defaults.object(forKey: Keys.pauseOnInput) as? Bool ?? true
         instantCommands = defaults.object(forKey: Keys.instantCommands) as? Bool ?? true
@@ -295,6 +301,7 @@ final class AppSettings: ObservableObject {
                                   headStart: instantCommands && TargetApp.query == nil)
         let alone = AgentOptions.worksAlone
         (agent.goesOnAlone, agent.visualAnswers, agent.isInTeam) = (AgentOptions.goesOnAlone || !alone, AgentOptions.visualAnswers && alone, !alone)
+        (agent.showsResults, agent.showsSmallResults) = (AgentOptions.showsResults && alone, AgentOptions.showsSmallResults)
         return agent
     }
 
@@ -444,7 +451,9 @@ final class AppSettings: ObservableObject {
         static let voiceLocale = "voiceLocale"
         static let voicePause = "voiceCommitPause"
         static let voiceAccuracy = "voiceAccuracy"
+        /// Older versions' switch.
         static let speak = "speakReplies"
+        static let speaks = "speaks"
         static let liveVoice = "liveVoice"
         static let liveVoiceName = "liveVoiceName"
         static let liveMinutes = "liveMinutes"

@@ -62,6 +62,8 @@ public struct AgentSettings: Sendable, Equatable {
     public var goesOnAlone = false
     /// Answers may come as a panel (`show`).
     public var visualAnswers = true
+    /// Whatever a task came to is shown in a card when it is over; and also when that is only "I opened it".
+    public var showsResults = false, showsSmallResults = true
     /// One agent of a team: when he is interrupted his place is always kept, and the lead decides when the team goes on.
     public var isInTeam = false
 

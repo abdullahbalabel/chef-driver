@@ -21,6 +21,24 @@ public enum LiveTexts {
         }
         return !now ? line : line + (arabic ? " كمّلت بصوت الجهاز." : " I'm going on with the voice of this Mac.")
     }
+
+    /// "8:14 PM", as the user's clock shows it; with the day when it isn't today.
+    static func time(_ date: Date, arabic: Bool, now: Date = Date(), zone: TimeZone = .current) -> String {
+        let format = DateFormatter()
+        format.locale = Locale(identifier: arabic ? "ar_EG@numbers=latn" : "en_US")
+        format.timeZone = zone
+        var days = Calendar(identifier: .gregorian)
+        days.timeZone = zone
+        format.dateFormat = days.isDate(date, inSameDayAs: now) ? "h:mm a" : "EEE h:mm a"
+        return format.string(from: date).replacingOccurrences(of: "\u{202F}", with: " ")
+    }
+}
+
+/// Why an answer is only written: the live voice was chosen, and can't speak now.
+public struct LiveSilence: Sendable, Equatable {
+    public var why: LiveTrouble?
+    public var backAt: Date?
+    public init(why: LiveTrouble? = nil, backAt: Date? = nil) { (self.why, self.backAt) = (why, backAt) }
 }
 
 /// What the bar shows about the live voice for as long as its line is open: whether the user's voice leaves this Mac right now,
@@ -28,24 +46,39 @@ public enum LiveTexts {
 public struct LiveSign: Sendable, Equatable {
     public let isOpening, hears: Bool
     public let used, limit: Int
+    /// The line isn't open, and an answer was only written because of that.
+    public let silence: LiveSilence?
 
     /// nil while the line is closed: there is nothing to show.
     public init?(_ state: LiveState, hears: Bool, used: Int, limit: Int) {
         guard state != .off else { return nil }
-        (isOpening, self.hears, self.used, self.limit) = (state == .opening, hears && state == .on, used, limit)
+        (isOpening, self.hears, self.used, self.limit, silence) = (state == .opening, hears && state == .on, used, limit, nil)
     }
 
+    public init(_ silence: LiveSilence) { (isOpening, hears, used, limit, self.silence) = (false, false, 0, 0, silence) }
+
     public func words(_ arabic: Bool) -> String {
-        isOpening ? (arabic ? "بفتح الصوت الحي" : "Opening the live voice")
+        if let silence {
+            return switch silence.why {
+            case .planLimit: arabic ? "حد ChatGPT خلص، فالرد مكتوب بس" : "ChatGPT's limit is used up: only written"
+            case .dayLimit: arabic ? "وقت الصوت الحي خلص، فالرد مكتوب بس" : "The live voice's time is up: only written"
+            default: arabic ? "الصوت الحي مش متاح، فالرد مكتوب بس" : "No live voice right now: only written"
+            }
+        }
+        return isOpening ? (arabic ? "بفتح الصوت الحي" : "Opening the live voice")
             : hears ? (arabic ? "صوتك رايح لـ OpenAI دلوقتي" : "Your voice is going to OpenAI now")
             : arabic ? "الصوت الحي شغال" : "Live voice on"
     }
 
-    public func time(_ arabic: Bool) -> String { limit <= 0 ? "" : arabic ? "\(used) من \(limit) دقيقة" : "\(used) of \(limit) min" }
+    public func time(_ arabic: Bool) -> String {
+        if let silence { return silence.backAt.map { (arabic ? "بيرجع " : "back at ") + LiveTexts.time($0, arabic: arabic) } ?? "" }
+        return limit <= 0 ? "" : arabic ? "\(used) من \(limit) دقيقة" : "\(used) of \(limit) min"
+    }
 
     /// In full, for who points at it.
     public func meaning(_ arabic: Bool) -> String {
-        isOpening ? (arabic ? "بفتح الصوت الحي، ولسه بسمعك من الجهاز" : "Opening the live voice; this Mac still listens")
+        if let silence { return (silence.why.map { LiveTexts.why($0, arabic: arabic, now: false) + " " } ?? "") + (arabic ? "الردود هتفضل مكتوبة لحد ما يرجع." : "Answers are only written until it is back.") }
+        return isOpening ? (arabic ? "بفتح الصوت الحي، ولسه بسمعك من الجهاز" : "Opening the live voice; this Mac still listens")
             : hears ? words(arabic) : arabic ? "الصوت الحي مفتوح، وصوتك مش خارج" : "The live voice is open; your voice stays here"
     }
 }
@@ -55,7 +88,10 @@ public struct LiveAccount: Sendable, Equatable {
     public struct Voice: Sendable, Equatable { public let id, name: String }
     public var missing: LiveTrouble?
     public var plan = "", chosen = ""
+    /// Of the fullest limit, and when that one begins again once it is used up.
     public var used: Int?
+    public var backAt: Date?
+    public var hasCredits = false
     public var voices: [Voice] = []
 
     @MainActor
@@ -65,8 +101,9 @@ public struct LiveAccount: Sendable, Equatable {
             let codex = try await connect()
             defer { codex.stop() }
             found.plan = (try await codex.ask("account/read", ["refreshToken": false])["account"] as? [String: Any])?["planType"] as? String ?? ""
-            if let limits = try? await codex.ask("account/rateLimits/read", [:]), let all = limits["rateLimits"] as? [String: Any] {
-                found.used = ((all["secondary"] as? [String: Any] ?? all["primary"] as? [String: Any])?["usedPercent"] as? NSNumber)?.intValue
+            if let known = try? await codex.ask("account/rateLimits/read", [:]) {
+                let limits = LiveLimits(known)
+                (found.used, found.backAt, found.hasCredits) = (limits.used, limits.backAt, limits.hasCredits)
             }
             let known = try await codex.ask("account/voiceSettings/read", [:])
             (found.chosen, found.voices) = (known["selected"] as? String ?? "", voices(known))
@@ -87,6 +124,6 @@ public struct LiveAccount: Sendable, Equatable {
     /// One line for the settings.
     public var line: String {
         if let missing { return LiveTexts.why(missing, arabic: false, now: false) + "\n" + LiveTexts.why(missing, arabic: true, now: false) }
-        return "Codex is ready, signed in with ChatGPT" + (plan.isEmpty ? "" : " " + plan.prefix(1).uppercased() + plan.dropFirst()) + (used.map { ". \($0)% of its limit is used." } ?? ".")
+        return "Codex is ready, signed in with ChatGPT" + (plan.isEmpty ? "" : " " + plan.prefix(1).uppercased() + plan.dropFirst()) + (used.map { ". \($0)% of its limit is used" + (backAt.map { ", back at \(LiveTexts.time($0, arabic: false))." } ?? ".") } ?? ".")
     }
 }

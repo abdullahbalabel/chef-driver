@@ -142,15 +142,29 @@ struct SettingsCardSection: View {
     @AppStorage(AgentOptions.Key.cardStays, store: AgentOptions.store) private var cardStays = 180
     @AppStorage(AgentOptions.Key.cardSize, store: AgentOptions.store) private var cardSize = "medium"
     @AppStorage(AgentOptions.Key.cardPlace, store: AgentOptions.store) private var cardPlace = "right"
+    @AppStorage(AgentOptions.Key.showsResults, store: AgentOptions.store) private var showsResults = true
+    @AppStorage(AgentOptions.Key.showsSmallResults, store: AgentOptions.store) private var showsSmallResults = true
+    @AppStorage(AgentOptions.Key.resultsInBubble, store: AgentOptions.store) private var resultsInBubble = false
     @AppStorage(AgentOptions.Key.showDrawings, store: AgentOptions.store) private var showDrawings = true
     @AppStorage(AgentOptions.Key.drawingsStay, store: AgentOptions.store) private var drawingsStay = AgentOptions.drawingsStayBefore(AgentOptions.store)
 
     var body: some View {
         Section("Cards and drawings on the screen") {
-            SettingsToggleRow(title: "Show answers in a card",
+            SettingsToggleRow(title: "Always show the result in a card",
+                              detail: "When Chef or his team is done, what they found or did comes up in a card, with its links to click on.",
+                              isOn: $showsResults)
+            if showsResults {
+                SettingsToggleRow(title: "Also after small tasks",
+                                  detail: "A card also for “I opened Safari”. Off: only when there is something to read.",
+                                  isOn: $showsSmallResults)
+                SettingsToggleRow(title: "Keep the words in the bubble, too",
+                                  detail: "Off: the speech bubble goes when the card comes, so the same words don't stand twice on the screen.",
+                                  isOn: $resultsInBubble)
+            }
+            SettingsToggleRow(title: "Show answers as charts and tables",
                               detail: "When an answer is easier to see, Chef shows a chart, a table, numbers, steps or a drawing next to his words. Every number says where it is from.",
                               isOn: $showsCard)
-            if showsCard {
+            if showsCard || showsResults {
                 GlowChoice(title: "The card stays", selection: $cardStays, options: [(30, "30 s"), (60, "1 min"), (180, "3 min"), (0, "Until I close it")])
                 GlowChoice(title: "Size", selection: $cardSize, options: [("small", "Small"), ("medium", "Medium"), ("large", "Large")])
                 GlowChoice(title: "Place", selection: $cardPlace, options: [("left", "Left"), ("middle", "Middle"), ("right", "Right")])
@@ -205,7 +219,7 @@ struct SettingsAgentsTab: View {
         Section("How agents look") {
             SettingsToggleRow(
                 title: "Speech bubbles",
-                detail: "A small comic bubble under the agent says what it is doing or what it answers you, in the agent's own colour.",
+                detail: "A small comic bubble under the agent shows in writing what it is doing or what it answers you, in the agent's own colour. Whether he also says it aloud is chosen under Voice.",
                 isOn: $speechBubbles)
             SettingsToggleRow(
                 title: "Fly into the command bar when done",

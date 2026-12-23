@@ -6,20 +6,21 @@ import XCTest
 final class LiveTalkTests: XCTestCase {
     private let folder = FileManager.default.temporaryDirectory.appendingPathComponent("chef-talk-tests-" + UUID().uuidString)
     private let codex = LiveVoiceTests.FakeCodex(), sound = LiveVoiceTests.FakeSound()
-    private var isChosen = true, isListening = true, isHearing = false, asks = false, isLocked = false, speaksReplies = false
+    private var isChosen = true, isListening = true, isHearing = false, asks = false, isLocked = false, speaks = Speaks.spoken, localHelps = false, usesCredits = false
     private var now = 1_000_000, isBusy = false, waited = 0
     private var wishes: [String] = [], here: [String] = [], trouble: [String] = [], saying: String?, opened = 0
 
     override func tearDown() async throws { try? FileManager.default.removeItem(at: folder) }
 
     private func make() -> LiveTalk {
-        let live = LiveVoice(settings: LiveSettings(isChosen: { self.isChosen }, voiceName: { "" }, minutes: { 15 }), use: LiveUse(folder: folder), connect: { self.codex }, makeSound: { self.sound }, clock: { self.now })
+        let live = LiveVoice(settings: LiveSettings(isChosen: { self.isChosen }, voiceName: { "" }, minutes: { 15 }, usesCredits: { self.usesCredits }), use: LiveUse(folder: folder), connect: { self.codex }, makeSound: { self.sound }, clock: { self.now })
         let talk = LiveTalk(live: live, here: .init(say: { text, _ in self.here.append(text) }, saying: { self.saying }, stop: { self.saying = nil }), clock: { self.now })
         talk.state.isListening = { self.isListening }
         talk.state.isHearing = { self.isHearing }
         talk.state.asksSomething = { self.asks }
         talk.state.isLocked = { self.isLocked }
-        talk.state.speaksReplies = { self.speaksReplies }
+        talk.state.speaks = { self.speaks }
+        talk.state.localHelps = { self.localHelps }
         talk.onWish = { self.wishes.append($0) }
         talk.onTrouble = { self.trouble.append($0) }
         talk.onOpened = { self.opened += 1 }
@@ -171,7 +172,7 @@ final class LiveTalkTests: XCTestCase {
     /// The line was closed meanwhile, or he was asked in writing: it opens for the answer, and still nobody is heard.
     func testAnAnswerOpensTheLineAgain() async {
         let talk = make()
-        talk.state.speaksReplies = { true }
+        speaks = .always
         talk.speak("خلصت الشيت.", afterwards: false)
         await settle()
         XCTAssertEqual(talk.live.state, .on)
@@ -197,13 +198,113 @@ final class LiveTalkTests: XCTestCase {
         XCTAssertNil(talk.order("وقف", over: "المشي"))
     }
 
-    func testWhenTheLineBreaksHeSaysSoOnceAndGoesOnHere() async {
+    func testWhenTheLineBreaksHeSaysSoOnceAndGoesOnHereIfTheUserWantsThat() async {
+        localHelps = true
         let talk = await called()
         sound.lost?("closed")
         await settle()
         XCTAssertEqual(talk.live.state, .off)
         XCTAssertEqual(trouble.count, 1)
         XCTAssertEqual(here, trouble)
+    }
+
+    /// The plan's limit is used up: the answer stays written, the bar says why and until when, and no other voice comes in.
+    func testNoOtherVoiceComesInWhenTheLiveOneCannotSpeak() async throws {
+        let back = Date().addingTimeInterval(3600)
+        codex.answers["account/rateLimits/read"] = { _ in ["ordinaryUsageAllowed": false, "rateLimits": ["primary": ["usedPercent": 100, "resetsAt": back.timeIntervalSince1970], "secondary": ["usedPercent": 39, "resetsAt": back.timeIntervalSince1970 + 90000], "credits": ["hasCredits": true]]] }
+        let talk = make()
+        talk.heardHere("دور على شقة", atOnce: true)
+        talk.speak("لقيت تلات شقق.", afterwards: false)
+        XCTAssertNil(talk.silence, "the line is still opening")
+        await settle()
+        XCTAssertEqual(here, [])
+        XCTAssertEqual(trouble, [], "a line of its own would stand in the place of the answer")
+        let silence = try XCTUnwrap(talk.silence)
+        XCTAssertEqual(silence.why, .planLimit)
+        XCTAssertEqual(silence.backAt?.timeIntervalSince1970 ?? 0, back.timeIntervalSince1970, accuracy: 1)
+        XCTAssertEqual(LiveSign(silence).words(true), "حد ChatGPT خلص، فالرد مكتوب بس")
+        XCTAssertTrue(LiveSign(silence).time(true).hasPrefix("بيرجع "))
+        await after(21000, talk)
+        XCTAssertNil(talk.silence)
+        // The next answer, while it isn't tried again yet.
+        talk.speak("وده الرابع.", afterwards: false)
+        XCTAssertEqual(talk.silence?.why, .planLimit)
+        XCTAssertEqual(here, [])
+        // It is back.
+        codex.answers["account/rateLimits/read"] = nil
+        now += 200_000
+        talk.speak("وده الخامس.", afterwards: false)
+        await settle()
+        XCTAssertNil(talk.silence)
+        XCTAssertEqual(codex.read.count, 1)
+        XCTAssertEqual(here, [])
+    }
+
+    func testTheVoiceHereHelpsOutOnlyWhenTheUserWantsThat() async {
+        codex.answers["account/rateLimits/read"] = { _ in ["ordinaryUsageAllowed": false] }
+        localHelps = true
+        let talk = make()
+        talk.heardHere("دور على شقة", atOnce: true)
+        talk.speak("لقيت تلات شقق.", afterwards: false)
+        await settle()
+        XCTAssertEqual(here.last, "لقيت تلات شقق.")
+        XCTAssertNil(talk.silence)
+    }
+
+    func testCreditsAreOnlySpentWhenTheUserSaysSo() async {
+        for (wants, has) in [(false, true), (true, false), (true, true)] {
+            codex.answers["account/rateLimits/read"] = { _ in ["ordinaryUsageAllowed": false, "rateLimits": ["primary": ["usedPercent": 100], "credits": ["hasCredits": has]]] }
+            usesCredits = wants
+            let talk = make()
+            talk.called()
+            await settle()
+            XCTAssertEqual(talk.live.isOn, wants && has)
+            talk.live.close()
+        }
+    }
+
+    /// One setting for both voices.
+    func testWhenHeSpeaksIsOneSettingForBothVoices() async {
+        for chosen in [false, true] {
+            isChosen = chosen
+            for (when, afterSpeech, afterWriting) in [(Speaks.always, true, true), (.spoken, true, false), (.never, false, false)] {
+                speaks = when
+                for (spoken, expected) in [(true, afterSpeech), (false, afterWriting)] {
+                    here = []
+                    codex.asks = []
+                    let talk = make()
+                    if spoken { talk.heardHere("افتح الشيت", atOnce: true) } else { talk.wrote() }
+                    talk.speak("خلصت الشيت.", afterwards: false)
+                    await settle()
+                    XCTAssertEqual(chosen ? codex.read.count : here.count, expected ? 1 : 0, "\(when) \(spoken) \(chosen)")
+                    XCTAssertEqual(chosen ? here.count : codex.read.count, 0, "never the other voice")
+                    talk.live.close()
+                }
+            }
+        }
+    }
+
+    func testTheFullestLimitCounts() {
+        func limits(_ first: Double, _ second: Double) -> LiveLimits { LiveLimits(["rateLimits": ["primary": ["usedPercent": first, "resetsAt": 1000], "secondary": ["usedPercent": second, "resetsAt": 9000]]]) }
+        XCTAssertEqual(limits(100, 39).used, 100)
+        XCTAssertEqual(limits(100, 39).backAt, Date(timeIntervalSince1970: 1000))
+        XCTAssertEqual(limits(100, 100).backAt, Date(timeIntervalSince1970: 9000))
+        XCTAssertEqual(limits(12, 40).used, 40)
+        XCTAssertNil(limits(12, 40).backAt)
+        XCTAssertNil(LiveLimits([:]).used)
+        let zone = TimeZone(identifier: "Asia/Riyadh")!, at = Date(timeIntervalSince1970: 1_798_046_064)
+        XCTAssertEqual(LiveTexts.time(at, arabic: false, now: at, zone: zone), "8:14 PM")
+        XCTAssertTrue(LiveTexts.time(at, arabic: true, now: at, zone: zone).hasPrefix("8:14 "))
+    }
+
+    func testOfALongAnswerThePointIsSaidAndAQuestionIsNeverLost() {
+        let long = "لقيت تلات شقق في المدينة، وأحسنهم القبلتين بـ 1580 ريال. تقييمها 5 من 5 والضيوف بيقولوا إنها هادية. التانية بـ 1740 ريال وأقرب للحرم بخمس دقايق. التالتة بـ 1900 ريال وفيها أوضتين وصالة كبيرة ومطبخ كامل. الروابط كلها في الكارت قدامك دلوقتي."
+        let short = LiveWords.short(long, arabic: true)
+        XCTAssertTrue(short.hasPrefix("لقيت تلات شقق في المدينة، وأحسنهم القبلتين بـ 1580 ريال."))
+        XCTAssertTrue(short.hasSuffix("والباقي مكتوب قدامك."))
+        XCTAssertLessThan(short.count, long.count)
+        XCTAssertTrue(LiveWords.short(long + " أحجز الأولى؟", arabic: true).hasSuffix("أحجز الأولى؟"))
+        XCTAssertEqual(LiveWords.short("خلصت الشيت.", arabic: true), "خلصت الشيت.")
     }
 
     func testTheTextsAreThere() {

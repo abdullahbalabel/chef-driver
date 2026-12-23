@@ -33,7 +33,8 @@ public struct AnswerPanel: Codable, Equatable, Sendable {
         public var color: Int
     }
     public struct Part: Codable, Equatable, Sendable {
-        public enum Kind: String, Codable, Sendable { case bars, line, pie, table, cards, steps, drawing }
+        /// `text` is only written by the app itself, for what a task came to.
+        public enum Kind: String, Codable, Sendable { case bars, line, pie, table, cards, steps, drawing, text }
         public var kind: Kind
         public var title: String?
         /// Stands behind the numbers: "ر.س", "%".
@@ -47,6 +48,8 @@ public struct AnswerPanel: Codable, Equatable, Sendable {
         /// Which step it is about, from 1.
         public var at: Int?
         public var shapes: [Shape] = []
+        /// Paragraphs, for `text`.
+        public var lines: [String] = []
 
         init(_ kind: Kind) { self.kind = kind }
     }
@@ -58,6 +61,9 @@ public struct AnswerPanel: Codable, Equatable, Sendable {
     public var computed = false
     /// The model read a picture of the screen, so the app can't check every number itself.
     public var fromPicture = false
+    /// What a task came to, in Chef's own words, not an answer the model laid out. `about`: what he was asked.
+    public var isResult = false
+    public var about: String?
 
     public static let maxParts = 3, maxPoints = 40, maxSeries = 4, maxRows = 30, maxColumns = 6, maxCards = 8, maxSteps = 10, maxShapes = 30, maxText = 160
 
@@ -111,6 +117,58 @@ public struct AnswerPanel: Codable, Equatable, Sendable {
         panel.fromPicture = reader.unsure
         return panel
     }
+
+    // MARK: What a task came to
+
+    /// The result of a task as a card: each agent's words on their own, and the links in them to click on. nil: there is nothing to
+    /// show. `withSmall`: also "I opened Safari."
+    public static func result(_ said: String, of task: String, withSmall: Bool = true) -> AnswerPanel? {
+        let text = said.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard text.contains(where: { $0.isLetter || $0.isNumber }), withSmall || !isSmall(text), !isQuestion(text) else { return nil }
+        let arabic = InArabic.isArabic(LiveWords.withoutLabel(text))
+        var panel = AnswerPanel(title: arabic ? "النتيجة" : "The result", parts: [], sources: [])
+        panel.isResult = true
+        let asked = task.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        panel.about = asked.isEmpty ? nil : asked.count > 110 ? String(asked.prefix(109)) + "…" : asked
+        var links: [String] = []
+        /// A link is named by its place, unless it came with a name; the address itself is long, and says nothing.
+        func linked(_ line: String) -> String {
+            line.replacing(namedLink) { match in
+                let (name, url) = (String(match.output.1), String(match.output.2))
+                if !links.contains(url), URL(string: url)?.host != nil { links.append(url); panel.sources.append(Source(text: name, url: url)) }
+                return name
+            }.replacing(linkInText) { match in
+                let raw = String(match.output), url = raw.trimmingCharacters(in: CharacterSet(charactersIn: ".,;:!?؟،؛)]}»”\"'*"))
+                guard let host = URL(string: url)?.host?.replacingOccurrences(of: "www.", with: "") else { return raw }
+                if !links.contains(url) {
+                    links.append(url)
+                    let same = links.filter { URL(string: $0)?.host?.replacingOccurrences(of: "www.", with: "") == host }.count
+                    panel.sources.append(Source(text: same > 1 ? "\(host) \(same)" : host, url: url))
+                }
+                return (panel.sources.first { $0.url == url }?.text ?? host) + raw.dropFirst(url.count)
+            }
+        }
+        for line in text.split(separator: "\n", omittingEmptySubsequences: true).map({ $0.trimmingCharacters(in: .whitespaces) }) where line.contains(where: { $0.isLetter || $0.isNumber }) {
+            let rest = LiveWords.withoutLabel(line)
+            if rest != line || panel.parts.isEmpty {
+                var part = Part(.text)
+                if rest != line { part.title = line.split(separator: ":", maxSplits: 1).first.map { $0.trimmingCharacters(in: .whitespaces) } }
+                panel.parts.append(part)
+            }
+            let clean = LiveWords.withoutForm(linked(rest))
+            if !clean.isEmpty { panel.parts[panel.parts.count - 1].lines.append(clean) }
+        }
+        panel.parts.removeAll(where: \.lines.isEmpty)
+        return panel.parts.isEmpty ? nil : panel
+    }
+
+    /// He only asks something back: that is no result.
+    static func isQuestion(_ text: String) -> Bool { text.count <= 200 && !text.contains("\n") && (text.hasSuffix("?") || text.hasSuffix("؟")) }
+    nonisolated(unsafe) private static let namedLink = #/!?\[([^\]\n]+)\]\((https?://(?:[^()\s]|\([^()\s]*\))+)\)/#
+    nonisolated(unsafe) private static let linkInText = #/https?://[^\s<>«»“”]+/#
+
+    /// "I opened a new tab.": done, and nothing to look at.
+    static func isSmall(_ text: String) -> Bool { text.count <= 90 && !text.contains("\n") && !text.contains(where: \.isNumber) && !text.contains("http") }
 
     /// The panel as the model gets it back when the user wants something changed.
     public var forModel: String {
@@ -176,7 +234,7 @@ public struct AnswerPanel: Codable, Equatable, Sendable {
         mutating func part(_ raw: [String: Any]) throws -> Part {
             let names = ["bar": "bars", "chart": "bars", "column": "bars", "columns": "bars", "facts": "cards", "list": "steps"]
             let name = (raw["kind"] as? String ?? raw["type"] as? String ?? "").lowercased()
-            guard let kind = Part.Kind(rawValue: names[name] ?? name) else { throw Problem(message: "there is no part “\(name)”; use bars, line, pie, table, cards, steps or drawing") }
+            guard let kind = Part.Kind(rawValue: names[name] ?? name), kind != .text else { throw Problem(message: "there is no part “\(name)”; use bars, line, pie, table, cards, steps or drawing") }
             var part = Part(kind)
             part.title = Self.text(raw["title"])
             part.unit = Self.text(raw["unit"]).map { String($0.prefix(12)) }
@@ -215,6 +273,7 @@ public struct AnswerPanel: Codable, Equatable, Sendable {
                     func at(_ key: String, _ most: Double) -> Double { min(max((shape[key] as? NSNumber)?.doubleValue ?? 0, 0), most) }
                     return Shape(kind: kind, x: at("x", 100), y: at("y", 60), w: at("w", 100), h: at("h", 60), text: Self.text(shape["text"]), color: Int(at("color", 4)))
                 }
+            case .text: break
             }
             return part
         }

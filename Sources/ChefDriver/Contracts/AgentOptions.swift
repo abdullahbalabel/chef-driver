@@ -32,9 +32,15 @@ enum AgentOptions {
         static let showSteps = "barShowsSteps"
         static let goesOnAlone = "goesOnAlone"
         static let tellsSteps = "tellsSteps"
+        static let saysShort = "saysShort"
+        static let localHelps = "localVoiceHelps"
+        static let liveCredits = "liveCredits"
         static let visualAnswers = "visualAnswers"
         // The card with an answer, and what he draws on the screen. The same names as on Windows.
         static let cardStays = "cardStays"
+        static let showsResults = "showsResults"
+        static let showsSmallResults = "showsSmallResults"
+        static let resultsInBubble = "resultsInBubble"
         static let cardSize = "cardSize"
         static let cardPlace = "cardPlace"
         static let showDrawings = "showDrawings"
@@ -113,8 +119,19 @@ enum AgentOptions {
     static var goesOnAlone: Bool { flag(Key.goesOnAlone, default: false) }
     /// The plan and each finished step are read out, when replies are.
     static var tellsSteps: Bool { flag(Key.tellsSteps) }
+    /// Of a long answer only the point is said aloud.
+    static var saysShort: Bool { flag(Key.saysShort, default: false) }
+    /// The voice of this Mac speaks when the live one can't.
+    static var localHelps: Bool { flag(Key.localHelps, default: false) }
+    /// The live voice goes on with ChatGPT credits after the plan's limit.
+    static var liveCredits: Bool { flag(Key.liveCredits, default: false) }
     /// Answers that are easier to see come as a panel.
     static var visualAnswers: Bool { flag(Key.visualAnswers) }
+    /// Whatever a task came to is shown in a card when it is over; also when that is only "I opened it".
+    static var showsResults: Bool { flag(Key.showsResults) }
+    static var showsSmallResults: Bool { flag(Key.showsSmallResults) }
+    /// The same words stay in the speech bubble, too.
+    static var resultsInBubble: Bool { flag(Key.resultsInBubble, default: false) }
     /// Seconds the card stays when nobody points at it or talks about it; 0 until it is closed.
     static var cardStays: Int { (store.object(forKey: Key.cardStays) as? Int).map { max(0, $0) } ?? 180 }
     /// small, medium or large.

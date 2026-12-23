@@ -29,6 +29,9 @@ internal sealed class SettingsStore
     public bool TellsSteps { get; set; } = true;
     /// Answers may come as a chart, table, cards, steps or a drawing.
     public bool VisualAnswers { get; set; } = true;
+    /// Whatever a task came to is shown in a card when it is over; also when that is only "I opened it".
+    public bool ShowsResults { get; set; } = true;
+    public bool ShowsSmallResults { get; set; } = true;
     /// Older versions' switch; `DrawingsStay` took its place.
     public bool? KeepDrawings { get; set; }
     // The card with an answer, and what he draws on the screen
@@ -80,7 +83,18 @@ internal sealed class SettingsStore
     public double VoicePause { get; set; } = 0.8;
     /// Begins at the first short breath, and adds the rest while it works.
     public bool StartEarly { get; set; } = true;
+    /// Older versions' switch; `Speaks` took its place.
     public bool SpeakReplies { get; set; }
+    /// When he says his answers aloud, with whichever voice: always, spoken (when he was spoken to) or never; null follows the older switch.
+    public string? Speaks { get; set; }
+    /// One setting for both voices. With the live voice he answers aloud when he was spoken to.
+    [System.Text.Json.Serialization.JsonIgnore] public string SpeaksWhen => Speaks is "always" or "spoken" or "never" ? Speaks : SpeakReplies ? "always" : VoiceServer == LiveVoice.Id ? "spoken" : "never";
+    /// Of a long answer only the point is said aloud.
+    public bool SaysShort { get; set; }
+    /// The voice of this PC speaks when the live one can't.
+    public bool LocalVoiceHelps { get; set; }
+    /// The live voice goes on with ChatGPT credits after the plan's limit.
+    public bool LiveCredits { get; set; }
     /// Who talks with the user: local is this PC alone, live is ChatGPT's live voice through the user's own Codex (experimental).
     public string VoiceServer { get; set; } = "local";
     /// The live voice's name for its voice; empty is the one the user has in ChatGPT.
@@ -159,7 +173,7 @@ internal sealed class SettingsStore
         ["provider"] = provider, ["model"] = model, ["baseURL"] = baseUrl, ["apiKey"] = key, ["screenshots"] = Screenshots, ["customInstructions"] = CustomInstructions,
         ["effort"] = Effort, ["maxSteps"] = MaxSteps, ["instantCommands"] = InstantCommands, ["claudePath"] = ClaudePath, ["screenshotWidth"] = ScreenshotWidth,
         ["shortWay"] = ShortWay, ["understands"] = Understands, ["memoryFile"] = Memory ? MemoryFile.FilePath : "",
-        ["goesOnAlone"] = GoesOnAlone, ["visualAnswers"] = VisualAnswers, ["placeFile"] = Path.Combine(Folder, "task.json"), ["routinesFolder"] = Folder,
+        ["goesOnAlone"] = GoesOnAlone, ["visualAnswers"] = VisualAnswers, ["showsResults"] = ShowsResults, ["showsSmallResults"] = ShowsSmallResults, ["placeFile"] = Path.Combine(Folder, "task.json"), ["routinesFolder"] = Folder,
     };
 }
 

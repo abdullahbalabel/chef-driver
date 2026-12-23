@@ -310,7 +310,7 @@ internal sealed partial class ChefApp : Application
             case "plan": team?.Planned(p); break;
             case "teamGoesOn": if (team is null) StartTeam(text, false, goesOn: true); break;
             case "metrics": firstAction ??= (int?)p["firstActionMs"]; break;
-            case "said": if (outside) sentReply = text; panel.Say(text); Speak(text); break;
+            case "said": if (outside) sentReply = text; panel.Say(text); SpeakAnswer(text); break;
             case "error": if (outside) sentError = text; if (busy) panel.Say(text); else panel.Finish(PanelState.Trouble, "Couldn't finish", text); break;
             case "testResult" or "models" or "claudeStatus": setup?.Hear(name, p); settingsWindow?.Hear(name, p); break;
             case "annotate" when !settings.ShowDrawings: break;
@@ -416,7 +416,7 @@ internal sealed partial class ChefApp : Application
         if (outcome == ChefDriver.Team.Outcome.Solo) { held = 0; panel.Unask(); busy = false; panel.Busy(false); SubmitToOne(text, spoken); return; }
         chefWorked = outcome == ChefDriver.Team.Outcome.Finished;
         if (outcome == ChefDriver.Team.Outcome.Stopped) stopped = true;
-        if (result.Length > 0 && outcome == ChefDriver.Team.Outcome.Finished) { panel.Say(result); Speak(result); }
+        if (result.Length > 0 && outcome == ChefDriver.Team.Outcome.Finished) { panel.Say(result); SpeakAnswer(result); }
         if (outcome == ChefDriver.Team.Outcome.Failed) trouble = result;
         SetBusy(false);
         if (outcome == ChefDriver.Team.Outcome.Failed) { Feel(Mood.Sorry); panel.Finish(PanelState.Trouble, "Couldn't finish", result); trouble = ""; }
@@ -842,7 +842,7 @@ internal sealed partial class ChefApp : Application
     /// The only way he says anything aloud: with spoken replies off he is silent, also when he was spoken to.
     private void Speak(string text)
     {
-        if (!settings.SpeakReplies && !(LiveChosen && spokenTask)) return;
+        if (settings.SpeaksWhen is var when && when != "always" && !(when == "spoken" && spokenTask)) return;
         text = LiveWords.Aloud(text, BarWords.Arabic(settings));
         if (text.Length == 0) return;
         Remember(text);
@@ -853,11 +853,12 @@ internal sealed partial class ChefApp : Application
             if (Live().State == LiveState.Off) invited = false; // the call of before is over with its line
             _ = Live().Open(toSpeak: true);
         }
-        if (LiveChosen && live?.Say(text) == true) return;
-        if (LiveChosen && spokenTask) { SayHere(text); return; }
-        speaker.Value.Allowed = () => settings.SpeakReplies;
-        speaker.Value.Say(text);
+        if (!LiveChosen) SayHere(text);
+        else if (live?.Say(text) != true) Unsaid(text);
     }
+
+    /// Of a long answer only its point, when the user wants that. All of it is on the screen.
+    private void SpeakAnswer(string text) => Speak(settings.SaysShort ? LiveWords.Short(text, Speaker.LanguageOf(text) == "ar") : text);
 
     /// He was answered while he still spoke.
     private void Hush() { if (speaker.IsValueCreated) speaker.Value.Stop(); live?.Quiet(); }

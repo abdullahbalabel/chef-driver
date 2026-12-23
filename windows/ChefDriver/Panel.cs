@@ -411,7 +411,7 @@ internal sealed class Panel : Front
         Grid.SetRow(inputRow, idle ? 0 : 6);
         See(liveRow, now.Live.Shows);
         (liveWords.Text, liveTime.Text, liveRow.ToolTip) = (now.Live.Words(false), now.Live.Time(false), now.Live.Meaning(false));
-        liveDot.Fill = Look.Brush(now.Live.Hears ? red : Look.Ink, now.Live.Hears ? 1 : 0.45);
+        liveDot.Fill = Look.Brush(now.Live.Hears ? red : now.Live.Silence is not null ? orange : Look.Ink, now.Live.Hears || now.Live.Silence is not null ? 1 : 0.45);
         // Also on Chef himself, while the bubble is closed.
         ear.Background = now.Live.Hears ? Look.Brush(red) : listening ? Look.Brush(orange) : Look.Brush(Color.FromRgb(0x3A, 0x44, 0x34));
         ear.ToolTip = now.Live.Hears ? now.Live.Words(false) : "The microphone is on";

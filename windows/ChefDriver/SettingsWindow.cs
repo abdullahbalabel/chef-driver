@@ -291,11 +291,14 @@ internal sealed class SettingsWindow
             Glow.Switch("Say what he is doing", "A line in the bubble shows the step Chef is at. Without it, the bubble only says that he works. He asks before sending, paying or deleting either way.", settings.ShowSteps, v => { settings.ShowSteps = v; Keep(); }));
         yield return Card("Longer tasks",
             Glow.Row("The plan, and going on after a break", Glow.Choice("The plan, and going on after a break", [(false, "Ask me first"), (true, "Go on alone")], settings.GoesOnAlone, v => { settings.GoesOnAlone = v; KeepAndTell(); })),
-            Small("Chef splits a longer task into steps, tells you the plan and remembers where he is. After a lost connection, sleep or a restart he goes on from the same step, and always looks at the screen first. Sending, paying and deleting ask you either way."),
-            Glow.Switch("Tell me by voice how far he is", "He says the plan and each finished step aloud. Only while spoken replies are on.", settings.TellsSteps, v => { settings.TellsSteps = v; Keep(); }));
+            Small("Chef splits a longer task into steps, tells you the plan and remembers where he is. After a lost connection, sleep or a restart he goes on from the same step, and always looks at the screen first. Sending, paying and deleting ask you either way."));
         void UseCard() { Keep(); host.UseCard(); }
+        var small = Glow.Switch("Also after small tasks", "A card also for “I opened Edge”. Off: only when there is something to read.", settings.ShowsSmallResults, v => { settings.ShowsSmallResults = v; KeepAndTell(); });
+        small.Visibility = settings.ShowsResults ? Visibility.Visible : Visibility.Collapsed;
         yield return Card("Cards and drawings on the screen",
-            Glow.Switch("Show answers in a card", "When an answer is easier to see, Chef shows a chart, a table, numbers, steps or a drawing next to his words. Every number says where it is from.", settings.VisualAnswers, v => { settings.VisualAnswers = v; KeepAndTell(); }),
+            Glow.Switch("Always show the result in a card", "When Chef or his team is done, what they found or did comes up in a card, with its links to click on.", settings.ShowsResults, v => { settings.ShowsResults = v; small.Visibility = v ? Visibility.Visible : Visibility.Collapsed; KeepAndTell(); }),
+            small,
+            Glow.Switch("Show answers as charts and tables", "When an answer is easier to see, Chef shows a chart, a table, numbers, steps or a drawing next to his words. Every number says where it is from.", settings.VisualAnswers, v => { settings.VisualAnswers = v; KeepAndTell(); }),
             Glow.Row("The card stays", Glow.Choice("The card stays", [(30, "30 s"), (60, "1 min"), (180, "3 min"), (0, "Until I close it")], settings.CardStays, v => { settings.CardStays = v; UseCard(); })),
             Glow.Row("Size", Glow.Choice("Card size", [("small", "Small"), ("medium", "Medium"), ("large", "Large")], settings.CardSize, v => { settings.CardSize = v; UseCard(); })),
             Glow.Row("Place", Glow.Choice("Card place", [("left", "Left"), ("middle", "Middle"), ("right", "Right")], settings.CardPlace, v => { settings.CardPlace = v; UseCard(); })),
@@ -376,7 +379,7 @@ internal sealed class SettingsWindow
             Glow.Switch("Work in the background", "Chef works in his own window and borrows your mouse and keyboard only for a moment, when your hands are still. With “Pause when I use the mouse or keyboard” off, you can go on in another app meanwhile.", settings.Background, v => { settings.Background = v; Keep(); }),
             Small("These take effect for the next task."));
         yield return Card("How agents look",
-            Glow.Switch("Speech bubbles", "A small bubble under the agent says what it answers you, in the agent's own colour.", settings.SpeechBubbles, v => { settings.SpeechBubbles = v; Keep(); }),
+            Glow.Switch("Speech bubbles", "A small bubble under the agent shows in writing what it answers you, in the agent's own colour. Whether he also says it aloud is chosen under Voice.", settings.SpeechBubbles, v => { settings.SpeechBubbles = v; Keep(); }),
             Glow.Switch("Glow around the window an agent controls", "A thin, bright frame in the agent's colour around the window it is working in.", settings.WindowGlow, v => { settings.WindowGlow = v; Keep(); }));
     }
     private static readonly (string id, string name)[] languages =
@@ -417,7 +420,25 @@ internal sealed class SettingsWindow
             arabic,
             Glow.Switch("Let Claude find out what is meant for Chef", "While Chef listens, after his name or while he waits for an answer, the words said around him go to Claude (or the model you chose), which tells him what is for him and what is only talk. Never what is said before his name, and never your voice.", settings.Understands, v => { settings.Understands = v; Keep(); }),
             understands);
-        foreach (var card in LivePane.Cards(settings, Card, host.UseVoice)) yield return card;
+        var more = new StackPanel { Margin = new(0, 13, 0, 0), Children =
+        {
+            Glow.Row("Of a long answer", Glow.Choice("Of a long answer", [(false, "All of it"), (true, "Only the point")], settings.SaysShort, v => { settings.SaysShort = v; Keep(); })),
+            Glow.Switch("Tell me how far he is", "In a longer task he also says the plan and each finished step.", settings.TellsSteps, v => { settings.TellsSteps = v; Keep(); }),
+        } };
+        ((FrameworkElement)more.Children[1]).Margin = new(0, 13, 0, 0);
+        var when = new StackPanel();
+        // Another voice can bring another answer to "when", as long as the user never chose one.
+        void Aloud()
+        {
+            when.Children.Clear();
+            when.Children.Add(Glow.Row("He answers aloud", Glow.Choice("He answers aloud", [("always", "Always"), ("spoken", "When I talk to him"), ("never", "Never")], settings.SpeaksWhen, v => { settings.Speaks = v; Keep(); More(); })));
+            More();
+        }
+        void More() => more.Visibility = settings.SpeaksWhen == "never" ? Visibility.Collapsed : Visibility.Visible;
+        Aloud();
+        foreach (var card in LivePane.Cards(settings, Card, () => { host.UseVoice(); Aloud(); })) yield return card;
+        yield return Card("What he says aloud", new StackPanel { Children = { when, more } },
+            Small("Everything is always on the screen as well. It is said with the voice chosen above." + (Speaker.HasVoice("ar") ? "" : " For Arabic with “This PC”, add an Arabic voice in Windows Settings > Time & language > Speech.")));
         yield return Card("Listening",
             Glow.Row("Language", new Glow.Menu("Language", languages, settings.VoiceLanguage, v => { settings.VoiceLanguage = v; Keep(); host.UseVoice(); })),
             Glow.Row("Listens with", Glow.Choice("Listens with", ChefDriver.VoiceModel.Choices, ChefDriver.VoiceModel.Chosen(settings.VoiceModel), v => { settings.VoiceModel = v; Keep(); Show(); host.UseVoice(); })),
@@ -425,8 +446,6 @@ internal sealed class SettingsWindow
             Glow.Row("Send after a pause of", Glow.Choice("Pause", [(0.5, "0.5 s"), (0.8, "0.8 s"), (1.2, "1.2 s"), (1.8, "1.8 s")], settings.VoicePause, v => { settings.VoicePause = v; Keep(); host.UseVoice(); })),
             Glow.Switch("Start while I'm still talking", "Chef begins at your first short breath, and adds the rest of what you say while he already works.", settings.StartEarly, v => { settings.StartEarly = v; Keep(); host.UseVoice(); }),
             Small("With “This PC”, your voice is turned into text here and is never sent anywhere." + (ChefDriver.VoiceModel.Choices.Any(c => c.title.Contains("English only")) ? " What comes with Windows knows only English on this PC; the recommended one knows Arabic and English." : "")));
-        yield return Card("Answering",
-            Glow.Switch("Speak replies", "Chef reads his answers out loud, with the voices of Windows." + (Speaker.HasVoice("ar") ? "" : " For Arabic, add an Arabic voice in Windows Settings > Time & language > Speech."), settings.SpeakReplies, v => { settings.SpeakReplies = v; Keep(); }));
     }
     private IEnumerable<FrameworkElement> Connections()
     {

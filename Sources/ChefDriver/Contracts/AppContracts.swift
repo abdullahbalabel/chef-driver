@@ -112,6 +112,8 @@ protocol OverlayPresenting: AnyObject {
     func showAgentSpeech(_ text: String)
     /// The agent's reply to the user: a bigger bubble that stays long enough to read, instead of the command bar.
     func showAgentReply(_ text: String)
+    /// What he said is on a card now: the bubble goes.
+    func endAgentReply()
     /// Seconds a speech bubble is still meant to stay on screen (0 when none).
     var speechRemaining: TimeInterval { get }
 }
@@ -119,6 +121,7 @@ protocol OverlayPresenting: AnyObject {
 extension OverlayPresenting {
     func showAgentSpeech(_ text: String) {}
     func showAgentReply(_ text: String) { showAgentSpeech(text) }
+    func endAgentReply() {}
 }
 
 // MARK: - Command panel

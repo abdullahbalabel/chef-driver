@@ -14,7 +14,7 @@ protocol Voice: AnyObject {
 extension Voice { func speak(_ text: String) { speak(text, afterwards: false) } }
 extension LiveTalk: Voice {}
 
-/// Reads the agent's replies aloud when "Speak replies" is on.
+/// The voice of this Mac. When it speaks is decided in one place only, `LiveTalk`.
 ///
 /// Uses the best installed (non-novelty) voice for the voice locale, or the system language
 /// when none is set. Honors the user's Spoken Content / VoiceOver voice and rate when an
@@ -30,11 +30,8 @@ final class ReplySpeaker: Voice {
         self.settings = settings
 
         // Turning the setting off silences a reply that is already playing.
-        settings.$speakReplies
-            .removeDuplicates()
-            .sink { [weak self] enabled in
-                if !enabled { self?.stop() }
-            }
+        settings.objectWillChange.receive(on: DispatchQueue.main)
+            .sink { [weak self] in if self?.settings.speaks == .never { self?.stop() } }
             .store(in: &subscriptions)
 
         NotificationCenter.default.publisher(for: AVSpeechSynthesizer.availableVoicesDidChangeNotification)
@@ -53,11 +50,9 @@ final class ReplySpeaker: Voice {
     private var lastWords = ""
     private var spokeAt: TimeInterval = -10
 
-    /// Speaks `text`, cutting off anything still being spoken, or after it. Does nothing when replies are muted.
-    /// `always`: also then, for what the live voice couldn't say.
-    func speak(_ text: String, afterwards: Bool) { speak(text, afterwards: afterwards, always: false) }
-    func speak(_ text: String, afterwards: Bool, always: Bool) {
-        guard always || settings.speakReplies else { return }
+    /// Speaks `text`, cutting off anything still being spoken, or after it. Does nothing when he never speaks.
+    func speak(_ text: String, afterwards: Bool) {
+        guard settings.speaks != .never else { return }
         let spoken = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !spoken.isEmpty else { return }
 

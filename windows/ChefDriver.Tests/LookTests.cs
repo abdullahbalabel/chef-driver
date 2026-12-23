@@ -87,6 +87,7 @@ public class LookTests
                 ("dark", "chart-ar", """{"title":"المصاريف زادت في ديسمبر","parts":[{"kind":"bars","unit":"ر.س","labels":["سبتمبر","أكتوبر","نوفمبر","ديسمبر"],"series":[{"name":"المصاريف","values":[12400,15100,14820,18220]}]},{"kind":"cards","unit":"ر.س","cards":[{"label":"إجمالي ديسمبر","value":"18,220","note":"6 فواتير"},{"label":"الزيادة عن نوفمبر","value":"3,400"}]}],"sources":[{"text":"costs.xlsx"},{"text":"booking.com","url":"https://booking.com/x"}],"computed":true}"""),
                 ("light", "table-en", """{"title":"Three hotels in Madinah","parts":[{"kind":"table","columns":["Hotel","Rating","Price a week"],"rows":[["Diwan Rose","8.6","5,216 SAR"],["Ruh Almadinah","8.2","4,050 SAR"],["Al Ritz","8.4","5,689 SAR"]]},{"kind":"line","title":"Price by week","labels":["1 Jan","8 Jan","15 Jan","22 Jan","29 Jan"],"series":[{"name":"Diwan","values":[5216,5400,4900,null,5100]},{"name":"Ruh","values":[4050,4200,4100,3990,4010]}]}],"sources":[{"text":"booking.com","url":"https://booking.com"}],"fromPicture":true}"""),
                 ("dark", "steps-ar", """{"title":"توصيل السماعة","parts":[{"kind":"steps","steps":["افتح الإعدادات","ادخل على Bluetooth","اختار اسم السماعة"],"at":2},{"kind":"drawing","shapes":[{"kind":"box","x":6,"y":18,"w":28,"h":18,"text":"الجهاز","color":0},{"kind":"circle","x":68,"y":16,"w":24,"h":22,"text":"السماعة","color":1},{"kind":"arrow","x":36,"y":27,"w":66,"h":27,"text":"Bluetooth","color":2}]}],"sources":[]}"""),
+                ("dark", "result-ar", """{"title":"النتيجة","isResult":true,"about":"عايزك تدورلي على شقة في المدينة لأربع أفراد من يوم عشرين يناير ليوم ثلاثين يناير","parts":[{"kind":"text","title":"Basil","lines":["أفضل ٣ شقق: القبلتين بـ ١٥٨٠ ريال للعشر ليالي وتقييمها ٥ من ٥ (airbnb.com)، والتانية airbnb.com 2.","شمول الضرائب مش مؤكّد."]},{"kind":"text","title":"Pepper","lines":["بعتّ لباسل النتايج، ورشّحت شقة القبلتين."]}],"sources":[{"text":"airbnb.com","url":"https://airbnb.com/rooms/1"},{"text":"airbnb.com 2","url":"https://airbnb.com/rooms/2"}]}"""),
                 ("light", "pie-ar", """{"title":"المصاريف بالنوع","parts":[{"kind":"pie","unit":"ر.س","labels":["سكن","أكل","مواصلات"],"series":[{"name":"","values":[5200,2100,900]}]}],"sources":[{"text":"costs.xlsx"}]}"""),
             })
             {
@@ -107,7 +108,7 @@ public class LookTests
                 Assert.False(answer.IsOpen);
                 window.Close();
             }
-            Assert.Equal(4, closed);
+            Assert.Equal(5, closed);
         });
     }
 
@@ -285,6 +286,7 @@ public class LookTests
                 bar.Steps(new([("a", true), ("b", true), (arabic ? "أراجع الإجمالي" : "Check the total", false)], 2, "", false, ""));
                 bar.Open(focus: false);
                 Check("working", quiet);
+                Check("silent", new(LiveState.Off, false, 0, 0, new(LiveTrouble.PlanLimit, DateTimeOffset.Now.AddHours(1))));
                 Check("closed", default);
                 bar.Leave();
                 Pump(200);

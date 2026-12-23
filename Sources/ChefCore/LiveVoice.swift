@@ -34,9 +34,11 @@ public struct LiveSettings {
     public var voiceName: () -> String
     /// At most so many a day; 0 for no limit.
     public var minutes: () -> Int
+    /// After the plan's limit it goes on with the credits the user bought from ChatGPT, if there are any.
+    public var usesCredits: () -> Bool
 
-    public init(isChosen: @escaping () -> Bool, voiceName: @escaping () -> String, minutes: @escaping () -> Int) {
-        (self.isChosen, self.voiceName, self.minutes) = (isChosen, voiceName, minutes)
+    public init(isChosen: @escaping () -> Bool, voiceName: @escaping () -> String, minutes: @escaping () -> Int, usesCredits: @escaping () -> Bool = { false }) {
+        (self.isChosen, self.voiceName, self.minutes, self.usesCredits) = (isChosen, voiceName, minutes, usesCredits)
     }
 }
 
@@ -83,6 +85,8 @@ public final class LiveVoice {
     public var asked: ((String) -> Void)?
     /// It can't go on; Chef goes on with the voice of this computer.
     public var broke: ((LiveTrouble, _ details: String) -> Void)?
+    /// When the plan's limit is over, as far as ChatGPT says so.
+    public private(set) var backAt: Date?
     /// What it didn't say, or said wrongly: somebody else has to.
     public var unsaid: ((String) -> Void)?
     /// The microphone without Chef's own voice, for the ears on this computer.
@@ -196,7 +200,12 @@ public final class LiveVoice {
             var before: String?
             do { try await begin(mine, lent: &before) }
             catch is CancellationError {} // hung up while it opened
-            catch let problem as LiveProblem { if mine == session { fail(problem.kind, problem.details) } }
+            catch let problem as LiveProblem {
+                if mine == session {
+                    backAt = problem.backAt
+                    fail(problem.kind, problem.details)
+                }
+            }
             // Whatever else it is: he must never wait for a line that doesn't open.
             catch { if mine == session { fail(.changed, "\(error)") } }
             guard let before, !isDisposed else { return }
@@ -225,7 +234,7 @@ public final class LiveVoice {
             }
         }
         guard let link = codex else { return }
-        let limits = Task { try await Self.checkLimits(link) }
+        let limits = Task { [credits = settings.usesCredits()] in try await Self.checkLimits(link, credits: credits) }
         let config = try await link.ask("config/read", ["includeLayers": false])["config"] as? [String: Any]
         guard mine == session else { return }
         let servers = (config?["mcp_servers"] as? [String: Any] ?? [:]).keys.sorted()
@@ -272,9 +281,12 @@ public final class LiveVoice {
         return try await from.open(isFed: true)
     }
 
-    private static func checkLimits(_ link: any LiveCodex) async throws {
+    private static func checkLimits(_ link: any LiveCodex, credits: Bool) async throws {
         // Without an answer the call itself will say so.
-        if let known = try? await link.ask("account/rateLimits/read", [:]), known["ordinaryUsageAllowed"] as? Bool == false { throw LiveProblem(.planLimit) }
+        guard let known = try? await link.ask("account/rateLimits/read", [:]), known["ordinaryUsageAllowed"] as? Bool == false else { return }
+        let limits = LiveLimits(known)
+        if credits, limits.hasCredits { return }
+        throw LiveProblem(.planLimit, limits.backAt.map { "back at \($0.formatted(.iso8601))" } ?? "", backAt: limits.backAt)
     }
 
     /// The voice to give back, and the one that was lent for it.

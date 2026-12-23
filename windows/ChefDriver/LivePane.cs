@@ -12,7 +12,7 @@ internal static class LivePane
     internal const string PrivacyArabic = "تجريبي. طول ما هو شغال، صوت كل اللي في الأوضة ونص كلام شيف بيروحوا لـ OpenAI، وبيسحب من نفس حد Codex اللي OpenBot بيستخدمه.";
 
     /// What Codex says about the account: what is missing, or the plan, how much is used and the voices.
-    internal sealed record Account(LiveTrouble? Missing, string Plan = "", int? Week = null, string Chosen = "", IReadOnlyList<(string id, string name)>? Voices = null);
+    internal sealed record Account(LiveTrouble? Missing, string Plan = "", LiveLimits Limits = default, string Chosen = "", IReadOnlyList<(string id, string name)>? Voices = null);
 
     internal static async Task<Account> Look(Func<Task<ICodex>> connect)
     {
@@ -20,15 +20,11 @@ internal static class LivePane
         {
             using var codex = await connect();
             var plan = (string?)(await codex.Ask("account/read", new() { ["refreshToken"] = false }))["account"]?["planType"] ?? "";
-            int? week = null;
-            try
-            {
-                var limits = await codex.Ask("account/rateLimits/read", []);
-                week = double.TryParse((limits["rateLimits"]?["secondary"] ?? limits["rateLimits"]?["primary"])?["usedPercent"]?.ToJsonString(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var used) ? (int)used : null;
-            }
+            LiveLimits limits = default;
+            try { limits = LiveLimits.Of(await codex.Ask("account/rateLimits/read", [])); }
             catch (LiveProblem) { }
             var known = await codex.Ask("account/voiceSettings/read", []);
-            return new(null, plan, week, (string?)known["selected"] ?? "", Voices(known));
+            return new(null, plan, limits, (string?)known["selected"] ?? "", Voices(known));
         }
         catch (LiveProblem p) { return new(p.Kind); }
         catch (InvalidOperationException) { return new(LiveTrouble.Changed); } // it answers in another way now
@@ -77,17 +73,23 @@ internal static class LivePane
             var state = Small("Asking Codex…");
             var voice = new Glow.Menu("Voice", [("", "As in ChatGPT")], settings.LiveVoiceName, v => { settings.LiveVoiceName = v; Keep(); });
             var today = Small(Today(settings));
+            var credits = Glow.Switch("Go on with my ChatGPT credits", "After the plan's limit the live voice spends the credits you bought from ChatGPT. Off: it waits until the limit is back.", settings.LiveCredits, v => { settings.LiveCredits = v; Keep(); });
+            credits.Visibility = settings.LiveCredits ? Visibility.Visible : Visibility.Collapsed;
             foreach (var row in new FrameworkElement[]
             {
                 privacy, arabic, state, Glow.Row("Voice", voice),
                 Glow.Row("At most, a day", Glow.Choice("At most, a day", [(5, "5 min"), (15, "15 min"), (30, "30 min"), (60, "60 min")], settings.LiveMinutes, v => { settings.LiveMinutes = v; Keep(); today.Text = Today(settings); })),
                 today,
+                Glow.Row("When it can't speak", Glow.Choice("When it can't speak", [(false, "Only write"), (true, "This PC's voice")], settings.LocalVoiceHelps, v => { settings.LocalVoiceHelps = v; Keep(); })),
+                Small("For example when the limit of your ChatGPT plan is used up. The bar then says why, and when it is back."),
+                credits,
                 Small("It opens after “Hey Chef” or a click on the microphone, and closes after a silence. A line in Chef's bar shows when your voice leaves this PC. “Stop”, “wait”, “no” and “go on” are always heard here, and so is the word for paying and deleting."),
             }) { row.Margin = new(0, more.Children.Count == 0 ? 0 : 13, 0, 0); more.Children.Add(row); }
             var account = await Look(connect ?? (async () => await CodexLink.Open()));
             if (mine != asked) return;
             state.Text = account.Missing is { } missing ? Why(missing, false, false) + "\n" + Why(missing, true, false)
-                : "Codex is ready, signed in with ChatGPT" + (account.Plan.Length > 0 ? " " + char.ToUpperInvariant(account.Plan[0]) + account.Plan[1..] : "") + (account.Week is { } week ? $". {week}% of its limit is used." : ".");
+                : "Codex is ready, signed in with ChatGPT" + (account.Plan.Length > 0 ? " " + char.ToUpperInvariant(account.Plan[0]) + account.Plan[1..] : "") + (account.Limits.Used is { } used ? $". {used}% of its limit is used" + (account.Limits.BackAt is { } back ? $", back at {LiveSign.Clock(back, false, DateTimeOffset.Now)}." : ".") : ".");
+            credits.Visibility = settings.LiveCredits || account.Limits.HasCredits ? Visibility.Visible : Visibility.Collapsed;
             if (account.Voices is { Count: > 0 } voices) voice.Fill([("", "As in ChatGPT" + (voices.FirstOrDefault(v => v.id == account.Chosen).name is { } own ? $" ({own})" : "")), .. voices], settings.LiveVoiceName);
         }
 

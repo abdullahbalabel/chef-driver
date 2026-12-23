@@ -11,7 +11,29 @@ namespace ChefDriver;
 /// Why something that goes through ChatGPT can't be used now.
 internal enum LiveTrouble { NoCodex, OldCodex, NotSignedIn, PlanLimit, DayLimit, Network, Changed, Sound, Microphone }
 
-internal sealed class LiveProblem(LiveTrouble kind, string details = "") : Exception(details) { public LiveTrouble Kind { get; } = kind; }
+internal sealed class LiveProblem(LiveTrouble kind, string details = "", DateTimeOffset? backAt = null) : Exception(details)
+{
+    public LiveTrouble Kind { get; } = kind;
+    /// When it is over, where that is known.
+    public DateTimeOffset? BackAt { get; } = backAt;
+}
+
+/// What ChatGPT says about the plan's limits: how much of the fullest one is used, when that one begins again, and whether the
+/// user has bought credits.
+internal readonly record struct LiveLimits(int? Used, DateTimeOffset? BackAt, bool HasCredits)
+{
+    public static LiveLimits Of(JsonObject known)
+    {
+        static double Number(JsonNode? n) => double.TryParse(n?.ToJsonString(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var d) ? d : -1;
+        var all = known["rateLimits"] as JsonObject ?? [];
+        // With both used up, it is the later one that counts.
+        var windows = new[] { "primary", "secondary" }.Select(name => (used: Number(all[name]?["usedPercent"]), back: Number(all[name]?["resetsAt"]))).Where(w => w.used >= 0).OrderBy(w => Math.Min(w.used, 100)).ThenBy(w => w.back).ToList();
+        if (windows.Count == 0) return default;
+        var (used, back) = windows[^1];
+        return new((int)used, used >= 100 && back > 0 ? DateTimeOffset.FromUnixTimeSeconds((long)back) : null, all["credits"] is JsonObject c && (Is(c["hasCredits"]) || Is(c["unlimited"])));
+        static bool Is(JsonNode? n) => n is JsonValue v && v.TryGetValue<bool>(out var b) && b;
+    }
+}
 
 /// What the live voice needs from Codex. Tests put a pretend one here.
 internal interface ICodex : IDisposable

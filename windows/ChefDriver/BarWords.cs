@@ -68,6 +68,7 @@ internal static class BarWords
         ["failed"] = "حصلت مشكلة.",
         ["I'll go on by myself in a moment."] = "هكمّل لوحدي بعد شوية.",
         ["I'll look at the screen first, so nothing is done twice."] = "هبص على الشاشة الأول عشان ما أعملش حاجة مرتين.",
+        ["Links"] = "اللينكات",
         ["Keep"] = "احتفظ بها",
         ["Close"] = "اقفل",
         ["Saved in Pictures › Chef"] = "اتحفظت في الصور › Chef",

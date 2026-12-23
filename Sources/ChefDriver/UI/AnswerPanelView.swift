@@ -195,11 +195,12 @@ struct AnswerPanelCard: View {
                         AnswerButton(symbol: "xmark", name: CalmWords.of("Close", ar), p: p, k: k) { model.onClose() }
                     }
                 }
+                if let about = panel.about { text(about, 12, p.soft).padding(.top, 3 * k) }
                 ForEach(Array(panel.parts.enumerated()), id: \.offset) { _, part in
                     if let title = part.title, !title.isEmpty { text(title, 12.5, p.soft).padding(.top, 12 * k).padding(.bottom, -4 * k) }
                     body(of: part).padding(.top, 12 * k)
                 }
-                sources(panel).padding(.top, 14 * k)
+                if !panel.isResult || !panel.sources.isEmpty { sources(panel).padding(.top, 14 * k) }
                 if let saved = model.saved, !isPicture { text(saved, 12, p.accent).padding(.top, 8 * k) }
             }
         }
@@ -226,6 +227,7 @@ struct AnswerPanelCard: View {
         case .cards: cards(part)
         case .steps: steps(part)
         case .drawing: drawing(part)
+        case .text: VStack(alignment: .leading, spacing: 7 * k) { ForEach(Array(part.lines.enumerated()), id: \.offset) { _, line in text(line, 14, p.ink).textSelection(.enabled) } }
         }
     }
 
@@ -315,7 +317,7 @@ struct AnswerPanelCard: View {
     /// Where the numbers are from, always.
     private func sources(_ panel: AnswerPanel) -> some View {
         var words = AttributedString()
-        if !panel.sources.isEmpty { words += AttributedString(CalmWords.of("Source", ar) + ": ") }
+        if !panel.sources.isEmpty { words += AttributedString(CalmWords.of(panel.isResult ? "Links" : "Source", ar) + ": ") }
         for (i, source) in panel.sources.enumerated() {
             if i > 0 { words += AttributedString(ar ? "، " : ", ") }
             var name = AttributedString(source.text)

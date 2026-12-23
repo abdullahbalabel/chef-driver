@@ -3,6 +3,29 @@ import Foundation
 import XCTest
 
 final class AnswerPanelTests: XCTestCase {
+    // MARK: What a task came to
+
+    func testATeamsResultIsACardWithEachOnesWordsAndTheLinks() throws {
+        let said = "Basil: **أفضل شقة** القبلتين بـ ١٥٨٠ ريال: https://www.airbnb.com/rooms/123?x=1.\n- والتانية https://www.airbnb.com/rooms/456\nPepper: التفاصيل في [الشيت](https://docs.google.com/a)."
+        let panel = try XCTUnwrap(AnswerPanel.result(said, of: "دور على\n شقة"))
+        XCTAssertEqual(panel.title, "النتيجة")
+        XCTAssertEqual(panel.about, "دور على شقة")
+        XCTAssertEqual(panel.parts.map(\.title), ["Basil", "Pepper"])
+        XCTAssertEqual(panel.parts[0].lines, ["أفضل شقة القبلتين بـ ١٥٨٠ ريال: airbnb.com.", "والتانية airbnb.com 2"])
+        XCTAssertEqual(panel.parts[1].lines, ["التفاصيل في الشيت."])
+        XCTAssertEqual(panel.sources.map(\.url), ["https://www.airbnb.com/rooms/123?x=1", "https://www.airbnb.com/rooms/456", "https://docs.google.com/a"])
+        XCTAssertTrue(panel.isResult)
+    }
+
+    func testWhatIsNoResultGetsNoCard() {
+        XCTAssertNil(AnswerPanel.result("  ", of: "x"))
+        XCTAssertNil(AnswerPanel.result("تحب أحجزها؟", of: "x"))
+        XCTAssertNotNil(AnswerPanel.result("فتحت لك تبويب جديد.", of: "افتح البراوزر"))
+        XCTAssertNil(AnswerPanel.result("فتحت لك تبويب جديد.", of: "افتح البراوزر", withSmall: false))
+        XCTAssertNotNil(AnswerPanel.result("السعر 120 ريال.", of: "بكام؟", withSmall: false))
+        XCTAssertEqual(AnswerPanel.result("Not sent: the address is wrong.", of: "")?.parts.first?.title, nil)
+    }
+
     private func known(_ text: String = "Sheet1 of costs.xlsx: Oct 120, Nov 150, Dec 18,220. Diwan Rose ٥٢١٦ ر.س, rating 8.64") -> KnownFacts { var facts = KnownFacts(); facts.add(text); return facts }
     private func problem(_ json: String, _ facts: KnownFacts? = nil) -> String {
         do { _ = try AnswerPanel.read(json, known: facts ?? known()); return "" } catch { return (error as? AnswerPanel.Problem)?.message ?? "\(error)" }

@@ -788,18 +788,29 @@ final class OverlayController: OverlayPresenting {
         speechHideTask?.cancel()
         speechHideTask = Task { @MainActor [weak self] in
             do { try await Task.sleep(for: .seconds(duration)) } catch { return }
-            guard let self else { return }
-            withoutImplicitAnimations {
-                for overlay in self.overlays {
-                    overlay.cursor.sublayers?.filter { $0.name == "speech" }.forEach { layer in
-                        let fade = CABasicAnimation(keyPath: "opacity")
-                        fade.fromValue = 1
-                        fade.toValue = 0
-                        fade.duration = 0.3
-                        layer.opacity = 0
-                        layer.add(fade, forKey: "fade")
-                        layer.removeFromSuperlayer()
-                    }
+            self?.fadeSpeech()
+        }
+    }
+
+    func endAgentReply() {
+        guard speechRemaining > 0 else { return }
+        speechHideTask?.cancel()
+        speechUntil = Date()
+        fadeSpeech()
+        scheduleCursorAutoHide(after: 0.5)
+    }
+
+    private func fadeSpeech() {
+        withoutImplicitAnimations {
+            for overlay in overlays {
+                overlay.cursor.sublayers?.filter { $0.name == "speech" }.forEach { layer in
+                    let fade = CABasicAnimation(keyPath: "opacity")
+                    fade.fromValue = 1
+                    fade.toValue = 0
+                    fade.duration = 0.3
+                    layer.opacity = 0
+                    layer.add(fade, forKey: "fade")
+                    layer.removeFromSuperlayer()
                 }
             }
         }

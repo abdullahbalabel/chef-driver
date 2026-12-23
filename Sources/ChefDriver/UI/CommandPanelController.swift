@@ -517,6 +517,12 @@ final class CommandPanelController: PanelPresenting {
         guard model.live != sign else { return }
         model.live = sign
         if sign?.hears == true, !isVisible { show() }
+        // An answer without a voice: he sees why, also when the bar is away.
+        if sign?.silence != nil, !isVisible {
+            model.autoShown = true
+            show()
+            startCollapseTimer()
+        }
     }
 
     func setSetupHint(_ text: String?) {
