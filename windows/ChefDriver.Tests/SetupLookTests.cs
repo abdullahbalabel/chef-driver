@@ -211,6 +211,7 @@ public class SetupLookTests
     [InlineData("Behavior", true)]
     [InlineData("Agents", true)]
     [InlineData("Look", false)]
+    [InlineData("General", false)]
     public void SettingsChangeTheLookToo(string page, bool still)
     {
         Prepare();
@@ -222,17 +223,56 @@ public class SetupLookTests
             LookTests.Pump(still ? 60 : 300);
             foreach (var (style, tone, form) in changes)
             {
-                (host.Settings.Style, host.Settings.Tone, host.Settings.AgentForm) = (style, tone, form);
-                settings.Dress(); // as when it is chosen in Setup
+                if (page == "Look")
+                {
+                    // As the user does it, so the choices show what is chosen.
+                    void Choose(string name) => Find<RadioButton>(settings.Window, name).IsChecked = true;
+                    if (style != host.Settings.Style) All(settings.Window).OfType<Button>().First(b => System.Windows.Automation.AutomationProperties.GetName(b).StartsWith(style == "calm" ? "Calm" : "Playful", StringComparison.Ordinal)).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                    LookTests.Pump(60); // the card with the choices comes
+                    if (style == "calm") { Choose(tone == "dark" ? "Light: Dark" : "Light: Light"); Choose("Agents on the screen: " + form switch { "ring" => "Ring", "arrow" => "Pointer", _ => "Chef" }); }
+                    Assert.Equal(style, host.Settings.Style);
+                    if (style == "calm") Assert.Equal((tone, form), (host.Settings.Tone, host.Settings.AgentForm));
+                }
+                else
+                {
+                    (host.Settings.Style, host.Settings.Tone, host.Settings.AgentForm) = (style, tone, form);
+                    settings.Dress(); // as when it is chosen in Setup
+                }
                 LookTests.Pump(still ? 60 : 300);
-                // On this page the choices show what is chosen, and they were made before.
-                if (page == "Look") { settings.Window.Close(); settings = new SettingsWindow(host, page); Show(settings.Window); LookTests.Pump(still ? 60 : 300); }
                 var fresh = new SettingsWindow(Host(style, tone, form, still: still), page);
                 Show(fresh.Window);
                 LookTests.Pump(still ? 60 : 300);
                 Same(fresh.Window, settings.Window, $"{page} {style} {tone} {form}");
                 fresh.Window.Close();
             }
+            settings.Window.Close();
+        });
+    }
+
+    /// The pill slides to "Light", although the choice paints the whole window at once.
+    [Fact]
+    public void ThePillStillSlides()
+    {
+        Prepare();
+        LookTests.OnScreenThread(() =>
+        {
+            var settings = new SettingsWindow(Host("calm", "dark"), "Look");
+            Show(settings.Window);
+            LookTests.Pump(400);
+            var slid = false;
+            for (var i = 0; i < 6 && !slid; i++) // a busy PC may miss the moment once
+            {
+                var to = Find<RadioButton>(settings.Window, i % 2 == 0 ? "Light: Light" : "Light: Dark");
+                var pill = (Border)((Grid)((StackPanel)VisualTreeHelper.GetParent(to)).Parent).Children[0];
+                double X() => ((TranslateTransform)pill.RenderTransform).X;
+                var from = X();
+                to.IsChecked = true;
+                var goal = to.TranslatePoint(new(), (UIElement)VisualTreeHelper.GetParent(to)).X;
+                for (var n = 0; n < 40; n++) { LookTests.Pump(5); slid |= X() > Math.Min(from, goal) + 2 && X() < Math.Max(from, goal) - 2; }
+                LookTests.Pump(700);
+                Assert.Equal(goal, X(), 1.0);
+            }
+            Assert.True(slid);
             settings.Window.Close();
         });
     }

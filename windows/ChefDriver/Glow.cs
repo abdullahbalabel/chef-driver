@@ -204,10 +204,14 @@ internal static class Glow
         var inside = new Grid { Children = { pill, row } };
         var group = Guid.NewGuid().ToString();
         RadioButton? at = null;
+        (double x, double width) aim = (-1, 0);
         void Move(FrameworkElement to, bool animated)
         {
             if (!to.IsLoaded || to.ActualWidth == 0) return;
             var x = to.TranslatePoint(new(0, 0), row).X;
+            // On its way there already: a choice that changes the look isn't cut short.
+            if (!animated && aim == (x, to.ActualWidth)) return;
+            aim = (x, to.ActualWidth);
             ((TranslateTransform)pill.RenderTransform).BeginAnimation(TranslateTransform.XProperty, Skin.Now(pill).Move(x, animated ? 340 : 1, 0.25));
             pill.BeginAnimation(FrameworkElement.WidthProperty, new DoubleAnimation(to.ActualWidth, TimeSpan.FromMilliseconds(animated ? 220 : 1)));
         }
