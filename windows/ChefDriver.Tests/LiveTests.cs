@@ -1159,7 +1159,7 @@ public sealed class LiveTests : IDisposable
                     static IEnumerable<string> Texts(System.Windows.DependencyObject o) => System.Windows.LogicalTreeHelper.GetChildren(o).OfType<System.Windows.DependencyObject>().SelectMany(Texts).Concat(o is System.Windows.Controls.TextBlock t ? [t.Text] : []);
                     var all = string.Join("\n", Texts(page));
                     Assert.Contains(LivePane.Privacy, all);
-                    Assert.Contains(name == "live" ? "ChatGPT Plus. 12% of its limit" : "sign in with ChatGPT first", all);
+                    Assert.Contains(name == "live" ? "ChatGPT Plus. 15% of its limit" : "sign in with ChatGPT first", all);
                     if (name == "live") Assert.Contains("As in ChatGPT (Orbit · English)", all);
                     page.Measure(new(560, 2000));
                     page.Arrange(new(page.DesiredSize));
