@@ -641,6 +641,32 @@ final class LiveVoiceTests: XCTestCase {
         XCTAssertTrue(unsaid.isEmpty)
     }
 
+    /// As it happened: the "done" of the sentence before came when this one had begun already.
+    func testALateDoneCutsNothing() async {
+        let live = await opened()
+        await say("آسف، ماسمعتش آخر كلمة. ممكن تعيدها؟", live)
+        codex.speaksAll("آسف، ماسمعتش آخر")
+        await after(250, live)
+        codex.speaks(" كلمة. ممكن تعيدها؟")
+        XCTAssertTrue(sound.gateOn)
+        sound.breathes()
+        await after(1500, live)
+        XCTAssertFalse(live.isBusy)
+        XCTAssertTrue(unsaid.isEmpty)
+        XCTAssertEqual(codex.read.count, 1)
+    }
+
+    func testASentenceThatItNeverSaidTakesNoOtherWithIt() async {
+        let live = await opened()
+        await say(done, live)
+        await after(7500, live)
+        XCTAssertEqual(unsaid, [done])
+        await say("تمام يا باشا.", live)
+        codex.speaks("تمام يا باشا.")
+        XCTAssertTrue(sound.gateOn)
+        XCTAssertEqual(unsaid.count, 1)
+    }
+
     func testAVoiceThatStopsInTheMiddleIsAskedForTheRestAtOnce() async {
         let live = await opened()
         await say(done, live)

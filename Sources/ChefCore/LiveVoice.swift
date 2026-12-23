@@ -124,6 +124,9 @@ public final class LiveVoice {
         /// Something of its own came first: these words begin after it.
         var isLater = false
         var wasHeard = false, isOver = false
+        /// Codex said that it is over, but words are missing. It says so about the sentence before, too, when this one has begun already:
+        /// only silence tells which of them it meant.
+        var pausedAt: Int?
         var strays = 0
         init(_ text: String, tries: Int, sent: Int) { (self.text, self.tries, self.sent, check) = (text, tries, sent, SpokenCheck(text)) }
     }
@@ -402,7 +405,11 @@ public final class LiveVoice {
         if limit > 0, use.seconds + uncounted >= Double(limit * 60) { return fail(.dayLimit, "") }
         if let mine = saying {
             let quiet = now() - max(mine.sent, mine.last)
-            if mine.isOver { if !sounds && quiet > 900 || quiet > 4000 { finished() } }
+            if let paused = mine.pausedAt, !mine.isOver, now() - paused > 1200 {
+                over(mine)
+                if saying === mine, !sounds { finished() }
+            }
+            else if mine.isOver { if !sounds && quiet > 900 || quiet > 4000 { finished() } }
             else if mine.wasHeard, !sounds, quiet > 1200, mine.check.isWhole { finished() }
             else if !mine.wasHeard && now() - mine.sent > 7000 || mine.wasHeard && !sounds && quiet > 6000 { giveUp(mine) }
         } else { next() }
@@ -575,7 +582,7 @@ public final class LiveVoice {
         }
         if mine.isLater, pause > 700 { mine.isLater = false }
         if mine.isLater { return }
-        mine.last = now()
+        (mine.last, mine.pausedAt) = (now(), nil)
         switch mine.check.hear(more) {
         case .same where !mine.wasHeard:
             mine.wasHeard = true
@@ -599,6 +606,11 @@ public final class LiveVoice {
         if mine.isOver { return }
         if mine.isLater { (mine.isLater, mine.sent) = (false, now()); return }
         if !mine.wasHeard, mine.check.now == .unknown { return }
+        if mine.wasHeard, mine.check.share < 0.97, !mine.check.isWhole { mine.pausedAt = now(); return }
+        over(mine)
+    }
+
+    private func over(_ mine: Sentence) {
         let isWrong = mine.wasHeard && mine.check.end() == .other
         (mine.isOver, mine.last) = (true, now()) // also a wrong one: nothing more comes of it, and the next one needn't wait
         if isWrong { log?("not Chef's words at the end"); again(mine) }
@@ -619,7 +631,11 @@ public final class LiveVoice {
 
     private func giveUp(_ mine: Sentence) {
         log?("said nothing")
-        guard mine.wasHeard else { return handOver(mine.text) }
+        guard mine.wasHeard else {
+            handOver(mine.text)
+            owes = false // it said nothing of it, so there is nothing to wait for either: the next one is for the live voice again
+            return
+        }
         mine.isOver = true // it stopped by itself: nothing of it is still to come
         again(mine)
     }

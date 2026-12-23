@@ -712,6 +712,39 @@ public sealed class LiveTests : IDisposable
         Assert.Empty(unsaid);
     }
 
+    /// As it happened: the "done" of the sentence before came when this one had begun already.
+    [Fact]
+    public void ALateDoneCutsNothing()
+    {
+        var live = Open();
+        live.Say("آسف، ماسمعتش آخر كلمة. ممكن تعيدها؟");
+        codex.Speaks("آسف، ماسمعتش آخر");
+        codex.Says("thread/realtime/transcript/done", new() { ["role"] = "assistant" });
+        thread.Run();
+        After(250, live);
+        codex.Speaks(" كلمة. ممكن تعيدها؟");
+        thread.Run();
+        Assert.True(sound.GateOn);
+        sound.Speaks(true);
+        sound.Speaks(false);
+        After(1500, live);
+        Assert.Equal((false, 0, 1), (live.Busy, unsaid.Count, codex.Read.Count()));
+    }
+
+    [Fact]
+    public void ASentenceThatItNeverSaidTakesNoOtherWithIt()
+    {
+        var live = Open();
+        live.Say(Done);
+        After(7500, live);
+        Assert.Equal(Done, Assert.Single(unsaid));
+        live.Say("تمام يا باشا.");
+        codex.Speaks("تمام يا باشا.");
+        thread.Run();
+        Assert.True(sound.GateOn);
+        Assert.Single(unsaid);
+    }
+
     [Fact]
     public void AVoiceThatStopsInTheMiddleIsAskedForTheRestAtOnce()
     {

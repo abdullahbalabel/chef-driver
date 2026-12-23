@@ -66,6 +66,9 @@ internal sealed class LiveVoice(SettingsStore settings, LiveUse use, Func<Task<I
         public long Sent, Last;
         /// Something of its own came first: these words begin after it.
         public bool Later, WasHeard, IsOver;
+        /// Codex said that it is over, but words are missing. It says so about the sentence before, too, when this one has begun already:
+        /// only silence tells which of them it meant.
+        public long PausedAt;
         public int Strays;
     }
     private readonly LinkedList<(string text, int tries)> waiting = new();
@@ -304,7 +307,8 @@ internal sealed class LiveVoice(SettingsStore settings, LiveUse use, Func<Task<I
         if (saying is { } mine)
         {
             var quiet = now() - Math.Max(mine.Sent, mine.Last);
-            if (mine.IsOver) { if (!sounds && quiet > 900 || quiet > 4000) Finished(); }
+            if (mine.PausedAt > 0 && !mine.IsOver && now() - mine.PausedAt > 1200) { Over(mine); if (saying == mine && !sounds) Finished(); }
+            else if (mine.IsOver) { if (!sounds && quiet > 900 || quiet > 4000) Finished(); }
             else if (mine.WasHeard && !sounds && quiet > 1200 && mine.Check.IsWhole) Finished();
             else if (!mine.WasHeard && now() - mine.Sent > 7000 || mine.WasHeard && !sounds && quiet > 6000) GiveUp(mine);
         }
@@ -459,7 +463,7 @@ internal sealed class LiveVoice(SettingsStore settings, LiveUse use, Func<Task<I
         if (saying is { IsOver: true } && more.Any(char.IsLetterOrDigit)) { Log("went on by itself"); Finished(); return; }
         if (saying is { Later: true } next && pause > 700) next.Later = false;
         if (saying is not { IsOver: false, Later: false } mine) return;
-        mine.Last = now();
+        (mine.Last, mine.PausedAt) = (now(), 0);
         switch (mine.Check.Hear(more))
         {
             case SpokenCheck.Verdict.Same when !mine.WasHeard:
@@ -486,6 +490,12 @@ internal sealed class LiveVoice(SettingsStore settings, LiveUse use, Func<Task<I
         if (saying is not { IsOver: false } mine) return;
         if (mine.Later) { mine.Later = false; mine.Sent = now(); return; }
         if (!mine.WasHeard && mine.Check.Now == SpokenCheck.Verdict.Unknown) return;
+        if (mine.WasHeard && mine.Check.Share < 0.97 && !mine.Check.IsWhole) { mine.PausedAt = now(); return; }
+        Over(mine);
+    }
+
+    private void Over(Sentence mine)
+    {
         var isWrong = mine.WasHeard && mine.Check.End() == SpokenCheck.Verdict.Other;
         (mine.IsOver, mine.Last) = (true, now()); // also a wrong one: nothing more comes of it, and the next one needn't wait
         if (isWrong) { Log("not Chef's words at the end: " + mine.Check.Said + " | for: " + mine.Text); Again(mine); }
@@ -506,7 +516,8 @@ internal sealed class LiveVoice(SettingsStore settings, LiveUse use, Func<Task<I
     private void GiveUp(Sentence mine)
     {
         Log("said nothing");
-        if (!mine.WasHeard) { HandOver(mine.Text); return; }
+        // It said nothing of it, so there is nothing to wait for either: the next one is for the live voice again.
+        if (!mine.WasHeard) { HandOver(mine.Text); owes = false; return; }
         mine.IsOver = true; // it stopped by itself: nothing of it is still to come
         Again(mine);
     }
