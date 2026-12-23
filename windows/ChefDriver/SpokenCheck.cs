@@ -121,18 +121,18 @@ internal sealed class SpokenCheck
         static bool Soft(char c) => c is 'ا' or 'ه' or 'و' or 'ي';
         if (!IsArabic(a) || !IsArabic(b)) return false;
         if (a.Length == b.Length && a.Length > 2 && a[..^1] == b[..^1] && Soft(a[^1]) && Soft(b[^1])) return true;
-        if (Stem(a) is { Length: > 4 } stem && stem == Stem(b)) return true;
+        if (Stem(a) is { Length: > 4 } stem && stem == Stem(b) && !(a.EndsWith('ا') && b.EndsWith('ه') || a.EndsWith('ه') && b.EndsWith('ا'))) return true;
         var (less, more) = a.Length < b.Length ? (a, b) : (b, a);
         return less.Length > 2 && more.EndsWith(less, StringComparison.Ordinal) && more[..^less.Length] is "و" or "ف" or "ب" or "ل" or "ال" or "وال" or "بال" or "لل" or "عبد" || more == less + "الله";
     }
 
-    private bool GoesOnAfterANumber(string word) { for (var i = 1; i < words.Count; i++) if ((words[i] == word || IsNear(words[i], word)) && SpokenNumbers.IsNumber(words[i - 1])) return true; return false; }
+    private static readonly HashSet<string> countedIn = ["مراجعه", "مراجعات", "تقييم", "تقييمات", "review", "reviews", "rating", "ratings"];
 
-    /// "وتقييمه" and "تقييمات" are about the same thing.
+    /// "وتقييمه" is "تقييم". Never one for many ("المستند", "المستندات"), and no other name ("محمود", "محمودي").
     private static string Stem(string word)
     {
         foreach (var start in new[] { "وال", "بال", "لل", "ال", "و", "ف", "ب", "ل" }) if (word.Length > start.Length + 4 && word.StartsWith(start, StringComparison.Ordinal)) { word = word[start.Length..]; break; }
-        foreach (var end in new[] { "ات", "ها", "هم", "ين", "ه", "ي" }) if (word.Length > end.Length + 4 && word.EndsWith(end, StringComparison.Ordinal)) return word[..^end.Length];
+        foreach (var end in new[] { "ها", "ه" }) if (word.Length > end.Length + 4 && word.EndsWith(end, StringComparison.Ordinal)) return word[..^end.Length];
         return word;
     }
 
@@ -194,8 +194,8 @@ internal sealed class SpokenCheck
             if (!isOver && at == spoken.Count - 1 && word.Length > 2 && words.Any(w => w.Length <= word.Length + 3 && w.StartsWith(word, StringComparison.Ordinal))) continue;
             // Names in other letters; and now and then a tiny word.
             if (IsArabic(word) ? latin.Count > 0 && (signs.Contains(word) || IsLatinName(word)) : words.Any(IsArabic) && ++figures < 4 || latin.Count + signs.Count > 0 && signs.Contains(word) && text.IndexOfAny(['_', '.', '-', '/', '\\', '@']) >= 0) { inOtherWays += word.Length; continue; }
-            // "من 93، ووضاح" is read as "من 93 مراجعة، ووضاح": what is counted was put in, and the text goes on. The next word tells.
-            if (at > 0 && SpokenNumbers.IsNumber(spoken[at - 1]) && (at == spoken.Count - 1 ? !isOver || SpokenNumbers.IsNumber(words[^1]) : GoesOnAfterANumber(spoken[at + 1]))) { inOtherWays += word.Length; continue; }
+            // "من 93، ووضاح" is read as "من 93 مراجعة، ووضاح": what a mark is counted in says nothing new.
+            if (at > 0 && numbers.Any && countedIn.Contains(word) && SpokenNumbers.IsNumber(spoken[at - 1])) { inOtherWays += word.Length; continue; }
             if (word.Length > 3 || ++strange > 1 + spoken.Count / 15) return true;
         }
         if (isOver && !Fits() || numbers.HasOtherDecimals(spokenText)) return isMisread = true;

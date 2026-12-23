@@ -242,7 +242,7 @@ public enum LiveWords {
     private static let link = LivePattern(address)
     /// In brackets, or right after the name of what it leads to: that says enough. The words before it are the first group.
     private static let bracketed = LivePattern(#"[(<]"# + address + #"[)>]"#)
-    private static let told = LivePattern(#"(?m)(?-i:((?:^|(?<=\s))(?:[A-Z][\w.]*|(?:على|من|في|عن|on|from) \S+|(?:ال)?(?:رابط|لينك)|link)[ \t]*:?[ \t]*))"# + address)
+    private static let told = LivePattern(#"(?m)(?-i:((?:(?<=[^\s.!?؟][ \t])[A-Z][\w.]*[ \t]*:?|(?:^|(?<=\s))[A-Z][\w.]*[ \t]*:|(?:^|(?<=\s))(?:على|من|في|عن|on|from) (?!https?://|www\.)\S+|(?:^|(?<=\s))(?:ال)?(?:رابط|لينك)[ \t]*:?|(?:^|(?<=\s))link[ \t]*:)[ \t]*))"# + address)
     private static let bold = LivePattern(#"\*\*(?=\S)([^*\n]+?)(?<=\S)\*\*"#)
     private static let marks = LivePattern(#"(?m)`+|^[ \t]*(?:#{1,6}|[-*•])[ \t]+|^[ \t]*\|?[ \t:|-]*-{3}[ \t:|-]*$|^[ \t]*\|[ \t]*|\|[ \t]*$"#)
     private static let cells = LivePattern(#"[ \t]*\|[ \t]*"#)
@@ -254,10 +254,12 @@ public enum LiveWords {
         let told = Self.told.replace(bracketed.replace(namedLink.replace(text) { $0 }) { _ in "" }) { $0 }
         let named = link.replace(told) { _ in arabic ? "اللينك" : "the link" }
         let plain = cells.replace(marks.replace(bold.replace(named) { $0 }) { _ in "" }) { _ in arabic ? "، " : ", " }
-        return trimmed(lines.replace(gaps.replace(plain) { _ in "" }) { _ in "\n" })
+        let said = trimmed(lines.replace(gaps.replace(plain) { _ in "" }) { _ in "\n" })
+        return said.unicodeScalars.contains(where: isLetterOrDigit) || !text.unicodeScalars.contains(where: isLetterOrDigit) ? said : arabic ? "اللينك" : "the link"
     }
 
-    private static let label = LivePattern(#"^\s*[^\s:،,.]{2,20}(?: [^\s:،,.]{1,20})?:\s+"#)
+    /// Only the names of his agents: "Not sent: …" is no name.
+    private static let label = LivePattern(#"^\s*(?:Basil|Pepper|Mango|Olive|Chef):\s+"#)
     /// "Basil: the table is ready": without who says it.
     static func withoutLabel(_ text: String) -> String { label.replace(text) { _ in "" } }
 

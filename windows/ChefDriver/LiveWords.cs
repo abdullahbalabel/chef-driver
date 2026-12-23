@@ -163,7 +163,8 @@ internal static partial class LiveWords
     [GeneratedRegex(@"!?\[([^\]\n]+)\]\((?:https?:|mailto:)(?:[^()\s]|\([^()\s]*\))*\)", RegexOptions.IgnoreCase)] private static partial Regex NamedLink();
     private const string Address = @"\b(?:https?://|www\.)[^\s<>""«»،؛)]*[^\s<>""«»،؛).,:;!?؟|*]";
     /// In brackets, or right after the name of what it leads to: that says enough.
-    [GeneratedRegex(@"[(<]" + Address + @"[)>]|(?<=(?:^|\s)(?:[A-Z][\w.]*|(?:على|من|في|عن|on|from) \S+|(?:ال)?(?:رابط|لينك)|link)[ \t]*:?[ \t]*)" + Address, RegexOptions.Multiline)] private static partial Regex ToldLink();
+    [GeneratedRegex(@"[(<]" + Address + @"[)>]")] private static partial Regex BracketedLink();
+    [GeneratedRegex(@"((?:(?<=[^\s.!?؟][ \t])[A-Z][\w.]*[ \t]*:?|(?:^|(?<=\s))[A-Z][\w.]*[ \t]*:|(?:^|(?<=\s))(?:على|من|في|عن|on|from) (?!https?://|www\.)\S+|(?:^|(?<=\s))(?:ال)?(?:رابط|لينك)[ \t]*:?|(?:^|(?<=\s))link[ \t]*:)[ \t]*)" + Address, RegexOptions.Multiline)] private static partial Regex ToldLink();
     [GeneratedRegex(Address, RegexOptions.IgnoreCase)] private static partial Regex Link();
     [GeneratedRegex(@"\*\*(?=\S)([^*\n]+?)(?<=\S)\*\*")] private static partial Regex Bold();
     [GeneratedRegex(@"`+|^[ \t]*(?:#{1,6}|[-*•])[ \t]+|^[ \t]*\|?[ \t:|-]*-{3}[ \t:|-]*$|^[ \t]*\|[ \t]*|\|[ \t]*$", RegexOptions.Multiline)] private static partial Regex Marks();
@@ -174,12 +175,14 @@ internal static partial class LiveWords
     /// What is said of a text that was written to be read: no addresses and no signs of its form. They stay on the screen.
     public static string Aloud(string text, bool arabic)
     {
-        var plain = Link().Replace(ToldLink().Replace(NamedLink().Replace(text, "$1"), ""), arabic ? "اللينك" : "the link");
+        var plain = Link().Replace(ToldLink().Replace(BracketedLink().Replace(NamedLink().Replace(text, "$1"), ""), "$1"), arabic ? "اللينك" : "the link");
         plain = Cells().Replace(Marks().Replace(Bold().Replace(plain, "$1"), ""), arabic ? "، " : ", ");
-        return Lines().Replace(Gaps().Replace(plain, ""), "\n").Trim();
+        plain = Lines().Replace(Gaps().Replace(plain, ""), "\n").Trim();
+        return plain.Any(char.IsLetterOrDigit) || !text.Any(char.IsLetterOrDigit) ? plain : arabic ? "اللينك" : "the link";
     }
 
-    [GeneratedRegex(@"^\s*[^\s:،,.]{2,20}(?: [^\s:،,.]{1,20})?:\s+")] private static partial Regex Label();
+    /// Only the names of his agents: "Not sent: …" is no name.
+    [GeneratedRegex(@"^\s*(?:Basil|Pepper|Mango|Olive|Chef):\s+")] private static partial Regex Label();
     /// "Basil: the table is ready": without who says it.
     public static string WithoutLabel(string text) => Label().Replace(text, "");
 

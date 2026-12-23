@@ -301,6 +301,7 @@ public sealed class LiveTests : IDisposable
     [InlineData("https://example.com/a", "اللينك")]
     [InlineData("| المكان | السعر |\n|---|---|\n| الواحة | 963 |", "المكان، السعر\nالواحة، 963")]
     [InlineData("الرابط: https://a.b/c", "الرابط:")]
+    [InlineData("نزّله من https://www.agoda.com/x دلوقتي", "نزّله من اللينك دلوقتي"), InlineData("Delete https://a.b/c?", "Delete اللينك?"), InlineData("(https://a.b/c)", "اللينك")]
     public void AddressesAreNotReadAloud(string text, string said) => Assert.Equal(said, LiveWords.Aloud(text, true));
 
     /// As it happened: the voice left out who says it, and the whole answer went to the voice of the computer.
@@ -318,6 +319,16 @@ public sealed class LiveTests : IDisposable
         sound.Speaks(false);
         After(1500, live);
         Assert.Equal((false, 0, 1), (live.Busy, unsaid.Count, codex.Read.Count()));
+    }
+
+    [Fact]
+    public void OnlyANameMayBeLeftOut()
+    {
+        var live = Open();
+        live.Say("Not sent: the invoice for December is on the desktop.");
+        codex.Speaks("The invoice for December is on the desktop. ");
+        thread.Run();
+        Assert.False(sound.GateOn);
     }
 
     [Fact]
@@ -1042,6 +1053,11 @@ public sealed class LiveTests : IDisposable
     [InlineData("مقابل فندق تاج على أجودا بـ935 ريال شامل الضرائب والرسوم وتقييم 8.1/10 من 93 ووضاح قال المكان نظيف.", "مقابل فندق تاج على أجودا بتسعمية خمسة وتلاتين ريال، شامل الضرايب والرسوم، وتقييمه تمانية فاصلة واحد من عشرة، من تلاتة وتسعين مراجعة، ووضاح قال المكان نظيف.", true)]
     [InlineData("لقيت 3 ملفات على سطح المكتب.", "لقيت 3 فواتير على سطح المكتب.", false)]
     [InlineData("Basil: لأربعة في مكة من 10 لـ20 يناير 2027، وتقييمه 5/5 من 4 وضيف وصفه.", "بازل: لأربعة في مكة من 10 لـ20 يناير 2027، وتقييمه خمسة من خمسة من أربع مراجعات، وضيف وصفه.", true)]
+    [InlineData("خلصت 3 ملفات من 10 من غير مشاكل.", "خلصت 3 فواتير من 10 من غير مشاكل.", false)]
+    [InlineData("حولت 250 لمنى من شوية.", "حولت 250 ريال لمنى من شوية.", false)]
+    [InlineData("أمسح المستند ده من الفولدر؟", "أمسح المستندات ده من الفولدر؟", false)]
+    [InlineData("بعت الملف لمحمود من شوية.", "بعت الملف لمحمودي من شوية.", false)]
+    [InlineData("You may delete the file now.", "You may permanently delete the file now.", false)]
     public void NothingFalseIsSaidInHisName(string text, string said, bool same)
     {
         var check = new SpokenCheck(text);

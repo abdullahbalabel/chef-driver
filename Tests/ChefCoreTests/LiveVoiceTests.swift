@@ -341,6 +341,7 @@ final class LiveVoiceTests: XCTestCase {
             ("تحب أفتح www.bank.com؟", "تحب أفتح اللينك؟"),
             ("افتح https://example.com وسجل الدخول", "افتح اللينك وسجل الدخول"),
             ("https://example.com/a", "اللينك"),
+            ("نزّله من https://www.agoda.com/x دلوقتي", "نزّله من اللينك دلوقتي"), ("Delete https://a.b/c?", "Delete اللينك?"), ("(https://a.b/c)", "اللينك"),
             ("| المكان | السعر |\n|---|---|\n| الواحة | 963 |", "المكان، السعر\nالواحة، 963"),
             ("الرابط: https://a.b/c", "الرابط:"),
         ] {
@@ -363,6 +364,13 @@ final class LiveVoiceTests: XCTestCase {
             }
             XCTAssertTrue(unsaid.isEmpty)
         }
+    }
+
+    func testOnlyANameMayBeLeftOut() async {
+        let live = await opened()
+        await say("Not sent: the invoice for December is on the desktop.", live)
+        codex.speaks("The invoice for December is on the desktop. ")
+        XCTAssertFalse(sound.gateOn)
     }
 
     func testAWordOfItsOwnBeforeTheTextDoesNoHarm() async {

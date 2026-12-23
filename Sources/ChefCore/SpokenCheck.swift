@@ -132,18 +132,18 @@ struct SpokenCheck {
         guard isArabic(a), isArabic(b) else { return false }
         if a.count == b.count, a.count > 2, a.dropLast() == b.dropLast(), isSoft(a.last), isSoft(b.last) { return true }
         let stem = Self.stem(a)
-        if stem.count > 4, stem == Self.stem(b) { return true }
+        if stem.count > 4, stem == Self.stem(b), !(a.hasSuffix("ا") && b.hasSuffix("ه") || a.hasSuffix("ه") && b.hasSuffix("ا")) { return true }
         let (less, more) = a.count < b.count ? (a, b) : (b, a)
         return less.count > 2 && more.hasSuffix(less) && ["و", "ف", "ب", "ل", "ال", "وال", "بال", "لل", "عبد"].contains(String(more.dropLast(less.count))) || more == less + "الله"
     }
 
-    private func goesOnAfterANumber(_ word: String) -> Bool { zip(words, words.dropFirst()).contains { SpokenNumbers.isNumber($0) && ($1 == word || Self.isNear($1, word)) } }
+    private static let countedIn: Set<String> = ["مراجعه", "مراجعات", "تقييم", "تقييمات", "review", "reviews", "rating", "ratings"]
 
-    /// "وتقييمه" and "تقييمات" are about the same thing.
+    /// "وتقييمه" is "تقييم". Never one for many ("المستند", "المستندات"), and no other name ("محمود", "محمودي").
     private static func stem(_ word: String) -> String {
         var word = word
         if let start = ["وال", "بال", "لل", "ال", "و", "ف", "ب", "ل"].first(where: { word.count > $0.count + 4 && word.hasPrefix($0) }) { word = String(word.dropFirst(start.count)) }
-        if let end = ["ات", "ها", "هم", "ين", "ه", "ي"].first(where: { word.count > $0.count + 4 && word.hasSuffix($0) }) { word = String(word.dropLast(end.count)) }
+        if let end = ["ها", "ه"].first(where: { word.count > $0.count + 4 && word.hasSuffix($0) }) { word = String(word.dropLast(end.count)) }
         return word
     }
 
@@ -244,8 +244,8 @@ struct SpokenCheck {
                 isOtherWay = hasArabic && figures < 4 || isSign && hasSigns
             }
             if isOtherWay { inOtherWays += word.count; continue }
-            // "من 93، ووضاح" is read as "من 93 مراجعة، ووضاح": what is counted was put in, and the text goes on. The next word tells.
-            if at > 0, SpokenNumbers.isNumber(heard[at - 1]), at == heard.count - 1 ? !isOver || words.last.map(SpokenNumbers.isNumber) == true : goesOnAfterANumber(heard[at + 1]) { inOtherWays += word.count; continue }
+            // "من 93، ووضاح" is read as "من 93 مراجعة، ووضاح": what a mark is counted in says nothing new.
+            if at > 0, numbers.any, Self.countedIn.contains(word), SpokenNumbers.isNumber(heard[at - 1]) { inOtherWays += word.count; continue }
             if word.count > 3 { return true }
             strange += 1
             if strange > 1 + heard.count / 15 { return true }
