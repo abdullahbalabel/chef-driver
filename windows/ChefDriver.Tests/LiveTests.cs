@@ -349,13 +349,47 @@ public sealed class LiveTests : IDisposable
         thread.Run();
         live.Quiet();
         live.Say("حاضر، مستنيك.");
-        After(3000, live);
+        foreach (var more in new[] { "اتنين ", "مكررين، ", "والشيت ", "على " }) { codex.Speaks(more); thread.Run(5); After(800, live); }
         Assert.Equal("حاضر، مستنيك.", Assert.Single(unsaid));
-        // Then it comes to it, too: nobody hears it twice.
-        codex.SpeaksAll("اتنين مكررين.");
-        codex.SpeaksAll("حاضر، مستنيك.");
+        Assert.Single(codex.Read); // it never got it: it would only come later still
+        // Once it is quiet, it reads the next thing.
+        codex.Speaks("سطح المكتب.");
+        thread.Run(5);
+        After(1750, live);
+        live.Say("خلاص، كملت.");
+        Assert.Equal(2, codex.Read.Count());
+        codex.Speaks("خلاص، كملت.");
         thread.Run();
-        Assert.False(sound.GateOn);
+        Assert.True(sound.GateOn);
+    }
+
+    /// As it really is: Codex says that a sentence is over only when somebody else speaks.
+    [Fact]
+    public void PartsAreReadOneAfterTheOtherWithoutAnyWordFromCodex()
+    {
+        var live = Open();
+        string[] texts = ["الميعاد 10:30 الصبح يوم 15/1/2027.", "المبلغ 1,250.75 جنيه، والخصم 15%.", "رقمه 01012345678."];
+        foreach (var text in texts) live.Say(text);
+        codex.Speaks("الميعاد عشرة ونص الصبح يوم خمستاشر");
+        thread.Run();
+        sound.Speaks(true);
+        sound.Speaks(false); // a breath before the month
+        Assert.Single(codex.Read);
+        codex.Speaks(" يناير ألفين سبعة وعشرين.");
+        thread.Run();
+        sound.Speaks(true);
+        sound.Speaks(false);
+        Assert.Equal(2, codex.Read.Count());
+        codex.Speaks(" المبلغ ألف ومتين وخمسين جنيه وخمسة وسبعين قرش، والخصم خمستاشر في المية.");
+        thread.Run();
+        Assert.True(sound.GateOn);
+        After(1500, live); // the end of the sound was missed
+        Assert.Equal(3, codex.Read.Count());
+        codex.Speaks(" رقمه صفر واحد صفر واحد اتنين تلاتة أربعة خمسة ستة سبعة تمانية.");
+        thread.Run();
+        Assert.True(sound.GateOn);
+        After(1500, live);
+        Assert.Equal((false, 0), (live.Busy, unsaid.Count));
     }
 
     [Fact]
@@ -752,6 +786,12 @@ public sealed class LiveTests : IDisposable
     [InlineData("راجعت فواتير أكتوبر كلها. لقيت 12 فاتورة، منهم اتنين مكررين من نفس المورد، وواحدة حسابها غلط بخمسين جنيه.", "راجعت فواتير أكتوبر كلها. لقيت اتناشر فاتورة، منهم اتنين مكررين من نفس المورد، وواحدة حسابها غلط بخمسين جنيه.", true)]
     [InlineData("تم.", "تم.", true)]
     [InlineData("تم.", "لأ.", false)]
+    [InlineData("بعت الملف report_final.xlsx لـ Sarah على Outlook.", "بعت الملف ريبورت أندرسكور فاينال دوت إكس إل إس إكس لسارة على أوتلوك.", true)]
+    [InlineData("المبلغ 1,250.75 جنيه، والخصم 15%.", "المبلغ ألف ومئتين وخمسين جنيه وخمسة وسبعين قرش، والخصم خمستاشر في المية.", true)]
+    [InlineData("الإجمالي 1,250,000 جنيه.", "الإجمالي 1,250,000 جنيه.", true)]
+    [InlineData("The meeting starts at 5:00 in room 204.", "The meeting starts at five o'clock in room two oh four.", true)]
+    [InlineData("التسليم 15/6/2027.", "التسليم خمستاشر يوليو ألفين سبعة وعشرين.", false)]
+    [InlineData("It is due 15/1/2027.", "It is due January fifteenth twenty twenty-seven.", true)]
     [InlineData("The server is unavailable right now.", "The server is available right now.", false)]
     [InlineData("الموقع غير متاح دلوقتي.", "الموقع متاح دلوقتي.", false)]
     [InlineData("التسليم 15 يونيو الصبح.", "التسليم خمستاشر يوليو الصبح.", false)]

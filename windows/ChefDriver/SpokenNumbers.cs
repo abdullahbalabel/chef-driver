@@ -8,6 +8,9 @@ internal sealed partial class SpokenNumbers
 {
     [GeneratedRegex(@"\d+(?:[.,:/٫٬-]\d+)*|[^\W\d_]+")] private static partial Regex Written();
 
+    /// The comma in 1,250.75.
+    [GeneratedRegex(@"(?<=^\d{1,3}(?:[,٬]\d{3})*)[,٬](?=\d{3}(?:[,٬.٫]|$))")] private static partial Regex Thousands();
+
     private static readonly Dictionary<string, long> values = new()
     {
         ["صفر"] = 0, ["واحد"] = 1, ["واحده"] = 1, ["احد"] = 1, ["احدي"] = 1, ["اتنين"] = 2, ["اثنين"] = 2, ["اثنان"] = 2, ["اثنا"] = 2, ["اثني"] = 2, ["تلاته"] = 3, ["تلات"] = 3, ["تلت"] = 3, ["ثلاثه"] = 3, ["ثلاث"] = 3, ["اربعه"] = 4, ["اربع"] = 4, ["خمسه"] = 5, ["خمس"] = 5,
@@ -18,17 +21,23 @@ internal sealed partial class SpokenNumbers
         ["sixteenth"] = 16, ["seventeenth"] = 17, ["eighteenth"] = 18, ["nineteenth"] = 19, ["twentieth"] = 20, ["thirtieth"] = 30, ["زيرو"] = 0, ["zero"] = 0, ["oh"] = 0, ["one"] = 1, ["two"] = 2, ["three"] = 3, ["four"] = 4, ["five"] = 5, ["six"] = 6, ["seven"] = 7, ["eight"] = 8, ["nine"] = 9, ["ten"] = 10, ["eleven"] = 11, ["twelve"] = 12, ["thirteen"] = 13, ["fourteen"] = 14, ["fifteen"] = 15,
         ["sixteen"] = 16, ["seventeen"] = 17, ["eighteen"] = 18, ["nineteen"] = 19, ["twenty"] = 20, ["thirty"] = 30, ["forty"] = 40, ["fifty"] = 50, ["sixty"] = 60, ["seventy"] = 70, ["eighty"] = 80, ["ninety"] = 90, ["hundred"] = 100, ["thousand"] = 1000, ["million"] = 1000000,
     };
+    /// "15/1" is said as "خمستاشر يناير". A month is a number of its own, never a part of another one.
+    private static readonly Dictionary<string, long> months = new()
+    {
+        ["يناير"] = 1, ["فبراير"] = 2, ["مارس"] = 3, ["ابريل"] = 4, ["مايو"] = 5, ["يونيو"] = 6, ["يونيه"] = 6, ["يوليو"] = 7, ["يوليه"] = 7, ["اغسطس"] = 8, ["سبتمبر"] = 9, ["اكتوبر"] = 10, ["نوفمبر"] = 11, ["ديسمبر"] = 12,
+        ["january"] = 1, ["february"] = 2, ["march"] = 3, ["april"] = 4, ["may"] = 5, ["june"] = 6, ["july"] = 7, ["august"] = 8, ["september"] = 9, ["october"] = 10, ["november"] = 11, ["december"] = 12,
+    };
     /// Part of an hour, or of one: what it can stand for behind the point or the colon.
     private static readonly Dictionary<string, string[]> parts = new() { ["نص"] = ["30", "5", "50"], ["نصف"] = ["30", "5", "50"], ["half"] = ["30", "5", "50"], ["ربع"] = ["15", "25"], ["الربع"] = ["15", "25"], ["quarter"] = ["15", "25"], ["تلت"] = ["20"], ["ثلث"] = ["20"] };
     private static readonly HashSet<string> units = ["في", "بالميه", "الميه", "المايه", "بالمايه", "percent", "دولار", "dollar", "dollars", "يورو", "euro", "euros", "سنت", "cent", "cents", "قرش", "and", "و", "فاصله", "point", "a", "شرطه", "على", "الساعه", "oclock"];
     private static readonly string[] before = ["و", "ف", "ب", "ل", "ال", "وب", "ول", "وال", "بال", "لل"];
 
     private readonly List<(string digits, List<string> parts)> written = [];
-    /// Up to here they were said, each in its turn: no other number of the text takes its place. `isHalf`: "ten" of 10:30 so far.
-    private int at;
-    private bool isHalf;
+    /// Up to here they were said, each in its turn: no other number of the text takes its place. `half`: so many parts of the next one,
+    /// like the "ten" of 10:30.
+    private int at, half;
     public bool Any => written.Count > 0;
-    public bool AllSaid => at + (isHalf ? 1 : 0) >= written.Count;
+    public bool AllSaid => at >= written.Count;
 
     private static string Digits(string text) => string.Concat(text.Where(char.IsDigit).Select(c => (int)char.GetNumericValue(c)));
     private static string Short(string digits) => digits.TrimStart('0') is { Length: > 0 } n ? n : "0";
@@ -40,7 +49,7 @@ internal sealed partial class SpokenNumbers
         void Close() { if (group.Count > 0 && One(group) is { } n) written.Add((n.ToString(), [n.ToString()])); group.Clear(); }
         foreach (Match m in Written().Matches(text))
         {
-            if (char.IsDigit(m.Value[0])) { Close(); written.Add((Digits(m.Value), [.. m.Value.Split('.', ',', ':', '/', '-', '٫', '٬').Select(p => Short(Digits(p)))])); continue; }
+            if (char.IsDigit(m.Value[0])) { Close(); written.Add((Digits(m.Value), [.. Thousands().Replace(m.Value, "").Split('.', ',', ':', '/', '-', '٫', '٬').Select(p => Short(Digits(p)))])); continue; }
             var word = LiveWords.Of(m.Value) is [var one] ? one : "";
             if (Value(word) is null) { Close(); continue; }
             if (group.Count > 0 && One([.. group, word]) is null) Close();
@@ -54,7 +63,7 @@ internal sealed partial class SpokenNumbers
     private static long? Plain(string word)
     {
         if (word.Any(char.IsDigit)) return long.TryParse(Digits(word), out var n) ? n : null; // also "15th"
-        if (values.TryGetValue(word, out var value)) return value;
+        if (values.TryGetValue(word, out var value) || months.TryGetValue(word, out value)) return value;
         // "تلتمية", "خمسمائة"
         foreach (var end in new[] { "ميه", "مايه" })
             if (word.Length > end.Length + 1 && word.EndsWith(end, StringComparison.Ordinal) && (word[..^end.Length] == "ربع" ? 4 : values.GetValueOrDefault(word[..^end.Length])) is >= 3 and <= 9 and var hundreds) return hundreds * 100;
@@ -62,6 +71,7 @@ internal sealed partial class SpokenNumbers
     }
 
     private static long? Value(string word) => Plain(word) ?? Plain(Bare(word));
+    private static bool IsMonth(string word) => months.ContainsKey(word) || !values.ContainsKey(word) && months.ContainsKey(Bare(word));
     private static string[]? Part(string word) => parts.GetValueOrDefault(word) ?? parts.GetValueOrDefault(Bare(word));
 
     public static bool IsUnit(string word) => units.Contains(word);
@@ -74,7 +84,7 @@ internal sealed partial class SpokenNumbers
         long all = 0, now = 0;
         for (var i = 0; i < said.Count; i++)
         {
-            if (Value(said[i]) is not { } n || said[i].Any(char.IsDigit)) return null;
+            if (Value(said[i]) is not { } n || said[i].Any(char.IsDigit) || IsMonth(said[i])) return null;
             if (n is 1000 or 1000000) { if (all > 0 && all < n) return null; all += n * Math.Max(now, 1); now = 0; }
             else if (n is 2000 or 2000000) { if (now > 0 || all > 0) return null; all = n; }
             else if (n == 100 && now is > 0 and < 100 && !said[i].StartsWith('و')) now *= 100;
@@ -90,18 +100,22 @@ internal sealed partial class SpokenNumbers
         var said = words.Where(w => !units.Contains(w)).ToList();
         if (said.Count == 0) return true;
         if (said.Count > 14) return at < written.Count && written[at].digits == string.Concat(said.Select(w => Value(w)?.ToString() ?? "?")) && ++at > 0;
-        for (var i = at; i <= at + (isHalf ? 1 : 0) && i < written.Count; i++) if (Rest(said, 0, i) is { } next) { (at, isHalf) = next; return true; }
-        return false;
+        if (Rest(said, 0, at, half) is not { } next) return false;
+        (at, half) = next;
+        return true;
     }
 
-    /// The words from \`from\` on are the numbers from \`which\` on. Returns where the text goes on.
-    private (int at, bool isHalf)? Rest(List<string> said, int from, int which)
+    /// The words from `from` on are the numbers from `which` on, of which `begun` parts were said before. Returns where the text goes on.
+    private (int at, int half)? Rest(List<string> said, int from, int which, int begun)
     {
-        if (from == said.Count) return (which, false);
+        if (from == said.Count) return (which, begun);
         if (which == written.Count) return null;
-        for (var to = said.Count; to > from; to--) if (IsRead(said[from..to], written[which]) && Rest(said, to, which + 1) is { } next) return next;
+        for (var to = said.Count; to > from; to--) if (begun == 0 && IsRead(said[from..to], written[which]) && Rest(said, to, which + 1, 0) is { } next) return next;
         // Only a part of it so far: "عشرة" of 10:30, before a word in between.
-        return written[which].parts.Count > 1 && One(said[from..]) is { } n && written[which].parts.Contains(n.ToString()) ? (which, true) : null;
+        var parts = written[which].parts;
+        for (var to = said.Count; to > from; to--)
+            if (parts.Count > 1 && begun < parts.Count && One(said[from..to])?.ToString() == parts[begun] && (begun + 1 == parts.Count ? Rest(said, to, which + 1, 0) : Rest(said, to, which, begun + 1)) is { } more) return more;
+        return null;
     }
 
     private static bool IsRead(List<string> said, (string digits, List<string> parts) number)
@@ -116,15 +130,20 @@ internal sealed partial class SpokenNumbers
             if (number.parts is [var whole, var rest] && One(said[..^1]) is { } n && whole == n.ToString() && part.Contains(rest)) return true;
         if (said.Count == 1 && Value(said[0]) is null) return Part(said[0])?.Contains(number.parts[^1]) == true;
         var groups = new List<string>();
+        var raw = new List<string>(); // "000" of 1,250,000 is more than nothing
+        // The month may come first, and the year in two pieces.
+        bool IsDate(List<string> all) => all.Count > 1 && said.Any(IsMonth) && (all.Count == number.parts.Count && all.Order().SequenceEqual(number.parts.Order()) || all.Count == number.parts.Count + 1 && all.Count > 2 && IsDate([.. all.SkipLast(2), string.Concat(all.TakeLast(2))]));
         bool Split(int from)
         {
-            if (from == said.Count) return groups is [var only] && only == Short(number.digits) || groups.SequenceEqual(number.parts) || string.Concat(groups) == number.digits;
+            if (from == said.Count) return groups is [var only] && only == Short(number.digits) || groups.SequenceEqual(number.parts.SkipLast(1)) && number.parts[^1] == "0" /* five o'clock */ || groups.SequenceEqual(number.parts) || IsDate(groups) || string.Concat(raw) == number.digits;
             for (var to = said.Count; to > from; to--)
             {
                 if (One(said[from..to]) is not { } value) continue;
                 groups.Add(value.ToString());
+                raw.Add(to == from + 1 && said[from].All(char.IsDigit) ? Digits(said[from]) : value.ToString());
                 if (Split(to)) return true;
                 groups.RemoveAt(groups.Count - 1);
+                raw.RemoveAt(raw.Count - 1);
             }
             return false;
         }

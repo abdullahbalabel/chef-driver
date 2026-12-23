@@ -41,9 +41,11 @@ internal sealed class LiveVoice(SettingsStore settings, LiveUse use, Func<Task<I
     private ILiveSound? sound;
     private string thread = "", folder = "";
     private int session;
-    private bool micWanted, micOpen, gateOpen, sounds, turnOpen, disposed;
+    private bool micWanted, micOpen, gateOpen, sounds, owes, disposed;
     private Task? repairing;
     private long lastUse, lastWords, counted, closedAt, blockedTo, began;
+    /// When it last said a word, since when it still reads something that nobody wants any more, and since when the next text waits for that.
+    private long lastSaid, owesFrom, heldFrom;
     private TaskCompletionSource<string>? answer;
     private TaskCompletionSource? connected;
 
@@ -53,7 +55,7 @@ internal sealed class LiveVoice(SettingsStore settings, LiveUse use, Func<Task<I
         public readonly int Tries = tries;
         public SpokenCheck Check = new(text);
         public long Sent, Last;
-        /// Another turn of its own runs, or came first: this one's words begin after it.
+        /// Something of its own came first: these words begin after it.
         public bool Later, WasHeard, IsOver;
         public int Strays;
     }
@@ -143,7 +145,7 @@ internal sealed class LiveVoice(SettingsStore settings, LiveUse use, Func<Task<I
             await connected.Task.WaitAsync(TimeSpan.FromSeconds(20));
             if (mine != session) return;
             State = LiveState.On;
-            (micOpen, gateOpen, sounds, turnOpen) = (false, false, false, false);
+            (micOpen, gateOpen, sounds, owes) = (false, false, false, false);
             lastUse = lastWords = counted = now();
             Log("open");
             Mic();
@@ -181,7 +183,7 @@ internal sealed class LiveVoice(SettingsStore settings, LiveUse use, Func<Task<I
     {
         try
         {
-            var known = await link.Ask("account/voiceSettings/read", []);
+            var known = await link.Ask("account/voiceSettings/read", [], 6); // not worth a longer wait: then it speaks with the one it has
             var has = (string?)known["selected"] ?? "";
             // Chef ended in just that moment last time.
             if (use.VoiceBefore?.Split('\n') is [var old, var lent])
@@ -223,7 +225,7 @@ internal sealed class LiveVoice(SettingsStore settings, LiveUse use, Func<Task<I
     {
         made.Connected = () => connected?.TrySetResult();
         made.Lost = why => { if (State != LiveState.Off) Fail(LiveTrouble.Network, why); };
-        made.Speaks = on => { sounds = on; if (!on && saying is { } mine && (mine.IsOver || mine.WasHeard && mine.Check.Share > 0.97)) Finished(); };
+        made.Speaks = on => { sounds = on; if (!on && saying is { } mine && (mine.IsOver || mine.WasHeard && mine.Check.IsWhole)) Finished(); };
         made.Heard = piece => { if (State != LiveState.Off) Heard(piece); };
         return made;
     }
@@ -254,7 +256,7 @@ internal sealed class LiveVoice(SettingsStore settings, LiveUse use, Func<Task<I
         sound?.Mic(false);
         sound?.Shut();
         if (codex is { } link && thread.Length > 0) _ = Stop(link, thread);
-        (State, thread, micOpen, gateOpen, sounds, turnOpen, closedAt) = (LiveState.Off, "", false, false, false, false, now());
+        (State, thread, micOpen, gateOpen, sounds, owes, closedAt) = (LiveState.Off, "", false, false, false, false, now());
         Log("closed");
         Changed();
         if (why is { } kind) Broke(kind, details);
@@ -291,7 +293,8 @@ internal sealed class LiveVoice(SettingsStore settings, LiveUse use, Func<Task<I
         {
             var quiet = now() - Math.Max(mine.Sent, mine.Last);
             if (mine.IsOver) { if (!sounds && quiet > 900 || quiet > 4000) Finished(); }
-            else if (!mine.WasHeard && now() - mine.Sent > (mine.Later ? 2500 : 7000) || mine.WasHeard && !sounds && quiet > 6000) GiveUp(mine);
+            else if (mine.WasHeard && !sounds && quiet > 1200 && mine.Check.IsWhole) Finished();
+            else if (!mine.WasHeard && now() - mine.Sent > 7000 || mine.WasHeard && !sounds && quiet > 6000) GiveUp(mine);
         }
         else Next();
         // An open microphone alone keeps the line only for a while: the user's voice doesn't leave this PC for nothing.
@@ -380,7 +383,7 @@ internal sealed class LiveVoice(SettingsStore settings, LiveUse use, Func<Task<I
     public void Quiet()
     {
         waiting.Clear();
-        saying = null;
+        Leave();
         Gate(false);
     }
 
@@ -389,17 +392,33 @@ internal sealed class LiveVoice(SettingsStore settings, LiveUse use, Func<Task<I
     private async void Next()
     {
         if (!IsOn || saying is not null || waiting.First is not { } first || Wait()) return;
+        // It still reads what was given up. One more text behind that would only come later still.
+        if (owes && now() - (lastSaid > owesFrom ? lastSaid : owesFrom + 6000) > 1500) owes = false;
+        if (owes)
+        {
+            if (heldFrom == 0) heldFrom = now();
+            if (now() - heldFrom > 2500) { heldFrom = 0; HandOver(""); }
+            return;
+        }
+        heldFrom = 0;
         waiting.RemoveFirst();
-        var mine = saying = new(first.Value.text, first.Value.tries) { Sent = now(), Later = turnOpen };
+        var mine = saying = new(first.Value.text, first.Value.tries) { Sent = now() };
         var (link, to) = (codex!, thread);
         try { await link.Ask("thread/realtime/appendText", new() { ["threadId"] = to, ["role"] = "developer", ["text"] = "Read aloud: " + mine.Text }, 8); }
         catch (Exception e) { if (saying == mine && thread == to) Fail((e as LiveProblem)?.Kind ?? LiveTrouble.Changed, e.Message); }
     }
 
+    /// Nobody waits any more for what it was given last; it reads on for itself.
+    private void Leave()
+    {
+        if (saying is { IsOver: false } left && !left.Check.IsWhole) (owes, owesFrom) = (true, now());
+        saying = null;
+    }
+
     /// The rest goes to the voice of this PC, with everything that was to follow: never two voices at once.
     private void HandOver(string rest)
     {
-        saying = null;
+        Leave();
         Gate(false);
         var all = string.Join(" ", waiting.Select(w => w.text).Prepend(rest).Where(t => t.Length > 0));
         waiting.Clear();
@@ -408,9 +427,11 @@ internal sealed class LiveVoice(SettingsStore settings, LiveUse use, Func<Task<I
 
     private void Said(string more)
     {
-        turnOpen = true;
+        var pause = now() - lastSaid;
+        lastSaid = now();
         // His sentence is over, and it goes on by itself: nothing of that is for the room.
         if (saying is { IsOver: true } && more.Any(char.IsLetterOrDigit)) { Log("went on by itself"); Finished(); return; }
+        if (saying is { Later: true } next && pause > 700) next.Later = false;
         if (saying is not { IsOver: false, Later: false } mine) return;
         mine.Last = now();
         switch (mine.Check.Hear(more))
@@ -432,7 +453,7 @@ internal sealed class LiveVoice(SettingsStore settings, LiveUse use, Func<Task<I
 
     private void SaidAll()
     {
-        turnOpen = false;
+        owes = false;
         if (saying is not { IsOver: false } mine) return;
         if (mine.Later) { mine.Later = false; mine.Sent = now(); return; }
         if (!mine.WasHeard && mine.Check.Now == SpokenCheck.Verdict.Unknown) return;
@@ -444,10 +465,11 @@ internal sealed class LiveVoice(SettingsStore settings, LiveUse use, Func<Task<I
     private void Finished()
     {
         if (saying is not { } mine) return;
+        var isWhole = mine.Check.IsWhole;
         saying = null;
         Gate(false);
         // Somebody spoke in between, and it stopped too early.
-        if (mine.Check.Share < 0.8 && mine.Check.Rest is { Length: > 0 } rest) { if (mine.Tries == 0) waiting.AddFirst((rest, 1)); else HandOver(rest); }
+        if (!isWhole && mine.Check.Share < 0.8 && mine.Check.Rest is { Length: > 0 } rest) { if (mine.Tries == 0) waiting.AddFirst((rest, 1)); else HandOver(rest); }
         Next();
     }
 

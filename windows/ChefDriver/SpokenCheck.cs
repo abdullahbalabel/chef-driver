@@ -12,6 +12,9 @@ internal sealed class SpokenCheck
     private static readonly HashSet<string> claims = ["خلصت", "خلص", "خلصنا", "وقفت", "وقفنا", "بدات", "ابتديت", "بعت", "بعتت", "بعته", "بعتها", "مسحت", "حذفت", "دفعت", "حفظت", "عملت", "قفلت", "فتحت", "اتبعت", "اتمسح", "اتحذف", "اتدفع", "اتحفظ", "تم", "مش", "مفيش", "ماعرفتش", "لم", "لن",
         "done", "finished", "stopped", "started", "sent", "deleted", "paid", "saved", "closed", "opened", "not", "never", "failed", "couldnt", "cant"];
 
+    /// The signs in the name of a file, read aloud.
+    private static readonly HashSet<string> signs = ["اندرسكور", "اندر", "سكور", "دوت", "نقطه", "داش", "شرطه", "سلاش", "underscore", "dot", "dash", "slash", "at", "hyphen"];
+
     private readonly string text;
     private readonly List<string> words;
     /// Names in Latin letters ("Excel") may come back in Arabic ones ("إكسيل"): the sounds of each of them.
@@ -21,6 +24,9 @@ internal sealed class SpokenCheck
     private readonly StringBuilder said = new();
     private double[] row;
     private int counted;
+    /// Letters of numbers and names that are said in another way than they are written. They are checked as words: "75" may be said after
+    /// the word that follows it.
+    private int inOtherWays;
     /// Up to here he certainly said it; whatever came after it may have been something else.
     private int sure;
     /// A no or a number was said wrongly: all of it has to be said again.
@@ -78,7 +84,7 @@ internal sealed class SpokenCheck
         // "تم." is all of it: then it has to be exactly that.
         if (counted < Math.Min(4, wanted.Count)) return Now;
         if (wanted.Count < 4) return Now = row[best] < 1 ? Verdict.Same : Verdict.Other;
-        return Now = row[best] <= Math.Max(2, counted * 0.3) ? Verdict.Same : Verdict.Other;
+        return Now = row[best] <= Math.Max(2, counted * 0.3) + inOtherWays ? Verdict.Same : Verdict.Other;
     }
 
     /// The sentence is over: the last word is whole now, and nothing more comes that could make it right.
@@ -89,6 +95,19 @@ internal sealed class SpokenCheck
         var spoken = LiveWords.Plainly(Said);
         if (Share < 1 && isAllSaid && spoken.Count > 0 && words.Count > 0 && spoken.Count * 4 >= words.Count * 3 && (spoken[^1] == words[^1] || SpokenNumbers.Is(words[^1]) && SpokenNumbers.Is(spoken[^1]))) (Share, sure) = (1, wanted.Count);
         return Now;
+    }
+
+    /// All of it has been said, as far as anybody can tell: Codex doesn't say so before somebody else speaks.
+    public bool IsWhole
+    {
+        get
+        {
+            if (Now != Verdict.Same || Share <= 0.97 && !(LiveWords.Plainly(Said) is [.., var last] && words.Count > 0 && (last == words[^1] || SpokenNumbers.Is(words[^1])))) return false;
+            var (misread, all) = (isMisread, isAllSaid);
+            var isRight = !IsWrong(Said, isOver: true) && isAllSaid && LiveWords.Plainly(Said).Count * 4 >= words.Count * 3;
+            (isMisread, isAllSaid) = (misread, all);
+            return isRight;
+        }
     }
 
     private static bool IsArabic(string word) => word[0] is >= '\u0621' and <= '\u064A';
@@ -120,7 +139,7 @@ internal sealed class SpokenCheck
             if (said.Length == 0) return name.Length <= 1 || word.Length <= 2;
             var row = new int[name.Length + 1];
             foreach (var c in said) { var corner = 0; for (var j = 1; j <= name.Length; j++) (corner, row[j]) = (row[j], c == name[j - 1] || c == 'k' && name[j - 1] == 's' ? corner + 1 : Math.Max(row[j], row[j - 1])); }
-            return row[^1] * 10 >= Math.Max(said.Length, Math.Min(name.Length, said.Length + 2)) * 7 || said.Length == 1 && name.Contains(said);
+            return row[^1] * 10 >= Math.Max(said.Length, Math.Min(name.Length, said.Length + 2)) * 7 || word.Length <= 4 && said.Length <= 2 && name.Contains(said, StringComparison.Ordinal); // letter by letter: "إكس إل إس إكس"
         });
     }
 
@@ -129,17 +148,18 @@ internal sealed class SpokenCheck
         var spoken = LiveWords.Plainly(spokenText);
         var numbers = new SpokenNumbers(text);
         var number = new List<string>();
+        inOtherWays = 0;
         var (strange, figures) = (0, 0);
         bool Fits() { if (numbers.Fit(number)) { number.Clear(); return true; } return false; }
         foreach (var word in spoken)
         {
-            if (numbers.Any && (number.Count > 0 && SpokenNumbers.IsUnit(word) || SpokenNumbers.Is(word) && !(words.Contains(word) && SpokenNumbers.IsUnit(word)))) { number.Add(word); continue; }
+            if (numbers.Any && (number.Count > 0 && SpokenNumbers.IsUnit(word) || SpokenNumbers.Is(word) && !(words.Contains(word) && SpokenNumbers.IsUnit(word)))) { number.Add(word); inOtherWays += word.Length; continue; }
             if (!Fits()) return isMisread = true;
             if (words.Contains(word)) continue;
             if (claims.Contains(word) || word.Length > 3 && word[0] is 'و' or 'ف' && claims.Contains(word[1..]) && !words.Contains(word[1..])) return true;
             if (words.Any(w => IsNear(w, word))) continue;
             // Names in other letters; and now and then a tiny word.
-            if (IsArabic(word) ? latin.Count > 0 && IsLatinName(word) : words.Any(IsArabic) && ++figures < 4) continue;
+            if (IsArabic(word) ? latin.Count > 0 && (signs.Contains(word) || IsLatinName(word)) : words.Any(IsArabic) && ++figures < 4 || latin.Count + signs.Count > 0 && signs.Contains(word) && text.IndexOfAny(['_', '.', '-', '/', '\\', '@']) >= 0) { inOtherWays += word.Length; continue; }
             if (word.Length > 3 || ++strange > 1 + spoken.Count / 15) return true;
         }
         if (isOver && !Fits()) return isMisread = true;

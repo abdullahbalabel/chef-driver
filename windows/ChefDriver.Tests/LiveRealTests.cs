@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.IO;
+using System.Text.Json.Nodes;
 using System.Windows.Threading;
 using Xunit;
 using Xunit.Abstractions;
@@ -62,6 +63,54 @@ public sealed class LiveRealTests(ITestOutputHelper output)
             });
         }
         finally { LiveSound.Recording = null; }
+    }
+
+    /// Codex, and what it says is written down.
+    private sealed class Tee(ICodex codex, Action<string> note) : ICodex
+    {
+        public Action<string, JsonObject> Heard { get => codex.Heard; set => codex.Heard = (method, p) => { if (method.StartsWith("thread/realtime/transcript", StringComparison.Ordinal) && (string?)p["role"] == "assistant") note(method[27..] + ": " + ((string?)p["delta"] ?? (string?)p["text"])); value(method, p); }; }
+        public Action Ended { get => codex.Ended; set => codex.Ended = value; }
+        public Task<JsonObject> Ask(string method, JsonObject fields, int seconds = 25) => codex.Ask(method, fields, seconds);
+        public void Dispose() => codex.Dispose();
+    }
+
+    /// Numbers, dates and names as they really come back: none of them may be cut off.
+    [Fact]
+    public void NumbersAndNamesAreReadAndLetThrough()
+    {
+        if (!line) return;
+        Environment.SetEnvironmentVariable("CHEF_MUTE", "1");
+        var folder = Directory.CreateTempSubdirectory("chef-live-real-").FullName;
+        string[] texts = ["الميعاد 10:30 الصبح يوم 15/1/2027.", "المبلغ 1,250.75 جنيه، والخصم 15%.", "رقمه 01012345678.", "بعت الملف report_final.xlsx لـ Sarah على Outlook.", "ما لقيتش ملف الـ PDF، ومفيش نسخة تانية.", "I couldn't open it. Your meeting is on January 23rd at 2:45 PM.", "تم."];
+        try
+        {
+            OnAppThread(async () =>
+            {
+                var clock = Stopwatch.StartNew();
+                var app = Dispatcher.CurrentDispatcher;
+                void Note(string text) => output.WriteLine($"{clock.ElapsedMilliseconds / 1000.0:0.00} {text}");
+                var unsaid = new List<string>();
+                using var live = new LiveVoice(new SettingsStore { VoiceServer = LiveVoice.Id, LiveMinutes = 5, LiveVoiceName = Environment.GetEnvironmentVariable("CHEF_LIVE_VOICE") ?? "" }, new LiveUse(folder), async () => new Tee(await CodexLink.Open(), Note), () => new LiveSound(), act => app.BeginInvoke(act))
+                { Fed = true, Unsaid = t => { unsaid.Add(t); Note("unsaid: " + t); }, Broke = (k, d) => Note($"broke: {k} {d}"), Log = t => Note("log: " + t) };
+                var tick = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
+                tick.Tick += (_, _) => live.Tick();
+                tick.Start();
+                _ = live.Open();
+                for (var from = clock.ElapsedMilliseconds; !live.IsOn && clock.ElapsedMilliseconds - from < 30000;) await Task.Delay(50);
+                Assert.True(live.IsOn);
+                foreach (var text in texts)
+                {
+                    live.Say(text);
+                    Note("text: " + text);
+                    for (var from = clock.ElapsedMilliseconds; live.Busy && clock.ElapsedMilliseconds - from < 15000;) await Task.Delay(50);
+                }
+                live.Close();
+                Note($"used {live.Use.Seconds:0.0} s");
+                tick.Stop();
+                Assert.Empty(unsaid);
+            });
+        }
+        finally { Directory.Delete(folder, true); }
     }
 
     [Fact]
