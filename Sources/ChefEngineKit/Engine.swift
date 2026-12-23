@@ -86,6 +86,7 @@ public final class Engine: AgentUI {
         case "sleep": controller.suspend((message["why"] as? String).flatMap(TaskPlace.Interruption.init(rawValue:)) ?? .sleep)
         case "woke": controller.pickUpPlace()
         case "panelClosed": controller.panelClosed()
+        case "panelKept": controller.panelKept()
         case "routines": host.notify("routines", desk.all())
         case "editRoutine": desk.edited(message["routine"])
         case "removeRoutine": desk.remove(message["routine"] as? String ?? "")
@@ -116,6 +117,7 @@ public final class Engine: AgentUI {
         case "claudeStatus": await claudeStatus(path: message["claudePath"] as? String ?? "")
         case "models": await listModels(EngineSettings(json: message))
         case "plan":
+            controller.settleResult()
             let screen = JSON.rect(message["screen"]) ?? CGRect(x: 0, y: 0, width: 1920, height: 1080)
             if message["goesOn"] as? Bool == true, let left = controller.place, left.team?.isEmpty == false { goOn(left, screen: screen, split: message["split"] as? Bool ?? true) } else { await plan(message["text"] as? String ?? "", screen: screen, browser: message["browser"] as? String ?? "Microsoft Edge", asked: message["asked"] as? Bool ?? false, split: message["split"] as? Bool ?? true) }
         case "teamDone": controller.teamDone(message["name"] as? String ?? "", said: message["said"] as? String ?? "")

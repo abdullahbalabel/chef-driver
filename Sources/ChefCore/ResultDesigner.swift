@@ -22,7 +22,7 @@ public final class ResultDesigner {
     {"kind":"bars","unit":"SAR","labels":["Al Qiblatain","Al Aziziya"],"series":[{"name":"Price","values":[1580,1740]}]}     3 or more numbers of one kind to compare; "line" over time; "pie" for shares of a whole
     {"kind":"steps","steps":["…","…"]}     things to do in order
     A part may have a short "title". Rules:
-    - Everything that matters stays, and nothing is added: no fact, number, link or judgement that isn't in the text. Write numbers with the digits 0-9.
+    - Everything that matters stays, and nothing is added: no fact, number, link or judgement that isn't in the text, and nothing calculated. What is still open, uncertain or not done always stays. Write numbers with the digits 0-9.
     - The language of the text, also its dialect. Short words, no whole sentences in tables and cards.
     - Say each thing once. Choose what fits; one good part is better than four weak ones. Two things or more with the same properties are a table, not sentences; but when they have links, one list of them with the numbers in tag and detail, and no table of the same things.
     - Results of several assistants ("Basil: …", "Pepper: …") become one result; leave out who told whom what.

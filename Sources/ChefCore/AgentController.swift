@@ -205,7 +205,10 @@ public final class AgentController: ActionExecutorDelegate {
     /// The answer that is open on the screen; the app says when the user closed it.
     public private(set) var panel: AnswerPanel?
     /// What a task came to was said in this conversation already.
-    private var panelForModel: String? { panel?.isResult == true ? nil : panel?.forModel }
+    private var panelForModel: String? { panelCameItself || panel?.isResult == true ? nil : panel?.forModel }
+    /// The open panel is what a task came to, and not an answer that was asked for.
+    public private(set) var panelCameItself = false
+    private var panelRefusals = 0
     /// The task that runs has shown a panel itself.
     private var panelIsNew = false
     /// It touched something, and didn't only answer.
@@ -213,14 +216,19 @@ public final class AgentController: ActionExecutorDelegate {
     /// All that he said since the model last thought: an answer can be several sentences in a row. What he answered to a question in
     /// between is no part of it.
     private var answer: [String] = [], asides: [String] = [], answerIsOld = false
-    public func panelClosed() { panel = nil; dropDesign() }
+    /// It may be the card of the task before: then the new one still comes.
+    public func panelClosed() { panel = nil; if pending?.isShown == true { dropDesign() } }
+    /// It stays as the user kept it.
+    public func panelKept() { if pending?.isShown == true { dropDesign() } }
 
     /// Lays out what a task came to, so that it is seen and not read. nil: the words stay as they are.
     public var designer: ResultDesigner?
     private var designing: Task<Void, Never>?
     /// How long the user waits for the card before the plain one comes up, in milliseconds.
     var designPatience = 9000
-    private func dropDesign() { designing?.cancel(); designing = nil }
+    /// The plain card of the result that is being laid out, and whether it is on the screen already.
+    private var pending: (plain: AnswerPanel, isShown: Bool)?
+    private func dropDesign() { designing?.cancel(); (designing, pending) = (nil, nil) }
 
     static let takeoverFeedback = "The user took over the mouse and keyboard: your commands that hadn't run yet were dropped, "
         + "and the screen may have changed. Check it before you continue."
@@ -830,7 +838,8 @@ public final class AgentController: ActionExecutorDelegate {
         unsentTaskInstruction = instruction
         (taskInWords, lastSaid, doingNow, planIsOpen, askedIfLeft) = (instruction, "", nil, false, false)
         (panelIsNew, didWork, answer, asides, answerIsOld) = (false, false, [], [], false)
-        dropDesign()
+        settleResult()
+        panelRefusals = 0
         ui.agentTaskStarted(instruction)
         if let left, !left.steps.isEmpty { var shown = left; shown.interrupted = nil; ui.agentPlace(shown, aloud: "", goesOn: false) }
 
@@ -1510,11 +1519,14 @@ public final class AgentController: ActionExecutorDelegate {
                 guard settings().visualAnswers else { throw AnswerPanel.Problem(message: "the user turned panels off; answer with say") }
                 let next = try AnswerPanel.read(json, known: facts)
                 panel = next
-                panelIsNew = true
+                (panelIsNew, panelCameItself) = (true, false)
                 dropDesign()
                 ui.agentPanel(next)
             } catch {
                 let problem = (error as? AnswerPanel.Problem)?.message ?? error.localizedDescription
+                panelRefusals += 1
+                // The work is done and he couldn't put it right: that is no failure, the result gets its card anyway.
+                if panelRefusals > 1, didWork, settings().showsResults { return }
                 turn.invalid.append("the panel was not shown: \(problem)")
                 halt(command: "show", error: problem)
             }
@@ -1829,24 +1841,31 @@ public final class AgentController: ActionExecutorDelegate {
         dropDesign()
         // "I opened Safari." needs no design.
         guard current.visualAnswers, let designer, !AnswerPanel.isSmall(said) else { return put(result) }
-        let patience = designPatience, before = panel
+        let patience = designPatience
+        pending = (result, false)
         designing = Task { [weak self] in
             let plain = Task { [weak self] in
                 try? await Task.sleep(for: .milliseconds(patience))
-                if !Task.isCancelled { self?.put(result) }
+                if !Task.isCancelled, let self { self.pending?.isShown = true; self.put(result) }
             }
             let design = await withTaskCancellationHandler { await designer.design(result, said: said, task: task) } onCancel: { plain.cancel() }
             plain.cancel()
+            // Cancelled: the user closed or kept the plain one, or something newer came up.
             guard let self, !Task.isCancelled else { return }
-            self.designing = nil
-            // A chart that came up meanwhile stays.
-            if self.panel == result || self.panel == before { self.put(design ?? result) }
+            (self.designing, self.pending) = (nil, nil)
+            self.put(design ?? result)
         }
+    }
+
+    /// Something new begins: a result that still waits for its design comes up as it is.
+    public func settleResult() {
+        if let pending, !pending.isShown { put(pending.plain) }
+        dropDesign()
     }
 
     private func put(_ result: AnswerPanel) {
         guard panel != result else { return }
-        panel = result
+        (panel, panelCameItself) = (result, true)
         ui.agentPanel(result)
     }
 
@@ -1866,11 +1885,12 @@ public final class AgentController: ActionExecutorDelegate {
         defer { if let ended { onEnded?(ending, ended, lastSaid) } }
         if place?.interrupted == nil { leavePlace(nil) }
         // A chart that he was only asked about stays: he answered, and changed nothing.
-        if ending == .done, showsResult, !settings().isInTeam, let task = taskInWords, !panelIsNew, didWork || panel?.isResult != false {
+        if ending == .done, showsResult, !settings().isInTeam, let task = taskInWords, !panelIsNew, didWork || panelCameItself || panel?.isResult != false {
             let said = answer.joined(separator: "\n")
             // He did nothing yet and asks which one is meant.
             if didWork || said.contains("http") || LiveWords.sentences(said).last.map(LiveWords.isQuestion) != true { showResult(said, of: task) }
         }
+        if ending == .done, panelIsNew, didWork, settings().showsResults { panelCameItself = true }
         keepTask()
         if !keepFeedback { _ = executor.takeFeedback() }
         executor.isPaused = false

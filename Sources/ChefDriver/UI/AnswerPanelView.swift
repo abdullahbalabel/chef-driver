@@ -15,6 +15,7 @@ final class AnswerPanelController {
     /// The size, place and time it was last shown with.
     private var worn = ""
     var onClosed: () -> Void = {}
+    var onKept: () -> Void = {}
 
     var isOpen: Bool { window?.isVisible == true }
 
@@ -98,6 +99,7 @@ final class AnswerPanelController {
     func keep() {
         guard isOpen, let panel = model.panel else { return }
         model.isKept = true
+        onKept()
         do {
             let folder = (ProcessInfo.processInfo.environment["CHEF_DATA_DIR"].map { URL(fileURLWithPath: $0, isDirectory: true) } ?? FileManager.default.urls(for: .picturesDirectory, in: .userDomainMask)[0]).appendingPathComponent("Chef", isDirectory: true)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -246,14 +248,15 @@ struct AnswerPanelCard: View {
                         if item.isBest { text("★ " + CalmWords.of("Best choice", ar), 11.5, p.accent, bold: true) }
                         text(item.title, 14, p.ink, bold: true)
                         if let detail = item.detail, !detail.isEmpty { text(detail, 13, p.soft) }
-                        if let url = item.url.flatMap(URL.init(string:)), ["http", "https"].contains(url.scheme?.lowercased() ?? "") {
+                        // A picture opens nothing.
+                        if !isPicture, let url = item.url.flatMap(URL.init(string:)), ["http", "https"].contains(url.scheme?.lowercased() ?? "") {
                             Link(CalmWords.of("Open", ar) + " ↗", destination: url).font(.system(size: 12.5 * k, weight: .semibold)).foregroundStyle(p.accent).padding(.top, 3 * k).help(url.host ?? "")
                         }
                     }
                     if let tag = item.tag, !tag.isEmpty {
-                        Text(tag).font(.system(size: 12.5 * k, weight: .semibold)).foregroundStyle(p.ink).lineLimit(2)
+                        Text(tag).font(.system(size: 12.5 * k, weight: .semibold)).foregroundStyle(p.ink).lineLimit(1)
                             .padding(.horizontal, 9 * k).padding(.vertical, 3 * k).background(RoundedRectangle(cornerRadius: 9 * k, style: .continuous).fill(colour(i).opacity(0.2)))
-                            .frame(maxWidth: 130 * k, alignment: .trailing).fixedSize(horizontal: true, vertical: false)
+                            .fixedSize() // at most 24 letters
                     }
                 }
                 .padding(.leading, 14 * k)
@@ -295,10 +298,12 @@ struct AnswerPanelCard: View {
         // The names of the columns on a band of their own, and every second row a little lighter.
         Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
             ForEach(Array(([part.columns] + part.rows).enumerated()), id: \.offset) { i, row in
-                GridRow { ForEach(Array(row.enumerated()), id: \.offset) { j, cell in text(cell, 13, p.ink, bold: i == 0 || j == 0).monospacedDigit().padding(.vertical, 7 * k).padding(.leading, 10 * k).padding(.trailing, 6 * k) } }
+                GridRow { ForEach(Array(row.enumerated()), id: \.offset) { j, cell in text(cell, 13, p.ink, bold: i == 0 || j == 0).monospacedDigit().padding(.vertical, 7 * k).padding(.leading, 10 * k).padding(.trailing, 6 * k).frame(maxHeight: .infinity) } }
                     .background(i == 0 ? colour(0).opacity(0.16) : i % 2 == 0 ? p.fill : .clear)
             }
         }
+        .fixedSize(horizontal: false, vertical: true)
+        .clipShape(RoundedRectangle(cornerRadius: 8 * k, style: .continuous))
     }
 
     private func cards(_ part: AnswerPanel.Part) -> some View {

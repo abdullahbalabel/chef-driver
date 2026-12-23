@@ -229,7 +229,7 @@ public final class RoutineDesk {
         guard !controller.phase.isBusy, controller.place?.team == nil || controller.place?.interrupted != nil else {
             return book != nil ? RoutineWords.nameToSave(text).map { .saveWhenDone(name: $0) } ?? .task : .task
         }
-        if let panel = controller.panel, let order = RoutineWords.panelOrder(text, byName: panel.isResult) { return order == .close ? .closePanel : .keepPanel }
+        if let panel = controller.panel, let order = RoutineWords.panelOrder(text, byName: panel.isResult || controller.panelCameItself) { return order == .close ? .closePanel : .keepPanel }
         if book != nil, let name = RoutineWords.nameToSave(text) { return .save(name: name) }
         // "Never mind" with nothing waiting: nothing to do either.
         if RoutineWords.leavesIt(text) { return .leaveIt }

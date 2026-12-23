@@ -651,6 +651,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// `after`: where the team was before a break, to go on from there.
     func startTeam(_ text: String, source: InputSource, after: TaskPlace? = nil, asked: Bool = false) {
         guard team == nil else { return }
+        agent.settleResult()
         let run = TeamRun(task: text, modelID: settings.model, settings: settings, overlay: overlay, keeper: agent, after: after, asked: asked)
         team = run
         conversation.busy(true)
@@ -834,9 +835,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let live = LiveVoice(settings: LiveSettings(isChosen: { settings.liveVoice }, voiceName: { settings.liveVoiceName }, minutes: { settings.liveMinutes }, usesCredits: { settings.liveCredits }),
                              use: LiveUse(folder: Self.liveFolder), makeSound: { WebLiveSound() })
         let server = ServerVoice(server: { settings.speechServer }, sound: ServerSound().sound)
-        let talk = LiveTalk(live: live, here: .init(say: { if !settings.saysWithServer { here.speak($0, afterwards: $1) } else if settings.speaks != .never { server.speak($0, afterwards: $1) } },
+        let talk = LiveTalk(live: live, here: .init(say: { SpeechServerRows.trial?.stop(); if !settings.saysWithServer { here.speak($0, afterwards: $1) } else if settings.speaks != .never { server.speak($0, afterwards: $1) } },
                                                     saying: { server.saying ?? SpeechServerRows.trial?.saying ?? here.saying }, stop: { server.stop(); SpeechServerRows.trial?.stop(); here.stop() },
-                                                    isBusy: { server.isBusy || here.saying != nil }))
+                                                    isBusy: { server.isBusy || SpeechServerRows.trial?.isBusy == true || here.saying != nil }))
+        SpeechServerRows.quiet = { [weak talk] in talk?.stop() }
         server.sounds = { [weak talk] in talk?.serverSounds() }
         server.waits = { [weak talk] in talk?.isSpokenTo == true }
         server.failed = { [weak talk] in talk?.serverFailed($0) }

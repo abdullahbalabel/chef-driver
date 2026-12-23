@@ -22,6 +22,7 @@ extension AppDelegate {
         panel.onGoOn = { [weak self] in self?.agent.goOn() }
         panel.onLeaveIt = { [weak self] in self?.agent.forgetPlace() }
         panel.answer.onClosed = { [weak self] in self?.agent.panelClosed() }
+        panel.answer.onKept = { [weak self] in self?.agent.panelKept() }
         RoutineStore.shared.run = { [weak self] in self?.runRoutine($0) }
         uiFanout.allows = { [weak self] question in
             guard let self, question != AgentController.planQuestion, let routine = self.desk.current, routine.approval == .limits else { return false }

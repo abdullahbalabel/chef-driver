@@ -85,6 +85,7 @@ internal sealed partial class ChefApp : Application
 
     protected override void OnStartup(StartupEventArgs e)
     {
+        SpeechPane.Quiet = Hush;
         FurRenderer.Prewarm();
         desktop = new Desktop();
         overlay = new Overlay(settings.CalmMotion) { Pace = Overlay.PaceOf(settings.MouseSpeed) };
@@ -296,7 +297,7 @@ internal sealed partial class ChefApp : Application
                 break;
             }
             case "panel":
-                if (p["panel"] is JsonObject shown) { answer ??= new AnswerWindow(settings) { Closed = () => engine.Send("panelClosed") }; answer.Show(shown); }
+                if (p["panel"] is JsonObject shown) { answer ??= new AnswerWindow(settings) { Closed = () => engine.Send("panelClosed"), Kept = () => engine.Send("panelKept") }; answer.Show(shown); }
                 else if ((bool?)p["keep"] == true) answer?.Keep();
                 else answer?.Close();
                 break;
@@ -853,6 +854,7 @@ internal sealed partial class ChefApp : Application
             if (Live().State == LiveState.Off) invited = false; // the call of before is over with its line
             _ = Live().Open(toSpeak: true);
         }
+        SpeechPane.Trial?.Stop();
         if (!LiveChosen) SayHere(text);
         else if (live?.Say(text) != true) Unsaid(text);
         else EndSilence();

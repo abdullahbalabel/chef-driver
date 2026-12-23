@@ -69,6 +69,8 @@ struct SpeechServerRows: View {
     @FocusState private var isInAddress: Bool
     /// Only for trying it. It is his voice all the same: he knows it in the microphone, and "stop" ends it.
     static private(set) var trial: ServerVoice?
+    /// What he is saying ends when a trial begins.
+    static var quiet: () -> Void = {}
 
     var body: some View {
         LabeledContent("Address of the server") {
@@ -140,6 +142,7 @@ struct SpeechServerRows: View {
     private func say() {
         let voice = Self.trial ?? ServerVoice(server: { [settings] in settings.speechServer }, sound: ServerSound().sound), start = Date()
         Self.trial = voice
+        Self.quiet()
         voice.began = { state = "✓ It speaks, \(String(format: "%.1f", Date().timeIntervalSince(start))) seconds after it was asked." }
         voice.failed = { state = "✗ The server didn't speak: \($0)" }
         voice.speak(CalmLook.isArabic ? "أهلا بيك. ده الصوت اللي هتسمعه لما الشغل يخلص." : "Hello. This is the voice you will hear when the work is done.")

@@ -59,8 +59,12 @@ final class AnswerPanelTests: XCTestCase {
         XCTAssertEqual(panel.parts.map(\.kind), [.text, .table, .text, .list, .text])
         XCTAssertEqual(panel.parts[1].columns, ["الفندق", "السعر"])
         XCTAssertEqual(panel.parts[1].rows, [["ديوان", "5216"], ["روح", "4050"]])
-        XCTAssertEqual(panel.parts[3].items.map(\.title), ["ديوان روز", "روح المدينة"])
+        XCTAssertEqual(panel.parts[3].items.map(\.title), ["1. ديوان روز", "2. روح المدينة"])
         XCTAssertEqual(panel.parts[3].items.map(\.detail), ["قريب من الحرم", "أرخص a.com"])
+        // An empty corner keeps its column, one row is enough, and a row with too much in it isn't cut.
+        XCTAssertEqual(AnswerPanel.result("| | Price | Rating |\n|:--|--:|---|\n| Diwan | 5216 | - |", of: "")?.parts.first?.rows, [["Diwan", "5216", "-"]])
+        XCTAssertEqual(AnswerPanel.result("| | Price |\n|---|---|\n| Diwan | 5216 | 8.6 |", of: "")?.parts.map(\.kind), [.text])
+        XCTAssertEqual(AnswerPanel.result((1...12).map { "\($0). item \($0)" }.joined(separator: "\n"), of: "")?.parts.map(\.items.count), [10, 2])
         // One dash alone, or bars that are no table, are only text.
         XCTAssertEqual(AnswerPanel.result("- واحدة بس\n| x |", of: "")?.parts.map(\.kind), [.text])
     }
@@ -92,6 +96,24 @@ final class AnswerPanelTests: XCTestCase {
             XCTAssertEqual(made.parts[1].items.map(\.url), ["https://www.airbnb.com/rooms/123", nil], "only a link of the result opens")
         }
         XCTAssertFalse(session.isRunning)
+    }
+
+    func testADesignAddsNothingAndLosesNothing() throws {
+        let said = "1. ديوان بـ 100 ريال.\n2. روح بـ 200 ريال.\n3. الشرق بـ 300 ريال.\n4. النور بـ 400 ريال.\nالحجز لحد يوم 25."
+        let plain = try XCTUnwrap(AnswerPanel.result(said, of: ""))
+        var facts = KnownFacts()
+        facts.add(said)
+        func design(_ title: String, _ note: String = "") throws -> AnswerPanel? {
+            try plain.laidOut(as: AnswerPanel.read(#"{"title":"\#(title)","parts":[{"kind":"table","columns":["الفندق","السعر"],"rows":[["ديوان","100"],["روح","200"],["الشرق","300"],["النور","400"]]}\#(note)]}"#, known: facts, asResult: true), from: said)
+        }
+        // The numbers of the list itself aren't facts; what it left out stands under it.
+        let card = try XCTUnwrap(design("أرخص 4 فنادق"))
+        XCTAssertEqual(card.parts.map(\.kind), [.table, .text])
+        XCTAssertEqual(card.parts[1].lines, ["الحجز لحد يوم 25."])
+        XCTAssertEqual(try design("فنادق", #",{"kind":"note","text":"الحجز لحد يوم 25"}"#)?.parts.count, 2)
+        for (title, note) in [("أرخص من 900", ""), ("فنادق", #",{"kind":"cards","cards":[{"label":"خصم 70","value":"100"}]}"#), ("فنادق", #",{"kind":"cards","cards":[{"label":"المجموع","value":{"sum":[100,200]}}]}"#)] {
+            XCTAssertThrowsError(try design(title, note), title)
+        }
     }
 
     @MainActor func testTheDesignedCardComesOnceAndNeverIntoTheNextTask() async {
@@ -130,13 +152,23 @@ final class AnswerPanelTests: XCTestCase {
         try? await Task.sleep(nanoseconds: 60_000_000)
         XCTAssertNil(controller.panel)
         XCTAssertEqual(ui.panels.compactMap { $0 }.count, 4)
+        // The old card goes away while the new one is being laid out; and the next wish comes before it is.
+        controller.designPatience = 60_000
+        await task("keep going")
+        await task("and more")
+        XCTAssertEqual(ui.panels.compactMap { $0 }.count, 5, "the result of the task before came up as it was")
+        controller.panelClosed()
+        quick.reply(card)
+        await waitUntil { ui.panels.compactMap { $0 }.count == 6 }
+        XCTAssertEqual(controller.panel?.title, "Two flats")
+        XCTAssertTrue(controller.panelCameItself)
         // The model can't be had: the plain one, at once.
         controller.designPatience = 60_000
         quick.startError = CancellationError()
         controller.submit("last", source: .typed)
         await waitUntil { session.sentTexts.last?.contains("last") == true }
         session.reply("say \"\(said)\"\ndone")
-        await waitUntil { ui.panels.compactMap { $0 }.count == 5 }
+        await waitUntil { ui.panels.compactMap { $0 }.count == 7 }
         XCTAssertEqual(controller.panel?.title, "The result")
     }
 

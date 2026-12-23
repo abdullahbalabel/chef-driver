@@ -111,6 +111,8 @@ internal static class SpeechPane
     /// Only for trying it; what Chef says goes through the app's own. It is his voice all the same: he knows it in the microphone, and
     /// "stop" ends it.
     public static Speaker? Trial { get; private set; }
+    /// What he is saying ends when a trial begins.
+    public static Action Quiet { get; set; } = () => { };
 
     public static StackPanel Rows(SettingsStore settings, Action keep)
     {
@@ -191,6 +193,7 @@ internal static class SpeechPane
             var arabic = BarWords.Arabic(settings);
             var clock = System.Diagnostics.Stopwatch.StartNew();
             void Tell(string text) => state.Dispatcher.BeginInvoke(() => state.Text = text);
+            Quiet();
             trial.Stop();
             trial.Server = () => SpeechServer.Of(settings);
             trial.Began = () => Tell($"✓ It speaks, {clock.Elapsed.TotalSeconds:0.0} seconds after it was asked.");

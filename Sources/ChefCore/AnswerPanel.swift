@@ -101,7 +101,7 @@ public struct AnswerPanel: Codable, Equatable, Sendable {
     /// Added when the user wants to see what each task came to.
     public static let resultRules = """
     # Showing what a task came to
-    The user looks at a card when a task is over. When there is more to tell than one plain sentence (what you found, prices, options, what you did in several places), `show` it right after your last `say` and before `done`, laid out so that it is understood at a glance: a table or bars to compare, `cards` for the few numbers that count, a `list` for things that were found or done, a `note` for the point or for what is still open. Never the same thing twice. The `say` is then only the point, in one or two sentences. If the app refuses the panel, don't look anything up for it: leave out what it refused, or just go on to `done`.
+    The user looks at a card when a task is over. When there is more to tell than one plain sentence (what you found, prices, options, what you did in several places), `show` it right after your last `say` and before `done`, laid out so that it is understood at a glance: a table or bars to compare, `cards` for the few numbers that count, a `list` for things that were found or done, a `note` for the point or for what is still open. Never the same thing twice. With numbers it needs `sources`: the page, file or app you read them in. The `say` is then only the point, in one or two sentences. If the app refuses the panel, don't look anything up for it: leave out what it refused, or just go on to `done`.
     """
 
     /// What is wrong with it, for the model.
@@ -115,7 +115,7 @@ public struct AnswerPanel: Codable, Equatable, Sendable {
         guard let data = json.data(using: .utf8), let raw = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             throw Problem(message: "the JSON after show can't be read; it must be one line of valid JSON")
         }
-        var reader = Reader(known: known)
+        var reader = Reader(known: known, asResult: asResult)
         var panel = AnswerPanel(title: Reader.text(raw["title"]) ?? "", parts: [], sources: [])
         guard !panel.title.isEmpty else { throw Problem(message: "the panel needs a title") }
         let parts = raw["parts"] as? [[String: Any]] ?? (raw["kind"] != nil ? [raw] : [])
@@ -123,11 +123,27 @@ public struct AnswerPanel: Codable, Equatable, Sendable {
         let most = asResult ? maxParts + 1 : maxParts
         guard parts.count <= most else { throw Problem(message: "a panel has at most \(most) parts") }
         panel.parts = try parts.map { try reader.part($0) }
+        if asResult {
+            // How many there are is seen, and may be said.
+            var words = [panel.title]
+            for part in panel.parts {
+                for count in [part.rows.count, part.items.count, part.labels.count, part.cards.count, part.steps.count] { reader.counts.insert(Double(count)) }
+                words += [part.title ?? "", part.unit ?? ""]
+                words += part.labels + part.columns + part.steps
+                words += part.cards.map(\.label)
+                words += part.series.map(\.name)
+            }
+            for text in words { _ = try reader.cell(text) }
+        }
         for source in raw["sources"] as? [Any] ?? [] {
             let fields = source as? [String: Any]
             guard let text = Reader.text(fields?["text"] ?? source), !text.isEmpty else { continue }
             let url = web(fields?["url"])
             panel.sources.append(Source(text: text, url: url))
+        }
+        if asResult {
+            reader.unknown.removeAll { Double($0).map(reader.counts.contains) == true }
+            if !reader.unknown.isEmpty { throw Problem(message: "these numbers aren't in the result: \(reader.unknown.prefix(8).joined(separator: ", ")). Leave them out, and add nothing") }
         }
         if !reader.unknown.isEmpty {
             throw Problem(message: "these numbers are in nothing you have read here: \(reader.unknown.prefix(8).joined(separator: ", ")). Read them first (open the page or the file), or let the app work them out with sum, average, minus, times or percent")
@@ -175,7 +191,7 @@ public struct AnswerPanel: Codable, Equatable, Sendable {
                 return (panel.sources.first { $0.url == url }?.text ?? host) + raw.dropFirst(url.count)
             }
         }
-        for line in text.split(separator: "\n", omittingEmptySubsequences: true).map({ $0.trimmingCharacters(in: .whitespaces) }) where line.contains(where: { $0.isLetter || $0.isNumber }) {
+        for line in text.split(separator: "\n", omittingEmptySubsequences: true).map({ $0.trimmingCharacters(in: .whitespaces) }) where line.contains(where: { $0.isLetter || $0.isNumber }) || line.hasPrefix("|") && line.contains("-") {
             let rest = LiveWords.withoutLabel(line)
             if rest != line || panel.parts.isEmpty {
                 var part = Part(.text)
@@ -195,22 +211,29 @@ public struct AnswerPanel: Codable, Equatable, Sendable {
         func add(_ next: Part) { var next = next; if parts.isEmpty { next.title = part.title }; parts.append(next) }
         while let line = lines.first {
             let bars = lines.prefix { $0.hasPrefix("|") && $0.filter { $0 == "|" }.count >= 3 }
+            func isRule(_ cells: [String]) -> Bool { cells.allSatisfy { $0.contains("-") && $0.allSatisfy { "-: ".contains($0) } } }
             let points = lines.prefix { $0.firstMatch(of: point) != nil }
-            if bars.count >= 3 {
-                let rows = bars.map { $0.trimmingCharacters(in: CharacterSet(charactersIn: "| ")).split(separator: "|", omittingEmptySubsequences: false).map { LiveWords.withoutForm(String($0)).trimmingCharacters(in: .whitespaces) } }
-                    .filter { !$0.allSatisfy { $0.allSatisfy { "-: ".contains($0) } } }
-                if let columns = rows.first, (2...maxColumns).contains(columns.count), (2...maxRows + 1).contains(rows.count) {
+            if bars.count >= 2 {
+                let all = bars.map { line in
+                    (line.hasSuffix("|") ? line.dropFirst().dropLast() : line.dropFirst()).split(separator: "|", omittingEmptySubsequences: false).map { $0.trimmingCharacters(in: .whitespaces) }
+                }
+                let rows = all.filter { !isRule($0) }.map { $0.map { $0.contains { !"-–—".contains($0) } ? LiveWords.withoutForm($0) : $0 } }
+                // A row with more cells than there are columns can't be told apart: then the lines stay as they are.
+                if rows.count < all.count || rows.count >= 3, let columns = rows.first, (2...maxColumns).contains(columns.count), (2...maxRows + 1).contains(rows.count), rows.allSatisfy({ $0.count <= columns.count }) {
                     var table = Part(.table)
-                    (table.columns, table.rows) = (columns, rows.dropFirst().map { row in (0..<columns.count).map { $0 < row.count ? row[$0] : "" } })
+                    (table.columns, table.rows) = (columns, rows.dropFirst().map { $0 + Array(repeating: "", count: columns.count - $0.count) })
                     add(table)
                     lines = lines.dropFirst(bars.count)
                     continue
                 }
             }
-            if (2...maxItems).contains(points.count) {
+            if points.count >= 2 {
                 var list = Part(.list)
-                list.items = points.map { line in
-                    let text = LiveWords.withoutForm(String(line.replacing(point, with: "")))
+                // A longer list goes on in the next part. "The second one" is said about its number, so that stays.
+                let some = points.prefix(maxItems)
+                list.items = some.map { line in
+                    let number = line.prefix { $0.isNumber }
+                    let text = (number.isEmpty ? "" : "\(number). ") + LiveWords.withoutForm(String(line.replacing(point, with: "")))
                     // "Diwan Rose: 5,216 SAR": a name, and what there is to say about it.
                     if let cut = text.firstRange(of: #/:\s|\s[–—-]\s/#), text.distance(from: text.startIndex, to: cut.lowerBound) <= 60 {
                         let detail = text[cut.upperBound...].trimmingCharacters(in: .whitespaces)
@@ -219,7 +242,7 @@ public struct AnswerPanel: Codable, Equatable, Sendable {
                     return Item(title: text)
                 }
                 add(list)
-                lines = lines.dropFirst(points.count)
+                lines = lines.dropFirst(some.count)
                 continue
             }
             let clean = LiveWords.withoutForm(line)
@@ -251,8 +274,14 @@ public struct AnswerPanel: Codable, Equatable, Sendable {
             for item in part.items { shown.add("\(item.title) \(item.detail ?? "") \(item.tag ?? "")") }
             for series in part.series { for value in series.values { if let value { shown.add(Self.plain(value)) } } }
         }
-        let numbers = KnownFacts.written(in: said.replacing(Self.linkInText, with: "")).filter { !$0.isEmpty }
-        guard numbers.filter({ $0.contains(where: shown.has) }).count * 10 >= numbers.count * 7 else { return nil }
+        // Without the numbers in front of a list.
+        let lines = said.split(separator: "\n").map { LiveWords.withoutForm(String(LiveWords.withoutLabel($0.trimmingCharacters(in: .whitespaces)).replacing(Self.point, with: "").replacing(Self.linkInText, with: ""))) }
+        func isMissing(_ text: String) -> [Bool] { KnownFacts.written(in: text).map { !$0.contains(where: shown.has) } }
+        let all = lines.flatMap(isMissing)
+        guard all.filter({ !$0 }).count * 10 >= all.count * 7 else { return nil }
+        // What it left out is still there, in the words of the result.
+        let left = lines.flatMap(LiveWords.sentences).filter { isMissing($0).contains(true) }
+        if !left.isEmpty { var rest = Part(.text); rest.lines = left; next.parts.append(rest) }
         return next
     }
 
@@ -280,6 +309,9 @@ public struct AnswerPanel: Codable, Equatable, Sendable {
 
     private struct Reader {
         let known: KnownFacts
+        /// From a result that is only laid out: nothing is worked out for it.
+        var asResult = false
+        var counts: Set<Double> = []
         var unknown: [String] = [], hasNumbers = false, computed = false, unsure = false
 
         static func text(_ value: Any?) -> String? { text(value, most: maxText) }
@@ -305,6 +337,7 @@ public struct AnswerPanel: Codable, Equatable, Sendable {
         }
 
         private mutating func calculate(_ work: [String: Any]) throws -> Double {
+            guard !asResult else { throw Problem(message: "don't calculate; only numbers that are in the result") }
             guard work.count == 1, let (name, raw) = work.first, let list = raw as? [Any], !list.isEmpty, list.count <= 200 else { throw Problem(message: "write a calculation like {\"sum\":[1,2]}") }
             let values = try list.compactMap { try number($0) }
             computed = true
@@ -369,6 +402,8 @@ public struct AnswerPanel: Codable, Equatable, Sendable {
                 part.items = try items.map { item in
                     var one = Item(title: try cell(item["title"] ?? item["label"]))
                     (one.detail, one.tag) = (try item["detail"].map { try cell($0, most: maxLong) }, try item["tag"].map { try cell($0) })
+                    // Only a word or a number stands out well; more of it is read with the rest.
+                    if let tag = one.tag, tag.count > 24 { (one.detail, one.tag) = ([one.detail, tag].compactMap { $0 }.joined(separator: " · "), nil) }
                     (one.url, one.isBest) = (AnswerPanel.web(item["url"]), (item["best"] as? NSNumber)?.boolValue == true)
                     return one
                 }

@@ -36,6 +36,7 @@ internal sealed class AnswerWindow
     private string title = "";
 
     public Action Closed { get; set; } = () => { };
+    public Action Kept { get; set; } = () => { };
     public bool IsOpen { get; private set; }
     /// What a task came to: it comes by itself, and "close it" doesn't mean it.
     public bool IsResult { get; private set; }
@@ -157,6 +158,7 @@ internal sealed class AnswerWindow
     {
         if (!IsOpen) return;
         kept = true;
+        Kept();
         try
         {
             var folder = System.IO.Path.Combine(Environment.GetEnvironmentVariable("CHEF_SETTINGS_DIR") is { Length: > 0 } test ? test : Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "Chef");

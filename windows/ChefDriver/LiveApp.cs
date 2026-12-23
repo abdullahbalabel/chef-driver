@@ -48,7 +48,7 @@ internal sealed partial class ChefApp
         live = new LiveVoice(settings, new LiveUse(SettingsStore.Folder), async () => await CodexLink.Open(), () => new LiveSound(), act => Dispatcher.BeginInvoke(act))
         {
             Fed = tape is not null, Changed = ShowLive, Asked = OnLiveAsked, Broke = OnLiveBroke, Unsaid = Unsaid, Heard = piece => TakeIn(piece, clean: true), Log = text => { Log("live", text); live?.Use.Note(text); },
-            Working = () => busy || team is not null, Wait = () => listener?.InSpeech == true && awake || speaker.IsValueCreated && speaker.Value.Busy,
+            Working = () => busy || team is not null, Wait = () => listener?.InSpeech == true && awake || speaker.IsValueCreated && speaker.Value.Busy || SpeechPane.Trial?.Busy == true,
         };
         liveWatch.Tick += (_, _) => WatchLive();
         liveWatch.Start();
@@ -70,7 +70,7 @@ internal sealed partial class ChefApp
         if (live is null) return;
         var speaks = listener?.InSpeech == true;
         var may = LiveChosen && awake && invited && listener is not null && microphone is not null && !sessionLocked && !IsQuestionOpen
-            && !(speaker.IsValueCreated && speaker.Value.Speaking) && !(live.HearsHim && live.Speaking)
+            && !(speaker.IsValueCreated && speaker.Value.Speaking) && SpeechPane.Trial?.Speaking != true && !(live.HearsHim && live.Speaking)
             && (Environment.TickCount64 < hearsTo || held != 0 || speaks && Environment.TickCount64 < hearsTo + 15000);
         // Half a sentence is worse than none: it begins to hear before somebody speaks, not in the middle.
         live.Listen(may && (live.Hears || !speaks));
@@ -197,6 +197,7 @@ internal sealed partial class ChefApp
     private void SayHere(string text)
     {
         EndSilence();
+        SpeechPane.Trial?.Stop();
         speaker.Value.Server = () => SpeechServer.Chosen(settings);
         speaker.Value.Chosen = () => $"{settings.VoiceServer} {settings.LocalVoiceHelps} {settings.ServerHelps}";
         speaker.Value.Failed = why => Dispatcher.BeginInvoke(() => { Log("voice server", why); OnlyWritten(new(LiveTrouble.VoiceServer, null)); });
