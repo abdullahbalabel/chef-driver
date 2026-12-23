@@ -109,7 +109,7 @@ final class ClaudeCLITests: XCTestCase {
         XCTAssertEqual(status.version, "2.1.337")
         XCTAssertFalse(status.loggedIn)
         XCTAssertEqual(status.authMethod, "none")
-        XCTAssertEqual(status.detail, "Claude Code isn't signed in. Run claude in Terminal once and sign in there.")
+        XCTAssertEqual(status.detail, "Claude Code isn't signed in. \(ClaudeCLI.howToSignIn)")
         XCTAssertTrue(status.isInstalled)
     }
 
@@ -120,6 +120,16 @@ final class ClaudeCLITests: XCTestCase {
         XCTAssertTrue(status.loggedIn)
         XCTAssertEqual(status.authMethod, "claude.ai")
         XCTAssertEqual(status.detail, "Using your Claude Code sign-in")
+    }
+
+    /// Claude Code empties the tokens when Claude refuses them, and leaves the file.
+    func testAnEmptiedSignInIsNone() {
+        func holds(_ text: String) -> Bool { ClaudeCLI.holdsLogin(Data(text.utf8)) }
+        XCTAssertFalse(holds(#"{"claudeAiOauth":{"accessToken":"","refreshToken":"","expiresAt":0,"subscriptionType":"max"},"mcpOAuth":{}}"#))
+        XCTAssertFalse(holds(#"{"mcpOAuth":{"x":{"accessToken":"a"}}}"#))
+        XCTAssertFalse(holds(""))
+        XCTAssertTrue(holds(#"{"claudeAiOauth":{"accessToken":"","refreshToken":"r"}}"#))
+        XCTAssertTrue(holds(#"{"claudeAiOauth":{"accessToken":"a","refreshToken":""}}"#))
     }
 
     func testAPIKeyCountsAsSignedIn() {

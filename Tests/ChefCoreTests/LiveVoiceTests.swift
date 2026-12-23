@@ -340,7 +340,17 @@ final class LiveVoiceTests: XCTestCase {
         XCTAssertTrue(sound.gateOn)
         codex.speaks("ومسحت المكرر خلاص. ")
         XCTAssertFalse(sound.gateOn)
-        XCTAssertEqual(unsaid, ["وبعدها أقول لك النتيجة."])
+        XCTAssertTrue(unsaid.isEmpty)
+        XCTAssertEqual(codex.read.count, 1)
+        // The same voice goes on once it has come to its end, and another one only when it is wrong again.
+        codex.isDone()
+        await settle()
+        XCTAssertEqual(codex.read.last, "Read aloud: وبعدها أقول لك النتيجة.")
+        codex.speaks("وبعدها أقول ")
+        XCTAssertTrue(sound.gateOn)
+        codex.speaks("ومسحت المكرر خلاص. ")
+        XCTAssertFalse(sound.gateOn)
+        XCTAssertEqual(unsaid.count, 1)
     }
 
     func testQuietIsQuietAtOnceAndForGood() async {
@@ -384,7 +394,7 @@ final class LiveVoiceTests: XCTestCase {
         codex.speaks("خلصت. لقيت ")
         live.quiet()
         await say("حاضر، مستنيك.", live)
-        for more in ["اتنين ", "مكررين، ", "والشيت ", "على "] { codex.speaks(more); await after(800, live) }
+        for more in ["اتنين ", "مكررين، ", "والشيت ", "على ", "سطح ", "المكتب، ", "وكمان ", "حاجة ", "تانية "] { codex.speaks(more); await after(800, live) }
         XCTAssertEqual(unsaid, ["حاضر، مستنيك."])
         XCTAssertEqual(codex.read.count, 1) // it never got it: it would only come later still
         // Once it is quiet, it reads the next thing.
@@ -587,9 +597,39 @@ final class LiveVoiceTests: XCTestCase {
         await say("Shall I look in Downloads?", live)
         codex.speaksAll("I could find the file on the desktop.")
         await settle()
+        XCTAssertFalse(sound.gateOn)
+        XCTAssertTrue(unsaid.isEmpty)
+        XCTAssertEqual(codex.read, Array(repeating: "Read aloud: I could not find the file on the desktop.", count: 2))
+        codex.speaksAll("I could find the file on the desktop.")
+        await settle()
         XCTAssertFalse(sound.gateOn || live.isBusy)
         XCTAssertEqual(unsaid, ["I could not find the file on the desktop. Shall I look in Downloads?"])
-        XCTAssertEqual(codex.read.count, 1)
+        XCTAssertEqual(codex.read.count, 2)
+    }
+
+    /// As it happened: the sentence was right to the last word, and the voice of this computer said it again and two more after it.
+    func testAHalfHourInWordsIsNoMistakeAndTheNextOnesStayInTheSameVoice() async {
+        let live = await opened()
+        let texts = ["النوتباد مفتوح قدامك، وكتبت فيه: اجتماع بكرة الساعة عشرة ونص.", "لسه ما خلصتش، فاضل خطوتين: التنسيق والحفظ.", "الميعاد تلاتة إلا ربع، والكل موافق إلا محمد."]
+        for text in texts { await say(text, live) }
+        for text in texts {
+            XCTAssertEqual(codex.read.last, "Read aloud: " + text)
+            codex.speaks(text)
+            XCTAssertTrue(sound.gateOn)
+            sound.breathes()
+            await after(1500, live)
+        }
+        XCTAssertFalse(live.isBusy)
+        XCTAssertTrue(unsaid.isEmpty)
+        XCTAssertEqual(codex.read.count, 3)
+    }
+
+    func testTheDiaryIsShort() throws {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        for i in 0..<205 { use.note("open \(i)") }
+        let lines = try String(contentsOf: folder.appendingPathComponent("live-log.txt"), encoding: .utf8).split(separator: "\n")
+        XCTAssertEqual(lines.count, 200)
+        XCTAssertTrue(lines.last?.hasSuffix("open 204") == true)
     }
 
     func testSleepIsNotUse() async {

@@ -149,6 +149,8 @@ internal sealed class SpokenCheck
         var numbers = new SpokenNumbers(text);
         var number = new List<string>();
         inOtherWays = 0;
+        // Word for word what stands there can't be wrong, however its numbers are written.
+        if (spoken.Count <= words.Count && spoken.SequenceEqual(words.Take(spoken.Count))) { isAllSaid = spoken.Count == words.Count; return isMisread = false; }
         var (strange, figures) = (0, 0);
         bool Fits() { if (numbers.Fit(number)) { number.Clear(); return true; } return false; }
         foreach (var word in spoken)

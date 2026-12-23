@@ -219,11 +219,17 @@ internal sealed class SetupWindow
         }
         else if (BrainPane.Claude is not null && !brain.Ready)
         {
-            var installed = (bool?)BrainPane.Claude["installed"] == true;
-            var help = Glow.Text(installed ? "Run it once in a terminal and sign in:" : "Install it from a PowerShell window, then run claude once:", 13, opacity: 0.7);
+            if ((bool?)BrainPane.Claude["installed"] == true && (string?)BrainPane.Claude["path"] is { } found)
+            {
+                var row = ClaudeSignIn.Row(found, () => brain?.AskClaude());
+                row.Margin = new(0, 14, 0, 0);
+                brainArea.Children.Add(row);
+                return;
+            }
+            var help = Glow.Text("Install it from a PowerShell window, then come back here:", 13, opacity: 0.7);
             help.Margin = new(0, 14, 0, 7);
             brainArea.Children.Add(help);
-            brainArea.Children.Add(Glow.Code(installed ? "claude" : "irm https://claude.ai/install.ps1 | iex"));
+            brainArea.Children.Add(Glow.Code("irm https://claude.ai/install.ps1 | iex"));
         }
     }
 

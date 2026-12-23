@@ -217,6 +217,7 @@ final class TeamRun {
         if ModelChoice.apiPreset(for: modelID) != nil {
             guard var config = DebugOptions.apiConfig(for: modelID, baseURL: nil, settings: settings).config else { return nil }
             config.systemPrompt = system
+            if let effort, config.backend == .codex { config.reasoningEffort = effort }
             return makeAPISession(config)
         }
         var agent = settings.agentSettings

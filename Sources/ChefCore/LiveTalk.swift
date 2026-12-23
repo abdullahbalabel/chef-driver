@@ -212,6 +212,9 @@ public final class LiveTalk {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, state.speaksReplies() || isChosen && spokenTask else { return }
         remember(text)
+        // The line may have been closed meanwhile (a long task), or he was asked in writing: it opens again for the answer. The user's
+        // voice still goes nowhere before he is called.
+        if isChosen, !state.isLocked() { live.open(toSpeak: true) }
         if isChosen, live.say(text) { return }
         sayHere(text, afterwards: afterwards)
     }

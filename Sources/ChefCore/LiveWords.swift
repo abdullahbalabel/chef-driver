@@ -293,6 +293,13 @@ public final class LiveUse {
     /// Chef ends in that moment.
     public var voiceBefore: String? { get { day.voiceBefore } set { day.voiceBefore = newValue; save() } }
 
+    /// What became of the line, for when something is wrong: when it opened and why it ended, never what was said.
+    public func note(_ text: String) {
+        let diary = file.deletingLastPathComponent().appendingPathComponent("live-log.txt")
+        let old = ((try? String(contentsOf: diary, encoding: .utf8)) ?? "").split(separator: "\n").suffix(199)
+        try? (old.joined(separator: "\n") + (old.isEmpty ? "" : "\n") + "\(clock().formatted(.iso8601)) \(text)\n").write(to: diary, atomically: true, encoding: .utf8)
+    }
+
     private func save() {
         try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? JSONEncoder().encode(day).write(to: file, options: .atomic)

@@ -111,7 +111,6 @@ private struct SettingsView: View {
     var opensRoutines = CommandLine.arguments.contains("--panel-snapshot")
     @State private var customModel = ""
 
-    private static let efforts = ["low", "medium", "high"]
     private static let screenshotWidths = [1024, 1280, 1568]
     private static let languages: [(id: String, name: String)] = [
         ("", "System"), ("en-US", "English (US)"), ("en-GB", "English (UK)"), ("es-ES", "Spanish"),
@@ -194,7 +193,7 @@ private struct SettingsView: View {
                         Button("Use", action: useCustomModel).disabled(customModelName.isEmpty)
                     }
                 }
-                GlowChoice(title: "Effort", selection: $settings.effort, options: efforts.map { ($0, $0.capitalized) })
+                GlowChoice(title: "Thinking", selection: $settings.effort, options: efforts.map { ($0, $0.capitalized) })
             }
         } header: {
             Text("AI provider")
@@ -389,9 +388,7 @@ private struct SettingsView: View {
         ModelChoice.claude(including: settings.model)
     }
 
-    private var efforts: [String] {
-        Self.efforts.contains(settings.effort) ? Self.efforts : Self.efforts + [settings.effort]
-    }
+    private var efforts: [String] { AppSettings.efforts(with: settings.effort) }
 
     private var screenshotWidths: [Int] {
         Self.screenshotWidths.contains(settings.screenshotWidth) ? Self.screenshotWidths : Self.screenshotWidths + [settings.screenshotWidth]

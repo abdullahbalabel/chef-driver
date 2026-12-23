@@ -263,8 +263,13 @@ internal sealed class SettingsWindow
         path.KeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Return) Use(); };
         claude.Children.Add(Glow.Row("Location", Glow.Field(path, "Claude Code path", 330, (string?)BrainPane.Claude?["path"] ?? "Found by itself")));
         if ((bool?)BrainPane.Claude?["signedIn"] == true) { Space(claude); return; }
-        claude.Children.Add(Small("Chef uses the Claude Code you already use in a terminal. If it isn't signed in, run this once and sign in:"));
-        claude.Children.Add(Glow.Code((bool?)BrainPane.Claude?["installed"] == false ? "irm https://claude.ai/install.ps1 | iex" : "claude"));
+        if (BrainPane.Claude is null) { Space(claude); return; }
+        if ((bool?)BrainPane.Claude["installed"] == true && (string?)BrainPane.Claude["path"] is { } found) claude.Children.Add(ClaudeSignIn.Row(found, () => brain?.AskClaude()));
+        else
+        {
+            claude.Children.Add(Small("Chef works with Claude Code and your Claude subscription. Install it from a PowerShell window, then come back and choose “Check again”:"));
+            claude.Children.Add(Glow.Code("irm https://claude.ai/install.ps1 | iex"));
+        }
         Space(claude);
     }
 

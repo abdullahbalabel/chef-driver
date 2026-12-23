@@ -306,7 +306,20 @@ public sealed class LiveTests : IDisposable
         codex.Speaks("ومسحت المكرر خلاص. ");
         thread.Run();
         Assert.False(sound.GateOn);
-        Assert.Equal("وبعدها أقول لك النتيجة.", Assert.Single(unsaid));
+        Assert.Empty(unsaid);
+        Assert.Single(codex.Read);
+        // The same voice goes on once it has come to its end, and another one only when it is wrong again.
+        codex.Says("thread/realtime/transcript/done", new() { ["role"] = "assistant" });
+        thread.Run();
+        After(250, live);
+        Assert.Equal("Read aloud: وبعدها أقول لك النتيجة.", codex.Read.Last());
+        codex.Speaks("وبعدها أقول ");
+        thread.Run();
+        Assert.True(sound.GateOn);
+        codex.Speaks("ومسحت المكرر خلاص. ");
+        thread.Run();
+        Assert.False(sound.GateOn);
+        Assert.Contains("النتيجة", Assert.Single(unsaid));
     }
 
     [Fact]
@@ -349,7 +362,7 @@ public sealed class LiveTests : IDisposable
         thread.Run();
         live.Quiet();
         live.Say("حاضر، مستنيك.");
-        foreach (var more in new[] { "اتنين ", "مكررين، ", "والشيت ", "على " }) { codex.Speaks(more); thread.Run(5); After(800, live); }
+        foreach (var more in new[] { "اتنين ", "مكررين، ", "والشيت ", "على ", "سطح ", "المكتب، ", "وكمان ", "حاجة ", "تانية " }) { codex.Speaks(more); thread.Run(5); After(800, live); }
         Assert.Equal("حاضر، مستنيك.", Assert.Single(unsaid));
         Assert.Single(codex.Read); // it never got it: it would only come later still
         // Once it is quiet, it reads the next thing.
@@ -632,9 +645,57 @@ public sealed class LiveTests : IDisposable
         live.Say("Shall I look in Downloads?");
         codex.SpeaksAll("I could find the file on the desktop.");
         thread.Run();
+        Assert.False(sound.GateOn);
+        Assert.Empty(unsaid);
+        Assert.Equal(["Read aloud: I could not find the file on the desktop.", "Read aloud: I could not find the file on the desktop."], codex.Read);
+        codex.SpeaksAll("I could find the file on the desktop.");
+        thread.Run();
         Assert.False(sound.GateOn || live.Busy);
         Assert.Equal("I could not find the file on the desktop. Shall I look in Downloads?", Assert.Single(unsaid));
-        Assert.Single(codex.Read);
+        Assert.Equal(2, codex.Read.Count());
+    }
+
+    /// As it happened: the sentence was right to the last word, and the voice of this PC said it again and two more after it.
+    [Fact]
+    public void AHalfHourInWordsIsNoMistakeAndTheNextOnesStayInTheSameVoice()
+    {
+        var live = Open();
+        string[] texts = ["النوتباد مفتوح قدامك، وكتبت فيه: اجتماع بكرة الساعة عشرة ونص.", "لسه ما خلصتش، فاضل خطوتين: التنسيق والحفظ.", "الميعاد تلاتة إلا ربع، والكل موافق إلا محمد."];
+        foreach (var text in texts) live.Say(text);
+        foreach (var text in texts)
+        {
+            Assert.Equal("Read aloud: " + text, codex.Read.Last());
+            codex.Speaks(text);
+            thread.Run();
+            Assert.True(sound.GateOn);
+            sound.Speaks(true);
+            sound.Speaks(false);
+            After(1500, live);
+        }
+        Assert.Equal((false, 0, 3), (live.Busy, unsaid.Count, codex.Read.Count()));
+    }
+
+    [Fact]
+    public void AnAnswerOpensTheLineAgainWithoutAMicrophone()
+    {
+        var live = Make();
+        _ = live.Open(toSpeak: true);
+        Assert.True(live.Say(Done));
+        thread.Run();
+        Assert.Equal((LiveState.On, true, false), (live.State, sound.Fed, sound.MicOn));
+        Assert.Equal("Read aloud: " + Done, Assert.Single(codex.Read));
+        Assert.Empty(unsaid);
+    }
+
+    [Fact]
+    public void TheDiaryKeepsNoWords()
+    {
+        var use = new LiveUse(folder);
+        for (var i = 0; i < 205; i++) use.Note("open");
+        use.Note("not Chef's words: مسحت كل حاجة | for: " + Done);
+        var lines = File.ReadAllLines(Path.Combine(folder, "live-log.txt"));
+        Assert.Equal(200, lines.Length);
+        Assert.EndsWith("not Chef's words", lines[^1]);
     }
 
     [Fact]
@@ -814,6 +875,12 @@ public sealed class LiveTests : IDisposable
     [InlineData("المبلغ 1,500 جنيه والباقي 250.75 جنيه يوم 3/1/2027 الساعة 10:30.", "المبلغ 1,500 جنيه والباقي 250.75 جنيه يوم 3/1/2027 الساعة 10:30.", true)]
     [InlineData("راجعتهم واحدة واحدة، وفي واحد ناقص.", "راجعتهم واحدة واحدة، وفي واحد ناقص.", true)]
     [InlineData("فتحت ملف الـ PDF على الشاشة.", "فتحت ملف البي دي إف على الشاشة.", true)]
+    [InlineData("اجتماع بكرة الساعة عشرة ونص.", "اجتماع بكرة الساعة عشرة ونص.", true)]
+    [InlineData("اجتماع بكرة الساعة عشرة ونص.", "اجتماع بكره الساعة 10:30.", true)]
+    [InlineData("اجتماع بكرة الساعة عشرة ونص.", "اجتماع بكرة الساعة حداشر ونص.", false)]
+    [InlineData("معاك نص ساعة قبل اجتماع 10:15.", "معاك نص ساعه قبل اجتماع عشرة وربع.", true)]
+    [InlineData("الميعاد تلاتة إلا ربع بكرة.", "الميعاد تلاته إلا ربع بكره.", true)]
+    [InlineData("بعتها للكل إلا 3 منهم.", "بعتها للكل إلا تلاتة منهم.", true)]
     public void NothingFalseIsSaidInHisName(string text, string said, bool same)
     {
         var check = new SpokenCheck(text);

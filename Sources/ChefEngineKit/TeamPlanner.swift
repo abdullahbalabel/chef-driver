@@ -47,8 +47,9 @@ extension Engine {
     }
 
     /// The selected model with another system prompt and nothing else.
-    private func bareSession(system: String, _ agent: AgentSettings) -> ClaudeSessioning? {
+    private func bareSession(system: String, _ agent: AgentSettings, isQuick: Bool = false) -> ClaudeSessioning? {
         if var config = settings.apiConfig() {
+            if isQuick, config.backend == .codex { (config.model, config.reasoningEffort) = (Understanding.chatGPTModel, "low") }
             (config.systemPrompt, config.exampleUser, config.exampleReply) = (system, "", "")
             let final = config
             return switch config.backend {
@@ -67,7 +68,7 @@ extension Engine {
     func quickSession(system: String) -> ClaudeSessioning? {
         var agent = settings.agent
         (agent.model, agent.effort) = (ClaudeModels.launchName(Understanding.claudeModel), "low")
-        return bareSession(system: system, agent)
+        return bareSession(system: system, agent, isQuick: true)
     }
 
     /// One question to the selected model, without the screen.

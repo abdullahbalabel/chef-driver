@@ -47,6 +47,8 @@ public final class Understanding {
     static let mostTurns = 30
     /// Measured with what our recordings were heard as (see docs/ARCHITECTURE.md).
     public static let claudeModel = "sonnet"
+    /// The quickest of ChatGPT's: it answers in about a second, the largest needs two or three, and the user waits 2.5 at most.
+    public static let chatGPTModel = "gpt-6.1-terra"
 
     private var session: ClaudeSessioning?
     private var isOn = false

@@ -168,6 +168,19 @@ final class LiveTalkTests: XCTestCase {
         XCTAssertEqual(here, [])
     }
 
+    /// The line was closed meanwhile, or he was asked in writing: it opens for the answer, and still nobody is heard.
+    func testAnAnswerOpensTheLineAgain() async {
+        let talk = make()
+        talk.state.speaksReplies = { true }
+        talk.speak("خلصت الشيت.", afterwards: false)
+        await settle()
+        XCTAssertEqual(talk.live.state, .on)
+        XCTAssertEqual(codex.read, ["Read aloud: خلصت الشيت."])
+        XCTAssertEqual(here, [])
+        await after(1000, talk)
+        XCTAssertFalse(talk.live.hears || sound.micOn)
+    }
+
     func testStopIsKnownOverHisOwnWords() async {
         let talk = await called()
         XCTAssertEqual(talk.order("المشي يوميا بيقوي القلب وقف", over: "المشي يوميا بيقوي القلب والرئتين"), .stop)

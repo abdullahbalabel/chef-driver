@@ -13,7 +13,9 @@ internal enum LiveState { Off, Opening, On }
 internal sealed class LiveVoice(SettingsStore settings, LiveUse use, Func<Task<ICodex>> connect, Func<ILiveSound> makeSound, Action<Action> post, Func<long>? clock = null) : IDisposable
 {
     public const string Id = "live";
-    internal const int Silence = 20000, WhileWorking = 120000, Kept = 300000, Listening = 45000, OpensFor = 60000;
+    /// So long the next text waits for what the live voice still reads to itself, before the voice of this PC takes it.
+    internal const int Holds = 6000;
+    internal const int Silence = 20000, WhileWorking = 120000, Kept = 300000, Listening = 45000, OpensFor = 25000;
     /// Letters in one go. What it was given can't be taken back: it reads that to its end, also when nobody hears it any more.
     private const int Most = 240;
 
@@ -43,6 +45,7 @@ internal sealed class LiveVoice(SettingsStore settings, LiveUse use, Func<Task<I
     private int session;
     private bool micWanted, micOpen, gateOpen, sounds, owes, disposed;
     private Task? repairing;
+    private bool onlySpeaks;
     private long lastUse, lastWords, counted, closedAt, blockedTo, began;
     /// When it last said a word, since when it still reads something that nobody wants any more, and since when the next text waits for that.
     private long lastSaid, owesFrom, heldFrom;
@@ -87,9 +90,11 @@ internal sealed class LiveVoice(SettingsStore settings, LiveUse use, Func<Task<I
 
     /// Opens the line when it is the chosen voice and nothing speaks against it. Until it is open, and whenever it can't be, the
     /// voice of this PC does everything.
-    public async Task Open()
+    /// `toSpeak`: only for an answer. The line gets no microphone of its own then.
+    public async Task Open(bool toSpeak = false)
     {
         if (!IsChosen || State != LiveState.Off || disposed) return;
+        onlySpeaks = toSpeak;
         if (use.IsOver(settings.LiveMinutes)) { Tell(LiveTrouble.DayLimit); return; }
         if (now() < blockedTo) return;
         var mine = ++session;
@@ -163,8 +168,8 @@ internal sealed class LiveVoice(SettingsStore settings, LiveUse use, Func<Task<I
     /// The microphone of the web engine takes Chef's own voice out; when it can't be opened, the sound comes from the ears here.
     private async Task<string> Offer(ILiveSound from, int mine)
     {
-        HearsHim = Fed;
-        if (!Fed)
+        HearsHim = Fed || onlySpeaks;
+        if (!HearsHim)
             try { return await from.Open(false); }
             catch (LiveProblem p) when (p.Kind == LiveTrouble.Microphone && mine == session) { Log("microphone: " + p.Message); }
         HearsHim = true;
@@ -398,7 +403,7 @@ internal sealed class LiveVoice(SettingsStore settings, LiveUse use, Func<Task<I
         if (owes)
         {
             if (heldFrom == 0) heldFrom = now();
-            if (now() - heldFrom > 2500) { heldFrom = 0; HandOver(""); }
+            if (now() - heldFrom > Holds) { heldFrom = 0; HandOver(""); }
             return;
         }
         heldFrom = 0;
@@ -426,6 +431,17 @@ internal sealed class LiveVoice(SettingsStore settings, LiveUse use, Func<Task<I
         if (all.Length > 0) Unsaid(all);
     }
 
+    /// It went wrong in the middle. The same voice says it once more: another one in the middle of a sentence sounds like another person.
+    private void Again(Sentence mine)
+    {
+        var rest = mine.Check.Rest;
+        if (mine.Tries > 0) { HandOver(rest); return; }
+        Leave();
+        Gate(false);
+        if (rest.Length > 0) waiting.AddFirst((rest, 1));
+        Next();
+    }
+
     private void Said(string more)
     {
         var pause = now() - lastSaid;
@@ -446,7 +462,8 @@ internal sealed class LiveVoice(SettingsStore settings, LiveUse use, Func<Task<I
             case SpokenCheck.Verdict.Other:
                 Gate(false);
                 Log("not Chef's words: " + mine.Check.Said + " | for: " + mine.Text);
-                if (mine.WasHeard || ++mine.Strays > 1) { HandOver(mine.WasHeard ? mine.Check.Rest : mine.Text); break; }
+                if (mine.WasHeard) { Again(mine); break; }
+                if (++mine.Strays > 1) { HandOver(mine.Text); break; }
                 // Something of its own came first; what it was given may follow.
                 (mine.Later, mine.Check) = (true, new(mine.Text));
                 break;
@@ -456,11 +473,13 @@ internal sealed class LiveVoice(SettingsStore settings, LiveUse use, Func<Task<I
     private void SaidAll()
     {
         owes = false;
+        if (saying is null) { Next(); return; }
         if (saying is not { IsOver: false } mine) return;
         if (mine.Later) { mine.Later = false; mine.Sent = now(); return; }
         if (!mine.WasHeard && mine.Check.Now == SpokenCheck.Verdict.Unknown) return;
-        if (mine.WasHeard && mine.Check.End() == SpokenCheck.Verdict.Other) { Log("not Chef's words"); HandOver(mine.Check.Rest); return; }
-        (mine.IsOver, mine.Last) = (true, now());
+        var isWrong = mine.WasHeard && mine.Check.End() == SpokenCheck.Verdict.Other;
+        (mine.IsOver, mine.Last) = (true, now()); // also a wrong one: nothing more comes of it, and the next one needn't wait
+        if (isWrong) { Log("not Chef's words at the end: " + mine.Check.Said + " | for: " + mine.Text); Again(mine); }
     }
 
     /// The words are over and it is quiet.
@@ -478,6 +497,6 @@ internal sealed class LiveVoice(SettingsStore settings, LiveUse use, Func<Task<I
     private void GiveUp(Sentence mine)
     {
         Log("said nothing");
-        HandOver(mine.WasHeard ? mine.Check.Rest : mine.Text);
+        if (mine.WasHeard) Again(mine); else HandOver(mine.Text);
     }
 }

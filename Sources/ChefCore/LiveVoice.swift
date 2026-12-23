@@ -68,7 +68,9 @@ private final class LiveReply<T: Sendable> {
 /// with Chef on this computer, and a sentence that isn't Chef's isn't let into the room.
 @MainActor
 public final class LiveVoice {
-    static let silence = 20000, whileWorking = 120000, kept = 300000, listening = 45000, opensFor = 60000
+    /// So long the next text waits for what the live voice still reads to itself, before the voice of this computer takes it.
+    static let holds = 6000
+    static let silence = 20000, whileWorking = 120000, kept = 300000, listening = 45000, opensFor = 25000
     /// Letters in one go. What it was given can't be taken back: it reads that to its end, also when nobody hears it any more.
     private static let most = 240
 
@@ -100,6 +102,7 @@ public final class LiveVoice {
     private var codex: (any LiveCodex)?
     private var sound: (any LiveSound)?
     private var thread = "", folder: URL?
+    private var onlySpeaks = false
     private var session = 0
     private var micWanted = false, micOpen = false, gateOpen = false, sounds = false, owes = false, isDisposed = false
     private var repairing: Task<Void, Never>?
@@ -167,8 +170,10 @@ public final class LiveVoice {
 
     /// Opens the line when it is the chosen voice and nothing speaks against it. Until it is open, and whenever it can't be, the
     /// voice of this computer does everything.
-    public func open() {
+    /// `toSpeak`: only for an answer. The line gets no microphone of its own then.
+    public func open(toSpeak: Bool = false) {
         guard isChosen, state == .off, !isDisposed else { return }
+        onlySpeaks = toSpeak
         if use.isOver(settings.minutes()) { return tell(.dayLimit) }
         guard now() >= blockedTo else { return }
         session += 1
@@ -248,8 +253,8 @@ public final class LiveVoice {
 
     /// The microphone of the web engine takes Chef's own voice out; when it can't be opened, the sound comes from the ears here.
     private func offer(_ from: any LiveSound, _ mine: Int) async throws -> String {
-        hearsHim = isFed
-        if !isFed {
+        hearsHim = isFed || onlySpeaks
+        if !hearsHim {
             do { return try await from.open(isFed: false) } catch let problem as LiveProblem where problem.kind == .microphone && mine == session { log?("microphone: " + problem.details) }
         }
         hearsHim = true
@@ -510,7 +515,7 @@ public final class LiveVoice {
         if owes {
             let since = heldFrom ?? now()
             heldFrom = since
-            if now() - since > 2500 { heldFrom = nil; handOver("") }
+            if now() - since > Self.holds { heldFrom = nil; handOver("") }
             return
         }
         heldFrom = nil
@@ -541,6 +546,16 @@ public final class LiveVoice {
         if !all.isEmpty { unsaid?(all) }
     }
 
+    /// It went wrong in the middle. The same voice says it once more: another one in the middle of a sentence sounds like another person.
+    private func again(_ mine: Sentence) {
+        let rest = mine.check.rest
+        if mine.tries > 0 { return handOver(rest) }
+        leave()
+        gate(false)
+        if !rest.isEmpty { waiting.insert((rest, 1), at: 0) }
+        next()
+    }
+
     private func said(_ more: String) {
         let pause = now() - lastSaid
         lastSaid = now()
@@ -562,7 +577,8 @@ public final class LiveVoice {
             gate(false)
             log?("not Chef's words")
             mine.strays += 1
-            if mine.wasHeard || mine.strays > 1 { return handOver(mine.wasHeard ? mine.check.rest : mine.text) }
+            if mine.wasHeard { return again(mine) }
+            if mine.strays > 1 { return handOver(mine.text) }
             // Something of its own came first; what it was given may follow.
             (mine.isLater, mine.check) = (true, SpokenCheck(mine.text))
         default: break
@@ -571,11 +587,13 @@ public final class LiveVoice {
 
     private func saidAll() {
         owes = false
-        guard let mine = saying, !mine.isOver else { return }
+        guard let mine = saying else { return next() }
+        if mine.isOver { return }
         if mine.isLater { (mine.isLater, mine.sent) = (false, now()); return }
         if !mine.wasHeard, mine.check.now == .unknown { return }
-        if mine.wasHeard, mine.check.end() == .other { log?("not Chef's words"); return handOver(mine.check.rest) }
-        (mine.isOver, mine.last) = (true, now())
+        let isWrong = mine.wasHeard && mine.check.end() == .other
+        (mine.isOver, mine.last) = (true, now()) // also a wrong one: nothing more comes of it, and the next one needn't wait
+        if isWrong { log?("not Chef's words at the end"); again(mine) }
     }
 
     /// The words are over and it is quiet.
@@ -593,6 +611,6 @@ public final class LiveVoice {
 
     private func giveUp(_ mine: Sentence) {
         log?("said nothing")
-        handOver(mine.wasHeard ? mine.check.rest : mine.text)
+        if mine.wasHeard { again(mine) } else { handOver(mine.text) }
     }
 }

@@ -248,6 +248,7 @@ struct UIProviderSetup: View {
         // Onboarding keeps the custom model field (OpenRouter's note says to type any id) but leaves out
         // the list refresh for providers that ship suggestions.
         customModelField
+        if preset.backend == .codex, !compact { GlowChoice(title: "Thinking", selection: $settings.effort, options: AppSettings.efforts(with: settings.effort).map { ($0, $0.capitalized) }) }
         if !compact || preset.models.isEmpty { refreshModelsRow }
     }
 

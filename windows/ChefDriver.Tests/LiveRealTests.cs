@@ -113,6 +113,46 @@ public sealed class LiveRealTests(ITestOutputHelper output)
         finally { Directory.Delete(folder, true); }
     }
 
+    /// What Chef says all day, one after the other: one voice from the first word to the last. CHEF_LIVE_LINES=<file with a line each> for others.
+    [Fact]
+    public void ChefsLinesStayInOneVoice()
+    {
+        if (!line) return;
+        Environment.SetEnvironmentVariable("CHEF_MUTE", "1");
+        var folder = Directory.CreateTempSubdirectory("chef-live-real-").FullName;
+        string[] texts = Environment.GetEnvironmentVariable("CHEF_LIVE_LINES") is { } file ? [.. File.ReadAllLines(file).Where(l => l.Trim().Length > 0)] :
+            ["حاضر يا فندم، هفتحلك فولدر المستندات دلوقتي.", "فتحت النوتباد وكتبت الجملة اللي قلت عليها.", "عندك 14 ملف على سطح المكتب، أغلبهم صور."];
+        try
+        {
+            OnAppThread(async () =>
+            {
+                var clock = Stopwatch.StartNew();
+                var app = Dispatcher.CurrentDispatcher;
+                void Note(string text) => output.WriteLine($"{clock.ElapsedMilliseconds / 1000.0:0.00} {text}");
+                var unsaid = new List<string>();
+                using var live = new LiveVoice(new SettingsStore { VoiceServer = LiveVoice.Id, LiveMinutes = 8, LiveVoiceName = Environment.GetEnvironmentVariable("CHEF_LIVE_VOICE") ?? "" }, new LiveUse(folder), async () => new Tee(await CodexLink.Open(), Note), () => new LiveSound(), act => app.BeginInvoke(act))
+                { Fed = true, Unsaid = t => { unsaid.Add(t); Note("unsaid: " + t); }, Broke = (k, d) => Note($"broke: {k} {d}"), Log = t => Note("log: " + t) };
+                var tick = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
+                tick.Tick += (_, _) => live.Tick();
+                tick.Start();
+                _ = live.Open();
+                for (var from = clock.ElapsedMilliseconds; !live.IsOn && clock.ElapsedMilliseconds - from < 30000;) await Task.Delay(50);
+                Assert.True(live.IsOn);
+                foreach (var text in texts)
+                {
+                    live.Say(text);
+                    Note("text: " + text);
+                    for (var from = clock.ElapsedMilliseconds; live.Busy && clock.ElapsedMilliseconds - from < 40000;) await Task.Delay(50);
+                }
+                live.Close();
+                Note($"used {live.Use.Seconds:0.0} s, {unsaid.Count} of {texts.Length} by the voice of this PC");
+                tick.Stop();
+                Assert.Empty(unsaid);
+            });
+        }
+        finally { Directory.Delete(folder, true); }
+    }
+
     [Fact]
     public void ARealConversation()
     {

@@ -225,6 +225,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             return
         }
+        if arguments.contains("--live-check") {
+            Task { [settings] in exit(await LiveCheck.run(arguments, settings: settings)) }
+            return
+        }
         if let task = DebugOptions.value(after: "--team", in: arguments) {
             Task { [settings, overlay] in
                 guard let overlay else { exit(1) }
@@ -260,7 +264,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             wantsOpenCode: { settings.apiPreset?.backend == .openCode },
             makeOpenCode: { [weak self] in OpenCodeSession(configProvider: { [weak self] in self?.httpSessionConfig() }) },
             wantsCodex: { settings.apiPreset?.backend == .codex },
-            makeCodex: { [weak self] in CodexSession(configProvider: { [weak self] in self?.httpSessionConfig() }) })
+            makeCodex: { [weak self] in CodexSession(configProvider: { [weak self] in self?.httpSessionConfig() }, primes: true) })
         agent = AgentController(session: session, perception: perception, executor: executor, ui: uiFanout,
                                 settings: { settings.agentSettings })
         agent.memory = { AgentOptions.memory }
@@ -849,7 +853,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         speaker.state.isWeighing = { [weak self] in self?.conversation.isWeighing == true }
         speaker.onTrouble = { [weak self] in self?.panel.agentSaid($0, inBubble: false) }
         speaker.onOpened = { [weak self] in self?.conversation.wakes(for: 8) }
-        speaker.log = { [log] in log.info("Live voice: \($0, privacy: .private)") }
+        speaker.log = { [log, weak self] in
+            log.info("Live voice: \($0, privacy: .private)")
+            self?.speaker?.live.use.note($0)
+        }
         let taker = SoundTaker { [weak self] sound in MainActor.assumeIsolated { self?.speaker?.feed(sound) } }
         speech.taker = taker
         speaker.onChange = { [weak self] in
@@ -872,6 +879,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         settings.$liveVoice.dropFirst().sink { [weak self] _ in self?.speaker?.live.tryAgain() }.store(in: &cancellables)
         // Chef ended, last time, while ChatGPT had another voice than its own.
         if speaker.live.use.voiceBefore != nil { speaker.live.repair() }
+    }
+
+    /// For what heard words are for: the one that is quick and good at it, whatever does the work.
+    private var quickModel: String {
+        guard let preset = ModelChoice.apiPreset(for: settings.model) else { return Understanding.claudeModel }
+        return preset.backend == .codex ? ModelChoice.apiID(preset: preset, model: Understanding.chatGPTModel) : settings.model
     }
 
     private func wireSpeech() {
@@ -899,7 +912,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // With Claude always the model that is quick and good at it, whatever does the work.
         conversation.understanding.makeSession = { [weak self] system in
             guard let self else { return nil }
-            return TeamRun.bareSession(system: system, modelID: ModelChoice.apiPreset(for: self.settings.model) == nil ? Understanding.claudeModel : self.settings.model, settings: self.settings, effort: "low")
+            return TeamRun.bareSession(system: system, modelID: self.quickModel, settings: self.settings, effort: "low")
         }
         conversation.understanding.moment = { [weak self] in self.map { $0.agent.heardMoment(routines: $0.desk.book?.routines ?? []) } ?? HeardMoment() }
         uiFanout.onSaid = { [weak self] in self?.conversation.understanding.said($0) }

@@ -170,7 +170,12 @@ public enum ClaudeCLI {
         let home = fm.homeDirectoryForCurrentUser.path
         let configDir = ProcessInfo.processInfo.environment["CLAUDE_CONFIG_DIR"].flatMap { $0.isEmpty ? nil : $0 }
             ?? home + "/.claude"
-        if fm.fileExists(atPath: configDir + "/.credentials.json") { return true }
+        if let file = fm.contents(atPath: configDir + "/.credentials.json") {
+            if holdsLogin(file) { return true }
+            #if !os(macOS)
+            return false // the file is the only store here: an account name left in ~/.claude.json signs nobody in
+            #endif
+        }
         #if os(macOS)
         let lookup = ClaudeProcessRunner.run("/usr/bin/security",
                                              ["find-generic-password", "-s", "Claude Code-credentials"],
@@ -185,6 +190,21 @@ public enum ClaudeCLI {
         }
         return false
     }
+
+    /// Whether a credentials file still holds a sign-in. When Claude refuses one, Claude Code leaves the file there
+    /// with empty tokens in it, and it may hold only the sign-ins of MCP servers.
+    static func holdsLogin(_ file: Data) -> Bool {
+        guard let all = (try? JSONSerialization.jsonObject(with: file)) as? [String: Any],
+              let login = all["claudeAiOauth"] as? [String: Any] else { return false }
+        return ["accessToken", "refreshToken"].contains { (login[$0] as? String)?.isEmpty == false }
+    }
+
+    /// What to do when Claude Code isn't signed in. Chef for Windows has a button for it.
+    #if os(Windows)
+    static let howToSignIn = "Open Chef's Settings and choose “Sign in”."
+    #else
+    static let howToSignIn = "Run claude in Terminal once and sign in there."
+    #endif
 
     /// Builds a `ClaudeStatus` from the two commands' output (pure; unit-tested).
     static func interpretStatus(path: String, version: ClaudeProcessOutput?, auth: ClaudeProcessOutput?,
@@ -209,7 +229,7 @@ public enum ClaudeCLI {
         if status.loggedIn {
             status.detail = describeSignIn(method: status.authMethod, provider: parsed?.apiProvider)
         } else if parsed?.loggedIn == false {
-            status.detail = "Claude Code isn't signed in. Run claude in Terminal once and sign in there."
+            status.detail = "Claude Code isn't signed in. \(howToSignIn)"
         } else if auth?.timedOut == true {
             status.detail = "Couldn't check the sign-in status (claude auth status timed out)."
         } else if version == nil || version?.timedOut == true || version?.status != 0 {

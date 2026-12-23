@@ -6,6 +6,11 @@ All notable changes to Chef Driver are listed here. The format follows [Keep a C
 
 ### Added
 
+- One voice from the first word to the last while ChatGPT's live voice is on. A sentence with a time in words ("عشرة ونص") was taken for a mistake, and the voice of the computer said it again and the next ones too. When something does go wrong in the middle, the live voice itself says the rest once more; the other one speaks only when it can't. The line opens again for an answer after a long task or a written one, without hearing anybody.
+- Mac: the live voice speaks. Its page has to be in a window for macOS to let it make any sound, and it was in none, so the line never opened. `ChefDriver --live-check "<line>"` tries it from a terminal.
+- ChatGPT's models answer sooner: the first answer of every conversation took 4 to 20 seconds, so it is asked for before you want anything (one short message of your plan for each new conversation). What you say is weighed by the quickest of them, whichever does the work. How long the model thinks is in Settings for ChatGPT too.
+- Windows: "Sign in" for Claude in Setup and Settings, without a terminal. A sign-in that Claude had ended was still shown as one.
+- Windows: the program has its own icon in the Start menu, on the desktop and in the taskbar.
 - Windows and Mac, experimental, off by default: ChatGPT's live voice can hear and speak for Chef (Settings > Voice), through the Codex or ChatGPT app you have and your own plan. It opens after his name or a click, a sign shows when your voice leaves the computer, it closes after a silence and has a limit for each day. His name, "stop", "wait", "no", "go on" and every approval are still heard on the computer only, and he says nothing that isn't his. When anything goes wrong, he goes on with the voice of the computer.
 - Experimental: ChatGPT's models as another brain, through the same Codex. No key; it counts against the Codex limit of your ChatGPT plan. Claude stays the one he begins with. It needs a recent Codex (tried with 0.180); an older one says that it has to be updated.
 - Mac: a speech model made for Egyptian Arabic (QwenCleo-ASR) reads what you said, on this Mac only (Settings > Voice > Listens with: Egyptian, or Apple). It takes the place of Cohere Transcribe. A sentence takes 0.2 to 0.7 seconds on an M6. Download it once in Settings (2.5 GB).

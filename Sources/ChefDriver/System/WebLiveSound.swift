@@ -1,8 +1,9 @@
+import AppKit
 import ChefCore
 import Foundation
 import WebKit
 
-/// The sound of a live conversation through the web engine of macOS, without any window: it has the live connection (WebRTC).
+/// The sound of a live conversation through the web engine of macOS, in a window that nobody sees: it has the live connection (WebRTC).
 /// The page is the same as on Windows. The microphone stays with `SpeechListener`, which hands its sound in, so the web engine
 /// never asks for one.
 @MainActor
@@ -13,6 +14,8 @@ final class WebLiveSound: NSObject, LiveSound, WKScriptMessageHandler, WKNavigat
     var heard: (([Float]) -> Void)?
 
     private var view: WKWebView?
+    /// macOS lets a page make sound only when it is in a window: outside of one its sound never starts, and the line never opens.
+    private var home: NSWindow?
     private var isHere = false, isOpen = false, micOn = false
     /// Which opening it is: what still comes from an earlier one, or was closed while it began, doesn't count.
     private var turn = 0
@@ -32,7 +35,10 @@ final class WebLiveSound: NSObject, LiveSound, WKScriptMessageHandler, WKNavigat
     /// In one piece: a page without a server can't load its other files.
     private static func page() throws -> String {
         let worklet = String(decoding: try JSONEncoder().encode(try file("live-worklet.js")), as: UTF8.self)
-        let script = try file("live.js").replacingOccurrences(of: "'live-worklet.js'", with: "chefWorklet")
+        var script = try file("live.js").replacingOccurrences(of: "'live-worklet.js'", with: "chefWorklet")
+        if ProcessInfo.processInfo.environment["CHEF_MUTE"] == "1" { // for checks: everything goes on, and nobody hears it
+            script = script.replacingOccurrences(of: ".connect(context.destination)", with: ".connect((g => (g.gain.value = 0, g.connect(context.destination), g))(context.createGain()))")
+        }
         return """
             <!doctype html><meta charset="utf-8"><audio id="kept" muted autoplay></audio>
             <script>
@@ -51,20 +57,35 @@ final class WebLiveSound: NSObject, LiveSound, WKScriptMessageHandler, WKNavigat
         let setup = WKWebViewConfiguration()
         setup.websiteDataStore = .nonPersistent()
         setup.mediaTypesRequiringUserActionForPlayback = []
-        setup.preferences.inactiveSchedulingPolicy = .none // it is never in a window, and must not be put to sleep for that
+        setup.preferences.inactiveSchedulingPolicy = .none // nobody ever sees it, and it must not be put to sleep for that
         setup.userContentController.add(self, name: "chef")
         let made = WKWebView(frame: NSRect(x: 0, y: 0, width: 10, height: 10), configuration: setup)
         made.navigationDelegate = self
         view = made
+        home = Self.window(made)
         isHere = false
         made.loadHTMLString(page, baseURL: URL(string: "https://chef.live/")) // a secure address: sound worklets need one
+    }
+
+    /// Outside of every screen, see-through and never in the way.
+    private static func window(_ view: NSView) -> NSWindow {
+        let window = NSWindow(contentRect: NSRect(x: -20000, y: -20000, width: 10, height: 10), styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        (window.alphaValue, window.ignoresMouseEvents, window.hasShadow, window.sharingType) = (0, true, false, .none)
+        (window.canHide, window.isExcludedFromWindowsMenu) = (false, true)
+        window.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
+        window.setAccessibilityElement(false)
+        window.contentView = view
+        window.orderBack(nil)
+        return window
     }
 
     private func drop() {
         view?.configuration.userContentController.removeScriptMessageHandler(forName: "chef")
         view?.navigationDelegate = nil
         view?.stopLoading()
-        view = nil
+        home?.close()
+        (view, home) = (nil, nil)
         isHere = false
     }
 

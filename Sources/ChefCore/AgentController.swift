@@ -1834,7 +1834,11 @@ public final class AgentController: ActionExecutorDelegate {
             // An API model (MiniMax, …): its own message names the provider and where to fix the key.
             message = apiKeyText.trimmingCharacters(in: .whitespacesAndNewlines)
         } else if isAuth {
+            #if os(Windows)
+            message = "Claude isn't signed in on this PC. \(ClaudeCLI.howToSignIn)"
+            #else
             message = "Claude Code rejected its sign-in. Open Terminal, run claude, and sign in again."
+            #endif
         } else if let text = result.text?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty {
             message = text
         } else if !synthetic.isEmpty {

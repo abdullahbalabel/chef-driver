@@ -45,7 +45,7 @@ internal sealed partial class ChefApp
         if (live is not null) return live;
         live = new LiveVoice(settings, new LiveUse(SettingsStore.Folder), async () => await CodexLink.Open(), () => new LiveSound(), act => Dispatcher.BeginInvoke(act))
         {
-            Fed = tape is not null, Changed = ShowLive, Asked = OnLiveAsked, Broke = OnLiveBroke, Unsaid = SayHere, Heard = piece => TakeIn(piece, clean: true), Log = text => Log("live", text),
+            Fed = tape is not null, Changed = ShowLive, Asked = OnLiveAsked, Broke = OnLiveBroke, Unsaid = SayHere, Heard = piece => TakeIn(piece, clean: true), Log = text => { Log("live", text); live?.Use.Note(text); },
             Working = () => busy || team is not null, Wait = () => listener?.InSpeech == true && awake || speaker.IsValueCreated && speaker.Value.Busy,
         };
         liveWatch.Tick += (_, _) => WatchLive();

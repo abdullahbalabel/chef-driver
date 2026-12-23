@@ -181,6 +181,11 @@ struct SpokenCheck {
         var numbers = textNumbers
         var number: [String] = []
         inOtherWays = 0
+        // Word for word what stands there can't be wrong, however its numbers are written.
+        if heard.count <= words.count, heard.elementsEqual(words.prefix(heard.count)) {
+            (isAllSaid, isMisread) = (heard.count == words.count, false)
+            return false
+        }
         var strange = 0, figures = 0
         func fits() -> Bool {
             guard numbers.fit(number) else { return false }

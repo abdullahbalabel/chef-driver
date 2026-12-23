@@ -51,7 +51,13 @@ internal sealed partial class SpokenNumbers
         {
             if (char.IsDigit(m.Value[0])) { Close(); written.Add((Digits(m.Value), [.. Thousands().Replace(m.Value, "").Split('.', ',', ':', '/', '-', '٫', '٬').Select(p => Short(Digits(p)))])); continue; }
             var word = LiveWords.Of(m.Value) is [var one] ? one : "";
-            if (Value(word) is null) { Close(); continue; }
+            if (Value(word) is null)
+            {
+                Close();
+                // "عشرة ونص", "تلاتة إلا ربع" as they are written: said in the same words, they are the same.
+                if (Part(word) is { } part) written.Add((part[0], [part[0]])); else if (word == "الا") written.Add((word, [word]));
+                continue;
+            }
             if (group.Count > 0 && One([.. group, word]) is null) Close();
             group.Add(word);
         }
@@ -120,6 +126,7 @@ internal sealed partial class SpokenNumbers
 
     private static bool IsRead(List<string> said, (string digits, List<string> parts) number)
     {
+        if (number.digits == "الا") return said is ["الا"];
         // "سبعة ونص وخمسة", "سبعة ونص إلا خمسة"
         if (said.FindIndex(w => Part(w)?[0] == "30") is > 0 and var half && half < said.Count - 1 && number.parts is [var early, var late] && One(said[..half])?.ToString() == early && One(said[^1..]) is { } more)
             return half == said.Count - 2 && late == (30 + more).ToString() || half == said.Count - 3 && said[half + 1] == "الا" && late == (30 - more).ToString();

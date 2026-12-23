@@ -201,6 +201,15 @@ internal sealed class LiveUse
     /// The voice that ChatGPT had before Chef asked for another one for a moment; kept here in case Chef ends in that moment.
     public string? VoiceBefore { get => day.VoiceBefore; set { day = day with { VoiceBefore = value }; Save(); } }
 
+    /// What became of the line, for when something is wrong: when it opened and why it ended, never what was said.
+    public void Note(string text)
+    {
+        if (text.StartsWith("not Chef's words", StringComparison.Ordinal)) text = text.Split(':')[0];
+        var diary = Path.Combine(Path.GetDirectoryName(path)!, "live-log.txt");
+        try { File.WriteAllLines(diary, [.. (File.Exists(diary) ? File.ReadAllLines(diary) : []).TakeLast(199), $"{clock():yyyy-MM-dd HH:mm:ss} {text}"]); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
+
     private void Save()
     {
         try { Directory.CreateDirectory(Path.GetDirectoryName(path)!); File.WriteAllText(path + ".new", JsonSerializer.Serialize(day)); File.Move(path + ".new", path, true); }

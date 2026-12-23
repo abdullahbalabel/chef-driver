@@ -211,7 +211,7 @@ Use the Claude plan you already have, bring an API key, take a free model from O
 
 | Provider | How to get access | Default model | Notes |
 | --- | --- | --- | --- |
-| Claude Code | Install Claude Code, run `claude` in a terminal once and sign in | Claude Haiku 5.5 | Uses your Claude Pro or Max subscription through the local CLI. No API key in Chef Driver. |
+| Claude Code | Install Claude Code and sign in (on Windows with "Sign in" in Chef's Settings, on a Mac by running `claude` in a terminal once) | Claude Haiku 5.5 | Uses your Claude Pro or Max subscription through the local CLI. No API key in Chef Driver. |
 | OpenCode (free models) | Install [OpenCode](https://opencode.ai/download) | `deepseek-v4.1-flash-free` | No key. Chef Driver runs `opencode serve` on this computer and uses OpenCode's free models, which are rate-limited. Models you've signed in to with `opencode auth login` (for example `github-copilot/<model>`) work too. Steps take about 0.7 to 2 s once warm. |
 | ChatGPT (your plan, through Codex) | Install the ChatGPT app or [Codex](https://openai.com/codex/) and sign in with ChatGPT | `gpt-6.1-terra` | Experimental. Needs a recent Codex (tried with 0.180). No key: it counts against the Codex limit of your ChatGPT plan. |
 | MiniMax | [platform.minimax.io](https://platform.minimax.io) | `DeepSeek-Flash` | DeepSeek Flash on MiniMax is the fastest setup we have measured: about 0.8 to 1.3 s from instruction to first action. |

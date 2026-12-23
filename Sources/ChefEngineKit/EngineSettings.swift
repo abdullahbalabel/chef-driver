@@ -99,6 +99,7 @@ public struct EngineSettings: Equatable, Sendable {
         var config = preset.makeConfig(model: model.isEmpty ? preset.defaultModel : model, apiKey: apiKey,
                                        systemPrompt: SystemPrompt.build(customInstructions: allInstructions),
                                        baseURL: preset.allowsCustomBaseURL ? baseURL : nil)
+        if preset.backend == .codex { config.reasoningEffort = effort }
         config.exampleUser = SystemPrompt.exampleUser
         config.exampleReply = SystemPrompt.exampleReply
         return config
@@ -154,7 +155,7 @@ final class SwitchingSession: ClaudeSessioning {
         case .claude: return ClaudeSession(configProvider: { ClaudeCLI.makeLaunchConfig(settings: settings().agent) })
         case .http: return HTTPModelSession(configProvider: { settings().apiConfig() })
         case .openCode: return OpenCodeSession(configProvider: { settings().apiConfig() })
-        case .codex: return CodexSession(configProvider: { settings().apiConfig() }, path: codexPath)
+        case .codex: return CodexSession(configProvider: { settings().apiConfig() }, path: codexPath, primes: true)
         }
     }
 }

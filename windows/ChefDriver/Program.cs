@@ -832,6 +832,9 @@ internal sealed partial class ChefApp : Application
     {
         if (!settings.SpeakReplies && !(LiveChosen && spokenTask)) return;
         Remember(text);
+        // The line may have been closed meanwhile (a long task), or he was asked in writing: it opens again for the answer. The user's
+        // voice still goes nowhere before he is called.
+        if (LiveChosen && task is null && !sessionLocked && !Desktop.Locked()) _ = Live().Open(toSpeak: true);
         if (LiveChosen && live?.Say(text) == true) return;
         if (LiveChosen && spokenTask) { SayHere(text); return; }
         speaker.Value.Allowed = () => settings.SpeakReplies;
@@ -1063,6 +1066,7 @@ internal sealed partial class ChefApp : Application
         Microsoft.Win32.SystemEvents.PowerModeChanged -= OnPower;
         Microsoft.Win32.SystemEvents.SessionSwitch -= OnSession;
         connector?.Dispose();
+        ClaudeSignIn.Stop();
         engine?.Dispose();
         Shutdown(code);
     }

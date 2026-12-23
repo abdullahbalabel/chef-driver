@@ -73,8 +73,9 @@ internal sealed class BrainPane : StackPanel
             Children.Add(Spaced(Glow.Row("Model", model)));
         }
         if (!compact) Children.Add(Spaced(Custom()));
-        if (isClaude && !compact)
-            Children.Add(Spaced(Glow.Row("Effort", Glow.Choice("Effort", [("low", "Low"), ("medium", "Medium"), ("high", "High")], settings.Effort, e => { settings.Effort = e; Save(); }))));
+        if ((isClaude || settings.Provider == "chatgpt") && !compact)
+            Children.Add(Spaced(Glow.Row("Thinking", Glow.Choice("Thinking", [("low", "Low"), ("medium", "Medium"), ("high", "High")], settings.Effort, e => { settings.Effort = e; Save(); }))));
+        if (settings.Provider == "chatgpt" && !compact) Children.Add(Spaced(Small("Low is the quickest. Of the models, Terra and Luna answer about twice as fast as Astra.")));
         if (!isClaude)
         {
             result = Small("");

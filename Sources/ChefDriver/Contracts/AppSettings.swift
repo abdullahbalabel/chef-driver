@@ -284,6 +284,9 @@ final class AppSettings: ObservableObject {
         return [customInstructions, AgentOptions.shortWay ? DirectWork.rules(withExcel: MacExcel.isInstalled) : "", alone ? TaskPlace.rules : "", alone && AgentOptions.visualAnswers ? AnswerPanel.rules : ""].filter { !$0.isEmpty }.joined(separator: "\n\n")
     }
 
+    /// How long the model may think before it answers. `chosen` may be one that was set by hand.
+    static func efforts(with chosen: String) -> [String] { ["low", "medium", "high"].contains(chosen) ? ["low", "medium", "high"] : ["low", "medium", "high", chosen] }
+
     /// The snapshot the agent loop reads at the start of every turn.
     var agentSettings: AgentSettings {
         var agent = AgentSettings(model: ClaudeModels.launchName(model), effort: effort, maxStepsPerTask: maxStepsPerTask,
@@ -366,6 +369,7 @@ final class AppSettings: ObservableObject {
         var config = preset.agentConfig(model: ModelChoice.apiModel(for: modelID), apiKey: apiKey,
                                         customInstructions: allInstructions,
                                         baseURL: baseURLOverride ?? customBaseURL(for: preset))
+        if preset.backend == .codex { config.reasoningEffort = effort }
         switch imageMode(for: preset) {
         case .automatic: break
         case .always: config.sendsImages = true

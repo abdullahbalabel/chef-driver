@@ -315,7 +315,7 @@ public final class CodexSession: ClaudeSessioning {
     private let config: () -> HTTPModelConfig?
     private let path: () async throws -> String
     private let launch: CodexLaunch
-    private let patience: Double, silence: Double
+    private let patience: Double, silence: Double, primes: Bool
     /// `opened`: the same one, already while it begins.
     private var client: CodexClient?, opened: CodexClient?
     private var opening: Task<Void, Never>?
@@ -325,6 +325,9 @@ public final class CodexSession: ClaudeSessioning {
     private var active: Turn?
     /// Interrupted, and not finished at Codex yet: a new message before that would be added to it.
     private var leaving: Turn?
+    /// A first word in a new conversation, to which nobody listens: the first answer takes ChatGPT 4 to 20 seconds, every later one 1 to 3.
+    /// Said while the user hasn't asked for anything yet.
+    private var primer: Turn?
     /// The conversation ended with its Codex, and nobody was told: the next message would come into an empty one.
     private var isLost = false
     /// Codex shortened the conversation, or will soon.
@@ -332,13 +335,13 @@ public final class CodexSession: ClaudeSessioning {
     private var outbox: [ClaudeEvent] = []
     private var isTelling = false
 
-    public convenience init(configProvider: @escaping () -> HTTPModelConfig?, path: @escaping () async throws -> String = CodexCLI.find) {
-        self.init(config: configProvider, path: path, launch: CodexProcess.launch)
+    public convenience init(configProvider: @escaping () -> HTTPModelConfig?, path: @escaping () async throws -> String = CodexCLI.find, primes: Bool = false) {
+        self.init(config: configProvider, path: path, primes: primes, launch: CodexProcess.launch)
     }
 
     /// `patience`: seconds until an interrupted Codex has to be quiet. `silence`: how long a turn may go on without a sign of life, and three times as long while Codex waits for the server.
-    init(config: @escaping () -> HTTPModelConfig?, path: @escaping () async throws -> String, patience: Double = 5, silence: Double = 60, launch: @escaping CodexLaunch) {
-        (self.config, self.path, self.patience, self.silence, self.launch) = (config, path, patience, silence, launch)
+    init(config: @escaping () -> HTTPModelConfig?, path: @escaping () async throws -> String, patience: Double = 5, silence: Double = 60, primes: Bool = false, launch: @escaping CodexLaunch) {
+        (self.config, self.path, self.patience, self.silence, self.primes, self.launch) = (config, path, patience, silence, primes, launch)
     }
 
     public var keepsEarlierScreens: Bool { !isShortened && !isNearlyFull }
@@ -402,7 +405,7 @@ public final class CodexSession: ClaudeSessioning {
         opening?.cancel()
         opened?.stop()
         client?.stop()
-        (opening, opened, client, thread, leaving) = (nil, nil, nil, nil, nil)
+        (opening, opened, client, thread, leaving, primer) = (nil, nil, nil, nil, nil, nil)
     }
 
     private func valid() throws -> HTTPModelConfig {
@@ -418,7 +421,7 @@ public final class CodexSession: ClaudeSessioning {
     /// Forgets the conversation and everything that waits in it.
     private func drop() {
         // In the middle of something, nobody knows when this Codex is free again.
-        if active != nil || leaving != nil || opening != nil { replace() }
+        if active != nil || leaving != nil || opening != nil || primer != nil { replace() }
         if let thread, let client { Task { _ = try? await client.ask("thread/unsubscribe", ["threadId": thread.id]) } }
         (active, thread, isShortened, isNearlyFull, isLost) = (nil, nil, false, false, false)
         queue.removeAll()
@@ -468,6 +471,32 @@ public final class CodexSession: ClaudeSessioning {
         outbox.append(.initialized(sessionID: id, model: config.model))
         tell()
         next()
+        if active == nil { prime(client, id, model: config.model) }
+    }
+
+    private func prime(_ client: CodexClient, _ id: String, model: String) {
+        guard primes, queue.isEmpty, thread?.id == id else { return }
+        let turn = Turn(model: model)
+        primer = turn
+        Task { [weak self, silence] in
+            do {
+                let made = try await client.ask("turn/start", ["threadId": id, "input": [["type": "text", "text": Self.firstWord, "text_elements": [Any]()] as [String: Any]], "model": model])
+                turn.id = (made["turn"] as? [String: Any])?["id"] as? String
+            } catch { self?.primed(turn) }
+            // Whatever becomes of it: what the user wants doesn't wait for it for long.
+            try? await Task.sleep(for: .seconds(min(silence, 25)))
+            guard let self, self.primer === turn else { return }
+            self.replace()
+            if !self.queue.isEmpty { self.connect() }
+        }
+    }
+
+    static let firstWord = "Nothing to do yet. Answer only: ok"
+
+    private func primed(_ turn: Turn) {
+        guard primer === turn else { return }
+        primer = nil
+        next()
     }
 
     /// Codex ended by itself. The next message starts it again.
@@ -486,7 +515,7 @@ public final class CodexSession: ClaudeSessioning {
     // MARK: Turns
 
     private func next() {
-        guard isRunning, active == nil, leaving == nil, opening == nil, !queue.isEmpty else { return }
+        guard isRunning, active == nil, leaving == nil, opening == nil, primer == nil, !queue.isEmpty else { return }
         guard let config = try? valid() else { return failAll("Check the model in Chef Driver Settings.") }
         // Other instructions count from the next conversation on: in the middle of this one, the task would be forgotten.
         guard let client, client.isOpen, let thread, thread.isUsed || thread.prompt == Self.prompt(config) else { thread = nil; return connect() }
@@ -554,6 +583,10 @@ public final class CodexSession: ClaudeSessioning {
         guard let thread, p["threadId"] as? String == thread.id else { return }
         let ended = p["turn"] as? [String: Any]
         let id = p["turnId"] as? String ?? ended?["id"] as? String
+        if let turn = primer {
+            if method == "turn/completed", turn.id == nil || id == nil || turn.id == id { primed(turn) }
+            return
+        }
         if method == "turn/started", let turn = active ?? leaving { name(turn, id) }
         if method == "turn/completed", let old = leaving, old.id == nil || old.id == id { leaving = nil; return next() }
         guard let turn = active, turn.id == nil || id == nil || turn.id == id else { return }

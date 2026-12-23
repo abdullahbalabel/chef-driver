@@ -1066,9 +1066,14 @@ final class AgentControllerTests: XCTestCase {
         for line in [ClaudeStreamDecoderTests.syntheticLine, ClaudeStreamDecoderTests.authErrorResultLine] {
             session.push(try XCTUnwrap(ClaudeStreamDecoder.decode(line: line)))
         }
-        XCTAssertEqual(ui.errors, ["Claude Code rejected its sign-in. Open Terminal, run claude, and sign in again."])
+        #if os(Windows)
+        let expected = "Claude isn't signed in on this PC. Open Chef's Settings and choose “Sign in”."
+        #else
+        let expected = "Claude Code rejected its sign-in. Open Terminal, run claude, and sign in again."
+        #endif
+        XCTAssertEqual(ui.errors, [expected])
         guard case let .error(message) = controller.phase else { return XCTFail("expected .error") }
-        XCTAssertTrue(message.contains("sign in again"))
+        XCTAssertEqual(message, expected)
         XCTAssertTrue(executor.enqueued.isEmpty, "synthetic messages are never executed")
     }
 

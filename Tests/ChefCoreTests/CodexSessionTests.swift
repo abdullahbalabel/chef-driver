@@ -65,9 +65,9 @@ final class CodexSessionTests: XCTestCase {
     private var found: Result<String, CodexError> = .success("codex")
     private var prepare: (Pretend) -> Void = { _ in }
 
-    private func make(patience: Double = 5, silence: Double = 60) -> CodexSession {
+    private func make(patience: Double = 5, silence: Double = 60, primes: Bool = false) -> CodexSession {
         let session = CodexSession(config: { [unowned self] in ModelPreset.chatgpt.makeConfig(model: self.model, systemPrompt: self.prompt) },
-                                   path: { [unowned self] in try self.found.get() }, patience: patience, silence: silence) { [unowned self] _, onLine, onEnd in
+                                   path: { [unowned self] in try self.found.get() }, patience: patience, silence: silence, primes: primes) { [unowned self] _, onLine, onEnd in
             let pipe = Pretend()
             (pipe.onLine, pipe.onEnd) = ({ onLine($0) }, { onEnd() })
             self.prepare(pipe)
@@ -104,6 +104,39 @@ final class CodexSessionTests: XCTestCase {
         let input = try XCTUnwrap(pipe.asked.last { $0.method == "turn/start" }?.params["input"] as? [[String: Any]])
         XCTAssertEqual(input.map { $0["type"] as? String }, ["image", "text"])
         XCTAssertEqual(input[0]["url"] as? String, "data:image/jpeg;base64,AQID")
+    }
+
+    /// The first answer of a conversation is the slow one: it is asked for before the user wants anything, and nobody hears it.
+    func testANewConversationIsWarmedUpWhileNobodyWaits() async throws {
+        let session = make(primes: true)
+        try session.start()
+        await until("warming") { self.pipes.first?.turns == 1 }
+        let pipe = pipes[0]
+        XCTAssertEqual(pipe.texts(), [CodexSession.firstWord])
+        try session.send(text: "open Notepad", imageJPEG: nil, priority: nil)
+        pipe.writes("ok")
+        pipe.completes()
+        await until("asked") { pipe.turns == 2 }
+        pipe.writes("done\n")
+        pipe.completes()
+        await until("answered") { self.results.count == 1 }
+        XCTAssertEqual(results[0].text, "done\n")
+        XCTAssertEqual(pipe.texts(), [CodexSession.firstWord, "open Notepad"])
+        XCTAssertEqual(pipe.threads, 1)
+    }
+
+    /// Asked for something at once, nothing goes before it. And a first word that never ends holds nobody up.
+    func testWarmingUpIsNeverInTheWay() async throws {
+        let session = make(primes: true)
+        try session.send(text: "open Notepad", imageJPEG: nil, priority: nil)
+        await until("asked") { self.pipes.first?.turns == 1 }
+        XCTAssertEqual(pipes[0].texts(), ["open Notepad"])
+        let slow = make(silence: 0.3, primes: true)
+        try slow.start()
+        await until("warming") { self.pipes.count == 2 && self.pipes[1].turns == 1 }
+        try slow.send(text: "open Edge", imageJPEG: nil, priority: nil)
+        await until("another one") { self.pipes.count == 3 && self.pipes[2].texts() == ["open Edge"] }
+        XCTAssertTrue(pipes[1].isStopped)
     }
 
     /// Whatever it asks for, it gets no tool, and nothing of the user's own Codex set-up comes along.
