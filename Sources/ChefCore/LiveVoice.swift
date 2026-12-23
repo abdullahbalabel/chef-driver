@@ -516,10 +516,10 @@ public final class LiveVoice {
 
     private func next() {
         guard isOn, saying == nil, let first = waiting.first, let codex, !mustWait() else { return }
-        if let leftAt, sounds, now() - max(leftAt, lastSaid) < 4000 { return }
         // It still reads what was given up. One more text behind that would only come later still.
         if owes, now() - (lastSaid > owesFrom ? lastSaid : owesFrom + 6000) > 1500 { owes = false }
-        if owes {
+        let stillSounds = leftAt.map { sounds && now() - max($0, lastSaid) < 4000 } ?? false
+        if owes || stillSounds {
             let since = heldFrom ?? now()
             heldFrom = since
             if now() - since > (first.tries > 0 ? Self.holdsAgain : Self.holds) { heldFrom = nil; handOver("") }

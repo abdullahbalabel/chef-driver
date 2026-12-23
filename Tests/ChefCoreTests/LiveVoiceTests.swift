@@ -392,6 +392,7 @@ final class LiveVoiceTests: XCTestCase {
         let live = await opened()
         await say(done, live)
         codex.speaks("خلصت. لقيت ")
+        sound.speaks?(true) // measured before the gate: also what nobody hears
         live.quiet()
         await say("حاضر، مستنيك.", live)
         for more in ["اتنين ", "مكررين، ", "والشيت ", "على ", "سطح ", "المكتب، ", "وكمان ", "حاجة ", "تانية "] { codex.speaks(more); await after(800, live) }
@@ -399,6 +400,7 @@ final class LiveVoiceTests: XCTestCase {
         XCTAssertEqual(codex.read.count, 1) // it never got it: it would only come later still
         // Once it is quiet, it reads the next thing.
         codex.speaks("سطح المكتب.")
+        sound.speaks?(false)
         await after(1750, live)
         await say("خلاص، كملت.", live)
         XCTAssertEqual(codex.read.count, 2)

@@ -405,10 +405,10 @@ internal sealed class LiveVoice(SettingsStore settings, LiveUse use, Func<Task<I
     private async void Next()
     {
         if (!IsOn || saying is not null || waiting.First is not { } first || Wait()) return;
-        if (leftAt > 0 && sounds && now() - Math.Max(leftAt, lastSaid) < 4000) return;
         // It still reads what was given up. One more text behind that would only come later still.
         if (owes && now() - (lastSaid > owesFrom ? lastSaid : owesFrom + 6000) > 1500) owes = false;
-        if (owes)
+        var stillSounds = leftAt > 0 && sounds && now() - Math.Max(leftAt, lastSaid) < 4000;
+        if (owes || stillSounds)
         {
             if (heldFrom == 0) heldFrom = now();
             if (now() - heldFrom > (first.Value.tries > 0 ? HoldsAgain : Holds)) { heldFrom = 0; HandOver(""); }

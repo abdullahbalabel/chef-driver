@@ -360,6 +360,7 @@ public sealed class LiveTests : IDisposable
         live.Say(Done);
         codex.Speaks("خلصت. لقيت ");
         thread.Run();
+        sound.Speaks(true); // measured before the gate: also what nobody hears
         live.Quiet();
         live.Say("حاضر، مستنيك.");
         foreach (var more in new[] { "اتنين ", "مكررين، ", "والشيت ", "على ", "سطح ", "المكتب، ", "وكمان ", "حاجة ", "تانية " }) { codex.Speaks(more); thread.Run(5); After(800, live); }
@@ -368,6 +369,7 @@ public sealed class LiveTests : IDisposable
         // Once it is quiet, it reads the next thing.
         codex.Speaks("سطح المكتب.");
         thread.Run(5);
+        sound.Speaks(false);
         After(1750, live);
         live.Say("خلاص، كملت.");
         Assert.Equal(2, codex.Read.Count());
@@ -916,6 +918,10 @@ public sealed class LiveTests : IDisposable
     [InlineData("معاك نص ساعة قبل اجتماع 10:15.", "معاك نص ساعه قبل اجتماع عشرة وربع.", true)]
     [InlineData("التمن نص مليون جنيه بالظبط.", "التمن تلاتين مليون جنيه بالظبط.", false)]
     [InlineData("التمن نص مليون جنيه بالظبط.", "التمن نص مليون جنيه بالظبط.", true)]
+    [InlineData("الحساب خمسة ونص جنيه بالظبط.", "الحساب خمسة وتلاتين جنيه بالظبط.", false)]
+    [InlineData("المبيعات تلاتة ونص مليون السنة دي.", "المبيعات تلاتة وتلاتين مليون السنة دي.", false)]
+    [InlineData("الميعاد الساعة 10 ونص بكرة.", "الميعاد الساعة 10:30 بكرة.", true)]
+    [InlineData("الميعاد الساعة 10 ونص بكرة.", "الميعاد الساعة عشرة ونص بكرة.", true)]
     [InlineData("استنى نص ساعة وكلمه.", "استنى تلاتين ساعة وكلمه.", false)]
     [InlineData("الميعاد تلاتة إلا ربع بكرة.", "الميعاد تلاته إلا ربع بكره.", true)]
     [InlineData("بعتها للكل إلا 3 منهم.", "بعتها للكل إلا تلاتة منهم.", true)]

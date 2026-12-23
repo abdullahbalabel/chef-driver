@@ -58,6 +58,7 @@ struct SpokenNumbers {
         var written: [(digits: String, parts: [String])] = []
         // Written in words ("منهم اتنين") they count, too.
         var group: [String] = []
+        var isFigure = false // the word before was one in figures
         func close() {
             if !group.isEmpty, let n = Self.one(group[...]) { written.append((String(n), [String(n)])) }
             group.removeAll()
@@ -65,13 +66,15 @@ struct SpokenNumbers {
         for match in Self.writtenPattern.matches(text) {
             if let first = match.whole.unicodeScalars.first, LiveWords.isDigit(first) {
                 close()
+                isFigure = true
                 let parts = Self.withoutThousands(match.whole).split(omittingEmptySubsequences: false) { !LiveWords.isDigit($0) }
                 written.append((Self.digits(match.whole), parts.map { part in Self.short(Self.digits(part.map(String.init).joined())) }))
                 continue
             }
             let words = LiveWords.of(match.whole)
             guard words.count == 1, Self.value(words[0]) != nil else {
-                let isHour = Self.one(group[...]).map { (1...12).contains($0) } ?? false
+                let isHour = (group.isEmpty ? (isFigure ? written.last.flatMap { Int($0.digits) } : nil) : Self.one(group[...])).map { (1...12).contains($0) } ?? false
+                isFigure = false
                 close()
                 // "عشرة ونص", "تلاتة إلا ربع" as they are written: said in the same words, they are the same.
                 if words.count == 1, let share = Self.share(words[0]) { written.append((isHour ? "½:" : "½", [share[0]])) } else if words == ["الا"] { written.append(("الا", ["الا"])) }
@@ -162,11 +165,11 @@ struct SpokenNumbers {
 
     private static func isRead(_ said: [String], _ number: (digits: String, parts: [String])) -> Bool {
         if number.digits == "الا" { return said == ["الا"] }
-        // A half is only said as a half; behind an hour also as its minutes.
+        // A half is only said as a half; behind an hour also as its minutes in figures ("10:30"). In words, "خمسة وتلاتين" is another number.
         if number.digits.hasPrefix("½") {
             guard said.count == 1 else { return false }
-            guard let plain = value(said[0]) else { return share(said[0])?[0] == number.parts[0] }
-            return number.digits == "½:" && String(plain) == number.parts[0]
+            guard value(said[0]) != nil else { return share(said[0])?[0] == number.parts[0] }
+            return number.digits == "½:" && said[0].unicodeScalars.allSatisfy(LiveWords.isDigit) && short(digits(said[0])) == number.parts[0]
         }
         let parts = number.parts, last = said[said.count - 1]
         func says(_ words: ArraySlice<String>, _ part: String) -> Bool { one(words).map { String($0) } == part }

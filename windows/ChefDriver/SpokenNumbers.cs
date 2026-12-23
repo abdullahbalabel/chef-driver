@@ -46,14 +46,15 @@ internal sealed partial class SpokenNumbers
     {
         // Written in words ("منهم اتنين") they count, too.
         var group = new List<string>();
+        var figure = -1; // where the last one in figures ended
         void Close() { if (group.Count > 0 && One(group) is { } n) written.Add((n.ToString(), [n.ToString()])); group.Clear(); }
         foreach (Match m in Written().Matches(text))
         {
-            if (char.IsDigit(m.Value[0])) { Close(); written.Add((Digits(m.Value), [.. Thousands().Replace(m.Value, "").Split('.', ',', ':', '/', '-', '٫', '٬').Select(p => Short(Digits(p)))])); continue; }
+            if (char.IsDigit(m.Value[0])) { Close(); figure = m.Index + m.Length; written.Add((Digits(m.Value), [.. Thousands().Replace(m.Value, "").Split('.', ',', ':', '/', '-', '٫', '٬').Select(p => Short(Digits(p)))])); continue; }
             var word = LiveWords.Of(m.Value) is [var one] ? one : "";
             if (Value(word) is null)
             {
-                var hour = group.Count > 0 && One(group) is >= 1 and <= 12;
+                var hour = group.Count > 0 ? One(group) is >= 1 and <= 12 : figure >= 0 && text[figure..m.Index].All(char.IsWhiteSpace) && int.TryParse(written[^1].digits, out var before) && before is >= 1 and <= 12;
                 Close();
                 // "عشرة ونص", "تلاتة إلا ربع" as they are written: said in the same words, they are the same.
                 if (Part(word) is { } part) written.Add((hour ? "½:" : "½", [part[0]])); else if (word == "الا") written.Add((word, [word]));
@@ -128,8 +129,8 @@ internal sealed partial class SpokenNumbers
     private static bool IsRead(List<string> said, (string digits, List<string> parts) number)
     {
         if (number.digits == "الا") return said is ["الا"];
-        // A half is only said as a half; behind an hour also as its minutes.
-        if (number.digits.StartsWith('½')) return said is [var share] && (Value(share) is null ? Part(share)?[0] == number.parts[0] : number.digits == "½:" && Value(share)?.ToString() == number.parts[0]);
+        // A half is only said as a half; behind an hour also as its minutes in figures ("10:30"). In words, "خمسة وتلاتين" is another number.
+        if (number.digits.StartsWith('½')) return said is [var share] && (Value(share) is null ? Part(share)?[0] == number.parts[0] : number.digits == "½:" && share.All(char.IsDigit) && Short(share) == number.parts[0]);
         // "سبعة ونص وخمسة", "سبعة ونص إلا خمسة"
         if (said.FindIndex(w => Part(w)?[0] == "30") is > 0 and var half && half < said.Count - 1 && number.parts is [var early, var late] && One(said[..half])?.ToString() == early && One(said[^1..]) is { } more)
             return half == said.Count - 2 && late == (30 + more).ToString() || half == said.Count - 3 && said[half + 1] == "الا" && late == (30 - more).ToString();
