@@ -879,6 +879,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         speaker.understand = { [weak self] in self?.conversation.heardLive($0) { if let self { self.speaker.isWish($0, thenWaits: self.conversation.talk.waits) } } }
         speaker.onWait = { [weak self] in self?.conversation.waits() }
+        speaker.state.startsEarly = { AgentOptions.startEarly }
         speaker.state.isWeighing = { [weak self] in self?.conversation.isWeighing == true }
         speaker.onTrouble = { [weak self] in self?.panel.agentSaid($0, inBubble: false) }
         speaker.onOpened = { [weak self] in self?.conversation.wakes(for: 8) }

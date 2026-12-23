@@ -63,7 +63,15 @@ public struct LiveTurns {
 
     /// What has waited long enough: the local words when no better ones came (`isOrphan` false), or live ones that the ears here never
     /// heard (`isOrphan` true). Nothing goes while somebody is still speaking: it may be the rest of the same.
-    public mutating func due(_ now: Int, stillSpeaking: Bool) -> (text: String, isOrphan: Bool)? {
+    /// `early`: the user talks on, and wants him to begin meanwhile. The live words would only come once they are done, so the ones from
+    /// here count; and as long as they talk, what he has begun with stays known, or the live voice would hand it over once more.
+    public mutating func due(_ now: Int, stillSpeaking: Bool, early: Bool = false) -> (text: String, isOrphan: Bool)? {
+        if early {
+            if let mine = local { return (take(mine.text, heard: mine.text, now: now, late: Self.late), false) }
+            past.removeAll { now - $0.at > Self.remembered }
+            for i in past.indices { past[i].at = now }
+            if !past.isEmpty { deafTo = max(deafTo, now + Self.patience) }
+        }
         if let mine = local {
             guard now > mine.until, !stillSpeaking || now > mine.until + Self.late else { return nil }
             return (take(mine.text, heard: mine.text, now: now, late: Self.late), false)

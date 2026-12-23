@@ -113,7 +113,7 @@ internal sealed partial class ChefApp : Application
         keys = new HwndSource(new HwndSourceParameters("Chef Driver keys") { ParentWindow = -3 });
         keys.AddHook((nint h, int message, nint w, nint l, ref bool handled) => { if (message == 0x312) { panel.Toggle(); handled = true; } return 0; });
         UseShortcut();
-        if (hear is not null) { _ = HearFile(hear).ContinueWith(t => { if (t.Exception is { } x) Log("failed", x.ToString()); }); return; }
+        if (hear is not null) { StartEngine(); _ = HearFile(hear).ContinueWith(t => { if (t.Exception is { } x) Log("failed", x.ToString()); }); return; }
         if (bench is not null) { StartEngine(); _ = WakeBench(bench).ContinueWith(t => { if (t.Exception is { } x) { Log("failed", x.ToString()); Dispatcher.BeginInvoke(() => Quit(1)); } }); return; }
         if (task is null) MakeTray();
         Apps.Prewarm();
@@ -674,7 +674,7 @@ internal sealed partial class ChefApp : Application
                 Tell("heard", new() { ["id"] = Weigh(text, whileLive), ["text"] = text, ["called"] = byName, ["open"] = awake, ["chefSays"] = over ? ChefWords : null, ["justSaid"] = over ? null : before, ["gap"] = gap });
             }),
             Loudness = level => Do(() => panel.Loudness(level)),
-            Failed = text => Do(() => { if (listener != ears) return; EndTalk(); earsAgain = Environment.TickCount64 + 20000; panel.Finish(PanelState.Trouble, "I can't hear you", text); }),
+            Failed = text => Do(() => { Log("ears failed", text); if (listener != ears) return; EndTalk(); earsAgain = Environment.TickCount64 + 20000; panel.Finish(PanelState.Trouble, "I can't hear you", text); }),
             Asleep = () => settings.AlwaysListen && !awake,
             IsName = IsName,
             NameHint = () => Hint("name"),
@@ -682,7 +682,8 @@ internal sealed partial class ChefApp : Application
             ShortHint = () => panel.AsksAboutPlan ? Hint("start") : panel.AsksValue ? ($"كمل. أيوه. موافق. {panel.Guess}. لا.", $"Go on. Yes. {panel.Guess}. No.") : panel.IsAsking && panel.NeedsWord ? Hint("words") : panel.IsInterrupted ? Hint("break") : panel.IsAsking || busy ? Hint("orders") : answer is { IsOpen: true, IsResult: false } ? ("خليها جدول. اقفلها. يا شيف.", "Make it a table. Close it. Hey Chef.") : ("", ""),
             ShortFor = () => panel.AsksValue || panel.AsksAboutPlan || panel.IsInterrupted ? 4 : 2.5,
             WantsWord = () => panel.IsAsking && panel.NeedsWord,
-            Enough = Pause,
+            Awaits = () => panel.IsAsking || panel.AsksValue || panel.AsksAboutPlan || panel.IsInterrupted,
+            Enough = Pause, Took = tape is null ? null : t => Log("took", t),
             Called = () => Do(() => { if (listener == ears) OnCalled(byUser: !orderOnly); }),
             Speaking = () => Talking,
         };
@@ -967,7 +968,7 @@ internal sealed partial class ChefApp : Application
         await VoiceModel.Get(settings.VoiceModel);
         Log("voice", $"model ready after {clock.ElapsedMilliseconds} ms");
         using var ears = new Listener(settings.VoiceModel, settings.VoiceLanguage, settings.VoicePause)
-        { Enough = Pause, Heard = t => Log("words", $"{clock.ElapsedMilliseconds} ms {t}"), Finished = (t, _, _, _) => Log("heard", $"{clock.ElapsedMilliseconds} ms {t}"), Failed = t => { Log("failed", t); ended.TrySetResult(); } };
+        { Enough = Pause, Took = t => Log("took", t), Heard = t => Log("words", $"{clock.ElapsedMilliseconds} ms {t}"), Finished = (t, _, _, _) => Log("heard", $"{clock.ElapsedMilliseconds} ms {t}"), Failed = t => { Log("failed", t); ended.TrySetResult(); } };
         clock.Restart();
         var sound = new float[(bytes.Length - 44) / 2 + Listener.Rate * 5 / 2];
         for (var i = 0; i < (bytes.Length - 44) / 2; i++) sound[i] = BitConverter.ToInt16(bytes, 44 + i * 2) / 32768f;

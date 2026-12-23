@@ -152,9 +152,13 @@ internal sealed partial class Listener : IDisposable
     /// A certain word is on the screen and has to be said: anything heard may be it, however unsure, and no list of words is
     /// told to a model that would then hear one of them in anything.
     public Func<bool> WantsWord { get; init; } = () => false;
+    /// He has asked something. "Yes … but without the mail" is one answer then, however short the breath in it is to a slow look.
+    public Func<bool> Awaits { get; init; } = () => false;
     /// How many seconds of silence are the end of these words, which have been going on for so many seconds: a breath after something to
     /// start with, longer in the middle of a thought. Null: nobody knows, and `pause` counts.
     public Func<string, double, Task<double?>> Enough { get; init; } = (_, _) => Task.FromResult((double?)null);
+    /// How long each look took (for tests).
+    public Action<string>? Took { get; init; }
     /// He was called.
     public Action Called { get; init; } = () => { };
     public Action<double> Loudness { get; init; } = _ => { };
@@ -192,6 +196,8 @@ internal sealed partial class Listener : IDisposable
     private long seen;
     private int hush, news;
     private volatile bool waiting;
+    /// He began to speak: what somebody had said until then, no longer in `sound`.
+    private float[]? unread;
     private readonly SemaphoreSlim more = new(0);
 
     /// `language`: "auto" or a code like "ar". `pause`: seconds of silence that end an instruction when nobody knows better (`Enough`).
@@ -220,7 +226,7 @@ internal sealed partial class Listener : IDisposable
             if (speaks != own)
             {
                 var goesOn = speaks && tail; // the other voice took over: what somebody has just said into it still counts
-                if (speaks && !tail) Cut(sound.Count);
+                if (speaks && !tail) { unread = lastVoice < 0 || skipping ? [] : [.. sound.Take(lastVoice + Rate / 5)]; Cut(sound.Count); }
                 (ownEnd, tail, own) = (gone + sound.Count, !speaks, speaks);
                 (voiced, lastVoice, skipping) = (0, -1, false);
                 if (speaks && !goesOn) news = 0;
@@ -262,6 +268,32 @@ internal sealed partial class Listener : IDisposable
             loud.Add(IsVoice(Math.Sqrt(sum / step)));
         }
         return loud;
+    }
+
+    /// The breath after `from` in which somebody waited longest before going on, at least `Breath` long: where it begins and how long it is.
+    /// Looking takes a second or more, and nobody holds their breath that long.
+    private (int at, int length)? LongestBreath(int from)
+    {
+        const int step = Rate / 20;
+        var loud = Loud();
+        (int at, int length)? best = null;
+        for (int i = 0, last = -1; i < loud.Count; i++)
+        {
+            if (!loud[i]) continue;
+            if (last >= 0 && last * step > from && (i - last) * step >= Breath && (i - last) * step >= (best?.length ?? 0)) best = (last * step, (i - last) * step);
+            last = i + 1;
+        }
+        return best;
+    }
+    private const int Breath = Rate * 4 / 10;
+
+    /// How long it was quiet after `at` before somebody went on; null when nobody has.
+    private int? WentOnAfter(int at)
+    {
+        const int step = Rate / 20;
+        var loud = Loud();
+        for (var i = (at + step - 1) / step; i < loud.Count; i++) if (loud[i]) return i * step - at;
+        return null;
     }
 
     /// `sound` begins with something new from here on.
@@ -333,6 +365,8 @@ internal sealed partial class Listener : IDisposable
             // The Egyptian model reads what is Arabic or English, once somebody pauses: while they still speak it would be too slow.
             var egyptian = VoiceModel.IsEgyptian(model) && (language is "auto" or "ar" or "en");
             var windows = VoiceModel.IsWindows(model);
+            // More pieces of words than anybody says in that time: beyond them it goes round in circles, for seconds.
+            static int Most(float[] piece) => piece.Length < Rate * 4 ? 50 : 160;
             async Task<string> Words(float[] piece, bool paused)
             {
                 var (arabic, english) = ShortHint();
@@ -342,17 +376,21 @@ internal sealed partial class Listener : IDisposable
                 if (windows && paused && await WindowsEars.Read(piece, language) is { } plain) return Tidy(plain, piece.Length / (double)Rate);
                 // Told the language it is quicker; left to find it, it is surer of a single word.
                 if (egyptian && paused && await EgyptianEars.Read(piece, language is "en" ? "English" : !wantsWord && (language is "ar" || piece.Length < Rate * 4 && tongue is not "en") ? "Arabic" : null, wantsWord ? 0.3 : EgyptianEars.Sure) is { } read && (read.Length > 0 || !mayAnswer || wantsWord)) return Tidy(read, piece.Length / (double)Rate);
-                if (language is "auto" or "ar" or "en" && piece.Length < Rate * ShortFor() && arabic.Length > 0 && (tongue ?? "ar") is var t) return await Read(looks.For(t, t == "ar" ? arabic : english, slow ? 640 : 0, once: true), piece);
-                var words = await Read(quick is not null && piece.Length < Rate * 11 ? quick : processor, piece);
+                if ((paused || !(egyptian || windows)) && (language is "auto" or "ar" or "en") && piece.Length < Rate * ShortFor() && arabic.Length > 0 && (tongue ?? "ar") is var t) return await Read(looks.For(t, t == "ar" ? arabic : english, slow ? 640 : 0, once: true), piece);
+                // What is only shown while somebody still speaks gets one try: a second and a third at something unclear took ten seconds,
+                // and nothing else was heard in the meantime.
+                var (words, spokenIn) = await ReadIn(quick is not null && piece.Length < Rate * 11 ? quick : !paused && (egyptian || windows) ? looks.For(language, "", 0, once: true, most: Most(piece)) : processor, piece);
                 if (language != "auto" || words.Length == 0) return words;
                 // Something short in Arabic comes back as Czech or Portuguese, or as a word or two of English. He is spoken to in Arabic or
                 // English; which of them, the words before say better than two words of something new.
-                var isSure = readAs is "ar" or "en" && (tongue is null || readAs == tongue || words.Count(c => c == ' ') >= 3);
-                return isSure ? words : await Read(looks.For(tongue ?? "ar", "", slow ? 640 : 0, once: true), piece);
+                var isSure = spokenIn is "ar" or "en" && (tongue is null || spokenIn == tongue || words.Count(c => c == ' ') >= 3);
+                return isSure ? words : await Read(looks.For(tongue ?? "ar", "", slow ? 640 : 0, once: true, most: paused ? 0 : Most(piece)), piece);
             }
             var text = "";
             double? enough = null;
             var heardTo = 0;
+            // Up to where `text` is all that was said, when the last look ended at a breath.
+            var breathAt = 0;
             // The last look was only Whisper's, while somebody was still speaking.
             var rough = false;
             var called = false;
@@ -362,7 +400,11 @@ internal sealed partial class Listener : IDisposable
             var over = false;
             string? maybe = null;
             long maybeFrom = 0;
-            while (true)
+            // What is shown while somebody still speaks is read beside the rest: it may take seconds, and the end of a part can't wait for it.
+            // `turn` tells whether it still belongs to what is being said.
+            Task<(string words, int turn)>? sketch = null;
+            var turn = 0;
+            try { while (true)
             {
                 waiting = true;
                 await more.WaitAsync(stop.Token);
@@ -372,10 +414,12 @@ internal sealed partial class Listener : IDisposable
                 var paused = false;
                 float[]? start = null;
                 bool speaks, isLast = false, isOver = false;
+                float[]? theirs;
                 long startAt = 0, lookedTo = 0;
                 lock (gate)
                 {
                     speaks = own || tail;
+                    (theirs, unread) = (unread, null);
                     var quiet = lastVoice < 0 ? 0 : sound.Count - lastVoice;
                     if (speaks)
                     {
@@ -401,6 +445,17 @@ internal sealed partial class Listener : IDisposable
                         else if (lastVoice >= 0 && quiet >= Rate / 2) { sound.Clear(); (voiced, lastVoice) = (0, -1); }
                     }
                 }
+                if (theirs is not null)
+                {
+                    // What somebody had said until he began to speak himself is theirs: all of it, not only what was read by then.
+                    var (said, named) = (text, called);
+                    turn++;
+                    if (theirs.Length > Rate / 2 && (rough || text.Length == 0 || theirs.Length > heardTo + Rate / 2) && (called || text.Length > 0 || !Asleep()) && await Words(theirs, true) is { Length: > 0 } all) said = all;
+                    // Only his name: a second reading of it ("Is she...") isn't a task.
+                    if (named && theirs.Length - Rate / 5 <= nameTo && said.Count(c => c == ' ') < 3) said = nameIn;
+                    (heardTo, breathAt, rough, text, enough, nameIn, nameTo) = (0, 0, false, "", null, "", 0);
+                    if (said.Length > 0) { (called, over) = (false, false); Finished(said, named, false, null); }
+                }
                 if (start is not null)
                 {
                     var (isHim, answer, words) = await Named(start, speaks);
@@ -421,6 +476,7 @@ internal sealed partial class Listener : IDisposable
                 }
                 else if (speaks || !called && text.Length == 0 && Asleep()) continue;
                 int silence, spoken, length, end;
+                var wentOn = false;
                 // "لا" and "أيوه" are that short. While one is expected, a tenth of a second is enough; noise is never read as one of them.
                 var least = ShortHint().arabic.Length > 0 ? Rate / 10 : Rate / 5 + 1;
                 lock (gate)
@@ -429,21 +485,58 @@ internal sealed partial class Listener : IDisposable
                     silence = end < 0 ? 0 : length - end;
                     // Something was said, and there is news since the last look.
                     paused = silence > Rate / 4;
-                    if (spoken >= least && (rough && paused || end > heardTo) && (end - heardTo > Rate * 6 / 10 && !slow || silence > Rate / 4)) piece = [.. sound.Take(Math.Min(length, end + Rate / 4))];
+                    // While the last look was taken, somebody may have taken a breath and gone on: that breath ends a part all the same.
+                    if (breathAt > 0 && text.Length > 0 && WentOnAfter(breathAt) is { } waited)
+                    {
+                        if (waited >= (Awaits() || text.Count(c => c == ' ') < 2 ? Math.Max(enough ?? pause, pause) : enough ?? pause) * Rate) (wentOn, silence, end) = (true, waited, breathAt);
+                        else breathAt = 0;
+                    }
+                    if (!wentOn && spoken >= least && LongestBreath(Math.Max(heardTo, Rate / 2)) is { } found) (paused, piece) = (true, [.. sound.Take(found.at + Rate / 5)]);
+                    // As much as the speech model can take: all of it is looked at properly once, and what is said meanwhile is the next part.
+                    var full = length >= Rate * 28;
+                    if (!wentOn && piece is null && full && rough) (paused, piece) = (true, [.. sound.Take(end + Rate / 5)]);
+                    else if (piece is not null) end = piece.Length - Rate / 5;
+                    else if (!wentOn && full && !rough && heardTo > 0) (wentOn, end) = (true, heardTo); // also when nothing in it could be read
+                    if (piece is null && !wentOn && spoken >= least && (rough && paused || end > heardTo) && (end - heardTo > Rate * 6 / 10 && !slow || silence > Rate / 4)) piece = [.. sound.Take(Math.Min(length, end + Rate / 4))];
+                }
+                if (sketch is { IsCompleted: true })
+                {
+                    var (words, of) = await sketch;
+                    sketch = null;
+                    if (of == turn && words.Length > 0 && words != text) { (text, enough) = (words, null); Heard(text); }
+                }
+                if (piece is not null && !paused && (egyptian || windows))
+                {
+                    if (sketch is not null || silence > Rate / 10) continue;
+                    (heardTo, rough, breathAt) = (end, true, 0);
+                    var (mine, now) = (turn, piece);
+                    sketch = Task.Run(async () =>
+                    {
+                        var from = Environment.TickCount64;
+                        var words = await Words(now, false);
+                        Took?.Invoke($"{now.Length / (double)Rate:0.0} s of sound, so far: {Environment.TickCount64 - from} ms");
+                        return (words, mine);
+                    });
+                    continue;
                 }
                 if (piece is not null)
                 {
+                    turn++;
                     heardTo = end;
                     rough = (egyptian || windows) && !paused;
+                    var began = Environment.TickCount64;
                     var now = await Words(piece, paused);
+                    var first = Environment.TickCount64;
+                    breathAt = paused ? end : 0;
                     // His name, a long silence, and then the wish: read in one go, sometimes only the name comes back.
                     if (called && !over && nameTo > 0 && end > nameTo + Rate * 6 / 10 && now.Count(c => c == ' ') < 2) now = await Words(piece[Math.Min(nameTo, piece.Length - 1)..], paused) is { Length: > 0 } rest ? rest : now;
-                    if (now != text) { text = now; Heard(text); enough = text.Length > 0 ? await Enough(text, piece.Length / (double)Rate) : null; }
+                    if (now != text || enough is null) { if (now != text) Heard(now); text = now; enough = text.Length > 0 ? await Enough(text, piece.Length / (double)Rate) : null; }
+                    Took?.Invoke($"{piece.Length / (double)Rate:0.0} s of sound, {(paused ? "whole" : "so far")}: {first - began} ms, and {Environment.TickCount64 - first} ms more");
                     continue;
                 }
                 if (end < 0) continue;
                 // Breath, or the end? A sound that is no word is forgotten sooner.
-                if (silence < (enough ?? pause) * Rate && length < Rate * 28) continue;
+                if (!wentOn && silence < (enough ?? pause) * Rate && length < Rate * 28) continue;
                 double? gap = null;
                 lock (gate)
                 {
@@ -453,10 +546,12 @@ internal sealed partial class Listener : IDisposable
                         if (said is { } before) gap = Math.Max(0, (from + Math.Max(0, Loud().IndexOf(true)) * (Rate / 20) - before) / (double)Rate);
                         said = from + end;
                     }
-                    sound.RemoveRange(0, Math.Min(sound.Count, Math.Max(end, length - Rate / 5)));
+                    sound.RemoveRange(0, Math.Min(sound.Count, wentOn ? end : Math.Max(end, length - Rate / 5)));
                     (voiced, lastVoice, taken) = (0, -1, false);
+                    if (wentOn) Restart();
                 }
-                (heardTo, rough) = (0, false);
+                (heardTo, breathAt, rough) = (0, 0, false);
+                turn++;
                 var (byName, wasOver) = (called, over);
                 (called, over) = (false, false);
                 if (text.Length == 0 && !byName) continue;
@@ -465,7 +560,9 @@ internal sealed partial class Listener : IDisposable
                 (text, enough) = ("", null);
                 if (language == "auto" && whole.Count(c => c == ' ') >= 2) tongue = Speaker.LanguageOf(whole) == "ar" ? "ar" : whole.Any(char.IsAsciiLetter) ? "en" : tongue;
                 Finished(whole, byName, wasOver, gap);
-            }
+            } }
+            // The readers go away with this; nobody may be using one then.
+            finally { if (sketch is not null) try { await sketch; } catch (Exception e) when (e is OperationCanceledException or InvalidOperationException) { } }
         }
         catch (OperationCanceledException) { }
         catch (Exception e) { Failed(e.Message); }
@@ -474,32 +571,42 @@ internal sealed partial class Listener : IDisposable
     /// Readers for short pieces, made when they are needed: one per language, for what it is told to expect.
     private sealed class Looks(WhisperFactory factory) : IAsyncDisposable
     {
-        private readonly Dictionary<(string tongue, int context, bool plain, bool once), (string hint, WhisperProcessor reader)> made = [];
-        public WhisperProcessor For(string tongue, string hint, int context, bool once = false)
+        private readonly Dictionary<(string tongue, int context, bool plain, bool once, int most), (string hint, WhisperProcessor reader)> made = [];
+        public WhisperProcessor For(string tongue, string hint, int context, bool once = false, int most = 0)
         {
-            if (made.TryGetValue((tongue, context, hint.Length == 0, once), out var known)) { if (known.hint == hint) return known.reader; known.reader.Dispose(); }
+            lock (made) return Make(tongue, hint, context, once, most);
+        }
+        private WhisperProcessor Make(string tongue, string hint, int context, bool once, int most)
+        {
+            if (made.TryGetValue((tongue, context, hint.Length == 0, once, most), out var known)) { if (known.hint == hint) return known.reader; known.reader.Dispose(); }
             var builder = factory.CreateBuilder().WithLanguage(tongue).WithThreads(Math.Clamp(Environment.ProcessorCount / 2, 2, 8)).WithNoContext();
             if (hint.Length > 0) builder = builder.WithPrompt(hint);
             if (context > 0) builder = builder.WithAudioContextSize(context);
             // No second and third try at something unclear: with his own voice in it, that takes seconds.
             if (once) builder = builder.WithTemperatureInc(0);
+            if (most > 0) { builder.WithSingleSegment(); builder = builder.WithMaxTokensPerSegment(most); }
             var reader = builder.Build();
-            made[(tongue, context, hint.Length == 0, once)] = (hint, reader);
+            made[(tongue, context, hint.Length == 0, once, most)] = (hint, reader);
             return reader;
         }
         public async ValueTask DisposeAsync() { foreach (var (_, reader) in made.Values) await reader.DisposeAsync(); }
     }
 
-    /// The language the last thing was read in.
-    private string? readAs;
+    private readonly SemaphoreSlim reading = new(1, 1);
 
-    private async Task<string> Read(WhisperProcessor processor, float[] piece)
+    private async Task<string> Read(WhisperProcessor processor, float[] piece) => (await ReadIn(processor, piece)).text;
+
+    /// The words, and the language they were read in.
+    private async Task<(string text, string? language)> ReadIn(WhisperProcessor processor, float[] piece)
     {
+        string? readAs = null;
         // The model wants at least a second.
         if (piece.Length < Rate * 11 / 10) Array.Resize(ref piece, Rate * 11 / 10);
         var parts = new List<string>();
-        await foreach (var part in processor.ProcessAsync(piece, stop.Token)) { parts.Add(part.Text.Trim()); readAs = part.Language; }
-        return Tidy(string.Join(' ', parts), piece.Length / (double)Rate);
+        await reading.WaitAsync(stop.Token);
+        try { await foreach (var part in processor.ProcessAsync(piece, stop.Token)) { parts.Add(part.Text.Trim()); readAs = part.Language; } }
+        finally { reading.Release(); }
+        return (Tidy(string.Join(' ', parts), piece.Length / (double)Rate), readAs);
     }
 
     [GeneratedRegex(@"\[[^\]]*\]|\([^)]*\)|\*[^*]*\*|♪")] private static partial Regex Noise();

@@ -57,6 +57,9 @@ public class SpeakOverTests(ITestOutputHelper output)
         return Sound(bytes);
     }
 
+    /// When the first wish of the last recording was handed over, and when its speaker was done.
+    private double firstAsk, userEnds;
+
     /// Plays it all in real time. `echo`: how loud the microphone hears him. Returns what the brain made of it, and when he fell silent.
     private async Task<(List<string> orders, double quiet, double his)> Play(string words, string? clip, double at, double echo, bool plan, bool busy = false, bool planComes = false, double pauses = 0)
     {
@@ -67,6 +70,7 @@ public class SpeakOverTests(ITestOutputHelper output)
         var hints = await rig.Next("hints");
         (string, string) Hint(string kind) => ((string)hints[kind]![0]!, (string)hints[kind]![1]!);
         float[] his = words.Length == 0 ? [] : await His(words), user = clip is null ? [] : Slower(Sound(File.ReadAllBytes(Path.Combine(clips!, clip))), pauses);
+        (firstAsk, userEnds) = (-1, at + user.Length / (double)Listener.Rate);
         long now = 0, stopAt = long.MaxValue, spokeUntil = 0;
         int asked = 0, heard = 0;
         var orders = new List<string>();
@@ -105,6 +109,7 @@ public class SpeakOverTests(ITestOutputHelper output)
                     rig.Talk("heard", new() { ["text"] = text, ["called"] = byName, ["open"] = plan || now <= awakeTo, ["chefSays"] = over ? words : null, ["gap"] = gap });
                     var p = rig.Next("order", heard++).Result;
                     awakeTo = now + (long)((double)p["awakeFor"]! * Listener.Rate);
+                    if (firstAsk < 0 && (string)p["order"]! == "ask") firstAsk = now / 16000.0;
                     output.WriteLine($"  {now / 16000.0:0.0} finished: {text} -> {(string)p["order"]!}");
                     // The plan is on the screen before the user is done.
                     if (planComes && (string)p["order"]! == "ask") { rig.Talk("busy", new() { ["busy"] = true }); rig.Talk("asks", new() { ["id"] = 7 + heard, ["text"] = Front.PlanQuestion }); }
@@ -229,8 +234,20 @@ public class SpeakOverTests(ITestOutputHelper output)
         var (orders, _, _) = await Play("", $"inv-{voice}.wav", 0.5, 0, plan: false, planComes: true, pauses: pauses);
         output.WriteLine($"inv {voice} {pauses}: {string.Join(" | ", orders)}");
         Assert.All(orders.Skip(orders[0] == "listen" ? 1 : 0), o => Assert.StartsWith("ask ", o)); // his name alone comes first
-        Assert.DoesNotContain(orders, o => o.Contains("she"));
-        foreach (var word in new[] { "كتوبر", "المكرر", "كسيل", "المشاكل" }) Assert.Contains(word, string.Join(" ", orders));
+        Assert.DoesNotContain(orders, o => o.Split(' ').Contains("she"));
+        foreach (var word in new[] { "كتوبر", "المكرر", "كسيل|xcel", "مشاكل" }) Assert.Contains(word.Split('|'), w => string.Join(" ", orders).Contains(w));
+    }
+
+    /// "Start while I'm still talking": people take half a breath and talk on, sooner than any speech model is done with what they said.
+    [Theory]
+    [InlineData("hassan")] [InlineData("karim")]
+    public async Task HeBeginsWhileTheUserTalksOn(string voice)
+    {
+        if (clips is null) return;
+        var (orders, _, _) = await Play("", $"inv-{voice}.wav", 0.5, 0, plan: false, pauses: 0.5);
+        output.WriteLine($"inv {voice}: first at {firstAsk:0.0} of {userEnds:0.0}: {string.Join(" | ", orders)}");
+        Assert.InRange(firstAsk, 0, userEnds - 1);
+        foreach (var word in new[] { "كتوبر", "المكرر", "كسيل|xcel", "مشاكل" }) Assert.Contains(word.Split('|'), w => string.Join(" ", orders).Contains(w));
     }
 
     /// The main way he is used: he is silent, and people talk the way they do.

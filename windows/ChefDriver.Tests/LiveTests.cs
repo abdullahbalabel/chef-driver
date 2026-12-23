@@ -642,6 +642,18 @@ public sealed class LiveTests : IDisposable
     }
 
     [Fact]
+    public void HeBeginsWhileTheUserTalksOn()
+    {
+        var turns = new LiveTurns();
+        Assert.Null(turns.Local("قول لي الفرق بين الاكسيل والوورد", 0, true));
+        Assert.Null(turns.Due(100, true));
+        Assert.Equal(("قول لي الفرق بين الاكسيل والوورد", false), turns.Due(200, true, early: true));
+        for (var now = 400; now < 20000; now += 200) Assert.Null(turns.Due(now, true, early: true));
+        Assert.Null(turns.Live("قول لي الفرق بين الاكسيل والوورد", 20500));
+        Assert.Null(turns.Due(40000, false));
+    }
+
+    [Fact]
     public void WhatOnlyTheLiveVoiceHeardWaitsForSilence()
     {
         var turns = new LiveTurns();

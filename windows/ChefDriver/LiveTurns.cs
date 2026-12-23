@@ -65,8 +65,17 @@ internal sealed class LiveTurns
 
     /// What has waited long enough: the local words when no better ones came (`orphan` false), or live ones that the ears here never
     /// heard (`orphan` true). Nothing goes while somebody is still speaking: it may be the rest of the same.
-    public (string text, bool orphan)? Due(long now, bool stillSpeaking)
+    /// `early`: the user talks on, and wants him to begin meanwhile. The live words would only come once they are done, so the ones from
+    /// here count; and as long as they talk, what he has begun with stays known, or the live voice would hand it over once more.
+    public (string text, bool orphan)? Due(long now, bool stillSpeaking, bool early = false)
     {
+        if (early)
+        {
+            if (local is { } begun) return (Take(begun.text, begun.text, now, Late), false);
+            past.RemoveAll(p => now - p.at > Remembered);
+            for (var i = 0; i < past.Count; i++) past[i] = past[i] with { at = now };
+            if (past.Count > 0) deafTo = Math.Max(deafTo, now + Patience);
+        }
         if (local is { } mine) return now > mine.until && (!stillSpeaking || now > mine.until + Late) ? (Take(mine.text, mine.text, now, Late), false) : null;
         live.RemoveAll(l => now - l.at > (l.alone ? Kept : Useful));
         var left = live.Where(l => l.alone).ToList();

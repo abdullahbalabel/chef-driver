@@ -69,6 +69,18 @@ final class LiveWordsTests: XCTestCase {
         expect(turns.due(3000, stillSpeaking: false), "افتح الفولدر", isOrphan: true)
     }
 
+    /// "Start while I'm still talking", with the live voice listening too: it hands its words over only when the user is done.
+    func testHeBeginsWhileTheUserTalksOn() {
+        var turns = LiveTurns()
+        XCTAssertNil(turns.local("قول لي الفرق بين الاكسيل والوورد", now: 0, heardLive: true))
+        XCTAssertNil(turns.due(100, stillSpeaking: true))
+        expect(turns.due(200, stillSpeaking: true, early: true), "قول لي الفرق بين الاكسيل والوورد", isOrphan: false)
+        for now in stride(from: 400, to: 20000, by: 200) { XCTAssertNil(turns.due(now, stillSpeaking: true, early: true)) }
+        // The whole of it comes late, and only what he hasn't got yet is new; the ears here have that as well.
+        XCTAssertNil(turns.live("قول لي الفرق بين الاكسيل والوورد", now: 20500))
+        XCTAssertNil(turns.due(40000, stillSpeaking: false))
+    }
+
     func testALongWishInTwoPartsIsDoneOnce() {
         var turns = LiveTurns()
         XCTAssertNil(turns.local("افتح الايميل بتاعي", now: 0, heardLive: true))

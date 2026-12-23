@@ -19,6 +19,8 @@ public final class LiveTalk {
         public var isBusy: () -> Bool = { false }
         /// It is still being found out what words are for.
         public var isWeighing: () -> Bool = { false }
+        /// He may begin while the user still talks.
+        public var startsEarly: () -> Bool = { false }
         public var isLocked: () -> Bool = { false }
         public var isArabic: () -> Bool = { true }
         /// When answers are said aloud, with whichever voice was chosen.
@@ -137,7 +139,7 @@ public final class LiveTalk {
         live.tick()
         if let silence, clock() >= silentTo || !isChosen && silence.why != .voiceServer { endSilence() }
         // What only the live voice heard waits until the question is answered.
-        guard !state.asksSomething(), let due = turns.due(clock(), stillSpeaking: state.isHearing() || state.isWeighing()) else { return }
+        guard !state.asksSomething(), let due = turns.due(clock(), stillSpeaking: state.isHearing() || state.isWeighing(), early: state.startsEarly() && state.isHearing()) else { return }
         guard due.isOrphan else { return wish(due.text) }
         said.removeAll { clock() - $0.at > 60000 }
         if said.contains(where: { LiveWords.share(due.text, $0.text) >= 0.6 }) { log("his own words came back"); return }

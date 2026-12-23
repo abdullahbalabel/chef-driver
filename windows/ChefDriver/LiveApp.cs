@@ -84,7 +84,7 @@ internal sealed partial class ChefApp
         live.Tick();
         if (silence is { } quiet && (Environment.TickCount64 >= silentTo || !LiveChosen && quiet.Why != LiveTrouble.VoiceServer)) EndSilence();
         // What only the live voice heard waits until the question is answered.
-        if (IsQuestionOpen || turns.Due(Environment.TickCount64, listener?.InSpeech == true || weighed.Count > 0) is not { } due) return;
+        if (IsQuestionOpen || turns.Due(Environment.TickCount64, listener?.InSpeech == true || weighed.Count > 0, early: settings.StartEarly && listener?.InSpeech == true) is not { } due) return;
         if (!due.orphan) { Wish(due.text); return; }
         // The ears here heard nothing of it. Whether it is for him is still for the brain to say, and only a wish can come of it.
         chefSaid.RemoveAll(s => Environment.TickCount64 - s.at > 60000);
