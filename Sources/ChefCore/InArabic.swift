@@ -54,7 +54,7 @@ public enum InArabic {
         (#"Press Return in (.+)\? It sends the message\."#, "أبعت الرسالة في $1؟"), (#"Send the message \(.+\)\?"#, "أبعت الرسالة؟"),
         (#"Press Return in (.+)\? It clicks (“.+”), the default button\."#, "أدوس على $2 في $1؟"), (#"Press Return in (.+)\? It clicks (“.+”), and the dialog says (“.+”)\."#, "أدوس على $2 في $1؟ مكتوب قدامي: $3"),
         (#"Delete permanently in (.+) \(Shift\+Delete\)\? It skips the Recycle Bin\."#, "أحذفه نهائي في $1؟ مش هيروح سلة المهملات."),
-        (#"Type into a (?:field that may be a )?password field\?"#, "أكتب في خانة باسورد؟"), (#"Close (.+) \(Alt\+F4\)\?"#, "أقفل $1؟"), (#"Lock the PC \(Win\+L\)\?"#, "أقفل شاشة الجهاز؟"),
+        (#"Type into a password field\?"#, "أكتب في خانة باسورد؟"), (#"Type into a field that may be a password field\?"#, "مش قادر أقرا الخانة دي، ممكن تكون باسورد. أكتب فيها؟"), (#"Close (.+) \(Alt\+F4\)\?"#, "أقفل $1؟"), (#"Lock the PC \(Win\+L\)\?"#, "أقفل شاشة الجهاز؟"),
         (#"Open Task Manager .*\?"#, "أفتح Task Manager؟"), (#"Run (“.+”)\?"#, "أشغّل $1؟"), (#"Open (“.+”)\? .+"#, "أفتح $1؟"),
     ])
 }

@@ -319,13 +319,19 @@ internal sealed class Desktop : IDisposable
     }
 
     /// While the focus moves (Tab in Excel), the window itself has it for a moment and the answer is unknown:
-    /// wait a little for the real control before the user is asked about a possible password field.
+    /// wait a little for the real control. One that still tells nothing about itself is an ordinary field, unless
+    /// something in its window speaks for a password: asking about every such field taught him to say yes unread.
     private async Task<JsonObject> FocusedField(int? element, CancellationToken cancel)
     {
         for (var look = 0; ; look++)
         {
             var answer = await reader.FocusedField(element);
-            if (answer.ContainsKey("secure") || look == 8) return answer;
+            if (answer.ContainsKey("secure")) return answer;
+            if (look == 8)
+            {
+                if (!await reader.AsksForPassword(Target())) answer["secure"] = false;
+                return answer;
+            }
             await Task.Delay(50, cancel);
         }
     }

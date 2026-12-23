@@ -12,6 +12,8 @@ final class InArabicTests: XCTestCase {
 
     func testHisQuestionsSayTheSameThing() {
         XCTAssertEqual(InArabic.of("Delete “old.zip” from Downloads? It goes to the Recycle Bin."), "أحذف “old.zip” من Downloads؟ هيروح سلة المهملات.")
+        XCTAssertEqual(InArabic.of("Type into a password field?"), "أكتب في خانة باسورد؟")
+        XCTAssertEqual(InArabic.of("Type into a field that may be a password field?"), "مش قادر أقرا الخانة دي، ممكن تكون باسورد. أكتب فيها؟")
         XCTAssertEqual(InArabic.of("Click “Pay” in Edge?"), "أدوس على “Pay” في Edge؟")
         XCTAssertEqual(InArabic.of("Press Return in WhatsApp? It sends the message."), "أبعت الرسالة في WhatsApp؟")
         XCTAssertEqual(InArabic.of("Pepper: Delete “old.zip” from Downloads? It goes to the Recycle Bin."), "Pepper: أحذف “old.zip” من Downloads؟ هيروح سلة المهملات.")
