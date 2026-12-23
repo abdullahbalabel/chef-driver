@@ -72,6 +72,12 @@ final class LiveTalkTests: XCTestCase {
         XCTAssertEqual(waited, 1)
         talk.heardHere("وابعتها", heardLive: true, atOnce: true)
         XCTAssertEqual(wishes.count, 3)
+        // Two wishes, and then a wait: both together, so that neither ends it.
+        talk.heardHere("وكمان الجدول", heardLive: true)
+        talk.isWish("وابعتها لأحمد", thenWaits: true)
+        await after(5000, talk)
+        XCTAssertEqual(wishes.last, "وكمان الجدول وابعتها لأحمد")
+        XCTAssertEqual(wishes.count, 4)
     }
 
     func testNothingIsHeardWhileAQuestionIsOpenWhileHeSpeaksOrWhileHeSleeps() async {

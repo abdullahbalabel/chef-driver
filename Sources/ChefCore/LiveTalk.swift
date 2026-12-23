@@ -127,7 +127,7 @@ public final class LiveTalk {
     }
 
     /// What only the live voice heard is a wish for him.
-    public func isWish(_ text: String) { wish(text) }
+    public func isWish(_ text: String, thenWaits: Bool = false) { if thenWaits { heardHere(text, atOnce: true) } else { wish(text) } }
 
     private func changed() {
         if live.isOn, !wasOpen, invited { onOpened() }
@@ -153,6 +153,8 @@ public final class LiveTalk {
     /// `heardLive`: the live voice was listening when it was said. `atOnce`: there is nothing to wait for.
     public func heardHere(_ text: String, heardLive: Bool? = nil, atOnce: Bool = false) {
         waitsAfter = false
+        // What still waited for better words goes with it, or it would end the wait that comes after both.
+        if atOnce, let before = turns.alone(clock()) { return wish("\(before) \(text)") }
         guard live.isOn, !state.asksSomething(), !atOnce else { return wish(text) }
         if let ready = turns.local(text, now: clock(), heardLive: heardLive ?? askedLive) { wish(ready) }
     }

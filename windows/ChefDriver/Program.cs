@@ -704,6 +704,13 @@ internal sealed partial class ChefApp : Application
     private long stoppedAt, obeyedAt;
     /// The next wish is followed by a wait.
     private bool thenWaits;
+    /// What still waited for better words goes with it, or it would end the wait that comes after both.
+    private void WishThenWait(string text)
+    {
+        var before = turns.Alone(Environment.TickCount64);
+        thenWaits = true;
+        Wish(before is null ? text : $"{before} {text}");
+    }
     private void HoldOn() { if (listener is not null && (busy || team is not null)) { held = 0; Hold(30); } }
 
     private int Weigh(string text, bool whileLive = false, bool live = false) { weighed[++weighedLast] = (live, text, whileLive, Environment.TickCount64); return weighedLast; }
@@ -789,14 +796,14 @@ internal sealed partial class ChefApp : Application
         if (heard.at < stoppedAt || heard.at < obeyedAt && order is not ("ask" or "decline" or "stop")) return;
         // From the live voice only a wish counts: orders and approvals are heard here.
         var waits = (bool?)p["wait"] == true;
-        if (heard.live) { if (order == "ask" && !panel.AsksValue) { thenWaits = waits; Wish(text); } return; }
+        if (heard.live) { if (order == "ask" && !panel.AsksValue) { if (waits) WishThenWait(text); else Wish(text); } return; }
         // Only his name: the live voice may have what came with it.
         if (order is not "ask" && !(order is "listen" && (bool?)p["wait"] != true)) turns.Drop(Environment.TickCount64, heard.text);
         // What isn't for him is not kept, not even in a log.
         if (order is not ("ignore" or "unclear")) Log("heard", $"{order} {text}");
         if (order is not ("ignore" or "listen" or "tryAgain" or "unclear")) held = order == "goOn" ? held : 0;
         // A clear wish may still wait for its better words.
-        if (turns.Waits && order is "ignore" or "listen" && (string?)p["told"] is "stop" or "no" or "wait")
+        if (turns.Waits && order is "ignore" or "listen" && ((string?)p["told"] is "stop" or "no" or "wait" || order == "listen" && waits))
         {
             if (busy || team is not null) thenWaits = waits; else turns.Drop(Environment.TickCount64, heard.text, everything: true);
         }
@@ -805,7 +812,7 @@ internal sealed partial class ChefApp : Application
         {
             case "listen": if (listener is not null && busy && (!panel.IsAsking || team is not null)) Hold(waits ? (int)((double?)p["waitFor"] ?? 30) : 8); break;
             // He was told to wait after these words, while they were still being weighed: they count, and he waits.
-            case "ask": if (waits) { thenWaits = true; Wish(text); } else { thenWaits = false; OnWish(text, heard.whileLive); } break;
+            case "ask": if (waits) WishThenWait(text); else { thenWaits = false; OnWish(text, heard.whileLive); } break;
             case "stop": StopWork(heard.at); break;
             case "goOn": LetGo(); break;
             case "approve": Hush(); panel.Answer(true); team?.Release(); break;

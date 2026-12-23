@@ -396,6 +396,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ChefFeelings.stopped()
         if !said { conversation.understanding.stopped() }
         speaker.wasNoWish("", everything: true)
+        speaker.stop()
         panel.noteStopRequested()
         panel.dropQuestion()
         if let team {
@@ -843,7 +844,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.panel.voiceCommitted(text)
             self?.submitToAgent(text, source: .voice)
         }
-        speaker.understand = { [weak self] in self?.conversation.heardLive($0) { self?.speaker.isWish($0) } }
+        speaker.understand = { [weak self] in self?.conversation.heardLive($0) { if let self { self.speaker.isWish($0, thenWaits: self.conversation.talk.waits) } } }
         speaker.onWait = { [weak self] in self?.conversation.waits() }
         speaker.state.isWeighing = { [weak self] in self?.conversation.isWeighing == true }
         speaker.onTrouble = { [weak self] in self?.panel.agentSaid($0, inBubble: false) }
@@ -862,6 +863,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         conversation.orderOver = { [weak self] in self?.speaker.order($0, over: $1) }
         conversation.onQuestion = { [weak self] in if $0 { self?.speaker.questionIsOpen() } else { self?.speaker.beforeQuestion() } }
         conversation.onQuiet = { [weak self] in self?.speaker.answerIsNext() }
+        conversation.saysMore = { [weak self] in self?.speaker?.live.isBusy == true }
         conversation.staysAwake = { [weak self] in self?.speaker?.isOpening == true }
         liveWatch = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.speaker?.tick() }

@@ -41,6 +41,8 @@ final class Conversation {
     var onQuestion: (_ isOpen: Bool) -> Void = { _ in }
     /// He is done and quiet: what comes next needs no name.
     var onQuiet: () -> Void = {}
+    /// He has something to say that isn't aloud yet.
+    var saysMore: () -> Bool = { false }
     /// Something that he was called for isn't ready yet.
     var staysAwake: () -> Bool = { false }
 
@@ -61,7 +63,8 @@ final class Conversation {
     /// Somebody answered him in the middle of it: what else is in these words was his.
     private var isAnswered = false
     /// A yes or no to the plan he is still reading out, and since when. "لا" may still become "لازم".
-    private var maybe: (yes: Bool, text: String, since: Date)?
+    /// Or an order over his own words.
+    private var maybe: (what: String, text: String, since: Date)?
 
     init(speaker: Voice) { self.speaker = speaker }
 
@@ -92,7 +95,7 @@ final class Conversation {
 
     /// The microphone button while he always listens: call him, or let him go again.
     func toggleAwake() {
-        if isAwake { talk.sleep(); awakeUntil = .distantPast; release(); show() } else { _ = talk.hears("hey chef"); wasCalled() }
+        if isAwake { onCalled(false); talk.sleep(); awakeUntil = .distantPast; release(); show() } else { _ = talk.hears("hey chef"); wasCalled() }
     }
 
     /// The microphone was switched on with a click: that calls him, too.
@@ -105,11 +108,13 @@ final class Conversation {
         over = speaker.saying ?? over
         if !called, let saying = over {
             if let yes = talk.answers(text, chefSays: saying) {
-                if maybe?.yes != yes { maybe = (yes, text, Date()) }
-            } else {
-                maybe = nil
-                if talk.hears(text, chefSays: saying) { called = true; wasCalled() }
-            }
+                if maybe?.what != "\(yes)" { maybe = ("\(yes)", text, Date()) }
+            } else if talk.hears(text, chefSays: saying) {
+                (maybe, called) = (nil, true)
+                wasCalled()
+            } else if !talk.asksAboutPlan, let order = orderOver(text, saying) {
+                if maybe?.what != "\(order)" { maybe = ("\(order)", text, Date()) }
+            } else { maybe = nil }
             return
         }
         if isAwake { open = true }
@@ -167,7 +172,7 @@ final class Conversation {
         defer { if !isWish { onNoWish(heard, order == .stop) } }
         askedLive = whileLive
         // A clear wish may still wait for its better words.
-        if [.ignore, .listen].contains(order), let told { onTold(told, talk.waits) } else if [.goOn, .approve].contains(order) { onTold(.goOn, false) }
+        if order == .listen, talk.waits { onTold(told ?? .wait, true) } else if [.ignore, .listen].contains(order), let told { onTold(told, false) } else if [.goOn, .approve].contains(order) { onTold(.goOn, false) }
         switch order {
         case .goOn: release()
         // Somebody may be saying more by now, or what they said is still being weighed.
@@ -259,7 +264,7 @@ final class Conversation {
         Task { [weak self] in
             // Once he is done, and quiet, the user can go on without his name.
             try? await Task.sleep(for: .milliseconds(300))
-            while self?.speaker.saying != nil { try? await Task.sleep(for: .milliseconds(100)) }
+            while self?.speaker.saying != nil || self?.saysMore() == true { try? await Task.sleep(for: .milliseconds(100)) }
             guard let self, !self.talk.busy else { return }
             self.talk.answered()
             self.onQuiet()
