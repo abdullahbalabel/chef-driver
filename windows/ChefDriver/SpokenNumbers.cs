@@ -92,7 +92,9 @@ internal sealed partial class SpokenNumbers
         long all = 0, now = 0;
         for (var i = 0; i < said.Count; i++)
         {
-            if (Value(said[i]) is not { } n || said[i].Any(char.IsDigit) || IsMonth(said[i])) return null;
+            if (Value(said[i]) is not { } n || IsMonth(said[i])) return null;
+            // Figures are a number of their own, but for "12 ألف و430".
+            if (said[i].Any(char.IsDigit) && !(n is > 0 and < 1000 && now == 0 && (all > 0 && said[i][0] == 'و' || i + 1 < said.Count && Value(said[i + 1]) is 1000 or 1000000))) return null;
             if (n is 1000 or 1000000) { if (all > 0 && all < n) return null; all += n * Math.Max(now, 1); now = 0; }
             else if (n is 2000 or 2000000) { if (now > 0 || all > 0) return null; all = n; }
             else if (n == 100 && now is > 0 and < 100 && !said[i].StartsWith('و')) now *= 100;

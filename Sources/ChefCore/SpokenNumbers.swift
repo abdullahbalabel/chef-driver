@@ -114,7 +114,12 @@ struct SpokenNumbers {
         if said.count == 1 { return value(said.first!) }
         var all = 0, now = 0
         for (i, word) in said.enumerated() {
-            guard let n = value(word), !hasDigit(word), !isMonth(word) else { return nil }
+            guard let n = value(word), !isMonth(word) else { return nil }
+            // Figures are a number of their own, but for "12 ألف و430".
+            if hasDigit(word) {
+                let next = i + 1 < said.count ? value(said[said.startIndex + i + 1]) : nil
+                guard n > 0, n < 1000, now == 0, all > 0 && word.hasPrefix("و") || next == 1000 || next == 1_000_000 else { return nil }
+            }
             let tens = now % 100
             if n == 1000 || n == 1_000_000 {
                 if all > 0, all < n { return nil }
