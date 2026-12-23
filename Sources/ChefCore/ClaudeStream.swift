@@ -85,6 +85,8 @@ public enum ClaudeEvent: Sendable, Equatable {
     case controlResponse(requestID: String?, success: Bool, error: String?)
     /// The CLI asks the host something (permissions etc.). Must be answered or the CLI waits.
     case controlRequest(requestID: String, subtype: String)
+    /// The provider had too many requests for this moment. The answer comes later, without asking again.
+    case waiting
     /// Anything else (status, keep-alive, replays, rate-limit notices…).
     case other(type: String)
 }

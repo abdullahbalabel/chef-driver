@@ -160,7 +160,7 @@ enum TaskRunner {
         if let team {
             await team.openApp()
             let own = agentSettings.customInstructions
-            agentSettings.customInstructions = (own.isEmpty ? "" : own + "\n\n") + (team.script.after?.teamRules(for: team.name) ?? team.script.plan.rules(for: team.name, windowIsReady: OwnWindow.element != nil))
+            agentSettings.customInstructions = (own.isEmpty ? "" : own + "\n\n") + (team.script.after?.teamRules(for: team.name, sharesScreen: AgentOptions.splitScreen) ?? team.script.plan.rules(for: team.name, windowIsReady: OwnWindow.element != nil, sharesScreen: AgentOptions.splitScreen))
         }
         let frozen = agentSettings
 

@@ -50,8 +50,8 @@ final class UserActivityMonitor: UserActivityMonitoring {
     nonisolated(unsafe) private var globalMonitor: Any?
     nonisolated(unsafe) private var localMonitor: Any?
 
-    /// When the user last touched the mouse or keyboard (system uptime), as far as this has been listening.
-    private(set) static var touchedAt = -Double.infinity
+    /// When the user last clicked, dragged, scrolled or pressed a key (system uptime), as far as this has been listening.
+    private(set) static var pressedAt = -Double.infinity
     private var isTakenOver = false
     private var movement: CGFloat = 0
     private var lastMovementTimestamp: TimeInterval = 0
@@ -93,7 +93,7 @@ final class UserActivityMonitor: UserActivityMonitoring {
 
     private func handle(_ event: NSEvent, insideGlide: Bool) {
         guard !isSynthetic(event) else { return }
-        Self.touchedAt = ProcessInfo.processInfo.systemUptime
+        if event.type != .mouseMoved { Self.pressedAt = ProcessInfo.processInfo.systemUptime }
 
         if event.type == .keyDown, event.keyCode == Tuning.escapeKeyCode, !event.isARepeat {
             registerEscape(at: event.timestamp)

@@ -174,6 +174,29 @@ final class CodexSessionTests: XCTestCase {
         await until("another") { self.pipes.count == 2 && self.pipes[1].texts() == ["three"] }
     }
 
+    /// Too many requests this minute: Codex waits longer than it may be silent otherwise. He is told, and the answer still counts.
+    func testAPauseThatTheServerWantsIsNoSilence() async throws {
+        let session = make(silence: 0.4)
+        var waits = 0
+        let before = session.eventHandler
+        session.eventHandler = { if $0 == .waiting { waits += 1 }; before?($0) }
+        try session.send(text: "one", imageJPEG: nil, priority: nil)
+        await until("asked") { self.pipes.first?.turns == 1 }
+        pipes[0].tell("error", ["turnId": "u1", "willRetry": true, "error": ["message": "exceeded retry limit, last status: 429 Too Many Requests"]])
+        try await Task.sleep(for: .milliseconds(750))
+        XCTAssertEqual(waits, 1)
+        XCTAssertFalse(pipes[0].isStopped)
+        XCTAssertTrue(results.isEmpty)
+        pipes[0].writes("done\n")
+        pipes[0].completes()
+        await until("answered") { self.results.count == 1 }
+        XCTAssertEqual(results[0].text, "done\n")
+        try session.send(text: "two", imageJPEG: nil, priority: nil)
+        await until("asked again") { self.pipes[0].turns == 2 }
+        await until("silent as ever") { self.results.count == 2 }
+        XCTAssertEqual(results[1].text, CodexError.noAnswer.errorDescription)
+    }
+
     /// Nothing is heard of a turn any more, or Codex never even answers: it ends, and another Codex does the next one.
     func testASilentCodexIsReplaced() async throws {
         let session = make(silence: 0.3)

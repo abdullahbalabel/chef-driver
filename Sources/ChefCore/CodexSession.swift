@@ -306,6 +306,8 @@ public final class CodexSession: ClaudeSessioning {
         var text = "", item = ""
         var input: Int?, output: Int?, cached: Int?
         var problem: CodexError?
+        /// Codex said that it asks the server again, after the pause the server wants.
+        var waits = false
         init(model: String) { self.model = model }
         var ms: Int { HTTPModelSession.milliseconds(started.duration(to: .now)) }
     }
@@ -334,7 +336,7 @@ public final class CodexSession: ClaudeSessioning {
         self.init(config: configProvider, path: path, launch: CodexProcess.launch)
     }
 
-    /// `patience`: seconds until an interrupted Codex has to be quiet. `silence`: how long a turn may go on without a sign of life.
+    /// `patience`: seconds until an interrupted Codex has to be quiet. `silence`: how long a turn may go on without a sign of life, and three times as long while Codex waits for the server.
     init(config: @escaping () -> HTTPModelConfig?, path: @escaping () async throws -> String, patience: Double = 5, silence: Double = 60, launch: @escaping CodexLaunch) {
         (self.config, self.path, self.patience, self.silence, self.launch) = (config, path, patience, silence, launch)
     }
@@ -515,8 +517,9 @@ public final class CodexSession: ClaudeSessioning {
         Task { [weak self, silence] in
             while true {
                 let quiet = Double(HTTPModelSession.milliseconds(turn.heard.duration(to: .now))) / 1000
-                if quiet >= silence { break }
-                try? await Task.sleep(for: .seconds(max(silence - quiet, 0.01)))
+                let limit = turn.waits ? silence * 3 : silence
+                if quiet >= limit { break }
+                try? await Task.sleep(for: .seconds(max(min(limit - quiet, silence), 0.01)))
                 guard self?.active === turn else { return }
             }
             guard let self, self.active === turn else { return }
@@ -555,6 +558,7 @@ public final class CodexSession: ClaudeSessioning {
         if method == "turn/completed", let old = leaving, old.id == nil || old.id == id { leaving = nil; return next() }
         guard let turn = active, turn.id == nil || id == nil || turn.id == id else { return }
         turn.heard = .now
+        turn.waits = method == "error" && p["willRetry"] as? Bool == true
         switch method {
         case "item/agentMessage/delta":
             guard var text = p["delta"] as? String, !text.isEmpty else { return }
@@ -572,7 +576,8 @@ public final class CodexSession: ClaudeSessioning {
             (turn.input, turn.output, turn.cached) = ((CodexCLI.whole(last["inputTokens"]) ?? cached) - cached, CodexCLI.whole(last["outputTokens"]), cached)
             if let all = CodexCLI.whole(last["totalTokens"]), let room = CodexCLI.whole(usage["modelContextWindow"]), room > 0 { isNearlyFull = all * 10 > room * 6 }
         case "error":
-            if p["willRetry"] as? Bool != true { turn.problem = Self.problem(p["error"], turn) }
+            // ChatGPT allows so many requests a minute, and a team reaches that quickly: Codex waits until the minute is over.
+            if turn.waits { outbox.append(.waiting); tell() } else { turn.problem = Self.problem(p["error"], turn) }
         case "turn/completed":
             switch ended?["status"] as? String {
             case "completed" where !turn.text.isEmpty: finish(turn)

@@ -58,7 +58,8 @@ extension KeyCombo {
         if ["f3", "f11"].contains(key) { return true } // Mission Control and the desktop
         if has.contains(.control) { return isArrow || key == "f" && !has.isDisjoint(with: [.command, .function]) }
         if key == "f" { return has == [.function] }
-        return has.contains(.command) && ["m", "h", "tab", "`"].contains(key)
+        // ⌘⇧H and ⌘⌥M are something else: find and replace, a comment.
+        return has == [.command] && ["m", "h"].contains(key) || has == [.command, .option] && key == "h" || has.contains(.command) && ["tab", "`"].contains(key)
     }
 
     /// What the agent reads then.

@@ -181,6 +181,28 @@ public class WebTests(ITestOutputHelper output)
         next.Dispose();
     });
 
+    /// A page or a menu can still bring full screen: the agent never looks at that, his window goes back to its part first.
+    [Fact]
+    public Task Real_FullScreenEndsBeforeHeLooks() => With(18477, async browsers =>
+    {
+        var work = Native.WorkArea(Native.MonitorFromPoint(default, 1));
+        var part = new Native.RECT { Left = work.Left + work.Width / 2, Top = work.Top, Right = work.Right, Bottom = work.Bottom };
+        var desktop = new Desktop { App = "Microsoft Edge", Background = true, Area = part, Skip = h => !browsers.New.Contains(h) };
+        desktop.Begin();
+        await Open(desktop, "app", "Microsoft Edge");
+        await Task.Delay(1200);
+        await desktop.Handle("press", new() { ["keys"] = new JsonArray(new JsonObject { ["key"] = "f11", ["modifiers"] = new JsonArray() }) });
+        for (var i = 0; i < 30 && !Apps.IsFullScreen(desktop.Mine); i++) await Task.Delay(50);
+        Assert.True(Apps.IsFullScreen(desktop.Mine));
+        await desktop.Handle("observe", []);
+        await desktop.Handle("observe", []);
+        var seen = Apps.Seen(desktop.Mine);
+        output.WriteLine($"{seen.Left},{seen.Top} – {seen.Right},{seen.Bottom}");
+        Assert.True(Math.Abs(seen.Left - part.Left) < 5 && Math.Abs(seen.Right - part.Right) < 5 && Math.Abs(seen.Bottom - part.Bottom) < 5);
+        desktop.End();
+        desktop.Dispose();
+    });
+
     /// All windows of a browser share one queue: what an agent typed must be in his window before a teammate's comes to the front.
     [Fact]
     public Task Real_NobodysTypingEndsUpAtATeammate() => With(18476, async browsers =>

@@ -228,7 +228,7 @@ internal static class Apps
     }
 
     /// Whether an agent can take this window for its work: a program's ordinary one, and no question of it waits for an answer.
-    public static bool CanWorkIn(nint window) => !IsWebApp(window) && Native.GetWindow(window, 4) == 0 && Native.IsWindowEnabled(window) && !Native.IsHungAppWindow(window)
+    public static bool CanWorkIn(nint window) => !IsWebApp(window) && Native.GetWindow(window, 4) == 0 && Native.IsWindowEnabled(window) && !Native.IsHungAppWindow(window) && !IsFullScreen(window)
         && (Of(window).Bundle != "win.explorer" || Native.Class(window) == "CabinetWClass"); // not the progress of copying
 
     /// The desktop, the taskbar and the Start menu: places everybody passes through.
@@ -259,6 +259,14 @@ internal static class Apps
         if (Native.DwmGetWindowAttribute(window, 9, out Native.RECT real, 16) == 0 && real.Width > 0) return real;
         Native.GetWindowRect(window, out var full);
         return full;
+    }
+
+    /// The whole screen without a frame: a browser after F11, or a film. Its own keys end that, nothing else does.
+    public static bool IsFullScreen(nint window)
+    {
+        if (Native.IsZoomed(window) || Native.IsIconic(window) || (Native.GetWindowLongPtr(window, -16) & 0xC00000) == 0xC00000) return false;
+        var (seen, screen) = (Seen(window), Native.MonitorRect(Native.MonitorFromWindow(window, 2)));
+        return seen.Left <= screen.Left && seen.Top <= screen.Top && seen.Right >= screen.Right && seen.Bottom >= screen.Bottom;
     }
 
     /// Puts a window into a part of the screen, whatever it was before: this is its normal position now, so it doesn't jump

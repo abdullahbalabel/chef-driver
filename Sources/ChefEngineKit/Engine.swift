@@ -73,7 +73,7 @@ public final class Engine: AgentUI {
             if [before.provider, before.model, before.claudePath, before.apiKey] != [settings.provider, settings.model, settings.claudePath, settings.apiKey] || before.baseURL != settings.baseURL { understanding.renew() }
             understanding.use(microphoneIsOn && settings.understands)
             executor.shortWay = settings.usesShortWay
-            executor.inTeam = !settings.worksAlone
+            executor.keepsPlace = !settings.worksAlone && settings.splitScreen
             perception.canvasLongEdge = settings.screenshotWidth
             controller.settingsChanged()
             desk.use(folder: settings.routinesFolder)
@@ -116,7 +116,7 @@ public final class Engine: AgentUI {
         case "models": await listModels(EngineSettings(json: message))
         case "plan":
             let screen = JSON.rect(message["screen"]) ?? CGRect(x: 0, y: 0, width: 1920, height: 1080)
-            if message["goesOn"] as? Bool == true, let left = controller.place, left.team?.isEmpty == false { goOn(left, screen: screen) } else { await plan(message["text"] as? String ?? "", screen: screen, browser: message["browser"] as? String ?? "Microsoft Edge", asked: message["asked"] as? Bool ?? false) }
+            if message["goesOn"] as? Bool == true, let left = controller.place, left.team?.isEmpty == false { goOn(left, screen: screen, split: message["split"] as? Bool ?? true) } else { await plan(message["text"] as? String ?? "", screen: screen, browser: message["browser"] as? String ?? "Microsoft Edge", asked: message["asked"] as? Bool ?? false, split: message["split"] as? Bool ?? true) }
         case "teamDone": controller.teamDone(message["name"] as? String ?? "", said: message["said"] as? String ?? "")
         case "teamTold": controller.teamTold(from: message["from"] as? String ?? "", to: message["to"] as? String, message["text"] as? String ?? "")
         case "teamWindow": if let window = JSON.int(message["window"]) { controller.teamWorks(message["name"] as? String ?? "", in: window) }

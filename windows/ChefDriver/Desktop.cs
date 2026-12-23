@@ -113,9 +113,10 @@ internal sealed class Desktop : IDisposable
     {
         for (var i = 0; place is not null && i < 24 && !place.Keep(actedAt); i++)
         {
-            if (place.IsFullScreen && i % 8 == 0)
+            // Once: pressed again too soon, the same key would bring full screen back.
+            if (i == 0 && place.IsFullScreen)
             {
-                try { await stage.Take(own, false, cancel); await InputSender.Press([], Apps.BrowserOf(own) is null ? "escape" : "f11", 1, cancel); }
+                try { await stage.Take(own, false, cancel); await InputSender.Press([], Apps.BrowserOf(own) is null ? "escape" : "f11", 1, cancel); await HasRead(own, cancel); }
                 finally { stage.GiveBackSoon(() => false); }
             }
             await Task.Delay(50, cancel);
@@ -244,19 +245,20 @@ internal sealed class Desktop : IDisposable
         if (method is "click" or "drag" or "type" || method == "press" && !p["keys"]!.AsArray().All(k => (string?)k!["key"] == "n" && Strings(k["modifiers"]).Contains("control"))) Used();
         try
         {
-            var answer = await Carry(method, p);
+            var cancel = input.Token;
+            try { return await Carry(method, p); }
             // All windows of a browser share one queue: keys that still wait in it would go to the teammate's window that comes next.
-            if (App is not null && method is "type" or "press" or "click" or "drag" && own != 0) await HasRead(own);
-            return answer;
+            finally { if (App is not null && own != 0 && method is "type" or "press" or "click" or "drag") await HasRead(own, cancel); }
         }
         finally { actedAt = Environment.TickCount64; stage.GiveBackSoon(() => own != 0 && ScreenReader.HasMenu(own)); }
     }
 
     /// Until the window has read everything that was typed and clicked, two seconds at most.
-    internal static async Task HasRead(nint window)
+    internal static async Task HasRead(nint window, CancellationToken cancel = default)
     {
         Native.AskToPaint(window);
-        for (var i = 0; i < 400 && !Native.HasPainted(window) && Native.IsWindow(window); i++) await Task.Delay(5);
+        // Stopped in the middle of a text there are only a few keys left.
+        for (var began = Environment.TickCount64; Environment.TickCount64 - began < (cancel.IsCancellationRequested ? 400 : 2000) && !Native.HasPainted(window) && Native.IsWindow(window) && !Native.IsHungAppWindow(window);) await Task.Delay(5);
     }
 
     private async Task<JsonObject> Carry(string method, JsonObject p)

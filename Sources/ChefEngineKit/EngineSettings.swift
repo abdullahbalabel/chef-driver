@@ -23,6 +23,8 @@ public struct EngineSettings: Equatable, Sendable {
     public var teamName = ""
     /// Files and Excel directly, without the mouse (`DirectWork`).
     public var shortWay = true
+    /// Each agent of a team has a part of the screen.
+    public var splitScreen = true
     /// The longer edge of what the model sees, in pixels.
     public var screenshotWidth = 1280
 
@@ -53,6 +55,7 @@ public struct EngineSettings: Equatable, Sendable {
         teamRules = json["teamRules"] as? String ?? ""
         teamName = json["teamName"] as? String ?? ""
         shortWay = json["shortWay"] as? Bool ?? true
+        splitScreen = json["splitScreen"] as? Bool ?? true
         memoryFile = json["memoryFile"] as? String ?? ""
         goesOnAlone = json["goesOnAlone"] as? Bool ?? false
         visualAnswers = json["visualAnswers"] as? Bool ?? true

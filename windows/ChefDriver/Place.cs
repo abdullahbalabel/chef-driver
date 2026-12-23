@@ -19,6 +19,8 @@ internal sealed class Place(Native.RECT area)
     private State belongs;
     private int tries;
     private long asked = long.MinValue / 2;
+    /// How it stood when nothing had helped.
+    private State? gaveUp;
 
     /// Another window is the agent's now.
     public void Take(nint next)
@@ -26,8 +28,9 @@ internal sealed class Place(Native.RECT area)
         lock (this)
         {
             if (next == window) return;
-            (window, tries) = (next, 0);
-            Put();
+            (window, tries, gaveUp) = (next, 0, null);
+            if (Apps.IsFullScreen(next)) (belongs, asked) = (new(false, false, area), Environment.TickCount64); // it has to leave that first
+            else Put();
         }
     }
 
@@ -41,12 +44,15 @@ internal sealed class Place(Native.RECT area)
             var now = Now();
             if (Same(now, belongs)) { tries = 0; return true; }
             var time = Environment.TickCount64;
-            if (Stage.Untouched() < Hands && time - actedAt > Reaction) { (belongs, tries) = (now, 0); return true; }
+            // Only a click or a key moves a window; and what this asked for itself may still be on its way.
+            if (Stage.Unpressed() < Hands && time - Math.Max(actedAt, asked) > Reaction) { (belongs, tries) = (now, 0); return true; }
             if (time - asked < Settling) return false;
-            if (IsFullScreen) return false; // `LeavesFullScreen` does that one
+            if (IsFullScreen) return false; // that takes a key: see `Desktop.InPlace`
             if (tries < 3) { Put(); return false; }
             // It doesn't get that small, or keeps its own size: as it is, but nothing of it off the screen.
             tries = 0;
+            if (gaveUp is { } before && Same(before, now)) { belongs = now; return true; } // it can't be moved at all
+            gaveUp = now;
             if (now is { Zoomed: false, Iconic: false } && Inside(now.Seen) is var fits && !Near(fits, now.Seen)) Apps.Put(window, fits);
             else fits = now.Seen;
             (belongs, asked) = (now with { Seen = fits }, time);
@@ -54,16 +60,7 @@ internal sealed class Place(Native.RECT area)
         }
     }
 
-    /// The whole screen without a frame: a browser after F11, or a film. Its own keys end that, nothing else does.
-    public bool IsFullScreen
-    {
-        get
-        {
-            if (window == 0 || Native.IsZoomed(window) || Native.IsIconic(window) || (Native.GetWindowLongPtr(window, -16) & 0xC00000) == 0xC00000) return false;
-            var (seen, screen) = (Apps.Seen(window), Native.MonitorRect(Native.MonitorFromWindow(window, 2)));
-            return seen.Left <= screen.Left && seen.Top <= screen.Top && seen.Right >= screen.Right && seen.Bottom >= screen.Bottom;
-        }
-    }
+    public bool IsFullScreen => window != 0 && Apps.IsFullScreen(window);
 
     private State Now() => new(Native.IsZoomed(window), Native.IsIconic(window), Apps.Seen(window));
 
@@ -93,5 +90,5 @@ internal sealed class Place(Native.RECT area)
     }
 
     private static bool Same(State a, State b) => a.Zoomed == b.Zoomed && a.Iconic == b.Iconic && (a.Iconic || Near(a.Seen, b.Seen));
-    private static bool Near(Native.RECT a, Native.RECT b) => Math.Abs(a.Left - b.Left) < 12 && Math.Abs(a.Top - b.Top) < 12 && Math.Abs(a.Right - b.Right) < 12 && Math.Abs(a.Bottom - b.Bottom) < 12;
+    private static bool Near(Native.RECT a, Native.RECT b) => Math.Abs(a.Left - b.Left) < 4 && Math.Abs(a.Top - b.Top) < 4 && Math.Abs(a.Right - b.Right) < 4 && Math.Abs(a.Bottom - b.Bottom) < 4;
 }

@@ -61,7 +61,7 @@ enum WindowPlace {
         guard !CGEventSource.buttonState(.combinedSessionState, button: .left), let frame = frame(of: own) else { return true } // somebody drags it
         let state = WindowKeeper.State(frame: frame, isMinimized: value(own, kAXMinimizedAttribute) as? Bool ?? false, isFullScreen: value(own, "AXFullScreen") as? Bool ?? false)
         let now = ProcessInfo.processInfo.systemUptime
-        switch keeper?.step(state, at: now, actedAt: Stage.isMine ? now : actedAt, touchedAt: UserActivityMonitor.touchedAt) ?? .fine {
+        switch keeper?.step(state, at: now, actedAt: Stage.isMine ? now : actedAt, touchedAt: UserActivityMonitor.pressedAt) ?? .fine {
         case .fine: return true
         case .wait: break
         case .leaveFullScreen: AXUIElementSetAttributeValue(own, "AXFullScreen" as CFString, kCFBooleanFalse)

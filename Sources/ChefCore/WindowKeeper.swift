@@ -40,6 +40,10 @@ public struct WindowKeeper: Sendable {
     private var belongs: State
     private var tries = 0
     private var next = -Double.infinity
+    /// Until then a change can still be what this asked for.
+    private var quiet = -Double.infinity
+    /// How it stood when nothing had helped.
+    private var gaveUp: State?
 
     /// `area`: the agent's part of `screen`.
     public init(area: CGRect, on screen: CGRect) {
@@ -47,21 +51,25 @@ public struct WindowKeeper: Sendable {
         belongs = State(frame: area)
     }
 
-    /// `actedAt`: the agent's last step; `touchedAt`: when the user last used the mouse or keyboard. All in seconds of one clock.
+    /// `actedAt`: the agent's last step; `touchedAt`: when the user last clicked or pressed a key. All in seconds of one clock.
     public mutating func step(_ now: State, at time: Double, actedAt: Double, touchedAt: Double) -> Step {
+        if quiet == -.infinity { quiet = time + Self.reaction } // where a window was before is nobody's choice
         if Self.isSame(now, belongs) { tries = 0; return .fine }
-        if time - touchedAt < Self.hands, time - actedAt > Self.reaction { (belongs, tries) = (now, 0); return .fine }
+        if time - touchedAt < Self.hands, time - actedAt > Self.reaction, time > quiet { (belongs, tries) = (now, 0); return .fine }
         guard time >= next else { return .wait }
         if tries < 3 {
             tries += 1
             belongs = State(frame: area)
             next = time + (now.isFullScreen ? Self.leaving : Self.settling)
+            quiet = next + Self.reaction
             return now.isFullScreen ? .leaveFullScreen : now.isMinimized ? .unminimize : .put(area)
         }
         // It doesn't get that small, or keeps its own size: as it is, but nothing of it off the screen.
         tries = 0
         next = time + Self.settling
         belongs = now
+        if let gaveUp, Self.isSame(gaveUp, now) { return .fine } // it can't be moved at all
+        gaveUp = now
         guard !now.isFullScreen, !now.isMinimized else { return .fine }
         belongs.frame.origin = CGPoint(x: max(screen.minX, min(now.frame.minX, screen.maxX - now.frame.width)), y: max(screen.minY, min(now.frame.minY, screen.maxY - now.frame.height)))
         return Self.isNear(belongs.frame, now.frame) ? .fine : .put(belongs.frame)

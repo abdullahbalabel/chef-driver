@@ -107,6 +107,7 @@ internal sealed partial class ChefApp : Application
             DoubleEscape = () => Dispatcher.BeginInvoke(() => StopWork()),
         };
         Stage.Untouched = () => watcher.Untouched;
+        Stage.Unpressed = () => watcher.Unpressed;
         Stage.Log = text => Log("stage", text);
         keys = new HwndSource(new HwndSourceParameters("Chef Driver keys") { ParentWindow = -3 });
         keys.AddHook((nint h, int message, nint w, nint l, ref bool handled) => { if (message == 0x312) { panel.Toggle(); handled = true; } return 0; });

@@ -21,7 +21,7 @@ enum Stage {
 
     /// When the work begins each window goes to its part of the screen, also that of an agent who waits for a teammate first.
     static func place() {
-        guard isOn, placing == nil else { return }
+        guard isOn, placing == nil, AgentRegion.current != nil else { return }
         placing = Task {
             try? await bringForward()
             giveBack()
@@ -32,6 +32,7 @@ enum Stage {
     static func take() async throws {
         guard isOn else { return }
         await placing?.value
+        try Task.checkCancellation() // stopped in the meantime: the turn would be kept for nothing
         try await bringForward()
         if !hasActed { TeamLink.shared?.markUsed() }
         hasActed = true
@@ -49,6 +50,7 @@ enum Stage {
                 file = open(support.appendingPathComponent("ChefDriver/stage.lock").path, O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
             }
             while flock(file, LOCK_EX | LOCK_NB) != 0 { try await Task.sleep(for: .milliseconds(12)) }
+            if Task.isCancelled { flock(file, LOCK_UN); throw CancellationError() }
             mine = true
         }
         guard let app = TargetApp.resolve() else { return }

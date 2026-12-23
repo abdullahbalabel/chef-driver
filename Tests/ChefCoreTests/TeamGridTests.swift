@@ -44,7 +44,7 @@ final class TeamGridTests: XCTestCase {
         XCTAssertFalse(try moves("f11", in: "Microsoft Excel"))
         HostPlatform.current = .mac
         for keys in ["ctrl+cmd+f", "fn+f", "ctrl+left", "ctrl+right", "ctrl+up", "fn+ctrl+left", "fn+ctrl+f", "cmd+m", "cmd+h", "cmd+opt+h", "cmd+tab", "cmd+`", "f3", "f11"] { XCTAssertTrue(try moves(keys), keys) }
-        for keys in ["cmd+t", "cmd+f", "f", "cmd+left", "opt+left", "cmd+opt+left", "cmd+shift+]", "cmd+1", "ctrl+tab", "tab", "m", "ctrl+f", "fn+left", "enter", "esc", "cmd+-"] { XCTAssertFalse(try moves(keys), keys) }
+        for keys in ["cmd+t", "cmd+f", "f", "cmd+left", "opt+left", "cmd+opt+left", "cmd+shift+]", "cmd+1", "cmd+shift+h", "cmd+opt+m", "ctrl+tab", "tab", "m", "ctrl+f", "fn+left", "enter", "esc", "cmd+-"] { XCTAssertFalse(try moves(keys), keys) }
     }
 
     func testTheyAreToldThatTheWindowStays() {
@@ -88,9 +88,28 @@ final class WindowKeeperTests: XCTestCase {
         for i in 0..<5 { XCTAssertEqual(keeper.step(state(1012, 33, 500, 949), at: 14 + Double(i), actedAt: 0, touchedAt: 0), .fine, "nobody fights with it") }
     }
 
+    /// He clicks while the window is still on its way: that isn't where he wants it.
+    func testWhatIsOnItsWayIsNotTheUsersChoice() {
+        var keeper = WindowKeeper(area: area, on: screen)
+        let old = state(0, 33, 1512, 949)
+        XCTAssertEqual(keeper.step(old, at: 10, actedAt: 0, touchedAt: 0), .put(area))
+        XCTAssertEqual(keeper.step(old, at: 10.2, actedAt: 0, touchedAt: 10.1), .wait)
+        XCTAssertEqual(keeper.step(old, at: 10.5, actedAt: 0, touchedAt: 10.1), .put(area))
+    }
+
+    func testAWindowThatNeverMovesIsLeftAlone() {
+        var keeper = WindowKeeper(area: area, on: screen)
+        let stuck = state(1300, 700, 600, 600)
+        var steps: [WindowKeeper.Step] = []
+        for i in 0..<20 { steps.append(keeper.step(stuck, at: Double(i), actedAt: -9, touchedAt: -9)) }
+        XCTAssertEqual(steps.filter { $0 != .fine }.count, 7, "\(steps)")
+        XCTAssertEqual(steps.last, .fine)
+    }
+
     func testWhereTheUserPutItItStays() {
         var keeper = WindowKeeper(area: area, on: screen)
         let his = state(100, 100, 900, 600)
+        XCTAssertEqual(keeper.step(state(756, 33, 756, 474), at: 10, actedAt: 0, touchedAt: 9.9), .fine)
         XCTAssertEqual(keeper.step(his, at: 20, actedAt: 15, touchedAt: 19.8), .fine)
         XCTAssertEqual(keeper.step(his, at: 60, actedAt: 59.9, touchedAt: 19.8), .fine, "also later")
         XCTAssertEqual(keeper.step(state(0, 33, 1512, 949), at: 61, actedAt: 60.9, touchedAt: 60.8), .put(area), "a step of the agent did that, though the mouse moved")

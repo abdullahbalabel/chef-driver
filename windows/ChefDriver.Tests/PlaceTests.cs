@@ -95,18 +95,41 @@ public class PlaceTests
         var place = new Place(Part);
         place.Take(app.Handle);
         Assert.True(await Settles(place, 0));
-        var before = ChefDriver.Stage.Untouched;
+        var before = ChefDriver.Stage.Unpressed;
         try
         {
-            ChefDriver.Stage.Untouched = () => 100;
+            ChefDriver.Stage.Unpressed = () => 100;
+            // Right after it was put there a click says nothing about where he wants it.
+            Native.ShowWindow(app.Handle, 3);
+            await Task.Delay(300);
+            Assert.False(place.Keep(Environment.TickCount64 - 5000));
+            Assert.True(await Settles(place, Environment.TickCount64 - 5000));
+            Assert.False(Native.IsZoomed(app.Handle));
+            await Task.Delay(1600);
             Native.ShowWindow(app.Handle, 3);
             await Task.Delay(300);
             Assert.True(place.Keep(Environment.TickCount64 - 5000));
-            ChefDriver.Stage.Untouched = () => 60_000;
+            ChefDriver.Stage.Unpressed = () => 60_000;
             Assert.True(place.Keep(Environment.TickCount64 - 5000));
             Assert.True(Native.IsZoomed(app.Handle));
         }
-        finally { ChefDriver.Stage.Untouched = before; }
+        finally { ChefDriver.Stage.Unpressed = before; }
+    }
+
+    /// A whole screen without a frame isn't "a window of a fixed size": it has to leave that first.
+    [Fact]
+    public async Task AFullScreenWindowIsNeverFine()
+    {
+        using var app = new Stage(() => { var w = Plain(); w.WindowStyle = WindowStyle.None; w.ResizeMode = ResizeMode.NoResize; return w; });
+        var screen = Native.MonitorRect(Native.MonitorFromWindow(app.Handle, 2));
+        Native.SetWindowPos(app.Handle, 0, screen.Left, screen.Top, screen.Width, screen.Height, Native.SWP_NOACTIVATE | 4);
+        await Task.Delay(150);
+        Assert.True(Apps.IsFullScreen(app.Handle));
+        Assert.False(Apps.CanWorkIn(app.Handle));
+        var place = new Place(Part);
+        place.Take(app.Handle);
+        Assert.False(await Settles(place, 0));
+        Assert.True(place.IsFullScreen);
     }
 
     /// What an agent asks for with keys that move windows never reaches the computer; alone he may.

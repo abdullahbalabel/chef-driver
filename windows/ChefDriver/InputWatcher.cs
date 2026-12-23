@@ -37,7 +37,9 @@ internal sealed class InputWatcher
 
     /// Milliseconds since the person last touched the mouse or keyboard, as far as this has been listening.
     public long Untouched => Volatile.Read(ref touchedAt) is var at && at == 0 ? long.MaxValue : Environment.TickCount64 - at;
-    private long touchedAt;
+    private long touchedAt, pressedAt;
+    /// The same for clicks, the wheel and keys.
+    public long Unpressed => Volatile.Read(ref pressedAt) is var at && at == 0 ? long.MaxValue : Environment.TickCount64 - at;
 
     public bool Active
     {
@@ -74,6 +76,7 @@ internal sealed class InputWatcher
             if ((info.flags & 0x10) == 0 || IsTest(info.extra)) // not injected
             {
                 Volatile.Write(ref touchedAt, Environment.TickCount64);
+                Volatile.Write(ref pressedAt, Environment.TickCount64);
                 var now = clock.ElapsedMilliseconds;
                 if (info.vk == 0x1B)
                 {
@@ -102,7 +105,7 @@ internal sealed class InputWatcher
                     (lastX, lastY, lastMove) = (info.x, info.y, now);
                     if (travel > 12 || taken) Take();
                 }
-                else Take();
+                else { Volatile.Write(ref pressedAt, Environment.TickCount64); Take(); }
             }
             else if (w == 0x200) (lastX, lastY) = (info.x, info.y);
         }

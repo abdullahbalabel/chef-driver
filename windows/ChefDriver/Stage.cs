@@ -9,6 +9,9 @@ internal sealed class Stage
     /// How long the person hasn't touched the mouse or keyboard, in milliseconds.
     public static Func<long> Untouched { get; set; } = () => long.MaxValue;
 
+    /// The same for clicks and keys only: moving the mouse moves no window.
+    public static Func<long> Unpressed { get; set; } = () => long.MaxValue;
+
     private static (nint Window, long At) returned;
     /// Whether this window comes to the front only because it was given back to the person.
     public static bool Returned(nint window) => window == returned.Window && Environment.TickCount64 - returned.At < 1500;

@@ -5,12 +5,12 @@ import Foundation
 extension Engine {
     /// Answers with a `plan` event: `solo` when one agent is enough, `error`, or the members and who says what when.
     /// `browser`: the one all of them use, each in a window of its own. `asked`: the user wants a team for this very task.
-    func plan(_ task: String, screen: CGRect, browser: String, asked: Bool) async {
+    func plan(_ task: String, screen: CGRect, browser: String, asked: Bool, split: Bool) async {
         do {
             let reply = try await ask(TeamPlan.plannerPrompt(browser: browser, asked: asked).replacingOccurrences(of: "one Mac", with: "one Windows PC"), settings.memory?.forPlanner(task) ?? task)
             guard let plan = TeamPlan.parse(reply, goal: task, sharesBrowser: true) else { return host.notify("plan", ["solo": true]) }
             controller.teamBegan(plan)
-            tell(plan, screen: screen) { plan.rules(for: $0, windowIsReady: true) }
+            tell(plan, screen: screen) { plan.rules(for: $0, windowIsReady: true, sharesScreen: split) }
         } catch is CancellationError {
             // The user stopped it, or wants something else by now.
         } catch {
@@ -20,8 +20,8 @@ extension Engine {
     }
 
     /// After a break: the same plan again, for the parts that aren't finished. No model is asked.
-    func goOn(_ left: TaskPlace, screen: CGRect) {
-        tell(left.restOfTeam, screen: screen, after: left) { left.teamRules(for: $0) }
+    func goOn(_ left: TaskPlace, screen: CGRect, split: Bool) {
+        tell(left.restOfTeam, screen: screen, after: left) { left.teamRules(for: $0, sharesScreen: split) }
     }
 
     private func tell(_ plan: TeamPlan, screen: CGRect, after left: TaskPlace? = nil, rules: (String) -> String) {

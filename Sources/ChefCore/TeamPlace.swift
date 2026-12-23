@@ -70,10 +70,10 @@ extension TaskPlace {
     }
 
     /// The team's rules for one agent after the break.
-    public func teamRules(for name: String) -> String {
+    public func teamRules(for name: String, sharesScreen: Bool = true) -> String {
         let all = team ?? []
         return TeamPlan(goal: task, opening: "", members: all.map(\.member))
-            .rules(for: name, windowIsReady: false, afterBreak: Dictionary(all.compactMap { part in part.said.map { (part.member.name, $0) } }) { $1 })
+            .rules(for: name, windowIsReady: false, afterBreak: Dictionary(all.compactMap { part in part.said.map { (part.member.name, $0) } }) { $1 }, sharesScreen: sharesScreen)
     }
 }
 
