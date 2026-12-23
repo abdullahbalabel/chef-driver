@@ -887,7 +887,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.panel.voiceCommitted(text)
             self?.submitToAgent(text, source: .voice)
         }
-        speaker.understand = { [weak self] in self?.conversation.heardLive($0) { if let self { self.speaker.isWish($0, thenWaits: self.conversation.talk.waits) } } }
+        speaker.understand = { [weak self] in self?.lastWords = Date(); self?.conversation.heardLive($0) { if let self { self.speaker.isWish($0, thenWaits: self.conversation.talk.waits) } } }
         speaker.onWait = { [weak self] in self?.conversation.waits() }
         speaker.state.startsEarly = { AgentOptions.startEarly }
         speaker.state.isWeighing = { [weak self] in self?.conversation.isWeighing == true }
@@ -1034,6 +1034,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         conversation.understanding.use(conversation.microphoneIsOn && AgentOptions.understands)
         guard listensAlways != AgentOptions.alwaysListen else { return }
         (earsAgain, earsFailed) = (.distantPast, 0)
+        closesItself?.cancel()
         listensAlways = AgentOptions.alwaysListen
         statusItem?.setListensAlways(listensAlways)
         speech.stop()
@@ -1059,6 +1060,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func toggleVoice() {
+        closesItself?.cancel()
         if !speech.isListening {
             speaker.stop()
             startVoice(clicked: true)
@@ -1074,9 +1076,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// When words were last seen coming in.
     private var lastWords = Date.distantPast
+    /// Closes the microphone that a gesture opened. Whatever the user does with it himself ends this.
+    private var closesItself: Task<Void, Never>?
     /// Asked for by another app (a hand at the ear). Nobody clicked, so nobody would think of closing it again: it closes by itself.
     private func listensForAWhile() -> Bool {
         guard (CGSessionCopyCurrentDictionary() as? [String: Any])?["CGSSessionScreenIsLocked"] as? Bool != true else { return false }
+        lastWords = Date()
         if speech.isListening {
             if AgentOptions.alwaysListen, !conversation.isAwake { conversation.toggleAwake() } else { conversation.clicked() }
             return true
@@ -1084,14 +1089,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         speaker.stop()
         startVoice(clicked: true)
         guard !AgentOptions.alwaysListen else { return true }
-        let opened = Date()
-        Task { [weak self] in
+        closesItself?.cancel()
+        closesItself = Task { [weak self] in
+            var off = 0, lastVoice = Date()
             while true {
-                try? await Task.sleep(for: .seconds(2))
-                guard let self else { return }
-                if !self.speech.isListening { if Date().timeIntervalSince(opened) > 12 { return }; continue }
-                if self.agent.phase.isBusy || self.team != nil || Date().timeIntervalSince(max(opened, self.lastWords)) < 15 { continue }
-                return self.toggleVoice()
+                try? await Task.sleep(for: .seconds(1))
+                guard let self, !Task.isCancelled else { return }
+                // Not on yet, or off for a moment for another language. Off for longer: somebody closed it.
+                if !self.speech.isListening { off += 1; if off > 12 { return }; continue }
+                off = 0
+                // Work and his own words are no silence: the time begins after them. A voice that has no text yet neither, but a noise in the room not for ever.
+                if self.agent.phase.isBusy || self.team != nil || self.speaker.saying != nil || self.speech.isHearing { self.lastWords = Date() }
+                if self.speech.isHearingSpeech { lastVoice = Date() }
+                let quiet = Date().timeIntervalSince(self.lastWords)
+                if quiet >= 45 || min(quiet, Date().timeIntervalSince(lastVoice)) >= 15 { return self.toggleVoice() }
             }
         }
         return true

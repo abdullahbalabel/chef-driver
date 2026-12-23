@@ -430,7 +430,8 @@ final class SpeechListener: SpeechListening {
         }
     }
 
-    private var isHearingSpeech: Bool {
+    /// A voice right now, also before there are words.
+    var isHearingSpeech: Bool {
         audioSink?.heardVoice(within: Tuning.voiceHoldWindow) ?? false
     }
 
