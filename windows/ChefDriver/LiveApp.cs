@@ -14,8 +14,14 @@ internal sealed partial class ChefApp
     private bool heardLive, wasInWords, askedLive;
     /// The last task was spoken, so the answer is, too.
     private bool spokenTask;
-    /// Whether each thing the brain is asked about came from the live voice, in order.
-    private readonly Queue<bool> fromLive = new();
+    /// Each thing the brain is asked about, in order, and whether it came from the live voice.
+    private readonly Queue<(bool live, string text)> fromLive = new();
+    /// He was called by his name or with a click, not only told to wait. And until when the live voice may go on hearing without another word.
+    private bool invited, orderOnly;
+    private long hearsTo;
+    private volatile bool sessionLocked;
+    /// What he said lately, with whichever voice: it comes back through the microphone.
+    private readonly List<(string text, long at)> chefSaid = [];
     private long cleanAt = -10000;
     private volatile bool usesClean;
     private string noticed = "";
@@ -25,35 +31,60 @@ internal sealed partial class ChefApp
     /// The user called him or clicked the microphone: the only two things that open the line.
     private void OpenLive()
     {
-        if (!LiveChosen || task is not null) return;
-        if (live is null)
-        {
-            live = new LiveVoice(settings, new LiveUse(SettingsStore.Folder), async () => await CodexLink.Open(), () => new LiveSound(), act => Dispatcher.BeginInvoke(act))
-            {
-                Fed = tape is not null, Changed = ShowLive, Asked = OnLiveAsked, Broke = OnLiveBroke, Unsaid = SayHere, Heard = piece => TakeIn(piece, clean: true), Log = text => Log("live", text),
-                Working = () => busy || team is not null, Wait = () => listener?.InSpeech == true && awake,
-            };
-            liveWatch.Tick += (_, _) => WatchLive();
-            liveWatch.Start();
-        }
+        if (!LiveChosen || task is not null || sessionLocked || Desktop.Locked()) return;
+        (invited, orderOnly) = (true, false);
+        HearsOn(20);
         LiveMayHear();
-        _ = live.Open();
+        _ = Live().Open();
     }
 
-    /// The user's voice leaves this PC only while he listens to them, and never while a question is open: its answer is for the ears here.
-    private void LiveMayHear() => live?.Listen(LiveChosen && awake && listener is not null && microphone is not null && !panel.IsAsking && !panel.AsksValue);
+    private LiveVoice Live()
+    {
+        if (live is not null) return live;
+        live = new LiveVoice(settings, new LiveUse(SettingsStore.Folder), async () => await CodexLink.Open(), () => new LiveSound(), act => Dispatcher.BeginInvoke(act))
+        {
+            Fed = tape is not null, Changed = ShowLive, Asked = OnLiveAsked, Broke = OnLiveBroke, Unsaid = SayHere, Heard = piece => TakeIn(piece, clean: true), Log = text => Log("live", text),
+            Working = () => busy || team is not null, Wait = () => listener?.InSpeech == true && awake || speaker.IsValueCreated && speaker.Value.Speaking,
+        };
+        liveWatch.Tick += (_, _) => WatchLive();
+        liveWatch.Start();
+        return live;
+    }
+
+    /// Chef ended, last time, while ChatGPT had another voice than its own.
+    private void RepairLive() { if (tape is null && task is null && new LiveUse(SettingsStore.Folder).VoiceBefore is not null) _ = Live().Repair(); }
+
+    /// The conversation goes on: the live voice may hear for so many seconds more.
+    private void HearsOn(int seconds) => hearsTo = Math.Max(hearsTo, Environment.TickCount64 + seconds * 1000);
+
+    private bool IsQuestionOpen => panel.IsAsking || panel.AsksValue;
+
+    /// The user's voice leaves this PC only while he listens to them and they talk with him, and never while a question is open: its
+    /// answer is for the ears here. Chef's own voice stays here, too, when nothing takes it out of the microphone.
+    private void LiveMayHear()
+    {
+        if (live is null) return;
+        var speaks = listener?.InSpeech == true;
+        var may = LiveChosen && awake && invited && listener is not null && microphone is not null && !sessionLocked && !IsQuestionOpen
+            && !(speaker.IsValueCreated && speaker.Value.Speaking) && !(live.HearsHim && live.Speaking)
+            && (Environment.TickCount64 < hearsTo || held != 0 || speaks && Environment.TickCount64 < hearsTo + 15000);
+        // Half a sentence is worse than none: it begins to hear before somebody speaks, not in the middle.
+        live.Listen(may && (live.Hears || !speaks));
+    }
 
     private void WatchLive()
     {
         if (live is null) return;
-        if (!LiveChosen || live.State != LiveState.Off && Desktop.Locked()) live.Close();
+        if (!LiveChosen || live.State != LiveState.Off && (sessionLocked || Desktop.Locked())) live.Close();
         LiveMayHear();
         live.Tick();
-        if (turns.Due(Environment.TickCount64, listener?.InSpeech == true) is not { } due) return;
+        // What only the live voice heard waits until the question is answered.
+        if (IsQuestionOpen || turns.Due(Environment.TickCount64, listener?.InSpeech == true || fromLive.Count > 0) is not { } due) return;
         if (!due.orphan) { Wish(due.text); return; }
         // The ears here heard nothing of it. Whether it is for him is still for the brain to say, and only a wish can come of it.
-        if (!awake || panel.IsAsking || panel.AsksValue || listener is null) return;
-        fromLive.Enqueue(true);
+        chefSaid.RemoveAll(s => Environment.TickCount64 - s.at > 60000);
+        if (chefSaid.Any(s => LiveWords.Share(due.text, s.text) >= 0.6)) { Log("live", "his own words came back"); return; }
+        fromLive.Enqueue((true, due.text));
         Tell("heard", new() { ["text"] = due.text, ["called"] = false, ["open"] = true });
     }
 
@@ -86,18 +117,21 @@ internal sealed partial class ChefApp
     /// The live voice handed a wish over.
     private void OnLiveAsked(string text)
     {
-        // While a question is open the microphone is cut; what comes now is from before.
-        if (panel.IsAsking || panel.AsksValue || listener is null) return;
+        // Also while a question is open: the microphone is cut then, so this was said before.
         if (tape is not null) Log("live heard", text);
+        HearsOn(12);
         if (turns.Live(text, Environment.TickCount64) is { } ready) Wish(ready);
     }
 
     /// A wish as the ears here heard it. With the live voice listening too, its reading is waited for a moment.
     private void OnWish(string text)
     {
-        if (live is not { IsOn: true } || panel.IsAsking || panel.AsksValue) { Wish(text); return; }
+        if (live is not { IsOn: true } || IsQuestionOpen) { Wish(text); return; }
         if (turns.Local(text, Environment.TickCount64, askedLive) is { } ready) Wish(ready);
     }
+
+    /// A question is about to open. What still waits for better words was said before it, and is no answer to it.
+    private void WishFirst() { if (turns.Alone(Environment.TickCount64) is { } wish) Wish(wish); }
 
     private void Wish(string text)
     {
@@ -110,9 +144,10 @@ internal sealed partial class ChefApp
     private void OnLiveBroke(LiveTrouble kind, string details)
     {
         var line = LivePane.Why(kind, BarWords.Arabic(settings), now: true);
-        if (turns.Alone() is { } wish) Wish(wish);
-        if (line == noticed && kind is LiveTrouble.DayLimit) return;
-        noticed = line;
+        WishFirst();
+        var today = $"{DateTime.Now:yyyy-MM-dd} {line}";
+        if (today == noticed && kind is LiveTrouble.DayLimit) return;
+        noticed = today;
         panel.Say(line);
         SayHere(line);
     }
@@ -122,7 +157,10 @@ internal sealed partial class ChefApp
     {
         speaker.Value.Allowed = () => settings.SpeakReplies || LiveChosen;
         speaker.Value.Say(text);
+        LiveMayHear();
     }
+
+    private void Remember(string text) { chefSaid.Add((text, Environment.TickCount64)); if (chefSaid.Count > 20) chefSaid.RemoveAt(0); }
 
     /// An order in the middle of his words. It is done here and now; the live voice would need seconds to hear it.
     private bool ObeyOver(string text)
@@ -130,11 +168,13 @@ internal sealed partial class ChefApp
         if (live is null || !LiveChosen || LiveWords.Order(text, ChefWords) is not { } order) return false;
         Log("heard", $"over his words: {order}");
         Hush();
-        turns.Drop(Environment.TickCount64, everything: order == LiveOrder.Stop);
+        turns.Drop(Environment.TickCount64, text, everything: order == LiveOrder.Stop);
         lastWords = Environment.TickCount64;
         awakeTo = lastWords + 8000;
-        if (panel.IsAsking) { if (order is LiveOrder.No or LiveOrder.Stop) panel.Answer(false); }
-        else if (order == LiveOrder.Stop) { if (busy || team is not null) StopWork(); }
+        // "Stop" is for the work, also while he asks something in the middle of it.
+        if (order == LiveOrder.Stop && (busy || team is not null)) StopWork();
+        else if (panel.IsAsking) { if (order is LiveOrder.No or LiveOrder.Stop) panel.Answer(false); }
+        else if (order == LiveOrder.Stop) { }
         else if (order == LiveOrder.GoOn) LetGo();
         else if (busy) Hold(30);
         Wake(true);

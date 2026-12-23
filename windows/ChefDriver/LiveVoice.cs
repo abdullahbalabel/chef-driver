@@ -13,7 +13,7 @@ internal enum LiveState { Off, Opening, On }
 internal sealed class LiveVoice(SettingsStore settings, LiveUse use, Func<Task<ICodex>> connect, Func<ILiveSound> makeSound, Action<Action> post, Func<long>? clock = null) : IDisposable
 {
     public const string Id = "live";
-    internal const int Silence = 20000, WhileWorking = 120000, Kept = 300000;
+    internal const int Silence = 20000, WhileWorking = 120000, Kept = 300000, Listening = 45000, OpensFor = 60000;
     /// Letters in one go. What it was given can't be taken back: it reads that to its end, also when nobody hears it any more.
     private const int Most = 240;
 
@@ -29,7 +29,7 @@ internal sealed class LiveVoice(SettingsStore settings, LiveUse use, Func<Task<I
     /// The microphone without Chef's own voice, for the ears on this PC. Any thread.
     public Action<float[]> Heard { get; set; } = _ => { };
     public Action<string> Log { get; set; } = _ => { };
-    /// Chef works on something: the line stays open longer, with the microphone cut.
+    /// Chef works on something: the line stays open longer.
     public Func<bool> Working { get; set; } = () => false;
     /// Somebody is speaking: he doesn't talk over them.
     public Func<bool> Wait { get; set; } = () => false;
@@ -41,8 +41,8 @@ internal sealed class LiveVoice(SettingsStore settings, LiveUse use, Func<Task<I
     private ILiveSound? sound;
     private string thread = "", folder = "";
     private int session;
-    private bool micWanted, micOpen, gateOpen, sounds, turnOpen, disposed;
-    private long lastUse, counted, closedAt, blockedTo;
+    private bool micWanted, micOpen, gateOpen, sounds, turnOpen, repairs, disposed;
+    private long lastUse, lastWords, counted, closedAt, blockedTo, began;
     private TaskCompletionSource<string>? answer;
     private TaskCompletionSource? connected;
 
@@ -68,6 +68,8 @@ internal sealed class LiveVoice(SettingsStore settings, LiveUse use, Func<Task<I
     public bool Speaking => gateOpen;
     public bool Busy => saying is not null || waiting.Count > 0;
     public LiveUse Use => use;
+    /// The sound comes from the ears here, with Chef's own voice still in it.
+    public bool HearsHim { get; private set; }
 
     // Opening and closing
 
@@ -89,12 +91,13 @@ internal sealed class LiveVoice(SettingsStore settings, LiveUse use, Func<Task<I
         if (now() < blockedTo) return;
         var mine = ++session;
         State = LiveState.Opening;
+        began = now();
         Changed();
         string? before = null;
         try
         {
             sound ??= Wired(makeSound());
-            var offering = Offer(sound);
+            var offering = Offer(sound, mine);
             _ = offering.ContinueWith(t => t.Exception, TaskContinuationOptions.OnlyOnFaulted);
             if (codex is null)
             {
@@ -138,7 +141,7 @@ internal sealed class LiveVoice(SettingsStore settings, LiveUse use, Func<Task<I
             if (mine != session) return;
             State = LiveState.On;
             (micOpen, gateOpen, sounds, turnOpen) = (false, false, false, false);
-            lastUse = counted = now();
+            lastUse = lastWords = counted = now();
             Log("open");
             Mic();
             Changed();
@@ -147,16 +150,19 @@ internal sealed class LiveVoice(SettingsStore settings, LiveUse use, Func<Task<I
         catch (LiveProblem p) { if (mine == session) Fail(p.Kind, p.Message); }
         catch (TimeoutException) { if (mine == session) Fail(LiveTrouble.Network, "it took too long"); }
         catch (OperationCanceledException) { } // hung up while it opened
-        catch (InvalidOperationException e) { if (mine == session) Fail(LiveTrouble.Changed, e.Message); }
-        finally { if (before is not null && codex is { } link) await GiveBack(link); }
+        // Whatever else it is: he must never wait for a line that doesn't open.
+        catch (Exception e) { if (mine == session) Fail(LiveTrouble.Changed, $"{e.GetType().Name}: {e.Message}"); }
+        finally { if (before is not null && !disposed) { if (codex is { } link) await GiveBack(link); else await Repair(); } }
     }
 
     /// The microphone of the web engine takes Chef's own voice out; when it can't be opened, the sound comes from the ears here.
-    private async Task<string> Offer(ILiveSound from)
+    private async Task<string> Offer(ILiveSound from, int mine)
     {
+        HearsHim = Fed;
         if (!Fed)
             try { return await from.Open(false); }
-            catch (LiveProblem p) when (p.Kind == LiveTrouble.Microphone) { Log("microphone: " + p.Message); }
+            catch (LiveProblem p) when (p.Kind == LiveTrouble.Microphone && mine == session) { Log("microphone: " + p.Message); }
+        HearsHim = true;
         return await from.Open(true);
     }
 
@@ -195,12 +201,27 @@ internal sealed class LiveVoice(SettingsStore settings, LiveUse use, Func<Task<I
         catch (LiveProblem p) { Log("voice: " + p.Message); } // the next call begins with this
     }
 
+    /// Chef ended, or lost Codex, while another voice was lent: ChatGPT gets its own back, whether or not the live voice is still chosen.
+    public async Task Repair()
+    {
+        if (use.VoiceBefore is null || repairs || disposed || State != LiveState.Off) return;
+        repairs = true;
+        try
+        {
+            if (codex is { } link) { await Lend(link, ""); return; }
+            using var own = await connect();
+            await Lend(own, "");
+        }
+        catch (LiveProblem p) { Log("voice: " + p.Message); }
+        finally { repairs = false; }
+    }
+
     private ILiveSound Wired(ILiveSound made)
     {
         made.Connected = () => connected?.TrySetResult();
         made.Lost = why => { if (State != LiveState.Off) Fail(LiveTrouble.Network, why); };
         made.Speaks = on => { sounds = on; if (!on && saying is { } mine && (mine.IsOver || mine.WasHeard && mine.Check.Share > 0.97)) Finished(); };
-        made.Heard = piece => Heard(piece);
+        made.Heard = piece => { if (State != LiveState.Off) Heard(piece); };
         return made;
     }
 
@@ -244,10 +265,11 @@ internal sealed class LiveVoice(SettingsStore settings, LiveUse use, Func<Task<I
     /// The user changed something in the settings: what went wrong before may be right now.
     public void TryAgain() => blockedTo = 0;
 
+    /// It is counted every few seconds: a longer step is a PC that slept.
     private void Count()
     {
         if (!IsOn) return;
-        use.Add((now() - counted) / 1000.0);
+        use.Add(Math.Min(now() - counted, 15000) / 1000.0);
         counted = now();
     }
 
@@ -256,12 +278,12 @@ internal sealed class LiveVoice(SettingsStore settings, LiveUse use, Func<Task<I
     {
         if (State == LiveState.Off)
         {
-            if (codex is not null && now() - closedAt > Kept) Release();
+            if ((codex is not null || sound is not null) && now() - closedAt > Kept) Release();
             return;
         }
-        if (!IsOn) return;
+        if (!IsOn) { if (now() - began > OpensFor) Fail(LiveTrouble.Network, "it didn't open"); return; }
         if (now() - counted > 5000) { Count(); Changed(); }
-        if (use.Seconds + (now() - counted) / 1000.0 >= settings.LiveMinutes * 60 && settings.LiveMinutes > 0) { Fail(LiveTrouble.DayLimit, ""); return; }
+        if (use.Seconds + Math.Min(now() - counted, 15000) / 1000.0 >= settings.LiveMinutes * 60 && settings.LiveMinutes > 0) { Fail(LiveTrouble.DayLimit, ""); return; }
         if (saying is { } mine)
         {
             var quiet = now() - Math.Max(mine.Sent, mine.Last);
@@ -269,7 +291,8 @@ internal sealed class LiveVoice(SettingsStore settings, LiveUse use, Func<Task<I
             else if (!mine.WasHeard && now() - mine.Sent > (mine.Later ? 2500 : 7000) || mine.WasHeard && !sounds && quiet > 6000) GiveUp(mine);
         }
         else Next();
-        if (micOpen || Busy) lastUse = now();
+        // An open microphone alone keeps the line only for a while: the user's voice doesn't leave this PC for nothing.
+        if (Busy || micOpen && now() - lastWords < Listening) lastUse = now();
         else if (now() - lastUse > (Working() ? WhileWorking : Silence)) Close();
     }
 
@@ -288,6 +311,10 @@ internal sealed class LiveVoice(SettingsStore settings, LiveUse use, Func<Task<I
         (Changed, Broke, Unsaid) = (() => { }, (_, _) => { }, _ => { });
         Close();
         disposed = true;
+        // The app may be gone in a moment: the user's own ChatGPT voice goes back first.
+        if (codex is { } link && use.VoiceBefore?.Split('\n') is [var old, _])
+            try { if (Task.Run(() => link.Ask("account/voiceSettings/write", new() { ["voice"] = old }, 2)).Wait(2500)) use.VoiceBefore = null; }
+            catch (AggregateException) { } // the next start begins with this
         Release();
     }
 
@@ -300,7 +327,7 @@ internal sealed class LiveVoice(SettingsStore settings, LiveUse use, Func<Task<I
     {
         if (!IsOn || micOpen == micWanted) return;
         micOpen = micWanted;
-        lastUse = now();
+        lastUse = lastWords = now();
         sound!.Mic(micOpen);
         Changed();
     }
@@ -324,12 +351,12 @@ internal sealed class LiveVoice(SettingsStore settings, LiveUse use, Func<Task<I
                 break;
             }
             case "thread/realtime/itemAdded" when p["item"] is JsonObject item && (string?)item["type"] == "handoff_request":
-                lastUse = now();
+                lastUse = lastWords = now();
                 if (IsOn) Asked((string?)item["input_transcript"] ?? "");
                 break;
             case "thread/realtime/transcript/delta" when (string?)p["role"] == "assistant": Said((string?)p["delta"] ?? ""); break;
             case "thread/realtime/transcript/done" when (string?)p["role"] == "assistant": SaidAll(); break;
-            case "thread/realtime/transcript/delta": lastUse = now(); break;
+            case "thread/realtime/transcript/delta": lastUse = lastWords = now(); break;
         }
     }
 
@@ -363,15 +390,26 @@ internal sealed class LiveVoice(SettingsStore settings, LiveUse use, Func<Task<I
         var mine = saying = new(first.Value.text, first.Value.tries) { Sent = now(), Later = turnOpen };
         var (link, to) = (codex!, thread);
         try { await link.Ask("thread/realtime/appendText", new() { ["threadId"] = to, ["role"] = "developer", ["text"] = "Read aloud: " + mine.Text }, 8); }
-        catch (LiveProblem p) { if (saying == mine && thread == to) Fail(p.Kind, p.Message); }
+        catch (Exception e) { if (saying == mine && thread == to) Fail((e as LiveProblem)?.Kind ?? LiveTrouble.Changed, e.Message); }
+    }
+
+    /// The rest goes to the voice of this PC, with everything that was to follow: never two voices at once.
+    private void HandOver(string rest)
+    {
+        saying = null;
+        Gate(false);
+        var all = string.Join(" ", waiting.Select(w => w.text).Prepend(rest).Where(t => t.Length > 0));
+        waiting.Clear();
+        if (all.Length > 0) Unsaid(all);
     }
 
     private void Said(string more)
     {
         turnOpen = true;
+        // His sentence is over, and it goes on by itself: nothing of that is for the room.
+        if (saying is { IsOver: true } && more.Any(char.IsLetterOrDigit)) { Log("went on by itself"); Finished(); return; }
         if (saying is not { IsOver: false, Later: false } mine) return;
         mine.Last = now();
-        var rest = mine.WasHeard ? mine.Check.Rest : mine.Text;
         switch (mine.Check.Hear(more))
         {
             case SpokenCheck.Verdict.Same when !mine.WasHeard:
@@ -382,7 +420,7 @@ internal sealed class LiveVoice(SettingsStore settings, LiveUse use, Func<Task<I
             case SpokenCheck.Verdict.Other:
                 Gate(false);
                 Log("not Chef's words");
-                if (mine.WasHeard || ++mine.Strays > 1) { saying = null; Unsaid(rest); break; }
+                if (mine.WasHeard || ++mine.Strays > 1) { HandOver(mine.WasHeard ? mine.Check.Rest : mine.Text); break; }
                 // Something of its own came first; what it was given may follow.
                 (mine.Later, mine.Check) = (true, new(mine.Text));
                 break;
@@ -395,6 +433,7 @@ internal sealed class LiveVoice(SettingsStore settings, LiveUse use, Func<Task<I
         if (saying is not { IsOver: false } mine) return;
         if (mine.Later) { mine.Later = false; mine.Sent = now(); return; }
         if (!mine.WasHeard && mine.Check.Now == SpokenCheck.Verdict.Unknown) return;
+        if (mine.WasHeard && mine.Check.End() == SpokenCheck.Verdict.Other) { Log("not Chef's words"); HandOver(mine.Check.Rest); return; }
         (mine.IsOver, mine.Last) = (true, now());
     }
 
@@ -405,16 +444,13 @@ internal sealed class LiveVoice(SettingsStore settings, LiveUse use, Func<Task<I
         saying = null;
         Gate(false);
         // Somebody spoke in between, and it stopped too early.
-        if (mine.Check.Share < 0.8 && mine.Check.Rest is { Length: > 0 } rest) { if (mine.Tries == 0) waiting.AddFirst((rest, 1)); else Unsaid(rest); }
+        if (mine.Check.Share < 0.8 && mine.Check.Rest is { Length: > 0 } rest) { if (mine.Tries == 0) waiting.AddFirst((rest, 1)); else HandOver(rest); }
         Next();
     }
 
     private void GiveUp(Sentence mine)
     {
-        saying = null;
-        Gate(false);
         Log("said nothing");
-        Unsaid(mine.WasHeard ? mine.Check.Rest : mine.Text);
-        Next();
+        HandOver(mine.WasHeard ? mine.Check.Rest : mine.Text);
     }
 }

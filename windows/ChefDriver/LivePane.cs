@@ -8,8 +8,8 @@ namespace ChefDriver;
 internal static class LivePane
 {
     /// What the user has to know before turning it on, and while it is on.
-    internal const string Privacy = "Experimental. While it is on, the voice of everybody in the room goes to OpenAI, and it draws on the same Codex limit as OpenBot.";
-    internal const string PrivacyArabic = "تجريبي. طول ما هو شغال، صوت كل اللي في الأوضة بيروح لـ OpenAI، وبيسحب من نفس حد Codex اللي OpenBot بيستخدمه.";
+    internal const string Privacy = "Experimental. While it is on, the voice of everybody in the room and the text of what Chef says go to OpenAI, and it draws on the same Codex limit as OpenBot.";
+    internal const string PrivacyArabic = "تجريبي. طول ما هو شغال، صوت كل اللي في الأوضة ونص كلام شيف بيروحوا لـ OpenAI، وبيسحب من نفس حد Codex اللي OpenBot بيستخدمه.";
 
     /// What Codex says about the account: what is missing, or the plan, how much is used and the voices.
     internal sealed record Account(LiveTrouble? Missing, string Plan = "", int? Week = null, string Chosen = "", IReadOnlyList<(string id, string name)>? Voices = null);

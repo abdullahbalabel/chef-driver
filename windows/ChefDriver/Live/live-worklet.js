@@ -4,7 +4,11 @@ class Fed extends AudioWorkletProcessor {
     super();
     this.waiting = [];
     this.at = 0;
-    this.port.onmessage = e => { this.waiting.push(e.data); while (this.waiting.length > 40) this.waiting.shift(); };
+    this.port.onmessage = e => {
+      if (e.data === 'forget') { this.waiting = []; this.at = 0; return; }
+      this.waiting.push(e.data);
+      if (this.waiting.length > 10) { this.waiting.splice(0, this.waiting.length - 4); this.at = 0; } // after a hitch: never later and later
+    };
   }
   process(_, outputs) {
     const out = outputs[0][0];

@@ -172,6 +172,7 @@ public final class Engine: AgentUI {
             let called = openTalk.hears(text, chefSays: message["chefSays"] as? String)
             var params: [String: Any] = ["id": JSON.int(message["id"]) ?? 0, "called": called, "near": !called && (ChefName.isNear(text) || message["chefSays"] is String && ChefName.isBeginning(text))]
             if called, ChefName.isAtEnd(text) { params["last"] = true }
+            if called, openTalk.wokeWithoutName { params["onlyOrder"] = true }
             // Or a yes or no to the plan he is still reading out?
             if let says = message["chefSays"] as? String, let yes = openTalk.answers(text, chefSays: says) { params["answer"] = yes ? "yes" : "no" }
             host.notify("named", params)

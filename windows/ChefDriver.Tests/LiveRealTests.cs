@@ -54,7 +54,7 @@ public sealed class LiveRealTests(ITestOutputHelper output)
                 Assert.Contains("m=application", offer);
                 await Task.Delay(3000);
                 output.WriteLine($"{pieces} pieces, loudest {loudest:0.000}");
-                Assert.InRange(pieces, 40, 70);
+                Assert.InRange(pieces, 40, 90); // some come before the offer is made
                 Assert.True(loudest > 0.01);
                 clock.Restart();
                 Assert.Contains("m=audio", await sound.Open(true)); // a second time in the same engine

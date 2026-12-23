@@ -95,6 +95,7 @@ internal sealed partial class ChefApp : Application
         (panel.GoOn, panel.LeaveIt) = (GoOn, () => { engine.Send("forgetPlace"); panel.Steps(null); });
         desktop.AskValue = (question, guess) => { Log("value", question); return Dispatcher.InvokeAsync(() => AskValue(question, guess)).Task.Unwrap(); };
         Microsoft.Win32.SystemEvents.PowerModeChanged += OnPower;
+        Microsoft.Win32.SystemEvents.SessionSwitch += OnSession;
         desktop.ShowCursor = (x, y) => Dispatcher.InvokeAsync(() => overlay.MoveTo(x, y)).Task.Unwrap();
         desktop.ShowClick = (_, _) => Dispatcher.BeginInvoke(overlay.Click);
         desktop.PassThrough = on => panel.PassThrough(on);
@@ -116,6 +117,7 @@ internal sealed partial class ChefApp : Application
         Apps.Prewarm();
         StartEngine();
         if (task is null) UseConnector();
+        RepairLive();
         if (task is null && settings.AlwaysListen) StartTalk();
         if (task is null) earsWatch.Tick += (_, _) => { if (settings.AlwaysListen && listener is null && setup is null && Environment.TickCount64 > earsAgain && !Desktop.Locked()) StartTalk(); };
         // Somebody spoke up, or began to write to him, and nothing more came.
@@ -416,6 +418,7 @@ internal sealed partial class ChefApp : Application
     {
         // He asked for one value: this is it.
         if (panel.AsksValue) { panel.GiveValue(text); return; }
+        saidBefore = askings;
         answer?.Stay();
         if (!busy && team is null && task is null && !Desktop.Locked())
         {
@@ -484,6 +487,7 @@ internal sealed partial class ChefApp : Application
     /// Sleep ends the work in a clean way; awake and unlocked again, he goes on or asks.
     private void OnPower(object sender, Microsoft.Win32.PowerModeChangedEventArgs e)
     {
+        if (e.Mode == Microsoft.Win32.PowerModes.Suspend) Dispatcher.BeginInvoke(() => live?.Close());
         if (e.Mode == Microsoft.Win32.PowerModes.Suspend) { team?.Break("sleep"); engine.Send("sleep"); }
         else if (e.Mode == Microsoft.Win32.PowerModes.Resume) _ = Dispatcher.InvokeAsync(async () =>
         {
@@ -493,12 +497,21 @@ internal sealed partial class ChefApp : Application
         });
     }
 
+    /// The password screen, or somebody else's turn at this PC: nothing leaves it then.
+    private void OnSession(object sender, Microsoft.Win32.SessionSwitchEventArgs e)
+    {
+        if (e.Reason is Microsoft.Win32.SessionSwitchReason.SessionLock or Microsoft.Win32.SessionSwitchReason.ConsoleDisconnect) sessionLocked = true;
+        else if (e.Reason is Microsoft.Win32.SessionSwitchReason.SessionUnlock or Microsoft.Win32.SessionSwitchReason.ConsoleConnect) sessionLocked = false;
+        if (sessionLocked) Dispatcher.BeginInvoke(() => live?.Close());
+    }
+
     private async Task<string?> AskValue(string question, string guess)
     {
+        WishFirst();
         Feel(Mood.Asking);
         var given = panel.AskValue(question, guess);
         LiveMayHear();
-        if (listener is not null) { Tell("called"); OnCalled(); awakeTo = Environment.TickCount64 + 30000; }
+        if (listener is not null) { Tell("called"); OnCalled(byUser: false); awakeTo = Environment.TickCount64 + 30000; }
         Tell("value", new() { ["asks"] = true });
         Speak(guess.Length > 0 ? $"{question} {guess}؟" : question);
         // Nobody there: a routine that started by itself doesn't wait for ever.
@@ -537,8 +550,9 @@ internal sealed partial class ChefApp : Application
         if (!busy) { desktop.Background = settings.Background; desktop.Begin(); }
         panel.Asked(text);
         engine.Send("submit", new() { ["text"] = text, ["voice"] = spoken, ["frontBundle"] = Apps.Of(desktop.Target()).Bundle });
-        // A change to the plan instead of a yes: the engine has the words by now, so this no counts for nothing.
-        if (panel.IsAsking) panel.Answer(false);
+        // A change to the plan instead of a yes: the engine has the words by now, so this no counts for nothing. A question that
+        // opened only after the words were said stays.
+        if (panel.IsAsking && saidBefore == askings) panel.Answer(false);
     }
 
     /// The user took the mouse or keyboard, or let go of them. Working in the background makes no difference: whoever wants to go on
@@ -591,7 +605,7 @@ internal sealed partial class ChefApp : Application
     private void UseVoice()
     {
         live?.TryAgain();
-        if (!LiveChosen) live?.Close();
+        if (!LiveChosen) { live?.Close(); RepairLive(); }
         if (listener is null) return;
         EndTalk();
         StartTalk();
@@ -609,6 +623,7 @@ internal sealed partial class ChefApp : Application
                 if (listener != ears) return;
                 lastWords = Environment.TickCount64;
                 if (!wasInWords) (wasInWords, heardLive) = (true, live?.Hears == true);
+                HearsOn(12);
                 panel.Heard(text);
                 // Somebody speaks up while he works, or goes on with the task he has just begun: nothing happens until they are done.
                 // With "start while I'm still talking" the rest of the same wish doesn't stop him: it is added while he works.
@@ -622,7 +637,7 @@ internal sealed partial class ChefApp : Application
                 lastHeard = text;
                 (askedLive, wasInWords, heardLive) = (wasInWords ? heardLive : live?.Hears == true, false, false);
                 if (over && !byName && !panel.AsksAboutPlan && ObeyOver(text)) return;
-                fromLive.Enqueue(false);
+                fromLive.Enqueue((false, text));
                 Tell("heard", new() { ["text"] = text, ["called"] = byName, ["open"] = awake, ["chefSays"] = over ? ChefWords : null, ["gap"] = gap });
             }),
             Loudness = level => Do(() => panel.Loudness(level)),
@@ -635,7 +650,7 @@ internal sealed partial class ChefApp : Application
             ShortFor = () => panel.AsksValue || panel.AsksAboutPlan || panel.IsInterrupted ? 4 : 2.5,
             WantsWord = () => panel.IsAsking && panel.NeedsWord,
             IsWhole = async text => (await Named("whole", new() { ["text"] = text })).called,
-            Called = () => Do(() => { if (listener == ears) OnCalled(); }),
+            Called = () => Do(() => { if (listener == ears) OnCalled(byUser: !orderOnly); }),
             Speaking = () => Talking,
         };
         speaker.Value.Wait = () => listener?.InSpeech == true && awake;
@@ -665,7 +680,7 @@ internal sealed partial class ChefApp : Application
     private long lastWords;
     /// Words count without his name now.
     private volatile bool awake;
-    private int nameAsked, askings;
+    private int nameAsked, askings, saidBefore;
     private readonly System.Collections.Concurrent.ConcurrentDictionary<int, TaskCompletionSource<(bool called, bool near, string? answer)>> names = new();
     /// Until when he stands still for somebody who spoke up; 0 when he doesn't.
     private long held;
@@ -700,14 +715,16 @@ internal sealed partial class ChefApp : Application
         if (tray is not null) tray.Text = listener is null ? Title : on ? Title + ": listening to you" : Title + ": the microphone waits for “Hey Chef”";
     }
 
-    private void OnCalled()
+    /// `byUser`: with his name or a click. A "wait" to nobody by name, or a question of his own, wakes him too, but opens no line to anywhere.
+    private void OnCalled(bool byUser = true)
     {
         Log("called", "");
+        if (!byUser) invited = false;
         lastWords = Environment.TickCount64;
         Hush();
         awakeTo = lastWords + 8000;
         Wake(true);
-        OpenLive();
+        if (byUser) OpenLive();
         if (busy && !panel.IsAsking) Hold(8);
         else if (!busy) Feel(Mood.Asking);
     }
@@ -729,14 +746,15 @@ internal sealed partial class ChefApp : Application
     /// What the brain makes of what was heard.
     private void OnTalk(string name, JsonObject p)
     {
-        if (name == "named") { if (names.TryGetValue((int)p["id"]!, out var wait)) wait.TrySetResult(((bool?)p["called"] == true, (bool?)p["near"] == true, (bool?)p["last"] == true ? "last" : (string?)p["answer"])); return; }
+        if (name == "named") { if ((bool?)p["called"] == true) orderOnly = (bool?)p["onlyOrder"] == true; if (names.TryGetValue((int)p["id"]!, out var wait)) wait.TrySetResult(((bool?)p["called"] == true, (bool?)p["near"] == true, (bool?)p["last"] == true ? "last" : (string?)p["answer"])); return; }
         if (name == "hints") { hints = p; return; }
         if (name == "approval") { if (tape is not null) Log("approval", p.ToJsonString()); if ((int?)p["id"] == askings) panel.Word((string?)p["arabic"], (string?)p["english"]); return; }
         var order = (string?)p["order"];
         var text = (string?)p["text"] ?? "";
         // From the live voice only a wish counts: orders and approvals are heard here.
-        if (fromLive.TryDequeue(out var isLive) && isLive) { if (order == "ask" && !panel.IsAsking && !panel.AsksValue) Wish(text); return; }
-        if (order is not "ask") turns.Drop(Environment.TickCount64);
+        fromLive.TryDequeue(out var asked);
+        if (asked.live) { if (order == "ask" && !IsQuestionOpen) Wish(text); return; }
+        if (order is not "ask") turns.Drop(Environment.TickCount64, asked.text ?? "");
         // What isn't for him is not kept, not even in a log.
         if (order is not ("ignore" or "unclear")) Log("heard", $"{order} {text}");
         if (order is not ("ignore" or "listen" or "tryAgain" or "unclear")) held = order == "goOn" ? held : 0;
@@ -761,9 +779,10 @@ internal sealed partial class ChefApp : Application
     /// The only way he says anything aloud: with spoken replies off he is silent, also when he was spoken to.
     private void Speak(string text)
     {
+        if (!settings.SpeakReplies && !(LiveChosen && spokenTask)) return;
+        Remember(text);
         if (LiveChosen && live?.Say(text) == true) return;
         if (LiveChosen && spokenTask) { SayHere(text); return; }
-        if (!settings.SpeakReplies) return;
         speaker.Value.Allowed = () => settings.SpeakReplies;
         speaker.Value.Say(text);
     }
@@ -774,6 +793,7 @@ internal sealed partial class ChefApp : Application
     /// His question, on the screen and for the conversation. Deleting and paying get a word that has to be said.
     private async Task<bool> AskUser(string text, string? arabic = null)
     {
+        WishFirst();
         var mine = ++askings;
         var answer = panel.Ask(text, arabic);
         LiveMayHear(); // cut before the word is on the screen
@@ -792,6 +812,8 @@ internal sealed partial class ChefApp : Application
         while (Speaking) await Task.Delay(100);
         if (busy || listener is null) return;
         Tell("quiet");
+        // The line is still open from when he was called: the conversation goes on.
+        if (live?.IsOn == true) { invited = true; HearsOn(12); }
         (awakeTo, lastWords) = (Environment.TickCount64 + 8000, Environment.TickCount64);
         Wake(true);
     }
@@ -837,7 +859,7 @@ internal sealed partial class ChefApp : Application
         microphone?.Dispose();
         listener?.Dispose();
         (microphone, listener) = (null, null);
-        if (turns.Alone() is { } wish) Wish(wish);
+        WishFirst();
         LetGo();
         VoiceModel.ReleaseLater();
         panel.Preparing("");
@@ -985,6 +1007,7 @@ internal sealed partial class ChefApp : Application
         sign?.Hide();
         if (tray is not null) tray.Visible = false;
         Microsoft.Win32.SystemEvents.PowerModeChanged -= OnPower;
+        Microsoft.Win32.SystemEvents.SessionSwitch -= OnSession;
         connector?.Dispose();
         engine?.Dispose();
         Shutdown(code);

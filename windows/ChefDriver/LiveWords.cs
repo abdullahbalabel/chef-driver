@@ -54,15 +54,82 @@ internal static partial class LiveWords
         return other <= (Of(heard).Any(his.Contains) ? 1 : 0) ? found : null;
     }
 
-    /// Which reading of the same words to work with. The live one is usually better, but it can lose the beginning, and it can
-    /// add an order that nobody gave.
-    public static string Pick(string local, string live)
+    private static readonly HashSet<string> nots = ["لا", "لاء", "مش", "مفيش", "لم", "لن", "ليس", "بلاش", "ولا", "بدون", "no", "not", "never", "cannot", "without", "nothing", "none",
+        "dont", "cant", "wont", "didnt", "doesnt", "isnt", "arent", "wasnt", "werent", "couldnt", "wouldnt", "shouldnt", "hasnt", "havent", "hadnt"];
+
+    /// How many times something is denied: "مش", "ما بعتش", "متبعتوش", "couldn't". A reading with one more or one less says the opposite.
+    internal static int Negations(List<string> words)
     {
-        List<string> here = Of(local), there = Of(live);
-        if (there.Count == 0) return local;
-        if (here.Count == 0) return WithoutName(live);
-        if (there.Count * 10 < here.Count * 6 || Alike(here, there) < 0.3) return local;
-        return there.Any(w => orders.ContainsKey(w) && !here.Contains(w)) ? local : WithoutName(live);
+        static bool EndsSo(string w) => w.Length > 3 && w[^1] == 'ش';
+        var count = 0;
+        for (var i = 0; i < words.Count; i++)
+        {
+            var word = words[i].Length > 2 && words[i][0] is 'و' or 'ف' && !nots.Contains(words[i]) ? words[i][1..] : words[i];
+            if (nots.Contains(word) || word.Length > 4 && word[0] == 'م' && EndsSo(word)) count++;
+            else if (word == "ما" && i + 1 < words.Count && EndsSo(words[i + 1])) { count++; i++; }
+        }
+        return count;
+    }
+
+    /// The same word, or one that was heard or written a little differently.
+    internal static bool Near(string a, string b)
+    {
+        if (a == b) return true;
+        var most = Math.Min(a.Length, b.Length) switch { < 4 => 0, < 6 => 1, _ => 2 };
+        if (most == 0 || Math.Abs(a.Length - b.Length) > most) return false;
+        var row = Enumerable.Range(0, b.Length + 1).ToArray();
+        for (var i = 1; i <= a.Length; i++)
+        {
+            var corner = row[0];
+            row[0] = i;
+            for (var j = 1; j <= b.Length; j++) (corner, row[j]) = (row[j], Math.Min(Math.Min(row[j], row[j - 1]) + 1, corner + (a[i - 1] == b[j - 1] ? 0 : 1)));
+        }
+        return row[^1] <= most;
+    }
+
+    /// 0 to 1: how many words of `text` are in `other`, too.
+    internal static double Share(string text, string other)
+    {
+        List<string> words = Of(text), known = Of(other);
+        return words.Count == 0 ? 0 : (double)words.Count(w => known.Any(k => Near(w, k))) / words.Count;
+    }
+
+    /// The live reading of the same words, when it can be worked with; null when the one from here is safer. The live one usually has
+    /// the words better, but it can lose the beginning, stop before the end ("…but not to Mohamed"), run on, or add an order that nobody gave.
+    public static string? Better(string local, string live)
+    {
+        var text = WithoutName(live);
+        List<string> here = Of(local), there = Of(text);
+        if (there.Count == 0) return null;
+        if (here.Count == 0) return text;
+        if (there.Count * 4 < here.Count * 3 || there.Count * 3 > here.Count * 4 + 3) return null;
+        if (Share(local, text) < 0.6 && Alike(here, there) < 0.6) return null;
+        if (!there.TakeLast(2).Any(w => Near(w, here[^1])) && Alike([.. here.TakeLast(2)], [.. there.TakeLast(3)]) < 0.4) return null;
+        if (Negations(here) != Negations(there) || there.Any(w => orders.ContainsKey(w) && !here.Contains(w))) return null;
+        static List<string> Numbers(List<string> words) => [.. words.Where(w => w.All(char.IsDigit)).Order()];
+        return Numbers(here) is { Count: > 0 } one && Numbers(there) is { Count: > 0 } two && !one.SequenceEqual(two) ? null : text;
+    }
+
+    /// `text` without what was already done of it: nothing of it left, or the part that came after.
+    internal static string Without(string text, string done)
+    {
+        var parts = WithoutName(text).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        var known = Of(done);
+        if (known.Count == 0) return text;
+        var met = new HashSet<string>();
+        var (seen, same, cut) = (0, 0, 0);
+        for (var i = 0; i < parts.Length; i++)
+        {
+            var here = Of(parts[i]);
+            seen += here.Count;
+            var ofIt = here.Where(w => known.Any(k => Near(w, k))).ToList();
+            same += ofIt.Count;
+            foreach (var word in ofIt) met.Add(known.First(k => Near(word, k)));
+            if (ofIt.Count > 0 && same >= seen * 0.7 && met.Count >= known.Distinct().Count() * 0.6) cut = i + 1;
+        }
+        var rest = string.Join(" ", parts.Skip(cut));
+        if (cut > 0 && Of(rest).Count >= 2) return rest;
+        return cut > 0 || Share(text, done) >= 0.7 ? "" : text;
     }
 
     /// 0 to 1: how much of the shorter one is in the other, by pairs of letters.
@@ -87,145 +154,6 @@ internal static partial class LiveWords
         if (now.Any(char.IsLetterOrDigit)) parts.Add(now);
         return parts;
     }
-}
-
-/// Follows what the live voice says against the text it was given. Chef's state is the only truth: a sentence that isn't his is
-/// stopped before it is heard, and he says his own with the voice of this PC.
-internal sealed class SpokenCheck
-{
-    public enum Verdict { Unknown, Same, Other }
-
-    /// Words that say something happened, or didn't. One of these that Chef didn't write is never let through.
-    private static readonly HashSet<string> claims = ["خلصت", "خلص", "خلصنا", "وقفت", "وقفنا", "بدات", "ابتديت", "بعت", "بعتت", "بعته", "بعتها", "مسحت", "حذفت", "دفعت", "حفظت", "عملت", "اتبعت", "اتمسح", "اتحذف", "اتدفع", "اتحفظ", "تم", "مش", "مفيش", "ماعرفتش", "لم", "لن",
-        "done", "finished", "stopped", "started", "sent", "deleted", "paid", "saved", "not", "never", "failed", "couldnt", "cant"];
-
-    private readonly string text;
-    private readonly HashSet<string> words;
-    /// The letters of the text, `#` for a number (it can be said in many ways), and where each stands in it.
-    private readonly List<(char letter, int at)> wanted = [];
-    private readonly StringBuilder said = new();
-    private double[] row;
-    private int counted;
-    /// Up to here he certainly said it; whatever came after it may have been something else.
-    private int sure;
-
-    public SpokenCheck(string text)
-    {
-        this.text = text;
-        words = [.. LiveWords.Of(text)];
-        for (var i = 0; i < text.Length; i++)
-        {
-            var c = text[i];
-            if (char.IsDigit(c) || c is '%' or '$' or '€') { if (wanted.Count == 0 || wanted[^1].letter != '#') wanted.Add(('#', i)); else wanted[^1] = ('#', i); }
-            else if (LiveWords.Of(c.ToString()) is [{ Length: 1 } one]) wanted.Add((one[0], i));
-        }
-        row = new double[wanted.Count + 1];
-        for (var j = 1; j <= wanted.Count; j++) row[j] = row[j - 1] + (wanted[j - 1].letter == '#' ? 0.5 : 1);
-    }
-
-    public string Said => said.ToString();
-    public Verdict Now { get; private set; }
-    /// How much of the text has been said, 0 to 1.
-    public double Share { get; private set; }
-
-    public Verdict Hear(string more)
-    {
-        if (Now == Verdict.Other) return Now;
-        said.Append(more);
-        var letters = 0;
-        foreach (var c in more)
-        {
-            if (LiveWords.Of(c.ToString()) is not [{ Length: 1 } one]) continue;
-            letters++;
-            var next = new double[row.Length];
-            next[0] = row[0] + 1;
-            for (var j = 1; j < row.Length; j++)
-            {
-                var known = wanted[j - 1].letter;
-                var same = known == '#' ? 0.1 : known == one[0] ? 0 : 1;
-                next[j] = Math.Min(Math.Min(row[j - 1] + same, row[j] + (known == '#' ? 0.1 : 1)), next[j - 1] + (known == '#' ? 0.5 : 1));
-            }
-            row = next;
-        }
-        counted += letters;
-        // The last word may be only half there.
-        var whole = Said.Length > 0 && char.IsLetterOrDigit(Said[^1]) ? LiveWords.Of(Said).SkipLast(1) : LiveWords.Of(Said);
-        if (whole.Any(w => !words.Contains(w) && (claims.Contains(w) || w.Length > 3 && w[0] is 'و' or 'ف' && claims.Contains(w[1..]) && !words.Contains(w[1..])))) return Now = Verdict.Other;
-        var best = 0;
-        for (var j = 1; j < row.Length; j++) if (row[j] <= row[best]) best = j;
-        Share = wanted.Count == 0 ? 1 : (double)best / wanted.Count;
-        if (row[best] <= Math.Max(1, counted * 0.12)) sure = best;
-        if (counted < 4) return Now;
-        return Now = row[best] <= Math.Max(1.5, counted * 0.3) ? Verdict.Same : Verdict.Other;
-    }
-
-    /// What is left of the text, from the next whole word on.
-    public string Rest
-    {
-        get
-        {
-            if (sure >= wanted.Count) return "";
-            var at = wanted[sure].at;
-            while (at > 0 && !char.IsWhiteSpace(text[at - 1])) at--;
-            return text[at..].Trim();
-        }
-    }
-}
-
-/// Two readings of everything the user says: the ears on this PC, which decide whether it was for Chef and what kind of thing it
-/// was, and the live voice, which usually has the words better but comes later, or not at all. Nothing is lost and nothing is
-/// done twice. Times are milliseconds.
-internal sealed class LiveTurns
-{
-    /// How long the local words wait for the live ones; how long live ones wait for the local ones.
-    internal const int Patience = 3500, Early = 5000, Late = 6000;
-    private (string text, long until)? local;
-    private (string text, long until)? live;
-    private long deafUntil;
-
-    public bool Waits => local is not null;
-
-    /// The ears here heard a wish. `heardLive`: the live voice was listening when it was said. Returns it when it can be worked on now.
-    public string? Local(string text, long now, bool heardLive)
-    {
-        if (local is { } before) { local = ($"{before.text} {text}", now + Patience); return null; }
-        if (live is { } known && now <= known.until) { live = null; deafUntil = now + 1500; return LiveWords.Pick(text, known.text); }
-        live = null;
-        if (!heardLive) { deafUntil = now + Late; return text; }
-        local = (text, now + Patience);
-        return null;
-    }
-
-    /// The live voice handed something over.
-    public string? Live(string text, long now)
-    {
-        if (LiveWords.Of(text).Count == 0) return null;
-        if (local is { } mine) { local = null; deafUntil = now + 1500; return LiveWords.Pick(mine.text, text); }
-        if (now < deafUntil) return null;
-        live = (live is { } before && now <= before.until ? before.text + " " + text : text, now + Early);
-        return null;
-    }
-
-    /// What has waited long enough: the local words when no live ones came (`orphan` false), or live ones that the ears here never
-    /// heard (`orphan` true).
-    public (string text, bool orphan)? Due(long now, bool stillSpeaking)
-    {
-        if (local is { } mine && now > mine.until) { local = null; deafUntil = now + Late; return (mine.text, false); }
-        if (live is { } known && now > known.until - Early + 2500 && !stillSpeaking) { live = null; return (known.text, true); }
-        return null;
-    }
-
-    /// It was an order, or not for Chef: what the live voice makes of the same words doesn't count. A wish that still waits for its
-    /// better words goes on waiting, except when everything is to stop.
-    public void Drop(long now, bool everything = false)
-    {
-        live = null;
-        if (everything) local = null;
-        if (local is null) deafUntil = now + Patience;
-    }
-
-    /// The live voice is gone: what waits for it goes on without.
-    public string? Alone() { var mine = local?.text; (local, live) = (null, null); return mine; }
 }
 
 /// How long the live voice was open today, in a file of its own, so that a restart doesn't begin again at nothing.
