@@ -4,8 +4,8 @@ struct SpokenCheck {
     enum Verdict { case unknown, same, other }
 
     /// Words that say something happened, or didn't. One of these that Chef didn't write is never let through.
-    private static let claims: Set<String> = ["خلصت", "خلص", "خلصنا", "وقفت", "وقفنا", "بدات", "ابتديت", "بعت", "بعتت", "بعته", "بعتها", "مسحت", "حذفت", "دفعت", "حفظت", "عملت", "قفلت", "فتحت", "اتبعت", "اتمسح", "اتحذف", "اتدفع", "اتحفظ", "تم", "مش", "مفيش", "ماعرفتش", "لم", "لن",
-        "done", "finished", "stopped", "started", "sent", "deleted", "paid", "saved", "closed", "opened", "not", "never", "failed", "couldnt", "cant"]
+    private static let claims: Set<String> = ["خلصت", "خلص", "خلصنا", "وقفت", "وقفنا", "بدات", "ابتديت", "بعت", "بعتت", "بعته", "بعتها", "مسحت", "حذفت", "دفعت", "حفظت", "عملت", "قفلت", "فتحت", "اتبعت", "اتمسح", "اتحذف", "اتدفع", "اتحفظ", "حجزت", "اتحجز", "اشتريت", "طلبت", "حولت", "تم", "مش", "مفيش", "ماعرفتش", "لم", "لن",
+        "done", "finished", "stopped", "started", "sent", "deleted", "paid", "saved", "closed", "opened", "booked", "ordered", "bought", "transferred", "not", "never", "failed", "couldnt", "cant"]
 
     /// The signs in the name of a file, read aloud.
     private static let signs: Set<String> = ["اندرسكور", "اندر", "سكور", "دوت", "نقطه", "داش", "شرطه", "سلاش", "underscore", "dot", "dash", "slash", "at", "hyphen"]
@@ -131,13 +131,12 @@ struct SpokenCheck {
         func isSoft(_ c: Character?) -> Bool { c == "ا" || c == "ه" || c == "و" || c == "ي" }
         guard isArabic(a), isArabic(b) else { return false }
         if a.count == b.count, a.count > 2, a.dropLast() == b.dropLast(), isSoft(a.last), isSoft(b.last) { return true }
+        if a.count > 4 && b == "ا" + a || b.count > 4 && a == "ا" + b { return true }
         let stem = Self.stem(a)
         if stem.count > 4, stem == Self.stem(b), !(a.hasSuffix("ا") && b.hasSuffix("ه") || a.hasSuffix("ه") && b.hasSuffix("ا")) { return true }
         let (less, more) = a.count < b.count ? (a, b) : (b, a)
         return less.count > 2 && more.hasSuffix(less) && ["و", "ف", "ب", "ل", "ال", "وال", "بال", "لل", "عبد"].contains(String(more.dropLast(less.count))) || more == less + "الله"
     }
-
-    private static let countedIn: Set<String> = ["مراجعه", "مراجعات", "تقييم", "تقييمات", "review", "reviews", "rating", "ratings"]
 
     /// "وتقييمه" is "تقييم". Never one for many ("المستند", "المستندات"), and no other name ("محمود", "محمودي").
     private static func stem(_ word: String) -> String {
@@ -220,7 +219,9 @@ struct SpokenCheck {
             number.removeAll()
             return true
         }
+        var inTurn = 0
         for (at, word) in heard.enumerated() {
+            inTurn += 1
             let isKnown = words.contains(word)
             if numbers.any, !number.isEmpty && SpokenNumbers.isUnit(word) || SpokenNumbers.isOne(word) && !(isKnown && SpokenNumbers.isUnit(word)) {
                 number.append(word)
@@ -244,8 +245,14 @@ struct SpokenCheck {
                 isOtherWay = hasArabic && figures < 4 || isSign && hasSigns
             }
             if isOtherWay { inOtherWays += word.count; continue }
-            // "من 93، ووضاح" is read as "من 93 مراجعة، ووضاح": what a mark is counted in says nothing new.
-            if at > 0, numbers.any, Self.countedIn.contains(word), SpokenNumbers.isNumber(heard[at - 1]) { inOtherWays += word.count; continue }
+            // One word in another form ("ستوديو") or put in ("من 93 مراجعة") in the middle of what is read right, word after word, is a slip
+            // of the tongue. He says something of his own only when the next word isn't of the text either. What was done, a "not" and a
+            // number are never slips: they are checked before and after this.
+            if inTurn > 6, word.count > 3, at == heard.count - 1 ? !isOver : words.contains(heard[at + 1]) || SpokenNumbers.isNumber(heard[at + 1]) || words.contains(where: { Self.isNear($0, heard[at + 1]) }) {
+                inTurn = 0
+                inOtherWays += word.count
+                continue
+            }
             if word.count > 3 { return true }
             strange += 1
             if strange > 1 + heard.count / 15 { return true }

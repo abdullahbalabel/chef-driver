@@ -9,8 +9,8 @@ internal sealed class SpokenCheck
     public enum Verdict { Unknown, Same, Other }
 
     /// Words that say something happened, or didn't. One of these that Chef didn't write is never let through.
-    private static readonly HashSet<string> claims = ["خلصت", "خلص", "خلصنا", "وقفت", "وقفنا", "بدات", "ابتديت", "بعت", "بعتت", "بعته", "بعتها", "مسحت", "حذفت", "دفعت", "حفظت", "عملت", "قفلت", "فتحت", "اتبعت", "اتمسح", "اتحذف", "اتدفع", "اتحفظ", "تم", "مش", "مفيش", "ماعرفتش", "لم", "لن",
-        "done", "finished", "stopped", "started", "sent", "deleted", "paid", "saved", "closed", "opened", "not", "never", "failed", "couldnt", "cant"];
+    private static readonly HashSet<string> claims = ["خلصت", "خلص", "خلصنا", "وقفت", "وقفنا", "بدات", "ابتديت", "بعت", "بعتت", "بعته", "بعتها", "مسحت", "حذفت", "دفعت", "حفظت", "عملت", "قفلت", "فتحت", "اتبعت", "اتمسح", "اتحذف", "اتدفع", "اتحفظ", "حجزت", "اتحجز", "اشتريت", "طلبت", "حولت", "تم", "مش", "مفيش", "ماعرفتش", "لم", "لن",
+        "done", "finished", "stopped", "started", "sent", "deleted", "paid", "saved", "closed", "opened", "booked", "ordered", "bought", "transferred", "not", "never", "failed", "couldnt", "cant"];
 
     /// The signs in the name of a file, read aloud.
     private static readonly HashSet<string> signs = ["اندرسكور", "اندر", "سكور", "دوت", "نقطه", "داش", "شرطه", "سلاش", "underscore", "dot", "dash", "slash", "at", "hyphen"];
@@ -121,12 +121,11 @@ internal sealed class SpokenCheck
         static bool Soft(char c) => c is 'ا' or 'ه' or 'و' or 'ي';
         if (!IsArabic(a) || !IsArabic(b)) return false;
         if (a.Length == b.Length && a.Length > 2 && a[..^1] == b[..^1] && Soft(a[^1]) && Soft(b[^1])) return true;
+        if (a.Length > 4 && b == "ا" + a || b.Length > 4 && a == "ا" + b) return true;
         if (Stem(a) is { Length: > 4 } stem && stem == Stem(b) && !(a.EndsWith('ا') && b.EndsWith('ه') || a.EndsWith('ه') && b.EndsWith('ا'))) return true;
         var (less, more) = a.Length < b.Length ? (a, b) : (b, a);
         return less.Length > 2 && more.EndsWith(less, StringComparison.Ordinal) && more[..^less.Length] is "و" or "ف" or "ب" or "ل" or "ال" or "وال" or "بال" or "لل" or "عبد" || more == less + "الله";
     }
-
-    private static readonly HashSet<string> countedIn = ["مراجعه", "مراجعات", "تقييم", "تقييمات", "review", "reviews", "rating", "ratings"];
 
     /// "وتقييمه" is "تقييم". Never one for many ("المستند", "المستندات"), and no other name ("محمود", "محمودي").
     private static string Stem(string word)
@@ -179,10 +178,11 @@ internal sealed class SpokenCheck
         inOtherWays = 0;
         // Word for word what stands there can't be wrong, however its numbers are written.
         if (spoken.Count <= words.Count && spoken.SequenceEqual(words.Take(spoken.Count))) { isAllSaid = spoken.Count == words.Count; return isMisread = false; }
-        var (strange, figures) = (0, 0);
+        var (strange, figures, inTurn) = (0, 0, 0);
         bool Fits() { if (numbers.Fit(number)) { number.Clear(); return true; } return false; }
         foreach (var (at, word) in spoken.Index())
         {
+            inTurn++;
             if (numbers.Any && (number.Count > 0 && SpokenNumbers.IsUnit(word) || SpokenNumbers.Is(word) && !(words.Contains(word) && SpokenNumbers.IsUnit(word)))) { number.Add(word); inOtherWays += word.Length; continue; }
             if (!Fits()) return isMisread = true;
             if (words.Contains(word)) continue;
@@ -194,8 +194,10 @@ internal sealed class SpokenCheck
             if (!isOver && at == spoken.Count - 1 && word.Length > 2 && words.Any(w => w.Length <= word.Length + 3 && w.StartsWith(word, StringComparison.Ordinal))) continue;
             // Names in other letters; and now and then a tiny word.
             if (IsArabic(word) ? latin.Count > 0 && (signs.Contains(word) || IsLatinName(word)) : words.Any(IsArabic) && ++figures < 4 || latin.Count + signs.Count > 0 && signs.Contains(word) && text.IndexOfAny(['_', '.', '-', '/', '\\', '@']) >= 0) { inOtherWays += word.Length; continue; }
-            // "من 93، ووضاح" is read as "من 93 مراجعة، ووضاح": what a mark is counted in says nothing new.
-            if (at > 0 && numbers.Any && countedIn.Contains(word) && SpokenNumbers.IsNumber(spoken[at - 1])) { inOtherWays += word.Length; continue; }
+            // One word in another form ("ستوديو") or put in ("من 93 مراجعة") in the middle of what is read right, word after word, is a slip
+            // of the tongue. He says something of his own only when the next word isn't of the text either. What was done, a "not" and a
+            // number are never slips: they are checked before and after this.
+            if (inTurn > 6 && word.Length > 3 && (at == spoken.Count - 1 ? !isOver : words.Contains(spoken[at + 1]) || SpokenNumbers.IsNumber(spoken[at + 1]) || words.Any(w => IsNear(w, spoken[at + 1])))) { inTurn = 0; inOtherWays += word.Length; continue; }
             if (word.Length > 3 || ++strange > 1 + spoken.Count / 15) return true;
         }
         if (isOver && !Fits() || numbers.HasOtherDecimals(spokenText)) return isMisread = true;
