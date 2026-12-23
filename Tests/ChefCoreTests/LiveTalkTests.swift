@@ -251,6 +251,33 @@ final class LiveTalkTests: XCTestCase {
         XCTAssertNil(talk.silence)
     }
 
+    /// The user's own voice server doesn't answer: the bar says so for a while, with or without the live voice, and nobody speaks for it.
+    func testAVoiceServerThatFailsIsExplained() async throws {
+        for chosen in [false, true] {
+            isChosen = chosen
+            codex.answers["account/rateLimits/read"] = { _ in ["ordinaryUsageAllowed": false] }
+            (localHelps, speaks, here) = (true, .always, [])
+            let talk = make()
+            talk.speak("خلصت الجدول.", afterwards: false)
+            await settle()
+            XCTAssertEqual(here.last, "خلصت الجدول.")
+            XCTAssertNil(talk.silence)
+            let before = here
+            talk.serverFailed("it answered 500")
+            XCTAssertEqual(talk.silence?.why, .voiceServer)
+            XCTAssertEqual(LiveSign(try XCTUnwrap(talk.silence)).words(true), "سيرفر الصوت مش بيرد، فالرد مكتوب بس")
+            await after(5000, talk)
+            XCTAssertNotNil(talk.silence)
+            await after(16000, talk)
+            XCTAssertNil(talk.silence)
+            XCTAssertEqual(here, before)
+            talk.serverFailed("again")
+            talk.speak("وده التاني.", afterwards: false)
+            await settle()
+            XCTAssertNil(talk.silence, "it is asked again")
+        }
+    }
+
     /// He finishes what he says, and then the line closes: nothing goes on beyond the plan.
     func testTheLimitCanBeReachedWhileTheLineIsOpen() async {
         let talk = await called()

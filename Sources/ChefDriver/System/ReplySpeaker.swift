@@ -105,3 +105,42 @@ final class ReplySpeaker: Voice {
         (identifier.split(separator: "-").first.map(String.init) ?? identifier).lowercased()
     }
 }
+
+/// The loudspeaker for the sounds of the user's own voice server.
+@MainActor
+final class ServerSound: NSObject, AVAudioPlayerDelegate {
+    private var player: AVAudioPlayer?
+    private var done: CheckedContinuation<Bool, Never>?
+
+    var sound: ServerVoice.Sound { .init(play: { await self.play($0) }, stop: { self.stop() }) }
+
+    private func play(_ data: Data) async -> Bool {
+        stop()
+        guard let player = try? AVAudioPlayer(data: data) else { return false }
+        player.delegate = self
+        if ProcessInfo.processInfo.environment["CHEF_MUTE"] == "1" { player.volume = 0 }
+        self.player = player
+        return await withCheckedContinuation { done in
+            self.done = done
+            if !player.play() { finish(false) }
+        }
+    }
+
+    private func stop() {
+        player?.stop()
+        finish(true)
+    }
+
+    private func finish(_ isPlayed: Bool) {
+        player = nil
+        done?.resume(returning: isPlayed)
+        done = nil
+    }
+
+    nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully isPlayed: Bool) { over(player, isPlayed) }
+    nonisolated func audioPlayerDecodeErrorDidOccur(_ player: AVAudioPlayer, error: (any Error)?) { over(player, false) }
+    private nonisolated func over(_ player: AVAudioPlayer, _ isPlayed: Bool) {
+        let which = ObjectIdentifier(player)
+        Task { @MainActor in if self.player.map(ObjectIdentifier.init) == which { self.finish(isPlayed) } }
+    }
+}

@@ -211,10 +211,28 @@ final class AppSettings: ObservableObject {
     @Published var liveMinutes: Int { didSet { defaults.set(liveMinutes, forKey: Keys.liveMinutes) } }
     /// After the plan's limit the live voice goes on with the ChatGPT credits the user bought.
     @Published var liveCredits: Bool { didSet { defaults.set(liveCredits, forKey: Keys.liveCredits) } }
-    /// When he says his answers aloud, with whichever voice. One setting for both: what was never touched follows the older switch, and
-    /// with the live voice he answers aloud when he was spoken to.
+    /// The user's own voice server speaks instead of the voice of this Mac: always, or only where the live voice can't.
+    @Published var usesSpeechServer: Bool { didSet { defaults.set(usesSpeechServer, forKey: Keys.usesSpeechServer) } }
+    @Published var speechServerHelps: Bool { didSet { defaults.set(speechServerHelps, forKey: Keys.speechServerHelps) } }
+    /// Its address with /v1, and its names for the model and the voice.
+    @Published var speechAddress: String { didSet { defaults.set(speechAddress, forKey: Keys.speechAddress) } }
+    @Published var speechModel: String { didSet { defaults.set(speechModel, forKey: Keys.speechModel) } }
+    @Published var speechVoice: String { didSet { defaults.set(speechVoice, forKey: Keys.speechVoice) } }
+    var speechServer: SpeechServer { SpeechServer(address: speechAddress, model: speechModel, voice: speechVoice) }
+    /// Whose voice is the one that isn't the live one.
+    var saysWithServer: Bool { liveVoice ? speechServerHelps : usesSpeechServer }
+    enum Talker: Hashable { case mac, server, live }
+    var talker: Talker {
+        get { liveVoice ? .live : usesSpeechServer ? .server : .mac }
+        set {
+            if usesSpeechServer != (newValue == .server) { usesSpeechServer = newValue == .server }
+            if liveVoice != (newValue == .live) { liveVoice = newValue == .live }
+        }
+    }
+    /// When he says his answers aloud, with whichever voice. One setting for all: what was never touched follows the older switch, and
+    /// with the live voice or a server of the user's own he answers aloud when he was spoken to.
     var speaks: Speaks {
-        get { chosenSpeaks ?? (defaults.bool(forKey: Keys.speak) ? .always : liveVoice ? .spoken : .never) }
+        get { chosenSpeaks ?? (defaults.bool(forKey: Keys.speak) ? .always : liveVoice || usesSpeechServer ? .spoken : .never) }
         set { chosenSpeaks = newValue }
     }
     @Published private var chosenSpeaks: Speaks? { didSet { defaults.set(chosenSpeaks?.rawValue, forKey: Keys.speaks) } }
@@ -260,6 +278,11 @@ final class AppSettings: ObservableObject {
         let minutes = defaults.integer(forKey: Keys.liveMinutes)
         liveMinutes = minutes > 0 ? minutes : 15
         liveCredits = defaults.bool(forKey: Keys.liveCredits)
+        usesSpeechServer = defaults.bool(forKey: Keys.usesSpeechServer)
+        speechServerHelps = defaults.bool(forKey: Keys.speechServerHelps)
+        speechAddress = defaults.string(forKey: Keys.speechAddress) ?? ""
+        speechModel = defaults.string(forKey: Keys.speechModel) ?? ""
+        speechVoice = defaults.string(forKey: Keys.speechVoice) ?? ""
         chosenSpeaks = defaults.string(forKey: Keys.speaks).flatMap(Speaks.init(rawValue:))
         hotKey = HotKeyPreset(rawValue: defaults.string(forKey: Keys.hotKey) ?? "") ?? .controlOptionSpace
         pauseOnUserInput = defaults.object(forKey: Keys.pauseOnInput) as? Bool ?? true
@@ -458,6 +481,11 @@ final class AppSettings: ObservableObject {
         static let speak = "speakReplies"
         static let speaks = "speaks"
         static let liveCredits = "liveCredits"
+        static let usesSpeechServer = "usesSpeechServer"
+        static let speechServerHelps = "speechServerHelps"
+        static let speechAddress = "speechAddress"
+        static let speechModel = "speechModel"
+        static let speechVoice = "speechVoice"
         static let liveVoice = "liveVoice"
         static let liveVoiceName = "liveVoiceName"
         static let liveMinutes = "liveMinutes"

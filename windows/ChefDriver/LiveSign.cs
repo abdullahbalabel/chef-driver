@@ -11,6 +11,7 @@ internal readonly record struct LiveSign(LiveState State, bool Hears, int Used, 
         {
             LiveTrouble.PlanLimit => arabic ? "حد ChatGPT خلص، فالرد مكتوب بس" : "ChatGPT's limit is used up: only written",
             LiveTrouble.DayLimit => arabic ? "وقت الصوت الحي خلص، فالرد مكتوب بس" : "The live voice's time is up: only written",
+            LiveTrouble.VoiceServer => arabic ? "سيرفر الصوت مش بيرد، فالرد مكتوب بس" : "Your voice server doesn't answer: only written",
             null => arabic ? "الرد ده مكتوب بس" : "This answer is only written",
             _ => arabic ? "الصوت الحي مش متاح، فالرد مكتوب بس" : "No live voice right now: only written",
         }
@@ -36,5 +37,5 @@ internal readonly record struct LiveSign(LiveState State, bool Hears, int Used, 
     }
 }
 
-/// Why an answer is only written: the live voice was chosen, and can't speak now.
+/// Why an answer is only written: the voice that was chosen can't speak now.
 internal readonly record struct LiveSilence(LiveTrouble? Why, DateTimeOffset? BackAt);

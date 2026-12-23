@@ -26,9 +26,11 @@ public final class LiveTalk {
         /// The voice of this computer helps out when the live one can't speak. Otherwise the answer stays written: two voices are worse
         /// than one that is quiet for a while.
         public var localHelps: () -> Bool = { false }
+        /// "The voice of this computer" is the user's own voice server now.
+        public var usesServer: () -> Bool = { false }
         public init() {}
     }
-    /// The voice of this computer.
+    /// The voice of this computer, or the user's own voice server.
     public struct Here {
         public var say: (_ text: String, _ afterwards: Bool) -> Void
         public var saying: () -> String?
@@ -129,7 +131,7 @@ public final class LiveTalk {
         if !isChosen || live.state != .off && state.isLocked() { live.close() }
         mayHear()
         live.tick()
-        if silence != nil, clock() >= silentTo || !isChosen { endSilence() }
+        if let silence, clock() >= silentTo || !isChosen && silence.why != .voiceServer { endSilence() }
         // What only the live voice heard waits until the question is answered.
         guard !state.asksSomething(), let due = turns.due(clock(), stillSpeaking: state.isHearing() || state.isWeighing()) else { return }
         guard due.isOrphan else { return wish(due.text) }
@@ -246,8 +248,17 @@ public final class LiveTalk {
         mayHear()
     }
 
-    private func isSilent() {
-        (silence, silentTo) = (lastTrouble ?? LiveSilence(), clock() + 20000)
+    /// The user's own voice server can't speak. No other voice does it instead.
+    public func serverFailed(_ why: String) {
+        log("voice server: \(why)")
+        isSilent(LiveSilence(why: .voiceServer))
+    }
+
+    /// Somebody is in the middle of saying something to him.
+    public var isSpokenTo: Bool { state.isListening() && state.isHearing() }
+
+    private func isSilent(_ why: LiveSilence? = nil) {
+        (silence, silentTo) = (why ?? lastTrouble ?? LiveSilence(), clock() + 20000)
         onChange()
     }
 
@@ -265,6 +276,7 @@ public final class LiveTalk {
 
     private func sayHere(_ text: String, afterwards: Bool) {
         remember(text)
+        endSilence()
         here.say(text, afterwards)
         mayHear()
     }
@@ -279,7 +291,7 @@ public final class LiveTalk {
         lastTrouble = LiveSilence(why: kind, backAt: kind == .planLimit ? live.backAt : nil)
         beforeQuestion()
         guard state.localHelps() else { return isSilent() }
-        let line = LiveTexts.why(kind, arabic: state.isArabic(), now: true)
+        let line = LiveTexts.why(kind, arabic: state.isArabic(), now: true, withServer: state.usesServer())
         if case .dayLimit = kind {
             let today = Date().formatted(.iso8601.year().month().day())
             if noticed == today { return }

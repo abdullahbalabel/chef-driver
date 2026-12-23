@@ -82,7 +82,7 @@ internal sealed partial class ChefApp
         if (!LiveChosen || live.State != LiveState.Off && (sessionLocked || Desktop.Locked())) live.Close();
         LiveMayHear();
         live.Tick();
-        if (silence is not null && (Environment.TickCount64 >= silentTo || !LiveChosen)) EndSilence();
+        if (silence is { } quiet && (Environment.TickCount64 >= silentTo || !LiveChosen && quiet.Why != LiveTrouble.VoiceServer)) EndSilence();
         // What only the live voice heard waits until the question is answered.
         if (IsQuestionOpen || turns.Due(Environment.TickCount64, listener?.InSpeech == true || weighed.Count > 0) is not { } due) return;
         if (!due.orphan) { Wish(due.text); return; }
@@ -157,7 +157,7 @@ internal sealed partial class ChefApp
         lastTrouble = new(kind, kind == LiveTrouble.PlanLimit ? live?.BackAt : null);
         WishFirst();
         if (!settings.LocalVoiceHelps) { OnlyWritten(); return; }
-        var line = LivePane.Why(kind, BarWords.Arabic(settings), now: true);
+        var line = LivePane.Why(kind, BarWords.Arabic(settings), now: true, withServer: settings.ServerHelps);
         var today = $"{DateTime.Now:yyyy-MM-dd} {line}";
         if (today == noticed && kind is LiveTrouble.DayLimit) return;
         if (live is { OnlySpeaks: true } && !toldToday.Add(today)) return; // he only wanted to answer: once a day is enough
@@ -177,10 +177,10 @@ internal sealed partial class ChefApp
         ShowLive();
     }
 
-    private void OnlyWritten()
+    private void OnlyWritten(LiveSilence? why = null)
     {
         Live(); // its clock takes the line away again
-        (silence, silentTo) = (lastTrouble ?? new(), Environment.TickCount64 + 20000);
+        (silence, silentTo) = (why ?? lastTrouble ?? new(), Environment.TickCount64 + 20000);
         ShowLive();
     }
 
@@ -193,9 +193,12 @@ internal sealed partial class ChefApp
         OnlyWritten();
     }
 
-    /// With the voice of this PC.
+    /// With the voice that isn't the live one: the one of this PC, or the user's own server. That one failing brings no other voice in.
     private void SayHere(string text)
     {
+        EndSilence();
+        speaker.Value.Server = () => SpeechServer.Chosen(settings);
+        speaker.Value.Failed = why => Dispatcher.BeginInvoke(() => { Log("voice server", why); OnlyWritten(new(LiveTrouble.VoiceServer, null)); });
         speaker.Value.Allowed = () => settings.SpeaksWhen != "never";
         speaker.Value.Say(text);
         LiveMayHear();

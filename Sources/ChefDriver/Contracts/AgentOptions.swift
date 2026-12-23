@@ -120,7 +120,7 @@ enum AgentOptions {
     static var tellsSteps: Bool { flag(Key.tellsSteps) }
     /// Of a long answer only the point is said aloud.
     static var saysShort: Bool { flag(Key.saysShort, default: false) }
-    /// The voice of this Mac speaks when the live one can't.
+    /// Another voice speaks when the live one can't: the one of this Mac, or the user's own server (`AppSettings.speechServerHelps`).
     static var localHelps: Bool { flag(Key.localHelps, default: false) }
     /// Answers that are easier to see come as a panel.
     static var visualAnswers: Bool { flag(Key.visualAnswers) }

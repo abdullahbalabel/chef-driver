@@ -438,7 +438,7 @@ internal sealed class SettingsWindow
         Aloud();
         foreach (var card in LivePane.Cards(settings, Card, () => { host.UseVoice(); Aloud(); })) yield return card;
         yield return Card("What he says aloud", new StackPanel { Children = { when, more } },
-            Small("Everything is always on the screen as well. It is said with the voice chosen above." + (Speaker.HasVoice("ar") ? "" : " For Arabic with “This PC”, add an Arabic voice in Windows Settings > Time & language > Speech.")));
+            Small("Everything is always on the screen as well. It is said with the voice chosen above." + (Speaker.HasVoice("ar") || settings.VoiceServer != "local" ? "" : " For Arabic with “This PC”, add an Arabic voice in Windows Settings > Time & language > Speech.")));
         yield return Card("Listening",
             Glow.Row("Language", new Glow.Menu("Language", languages, settings.VoiceLanguage, v => { settings.VoiceLanguage = v; Keep(); host.UseVoice(); })),
             Glow.Row("Listens with", Glow.Choice("Listens with", ChefDriver.VoiceModel.Choices, ChefDriver.VoiceModel.Chosen(settings.VoiceModel), v => { settings.VoiceModel = v; Keep(); Show(); host.UseVoice(); })),

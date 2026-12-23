@@ -9,7 +9,7 @@ using System.Text.RegularExpressions;
 namespace ChefDriver;
 
 /// Why something that goes through ChatGPT can't be used now.
-internal enum LiveTrouble { NoCodex, OldCodex, NotSignedIn, PlanLimit, DayLimit, Network, Changed, Sound, Microphone }
+internal enum LiveTrouble { NoCodex, OldCodex, NotSignedIn, PlanLimit, DayLimit, Network, Changed, Sound, Microphone, /* no part of the live voice: the user's own server */ VoiceServer }
 
 internal sealed class LiveProblem(LiveTrouble kind, string details = "", DateTimeOffset? backAt = null) : Exception(details)
 {

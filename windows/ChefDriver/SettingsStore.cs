@@ -87,15 +87,20 @@ internal sealed class SettingsStore
     public bool SpeakReplies { get; set; }
     /// When he says his answers aloud, with whichever voice: always, spoken (when he was spoken to) or never; null follows the older switch.
     public string? Speaks { get; set; }
-    /// One setting for both voices. With the live voice he answers aloud when he was spoken to.
-    [System.Text.Json.Serialization.JsonIgnore] public string SpeaksWhen => Speaks is "always" or "spoken" or "never" ? Speaks : SpeakReplies ? "always" : VoiceServer == LiveVoice.Id ? "spoken" : "never";
+    /// One setting for every voice. With the live voice or a server of the user's own he answers aloud when he was spoken to.
+    [System.Text.Json.Serialization.JsonIgnore] public string SpeaksWhen => Speaks is "always" or "spoken" or "never" ? Speaks : SpeakReplies ? "always" : VoiceServer is LiveVoice.Id or SpeechServer.Id ? "spoken" : "never";
     /// Of a long answer only the point is said aloud.
     public bool SaysShort { get; set; }
-    /// The voice of this PC speaks when the live one can't.
+    /// Another voice speaks when the live one can't: the one of this PC, or with `ServerHelps` the user's own server.
     public bool LocalVoiceHelps { get; set; }
+    public bool ServerHelps { get; set; }
+    /// The user's own voice server: its address with /v1, and its names for the model and the voice.
+    public string SpeechAddress { get; set; } = "";
+    public string SpeechModel { get; set; } = "";
+    public string SpeechVoice { get; set; } = "";
     /// The live voice goes on with ChatGPT credits after the plan's limit.
     public bool LiveCredits { get; set; }
-    /// Who talks with the user: local is this PC alone, live is ChatGPT's live voice through the user's own Codex (experimental).
+    /// Who talks with the user: local is this PC alone, server is the user's own voice server (it only speaks), live is ChatGPT's live voice through the user's own Codex (experimental).
     public string VoiceServer { get; set; } = "local";
     /// The live voice's name for its voice; empty is the one the user has in ChatGPT.
     public string LiveVoiceName { get; set; } = "";

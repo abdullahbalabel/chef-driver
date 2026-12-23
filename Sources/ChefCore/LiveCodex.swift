@@ -3,6 +3,8 @@ import Foundation
 /// Why something that goes through ChatGPT can't be used now.
 public enum LiveTrouble: Sendable, CaseIterable {
     case noCodex, oldCodex, notSignedIn, planLimit, dayLimit, network, changed, sound, microphone
+    /// No part of the live voice: the user's own server doesn't speak.
+    case voiceServer
 
     private static let another = LivePattern(#"unknown (field|variant|parameter)|missing field|invalid (params|type|request)|not found|experimentalApi|unsupported|unrecognized"#)
     private static let signIn = LivePattern(#"\b401\b|unauthorized|not signed in|sign in|log ?in|api key auth|refresh token"#)

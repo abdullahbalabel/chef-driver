@@ -7,7 +7,7 @@ public enum LiveTexts {
     public static let use = "It opens after “Hey Chef” or a click on the microphone, and closes after a silence. A line in Chef's bar shows when your voice leaves this Mac. “Stop”, “wait”, “no” and “go on” are always heard here, and so is the word for paying and deleting."
 
     /// What is needed, in one line. `now`: it was in use, and Chef goes on without it.
-    public static func why(_ kind: LiveTrouble, arabic: Bool, now: Bool) -> String {
+    public static func why(_ kind: LiveTrouble, arabic: Bool, now: Bool, withServer: Bool = false) -> String {
         let line: String
         switch kind {
         case .noCodex: line = arabic ? "الصوت الحي محتاج برنامج Codex أو تطبيق ChatGPT متسطب على الجهاز." : "The live voice needs Codex or the ChatGPT app on this Mac."
@@ -18,8 +18,9 @@ public enum LiveTexts {
         case .network: line = arabic ? "خط الصوت الحي قطع." : "The live voice lost its connection."
         case .sound, .microphone: line = arabic ? "الصوت الحي ما عرفش يشغّل الصوت على الجهاز." : "The live voice couldn't use the sound of this Mac."
         case .changed: line = arabic ? "الصوت الحي مش متاح دلوقتي من ناحية OpenAI." : "The live voice isn't available from OpenAI right now."
+        case .voiceServer: line = arabic ? "سيرفر الصوت بتاعك مش بيرد." : "Your voice server doesn't answer."
         }
-        return !now ? line : line + (arabic ? " كمّلت بصوت الجهاز." : " I'm going on with the voice of this Mac.")
+        return !now ? line : line + (withServer ? arabic ? " كمّلت بصوت السيرفر بتاعك." : " I'm going on with your voice server." : arabic ? " كمّلت بصوت الجهاز." : " I'm going on with the voice of this Mac.")
     }
 
     /// "8:14 PM", as the user's clock shows it; with the day when it isn't today.
@@ -34,7 +35,7 @@ public enum LiveTexts {
     }
 }
 
-/// Why an answer is only written: the live voice was chosen, and can't speak now.
+/// Why an answer is only written: the voice that was chosen can't speak now.
 public struct LiveSilence: Sendable, Equatable {
     public var why: LiveTrouble?
     public var backAt: Date?
@@ -62,6 +63,7 @@ public struct LiveSign: Sendable, Equatable {
             return switch silence.why {
             case .planLimit: arabic ? "حد ChatGPT خلص، فالرد مكتوب بس" : "ChatGPT's limit is used up: only written"
             case .dayLimit: arabic ? "وقت الصوت الحي خلص، فالرد مكتوب بس" : "The live voice's time is up: only written"
+            case .voiceServer: arabic ? "سيرفر الصوت مش بيرد، فالرد مكتوب بس" : "Your voice server doesn't answer: only written"
             case nil: arabic ? "الرد ده مكتوب بس" : "This answer is only written"
             default: arabic ? "الصوت الحي مش متاح، فالرد مكتوب بس" : "No live voice right now: only written"
             }

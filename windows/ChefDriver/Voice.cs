@@ -632,7 +632,7 @@ internal sealed class TapeInput : IDisposable
     public void Dispose() => ended = true;
 }
 
-/// Reads Chef's answers aloud with the voices of Windows.
+/// Reads Chef's answers aloud, with the voices of Windows or with the user's own voice server.
 internal sealed class Speaker : IDisposable
 {
     private readonly Windows.Media.SpeechSynthesis.SpeechSynthesizer voice = new();
@@ -649,6 +649,12 @@ internal sealed class Speaker : IDisposable
     public Func<bool> Wait { get; set; } = () => false;
     /// Spoken replies are on. Turned off in the middle of a sentence, he stops there.
     public Func<bool> Allowed { get; set; } = () => true;
+    /// The user's own voice server speaks, not Windows. When it can't, no other voice comes in.
+    public Func<SpeechServer?> Server { get; set; } = () => null;
+    /// The server began to speak, or couldn't, and why. Any thread.
+    public Action Began { get; set; } = () => { };
+    public Action<string> Failed { get; set; } = _ => { };
+    private CancellationTokenSource? asking;
 
     public Speaker()
     {
@@ -675,27 +681,13 @@ internal sealed class Speaker : IDisposable
             while (mine == turn && waiting.TryDequeue(out var text))
             {
                 if (!Allowed()) continue;
+                if (Server() is { } server) { await Play(server, text, mine); continue; }
                 var language = LanguageOf(text);
                 var voices = Windows.Media.SpeechSynthesis.SpeechSynthesizer.AllVoices;
                 if ((voices.FirstOrDefault(v => v.Language == "ar-EG" && language == "ar") ?? voices.FirstOrDefault(v => v.Language.StartsWith(language, StringComparison.OrdinalIgnoreCase))) is not { } chosen) continue;
                 voice.Voice = chosen;
                 using var sound = await voice.SynthesizeTextToStreamAsync(text);
-                for (var i = 0; i < 60 && mine == turn && Wait(); i++) await Task.Delay(100);
-                if (mine != turn) break;
-                (Words, sounding) = (text, true);
-                var done = new TaskCompletionSource();
-                void End(Windows.Media.Playback.MediaPlayer p, object? _) => done.TrySetResult();
-                void Broken(Windows.Media.Playback.MediaPlayer p, Windows.Media.Playback.MediaPlayerFailedEventArgs _) => done.TrySetResult();
-                player.MediaEnded += End;
-                player.MediaFailed += Broken;
-                player.Source = Windows.Media.Core.MediaSource.CreateFromStream(sound, sound.ContentType);
-                player.Play();
-                while (mine == turn && Allowed() && await Task.WhenAny(done.Task, Task.Delay(100)) != done.Task) { }
-                player.MediaEnded -= End;
-                player.MediaFailed -= Broken;
-                player.Pause();
-                quietFrom = Environment.TickCount64 + 300;
-                sounding = false;
+                await Play(sound, sound.ContentType, text, mine);
             }
         }
         catch (Exception) { /* no sound device: the text is on the screen */ }
@@ -703,10 +695,66 @@ internal sealed class Speaker : IDisposable
         if (!waiting.IsEmpty && Interlocked.Exchange(ref running, 1) == 0) _ = Task.Run(Play);
     }
 
+    /// One sound to its end, or to where he is stopped. False when it can't be played.
+    private async Task<bool> Play(Windows.Storage.Streams.IRandomAccessStream sound, string type, string text, int mine)
+    {
+        for (var i = 0; i < 60 && mine == turn && Wait(); i++) await Task.Delay(100);
+        if (mine != turn) return true;
+        (Words, sounding) = (text, true);
+        var done = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        void End(Windows.Media.Playback.MediaPlayer p, object? _) => done.TrySetResult(true);
+        void Broken(Windows.Media.Playback.MediaPlayer p, Windows.Media.Playback.MediaPlayerFailedEventArgs _) => done.TrySetResult(false);
+        player.MediaEnded += End;
+        player.MediaFailed += Broken;
+        player.Source = Windows.Media.Core.MediaSource.CreateFromStream(sound, type);
+        player.Play();
+        while (mine == turn && Allowed() && await Task.WhenAny(done.Task, Task.Delay(100)) != done.Task) { }
+        player.MediaEnded -= End;
+        player.MediaFailed -= Broken;
+        player.Pause();
+        quietFrom = Environment.TickCount64 + 300;
+        sounding = false;
+        return !done.Task.IsCompleted || done.Task.Result;
+    }
+
+    /// A text from the server: the first sentence as soon as it is there, and each next one is made while he says the one before.
+    private async Task Play(SpeechServer server, string text, int mine)
+    {
+        using var stop = asking = new CancellationTokenSource();
+        try
+        {
+            var pieces = SpeechServer.Pieces(text);
+            Task<(byte[] sound, string type)>? next = null;
+            for (var i = 0; i < pieces.Count && mine == turn && Allowed(); i++)
+            {
+                var (bytes, type) = await (next ?? server.Say(pieces[i], stop.Token));
+                next = i + 1 < pieces.Count ? server.Say(pieces[i + 1], stop.Token) : null;
+                _ = next?.ContinueWith(t => t.Exception, TaskContinuationOptions.OnlyOnFaulted); // seen when its turn comes, or not needed any more
+                if (mine != turn || !Allowed()) return;
+                if (i == 0) Began();
+                using var sound = new MemoryStream(bytes).AsRandomAccessStream();
+                if (!await Play(sound, type, text, mine)) throw new InvalidDataException("its sound can't be played");
+            }
+        }
+        catch (Exception e) when (e is System.Net.Http.HttpRequestException or OperationCanceledException or InvalidOperationException or IOException or InvalidDataException)
+        {
+            if (mine != turn) return; // he was told to be quiet
+            waiting.Clear();
+            Failed(e is OperationCanceledException ? "it took too long" : e.Message);
+        }
+        finally { asking = null; try { stop.Cancel(); } catch (AggregateException) { } }
+    }
+
     /// Something is being said or waits to be.
     public bool Busy => running > 0;
 
     /// Quiet at once.
-    public void Stop() { turn++; waiting.Clear(); player.Pause(); }
+    public void Stop()
+    {
+        turn++;
+        waiting.Clear();
+        player.Pause();
+        try { asking?.Cancel(); } catch (ObjectDisposedException) { }
+    }
     public void Dispose() { Stop(); player.Dispose(); voice.Dispose(); }
 }

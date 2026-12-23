@@ -827,11 +827,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // MARK: Voice
 
+    private var serverVoice: ServerVoice?
+
     private func makeSpeaker() -> LiveTalk {
         let settings = self.settings, here = ReplySpeaker(settings: settings)
         let live = LiveVoice(settings: LiveSettings(isChosen: { settings.liveVoice }, voiceName: { settings.liveVoiceName }, minutes: { settings.liveMinutes }, usesCredits: { settings.liveCredits }),
                              use: LiveUse(folder: Self.liveFolder), makeSound: { WebLiveSound() })
-        return LiveTalk(live: live, here: .init(say: { here.speak($0, afterwards: $1) }, saying: { here.saying }, stop: { here.stop() }))
+        let server = ServerVoice(server: { settings.speechServer }, sound: ServerSound().sound)
+        let talk = LiveTalk(live: live, here: .init(say: { if !settings.saysWithServer { here.speak($0, afterwards: $1) } else if settings.speaks != .never { server.speak($0, afterwards: $1) } },
+                                                    saying: { server.saying ?? here.saying }, stop: { server.stop(); here.stop() }))
+        server.waits = { [weak talk] in talk?.isSpokenTo == true }
+        server.failed = { [weak talk] in talk?.serverFailed($0) }
+        talk.state.usesServer = { settings.saysWithServer }
+        serverVoice = server
+        // Turning the voice off, or choosing another one, silences what is already playing.
+        settings.objectWillChange.receive(on: DispatchQueue.main)
+            .sink { [weak server] in if settings.speaks == .never || !settings.saysWithServer { server?.stop() } }.store(in: &cancellables)
+        return talk
     }
 
     /// The live voice beside the conversation: when it may hear, and whose words count.
@@ -875,7 +887,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         conversation.orderOver = { [weak self] in self?.speaker.order($0, over: $1) }
         conversation.onQuestion = { [weak self] in if $0 { self?.speaker.questionIsOpen() } else { self?.speaker.beforeQuestion() } }
         conversation.onQuiet = { [weak self] in self?.speaker.answerIsNext() }
-        conversation.saysMore = { [weak self] in self?.speaker?.live.isBusy == true }
+        conversation.saysMore = { [weak self] in self?.speaker?.live.isBusy == true || self?.serverVoice?.isBusy == true }
         conversation.staysAwake = { [weak self] in self?.speaker?.isOpening == true }
         liveWatch = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.speaker?.tick() }
