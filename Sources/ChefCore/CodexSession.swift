@@ -14,10 +14,9 @@ public enum CodexCLI {
         #if os(Windows)
         return PlatformProcess.windowsCandidates(command: "codex", home: home)
         #else
-        return [
-            "/Applications/ChatGPT.app/Contents/Resources/codex",
-            "/Applications/Codex.app/Contents/Resources/codex",
-            "\(home)/Applications/Codex.app/Contents/Resources/codex",
+        // The app has moved its Codex once already (Contents/Resources/codex before), so both places count.
+        let apps = ["/Applications", "\(home)/Applications"].flatMap { folder in ["ChatGPT", "Codex"].map { "\(folder)/\($0).app/Contents/Resources" } }
+        return apps.flatMap { ["\($0)/codex-cli/bin/codex", "\($0)/codex"] } + [
             "/opt/homebrew/bin/codex",
             "/usr/local/bin/codex",
             "\(home)/.local/bin/codex",

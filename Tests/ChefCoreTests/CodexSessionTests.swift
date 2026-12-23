@@ -348,6 +348,14 @@ final class CodexSessionTests: XCTestCase {
         XCTAssertEqual(CodexCLI.names([:]), [])
     }
 
+    #if !os(Windows)
+    func testCodexIsFoundWhereTheChatGPTAppKeepsItNowAndBefore() {
+        let paths = CodexCLI.candidatePaths(home: "/Users/me")
+        for path in ["/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex", "/Applications/ChatGPT.app/Contents/Resources/codex",
+                     "/Users/me/Applications/Codex.app/Contents/Resources/codex", "/opt/homebrew/bin/codex"] { XCTAssertTrue(paths.contains(path), path) }
+    }
+    #endif
+
     func testClaudeStaysTheDefaultAndChatGPTNeedsNoKey() {
         XCTAssertFalse(ModelPreset.chatgpt.needsAPIKey)
         XCTAssertNotEqual(ModelPreset.all.first, .chatgpt)
