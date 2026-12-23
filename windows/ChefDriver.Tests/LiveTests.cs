@@ -1170,8 +1170,9 @@ public sealed class LiveTests : IDisposable
                 codex.Answers["account/rateLimits/read"] = _ => new() { ["rateLimits"] = new JsonObject { ["primary"] = new JsonObject { ["usedPercent"] = 15 }, ["secondary"] = new JsonObject { ["usedPercent"] = 12 } } };
                 var changes = 0;
                 foreach (var (look, style, tone) in new[] { ("classic", "classic", "system"), ("dark", "calm", "dark"), ("light", "calm", "light") })
-                foreach (var (name, who) in new[] { ("live", connect), ("missing", async () => { await Task.Yield(); throw new LiveProblem(LiveTrouble.NotSignedIn); }) })
+                foreach (var (name, who) in new[] { ("live", connect), ("missing", async () => { await Task.Yield(); throw new LiveProblem(LiveTrouble.NotSignedIn); }), ("server", connect), ("helper", connect) })
                 {
+                    (settings.VoiceServer, settings.LocalVoiceHelps, settings.ServerHelps) = (name == "server" ? SpeechServer.Id : LiveVoice.Id, name == "helper", name == "helper");
                     (settings.Style, settings.Tone) = (style, tone);
                     var page = new System.Windows.Controls.StackPanel { Width = 560, Background = Skin.Choose(settings).Ground };
                     Skin.SetNow(page, Skin.Shown);
@@ -1180,8 +1181,9 @@ public sealed class LiveTests : IDisposable
                     thread.Run();
                     static IEnumerable<string> Texts(System.Windows.DependencyObject o) => System.Windows.LogicalTreeHelper.GetChildren(o).OfType<System.Windows.DependencyObject>().SelectMany(Texts).Concat(o is System.Windows.Controls.TextBlock t ? [t.Text] : []);
                     var all = string.Join("\n", Texts(page));
-                    Assert.Contains(LivePane.Privacy, all);
-                    Assert.Contains(name == "live" ? "ChatGPT Plus. 15% of its limit" : "sign in with ChatGPT first", all);
+                    Assert.Equal(name != "server", all.Contains(LivePane.Privacy)); // what the user is told is about the voice that was chosen
+                    Assert.Equal(name is "server" or "helper", all.Contains("Enter the address of the server"));
+                    if (name != "server") Assert.Contains(name != "missing" ? "ChatGPT Plus. 15% of its limit" : "sign in with ChatGPT first", all);
                     if (name == "live") Assert.Contains("As in ChatGPT (Orbit · English)", all);
                     page.Measure(new(560, 2000));
                     page.Arrange(new(page.DesiredSize));

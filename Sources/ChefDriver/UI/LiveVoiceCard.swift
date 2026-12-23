@@ -61,7 +61,9 @@ struct LiveVoiceCard: View {
 /// The user's own voice server: where it is, which model and voice, and a try.
 struct SpeechServerRows: View {
     @ObservedObject var settings: AppSettings
-    @State private var address = "", state = "", asked = 0
+    @State private var address = ""
+    @State private var state = ""
+    @State private var asked = 0
     @State private var offer = SpeechServer.Offer()
     @State private var trial: ServerVoice?
 
