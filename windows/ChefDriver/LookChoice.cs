@@ -10,29 +10,32 @@ namespace ChefDriver;
 internal sealed class LookChoice : Grid
 {
     private readonly SettingsStore settings;
-    private readonly Action changed;
 
     public LookChoice(SettingsStore settings, Action changed)
     {
-        (this.settings, this.changed) = (settings, changed);
-        Fill();
-    }
-
-    private void Fill()
-    {
-        Children.Clear();
-        ColumnDefinitions.Clear();
+        this.settings = settings;
+        // The calm picture is dark or light, as the calm look is.
+        var calm = new Border();
+        calm.Wear(_ => calm.Child = Calm(), Skin.Shown);
+        List<Action> marks = [];
         var column = 0;
-        foreach (var (id, title, detail, picture) in new[] { ("classic", "Playful", "Chef sits on your screen and opens a bubble.", Playful()), ("calm", "Calm", "One quiet bar above the taskbar.", Calm()) })
+        foreach (var (id, title, detail, picture) in new[] { ("classic", "Playful", "Chef sits on your screen and opens a bubble.", Playful()), ("calm", "Calm", "One quiet bar above the taskbar.", calm) })
         {
             ColumnDefinitions.Add(new());
-            var isOn = settings.Style == id;
             var name = Glow.Text(title, 15, FontWeights.SemiBold);
             var small = Glow.Text(detail, 12, opacity: 0.62);
             (name.Margin, small.Margin) = (new(3, 11, 0, 0), new(3, 2, 0, 1));
-            var pane = Glow.Glass(new StackPanel { Margin = new(10), Children = { picture, name, small } }, 20, isOn);
-            if (isOn) pane.Effect = new DropShadowEffect { Color = Glow.Lime, BlurRadius = 22, ShadowDepth = 0, Opacity = 0.22 };
-            var card = Glow.Click(pane, title + (isOn ? ", chosen" : ""), () => { if (settings.Style == id) return; settings.Style = id; settings.Save(); Fill(); changed(); });
+            var pane = new Border { Child = new StackPanel { Margin = new(10), Children = { picture, name, small } } };
+            var card = Glow.Click(pane, title, () => { if (settings.Style == id) return; settings.Style = id; settings.Save(); changed(); foreach (var mark in marks) mark(); });
+            void Mark()
+            {
+                var (isOn, skin) = (settings.Style == id, Skin.Now(pane));
+                skin.Pane(pane, 20, isOn);
+                pane.Effect = isOn ? skin.Shine(22, 0.22) : null;
+                Glow.Named(card, title + (isOn ? ", chosen" : ""));
+            }
+            marks.Add(Mark);
+            pane.Wear(_ => Mark());
             card.HorizontalContentAlignment = HorizontalAlignment.Stretch;
             card.Margin = new(column == 0 ? 0 : 7, 0, column == 0 ? 7 : 0, 0);
             SetColumn(card, column++);

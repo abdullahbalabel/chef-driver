@@ -178,6 +178,43 @@ public class WebTests(ITestOutputHelper output)
         next.Dispose();
     });
 
+    /// In a workbook the user has open: a new one is made for the agent's work, and what is typed next goes in there.
+    [Fact]
+    public async Task Real_ANewWorkbookNextToTheUsers()
+    {
+        if (!Real || Type.GetTypeFromProgID("Excel.Application") is null) return;
+        using var loop = new Loop();
+        var before = Apps.Windows().ToHashSet();
+        var file = Path.Combine(Path.GetTempPath(), $"users-{Guid.NewGuid():N}.csv");
+        File.WriteAllText(file, "his,1");
+        Process.Start(new ProcessStartInfo("excel.exe", $"/x \"{file}\"") { UseShellExecute = true })?.Dispose();
+        nint users = 0;
+        for (var i = 0; i < 150 && users == 0; i++) { await Task.Delay(100); users = Apps.Windows().FirstOrDefault(h => !before.Contains(h) && Native.Class(h) == "XLMAIN"); }
+        Assert.NotEqual(0, users);
+        await Task.Delay(2500);
+        var pid = Native.Pid(users);
+        try
+        {
+            await loop.Run(async () =>
+            {
+                JsonObject Key(string key, params string[] modifiers) => new() { ["keys"] = new JsonArray(new JsonObject { ["key"] = key, ["modifiers"] = new JsonArray([.. modifiers.Select(m => (JsonNode)m)]) }) };
+                var desktop = new Desktop { App = "Excel", Background = true, Skip = h => Native.Pid(h) != pid };
+                desktop.Begin();
+                await desktop.Handle("press", Key("escape")).ContinueWith(_ => { }); // nothing is open yet for it: refused
+                await Open(desktop, "app", "Excel");
+                output.WriteLine($"{Native.Text(users)} / {desktop.Mine == users}");
+                Assert.Equal(users, desktop.Mine);
+                await desktop.Handle("press", Key("n", "control"));
+                output.WriteLine($"now {Native.Text(desktop.Mine)}");
+                Assert.NotEqual(users, desktop.Mine);
+                Assert.Equal(pid, Native.Pid(desktop.Mine));
+                desktop.End();
+                desktop.Dispose();
+            });
+        }
+        finally { try { using var excel = Process.GetProcessById(pid); excel.Kill(); excel.WaitForExit(3000); } catch (ArgumentException) { } File.Delete(file); }
+    }
+
     [Fact]
     public async Task AWriterDoesntOpenPages()
     {

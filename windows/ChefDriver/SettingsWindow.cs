@@ -31,7 +31,7 @@ internal sealed class SettingsHost
     public Action<string, string> RunRoutine { get; init; } = (_, _) => { };
 }
 
-/// Settings: Chef and the pages on the left, glass cards over moving light on the right. Saved as you go.
+/// Settings: Chef and the pages on the left, the cards of a page on the right. Saved as you go.
 internal sealed class SettingsWindow
 {
     private enum Page { General, Look, Behavior, Routines, Agents, Voice, Connections, Permissions }
@@ -48,20 +48,23 @@ internal sealed class SettingsWindow
     public Window Window { get; }
     private readonly SettingsHost host;
     private readonly SettingsStore settings;
-    private readonly Aurora aurora;
-    private readonly ChefFigure chef;
-    private readonly Dictionary<Page, (Border row, Border tile, TextBlock glyph, TextBlock name)> tabs = [];
+    private readonly Backdrop backdrop;
+    private readonly Figure chef;
+    private readonly List<Action> tabs = [];
     private readonly ScrollViewer scroll = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, Focusable = false };
     private BrainPane? brain;
     private StackPanel? claude;
     private RoutinesPage? routines;
     private Page page = (Page)(-1);
+    /// Saves the custom instructions as they are on the page now.
+    private Action? keepWords;
 
     public SettingsWindow(SettingsHost host, string start = "General")
     {
         (this.host, settings) = (host, host.Settings);
-        aurora = new Aurora(0.85, settings.CalmMotion);
-        chef = new ChefFigure(50, calm: settings.CalmMotion);
+        Skin.Choose(settings);
+        backdrop = new Backdrop(0.85, settings.CalmMotion);
+        chef = new Figure(50, still: settings.CalmMotion);
         var side = new DockPanel { Margin = new(14, 30, 14, 16) };
         var name = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new(14, 0, 0, 0), Children = { Glow.Text("Chef Driver", 17, FontWeights.Bold), Glow.Text("Settings", 12.5, FontWeights.Medium, 0.6) } };
         var head = new StackPanel { Orientation = Orientation.Horizontal, Margin = new(12, 10, 0, 24), Children = { chef, name } };
@@ -81,53 +84,67 @@ internal sealed class SettingsWindow
         side.Children.Add(list);
 
         var both = new Grid { ColumnDefinitions = { new() { Width = new(236) }, new() } };
-        both.Children.Add(new Border { Background = Look.Brush(Colors.Black, 0.26), BorderBrush = Glow.White(0.07), BorderThickness = new(0, 0, 1, 0), Child = side });
+        var left = new Border { BorderThickness = new(0, 0, 1, 0), Child = side };
+        both.Children.Add(left.Wear(s => (left.Background, left.BorderBrush) = (s.Tone?.Bar ?? Look.Brush(Colors.Black, 0.26), s.Line(0.07))));
         Grid.SetColumn(scroll, 1);
         both.Children.Add(scroll);
-        Window = Glow.Window("Chef Driver Settings", 980, Math.Min(720, SystemParameters.WorkArea.Height), true, new Grid { Children = { aurora, both } });
+        Window = Glow.Window("Chef Driver Settings", 980, Math.Min(720, SystemParameters.WorkArea.Height), true, new Grid { Children = { backdrop, both } }, settings);
         (Window.MinWidth, Window.MinHeight) = (860, 520);
         Window.PreviewKeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Escape) Window.Close(); };
+        Window.Closing += (_, _) => keepWords?.Invoke();
         Show(Enum.Parse<Page>(start));
     }
 
     private Button Tab(Page p, string glyph)
     {
-        var sign = Glow.Icon(glyph, 14, Glow.White(0.65));
-        var tile = new Border { Width = 30, Height = 30, CornerRadius = new(9), Background = Glow.White(0.07), Child = sign };
+        var sign = Glow.Icon(glyph, 14, Brushes.White);
+        var tile = new Border { Width = 30, Height = 30, CornerRadius = new(9), Child = sign };
         var title = Glow.Text(p.ToString(), 14, FontWeights.Medium, 0.65);
         title.Margin = new(12, 0, 0, 0);
         title.VerticalAlignment = VerticalAlignment.Center;
-        var row = new Border { CornerRadius = new(14), Padding = new(7), BorderThickness = new(1), BorderBrush = Brushes.Transparent, Background = Brushes.Transparent, Child = new StackPanel { Orientation = Orientation.Horizontal, Children = { tile, title } } };
+        var row = new Border { Padding = new(7), BorderThickness = new(1), Child = new StackPanel { Orientation = Orientation.Horizontal, Children = { tile, title } } };
         var tab = Glow.Click(row, p.ToString(), () => Show(p));
         tab.Margin = new(0, 0, 0, 4);
-        tab.MouseEnter += (_, _) => { if (page != p) row.Background = Glow.White(0.05); };
-        tab.MouseLeave += (_, _) => { if (page != p) row.Background = Brushes.Transparent; };
-        tabs[p] = (row, tile, sign, title);
+        var isOver = false;
+        void Paint()
+        {
+            var (isOn, s) = (page == p, Skin.Now(row));
+            if (isOn) isOver = false;
+            row.CornerRadius = new(s.IsCalm ? 10 : 14);
+            row.Background = isOn ? s.Fill(0.075) : isOver ? s.Fill(0.05) : Brushes.Transparent;
+            row.BorderBrush = isOn && !s.IsCalm ? new LinearGradientBrush(Color.FromArgb(62, 255, 255, 255), Color.FromArgb(10, 255, 255, 255), 90) : Brushes.Transparent;
+            tile.Background = s.IsCalm ? Brushes.Transparent : isOn ? s.Accent() : s.Fill(0.07);
+            tile.Effect = isOn ? s.Shine(14, 0.5) : null;
+            sign.Foreground = !isOn ? s.Ink(0.65) : s.IsCalm ? s.AccentWords : s.OnAccent(0.8);
+            (title.Foreground, title.FontWeight) = (s.Ink(isOn ? 1 : 0.65), isOn ? FontWeights.SemiBold : FontWeights.Medium);
+        }
+        tab.MouseEnter += (_, _) => { isOver = true; Paint(); };
+        tab.MouseLeave += (_, _) => { isOver = false; Paint(); };
+        tabs.Add(Paint);
+        title.Wear(_ => Paint()); // the last of the row to be painted, so nothing in it is painted over
         return tab;
     }
+
+    /// The user chose another look. The page and what is typed in it stay.
+    public void Dress() => Skin.SetNow(Window, Skin.Choose(settings));
+
+    private void UseLook() { host.UseLook(); Dress(); }
 
     public void Show(string name) => Show(Enum.Parse<Page>(name));
 
     private void Show(Page next)
     {
         if (page == next) return;
+        keepWords?.Invoke();
+        keepWords = null;
         page = next;
-        foreach (var (p, (row, tile, glyph, name)) in tabs)
-        {
-            var isOn = p == next;
-            row.Background = isOn ? Glow.White(0.075) : Brushes.Transparent;
-            row.BorderBrush = isOn ? new LinearGradientBrush(Color.FromArgb(62, 255, 255, 255), Color.FromArgb(10, 255, 255, 255), 90) : Brushes.Transparent;
-            tile.Background = isOn ? Glow.Shine() : Glow.White(0.07);
-            tile.Effect = isOn ? new System.Windows.Media.Effects.DropShadowEffect { Color = Glow.Lime, BlurRadius = 14, ShadowDepth = 0, Opacity = 0.5 } : null;
-            glyph.Foreground = isOn ? Look.Brush(Colors.Black, 0.8) : Glow.White(0.65);
-            (name.Foreground, name.FontWeight) = (Glow.White(isOn ? 1 : 0.65), isOn ? FontWeights.SemiBold : FontWeights.Medium);
-        }
+        foreach (var paint in tabs) paint();
         var (_, glyphs, tagline, mood) = pages[(int)next];
         chef.Mood = mood;
-        aurora.Phase((int)next / 8.0);
+        backdrop.Phase((int)next / 8.0);
         (brain, claude, routines) = (null, null, null);
         var stack = new StackPanel { Margin = new(34, 34, 34, 28), MaxWidth = 752 };
-        var title = Glow.Text(next.ToString(), 38, FontWeights.Bold);
+        var title = Glow.Title(next.ToString(), 38);
         var tag = Glow.Text(tagline, 14.5, FontWeights.Medium, 0.62);
         tag.Margin = new(1, 2, 0, 0);
         var scene = Scene(next, glyphs);
@@ -136,15 +153,16 @@ internal sealed class SettingsWindow
         foreach (var card in next switch { Page.General => General(), Page.Look => Looks(), Page.Behavior => Behavior(), Page.Routines => [routines = new RoutinesPage(host)], Page.Agents => Agents(), Page.Voice => Voice(), Page.Connections => Connections(), _ => Permissions() }) stack.Children.Add(card);
         // Cards come in one after another.
         var delay = 0;
+        var isCalm = Skin.Now(Window).IsCalm;
         foreach (UIElement card in stack.Children)
         {
             if (settings.CalmMotion) break;
-            var move = new TranslateTransform(0, 34);
+            var move = new TranslateTransform(0, isCalm ? 8 : 34);
             card.RenderTransform = move;
             card.Opacity = 0;
             Glow.Fade(card, 1, 260, delay);
-            move.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(0, TimeSpan.FromMilliseconds(480)) { BeginTime = TimeSpan.FromMilliseconds(delay), EasingFunction = new BackEase { Amplitude = 0.35, EasingMode = EasingMode.EaseOut } });
-            delay += 60;
+            move.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(0, TimeSpan.FromMilliseconds(480)) { BeginTime = TimeSpan.FromMilliseconds(delay), EasingFunction = isCalm ? new Settle() : new BackEase { Amplitude = 0.35, EasingMode = EasingMode.EaseOut } });
+            delay += isCalm ? 30 : 60;
         }
         scroll.Content = stack;
         scroll.ScrollToTop();
@@ -158,9 +176,9 @@ internal sealed class SettingsWindow
         {
             Page.General => new Keycaps(settings.Shortcut, 40, settings.CalmMotion),
             Page.Agents => new AgentsTalking(settings.CalmMotion),
-            Page.Look => new ChefFigure(92, calm: settings.CalmMotion),
-            Page.Voice => new VoiceBars(21, 54, calm: settings.CalmMotion),
-            _ => Glow.Glass(new Border { Width = 84, Height = 84, Child = Glow.Icon(glyph, 34, Glow.Shine(90)) }, 26),
+            Page.Look => new Figure(92, still: settings.CalmMotion),
+            Page.Voice => new Speaking(21, 54, settings.CalmMotion),
+            _ => Glow.Glass(new Border { Width = 84, Height = 84, Child = Glow.Icon(glyph, 34, s => s.Accent(90)) }, 26),
         };
         scene.VerticalAlignment = VerticalAlignment.Center;
         return scene;
@@ -211,8 +229,8 @@ internal sealed class SettingsWindow
             problem.Visibility = works ? Visibility.Collapsed : Visibility.Visible;
         })), problem } });
         var words = new TextBox { AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 90, Text = settings.CustomInstructions, MaxHeight = 220, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, VerticalContentAlignment = VerticalAlignment.Top };
-        words.LostKeyboardFocus += (_, _) => { if (words.Text.Trim() == settings.CustomInstructions) return; settings.CustomInstructions = words.Text.Trim(); KeepAndTell(); };
-        Window.Closing += (_, _) => { if (words.Text.Trim() == settings.CustomInstructions) return; settings.CustomInstructions = words.Text.Trim(); KeepAndTell(); };
+        keepWords = () => { if (words.Text.Trim() == settings.CustomInstructions) return; settings.CustomInstructions = words.Text.Trim(); KeepAndTell(); };
+        words.LostKeyboardFocus += (_, _) => keepWords?.Invoke();
         yield return Card("Custom instructions", Glow.Field(words, "Custom instructions", hint: "e.g. Prefer keyboard shortcuts. My browser is Edge."), Small("Added to every task."));
     }
 
@@ -297,7 +315,7 @@ internal sealed class SettingsWindow
             foreach (var note in notes)
             {
                 var row = new DockPanel { Margin = new(0, 5, 0, 5) };
-                var gone = Glow.Click(Glow.Icon("\uE711", 11, Glow.White(0.6)), "Forget: " + note, () => { MemoryFile.Remove(note); Show(); });
+                var gone = Glow.Click(Glow.Icon("\uE711", 11, s => s.Ink(0.6)), "Forget: " + note, () => { MemoryFile.Remove(note); Show(); });
                 (gone.Padding, gone.VerticalAlignment) = (new(8), VerticalAlignment.Center);
                 DockPanel.SetDock(gone, Dock.Right);
                 row.Children.Add(gone);
@@ -335,16 +353,14 @@ internal sealed class SettingsWindow
     private IEnumerable<FrameworkElement> Looks()
     {
         var more = new StackPanel();
-        void Changed() { host.UseLook(); more.Visibility = settings.Style == "calm" ? Visibility.Visible : Visibility.Collapsed; }
-        yield return Card("How Chef looks", new LookChoice(settings, Changed), Small("The change shows at once, also while Chef works."));
+        yield return Card("How Chef looks", new LookChoice(settings, UseLook), Small("The change shows at once, also while Chef works."));
         more.Children.Add(Card("The calm look",
-            Glow.Row("Agents on the screen", Glow.Choice("Agents on the screen", [("ring", "Ring"), ("arrow", "Pointer"), ("chef", "Chef")], settings.AgentForm, v => { settings.AgentForm = v; Keep(); host.UseLook(); })),
-            Glow.Row("Light", Glow.Choice("Light", [("system", "Like Windows"), ("dark", "Dark"), ("light", "Light")], settings.Tone, v => { settings.Tone = v; Keep(); host.UseLook(); })),
+            Glow.Row("Agents on the screen", Glow.Choice("Agents on the screen", [("ring", "Ring"), ("arrow", "Pointer"), ("chef", "Chef")], settings.AgentForm, v => { settings.AgentForm = v; Keep(); UseLook(); })),
+            Glow.Row("Light", Glow.Choice("Light", [("system", "Like Windows"), ("dark", "Dark"), ("light", "Light")], settings.Tone, v => { settings.Tone = v; Keep(); UseLook(); })),
             Glow.Row("See-through bar", Glow.Choice("See-through bar", [("none", "Off"), ("little", "A little"), ("more", "More")], settings.SeeThrough, v => { settings.SeeThrough = v; Keep(); host.UseLook(); })),
             Glow.Row("Words in the bar", Glow.Choice("Words in the bar", [("auto", "As I write"), ("ar", "العربية"), ("en", "English")], settings.BarLanguage, v => { settings.BarLanguage = v; Keep(); host.UseLook(); })),
             Small("Drag the bar to move it along the lower edge of any screen.")));
-        more.Visibility = settings.Style == "calm" ? Visibility.Visible : Visibility.Collapsed;
-        yield return more;
+        yield return more.Wear(s => more.Visibility = s.IsCalm ? Visibility.Visible : Visibility.Collapsed);
     }
 
     private IEnumerable<FrameworkElement> Agents()
@@ -463,11 +479,12 @@ internal sealed class SettingsWindow
     {
         static FrameworkElement Line(string glyph, string title, string detail, string state, bool good, Action? act = null, string action = "")
         {
-            var tile = new Border { Width = 38, Height = 38, CornerRadius = new(11), Background = good ? Glow.Shine() : Glow.White(0.08), Child = Glow.Icon(glyph, 17, good ? Look.Brush(Colors.Black, 0.8) : Glow.White(0.8)) };
+            var tile = new Border { Width = 38, Height = 38, CornerRadius = new(11), Child = Glow.Icon(glyph, 17, s => good ? s.OnAccent(0.8) : s.Ink(0.8)) };
+            tile.Wear(s => tile.Background = good ? s.Accent() : s.Fill(0.08));
             DockPanel.SetDock(tile, Dock.Left);
             var right = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new(14, 0, 0, 0) };
             var words = Glow.Text(state, 13, FontWeights.SemiBold);
-            words.Foreground = good ? Look.Brush(Glow.Lime) : Glow.White(0.7);
+            words.Wear(s => words.Foreground = good ? s.AccentWords : s.Ink(0.7));
             words.VerticalAlignment = VerticalAlignment.Center;
             right.Children.Add(words);
             if (act is not null) { var b = Glow.Button(action, act); b.Margin = new(12, 0, 0, 0); right.Children.Add(b); }
@@ -500,7 +517,7 @@ internal sealed class AgentsTalking : StackPanel
     {
         Orientation = Orientation.Horizontal;
         double[] hues = [272, Chef3D.ChefHue, 30];
-        var figures = hues.Select(h => new ChefFigure(46, h, calm) { Margin = new(17, 0, 17, 0), RenderTransform = new TranslateTransform() }).ToArray();
+        var figures = hues.Select(h => new Figure(46, h, calm) { Margin = new(17, 0, 17, 0), RenderTransform = new TranslateTransform() }).ToArray();
         foreach (var f in figures) Children.Add(f);
         var speaker = 0;
         void Turn()
@@ -509,10 +526,12 @@ internal sealed class AgentsTalking : StackPanel
             {
                 figures[i].Mood = i == speaker ? Mood.Talking : Mood.Happy;
                 figures[i].Gaze = new(i == speaker ? (i == 0 ? 0.9 : i == 2 ? -0.9 : 0) : Math.Sign(speaker - i) * 0.9, 0);
-                ((TranslateTransform)figures[i].RenderTransform).BeginAnimation(TranslateTransform.YProperty, Glow.Spring(i == speaker ? -7 : 0));
+                ((TranslateTransform)figures[i].RenderTransform).BeginAnimation(TranslateTransform.YProperty, Skin.Now(this).Move(i == speaker ? Skin.Now(this).IsCalm ? -3 : -7 : 0, 380));
+                // A ring has no face: the one who talks is the clear one.
+                figures[i].Opacity = Skin.Now(this).IsCalm && i != speaker ? 0.5 : 1;
             }
         }
-        Turn();
+        this.Wear(_ => Turn());
         if (calm) return;
         var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1.8) };
         timer.Tick += (_, _) => { speaker = (speaker + Random.Shared.Next(1, 3)) % 3; Turn(); };
