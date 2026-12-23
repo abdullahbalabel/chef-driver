@@ -7,7 +7,7 @@ namespace ChefDriver;
 
 /// Reads the front window's controls through UI Automation and names them the way the shared core expects
 /// (the Mac's accessibility role names). Password fields are reported without their contents.
-internal sealed class ScreenReader
+internal sealed partial class ScreenReader
 {
     // UI Automation ids (UIAutomationClient.h)
     private const int RuntimeId = 30000, Bounds = 30001, ProcessId = 30002, ControlType = 30003, Name = 30005, HasFocus = 30008, Focusable = 30009,
@@ -462,6 +462,31 @@ internal sealed class ScreenReader
         }
         return o;
     });
+
+    /// Whether the window may be asking for a password: a sign-in window by its program or title, or one that shows a
+    /// password field. For a focus that tells nothing about itself.
+    public Task<bool> AsksForPassword(nint window) => Exclusive(() =>
+    {
+        if (window == 0) return false;
+        if (SignsIn(Apps.Of(window).Bundle, Native.Text(window))) return true;
+        try
+        {
+            var field = automation.CreateAndCondition(automation.CreatePropertyCondition(IsPassword, true), automation.CreatePropertyCondition(Offscreen, false));
+            return automation.ElementFromHandle(window)?.FindFirst(TreeScope.TreeScope_Descendants, field) is not null;
+        }
+        catch (Exception x) when (x is COMException or InvalidOperationException or TimeoutException) { return true; } // can't tell: ask
+    });
+
+    /// Windows' own password box, a password manager, a screen of another computer (nothing on it can be read), or a
+    /// title about signing in.
+    internal static bool SignsIn(string bundle, string title) =>
+        bundle is "win.credentialuibroker" or "win.logonui" or "win.consent" or "win.mstsc" or "win.msrdc" or "win.vmconnect" or "win.virtualboxvm"
+            or "win.vmware" or "win.vmplayer" or "win.vncviewer" or "win.tvnviewer" or "win.anydesk" or "win.teamviewer" or "win.rustdesk"
+            or "win.1password" or "win.bitwarden" or "win.keepass" or "win.keepassxc"
+        || SignInTitle().IsMatch(title);
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"\b(sign|log)[ -]?(in|on)\b|\bpass(word|code|phrase)\b|\bunlock\b|تسجيل (ال)?دخول|كلم[ةه] (ال)?(مرور|سر)|(ال)?رقم (ال)?سري|باسورد", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
+    private static partial System.Text.RegularExpressions.Regex SignInTitle();
 
     /// What Return or Space would press: the focused control, the dialog's default button and the dialog's text.
     public Task<JsonObject> KeyTarget(nint window) => Exclusive(() =>
