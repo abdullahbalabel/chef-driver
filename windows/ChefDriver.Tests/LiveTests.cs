@@ -837,19 +837,22 @@ public sealed class LiveTests : IDisposable
     [Fact]
     public void TheCardShowsWhatTheAccountHas()
     {
-        Exception? wrong = null;
-        var ui = new Thread(() =>
+        LookTests.OnScreenThread(() =>
         {
+            var usual = SynchronizationContext.Current;
             try
             {
                 SynchronizationContext.SetSynchronizationContext(thread);
                 codex.Answers["account/read"] = _ => new() { ["account"] = new JsonObject { ["type"] = "chatgpt", ["planType"] = "plus" } };
                 codex.Answers["account/rateLimits/read"] = _ => new() { ["rateLimits"] = new JsonObject { ["primary"] = new JsonObject { ["usedPercent"] = 15 }, ["secondary"] = new JsonObject { ["usedPercent"] = 12 } } };
                 var changes = 0;
+                foreach (var (look, style, tone) in new[] { ("classic", "classic", "system"), ("dark", "calm", "dark"), ("light", "calm", "light") })
                 foreach (var (name, who) in new[] { ("live", connect), ("missing", async () => { await Task.Yield(); throw new LiveProblem(LiveTrouble.NotSignedIn); }) })
                 {
-                    var page = new System.Windows.Controls.StackPanel { Width = 560, Background = new System.Windows.Media.SolidColorBrush(Glow.Night) };
-                    System.Windows.Documents.TextElement.SetForeground(page, System.Windows.Media.Brushes.White);
+                    (settings.Style, settings.Tone) = (style, tone);
+                    var page = new System.Windows.Controls.StackPanel { Width = 560, Background = Skin.Choose(settings).Ground };
+                    Skin.SetNow(page, Skin.Shown);
+                    System.Windows.Documents.TextElement.SetForeground(page, Skin.Shown.Ink());
                     foreach (var card in LivePane.Cards(settings, (title, rows) => { var all = new System.Windows.Controls.StackPanel { Margin = new(20) }; all.Children.Add(Glow.Text(title, 13)); foreach (var row in rows) if (row is not null) { row.Margin = new(0, 14, 0, 0); all.Children.Add(row); } return all; }, () => changes++, who)) page.Children.Add(card);
                     var sign = new LiveSign();
                     sign.Fill(LiveState.On, name == "live", 3, 15, true);
@@ -867,17 +870,13 @@ public sealed class LiveTests : IDisposable
                     var picture = new System.Windows.Media.Imaging.RenderTargetBitmap(1120, (int)page.ActualHeight * 2, 192, 192, System.Windows.Media.PixelFormats.Pbgra32);
                     picture.Render(page);
                     var file = new System.Windows.Media.Imaging.PngBitmapEncoder { Frames = { System.Windows.Media.Imaging.BitmapFrame.Create(picture) } };
-                    using var into = File.Create(Path.Combine(to, name + ".png"));
+                    using var into = File.Create(Path.Combine(to, $"{look}-{name}.png"));
                     file.Save(into);
                 }
                 Assert.Equal(0, changes);
             }
-            catch (Exception e) { wrong = e; }
+            finally { SynchronizationContext.SetSynchronizationContext(usual); Skin.Choose(new() { Style = "classic" }); }
         });
-        ui.SetApartmentState(ApartmentState.STA);
-        ui.Start();
-        ui.Join();
-        Assert.Null(wrong);
     }
 
     [Theory]
