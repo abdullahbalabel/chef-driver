@@ -101,7 +101,7 @@ public struct AnswerPanel: Codable, Equatable, Sendable {
     /// Added when the user wants to see what each task came to.
     public static let resultRules = """
     # Showing what a task came to
-    The user looks at a card when a task is over. When there is more to tell than one plain sentence (what you found, prices, options, what you did in several places), `show` it right after your last `say` and before `done`, laid out so that it is understood at a glance: a table or bars to compare, `cards` for the few numbers that count, a `list` for things that were found or done, a `note` for the point or for what is still open. Never the same thing twice. With numbers it needs `sources`: the page, file or app you read them in. The `say` is then only the point, in one or two sentences. If the app refuses the panel, don't look anything up for it: leave out what it refused, or just go on to `done`.
+    The user looks at a card when a task is over. When there is more to tell than one plain sentence (what you found, prices, options, what you did in several places), `show` it right after your last `say` and before `done`, laid out so that it is understood at a glance: a table or bars to compare, `cards` for the few numbers that count, a `list` for things that were found or done, a `note` for the point or for what is still open. Never the same thing twice. With numbers it needs `sources`: the page, file or app you read them in. The `say` is then only the point, in one or two sentences. What you only know, and haven't read here, needs no `show`: `say` all of it with its numbers, and the app makes the card from your words. The same when the app refuses the panel: don't look anything up for it, `say` the whole answer and go on to `done`.
     """
 
     /// What is wrong with it, for the model.
@@ -146,7 +146,7 @@ public struct AnswerPanel: Codable, Equatable, Sendable {
             if !reader.unknown.isEmpty { throw Problem(message: "these numbers aren't in the result: \(reader.unknown.prefix(8).joined(separator: ", ")). Leave them out, and add nothing") }
         }
         if !reader.unknown.isEmpty {
-            throw Problem(message: "these numbers are in nothing you have read here: \(reader.unknown.prefix(8).joined(separator: ", ")). Read them first (open the page or the file), or let the app work them out with sum, average, minus, times or percent")
+            throw Problem(message: "these numbers are in nothing you have read here: \(reader.unknown.prefix(8).joined(separator: ", ")). Read them first (open the page or the file), or let the app work them out with sum, average, minus, times or percent. What you know without having read it goes into `say`, all of it with its numbers, and no `show`")
         }
         if reader.hasNumbers, !asResult {
             guard !panel.sources.isEmpty else { throw Problem(message: "the panel shows numbers, so it needs `sources`: where they are from") }

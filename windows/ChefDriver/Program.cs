@@ -330,7 +330,8 @@ internal sealed partial class ChefApp : Application
     private async Task FinishTask(int code)
     {
         var mine = ++finishing;
-        await Task.Delay(1500);
+        // CHEF_STAYS: seconds, for looking at the card and hearing the voice that come after the end.
+        await Task.Delay(double.TryParse(Environment.GetEnvironmentVariable("CHEF_STAYS"), out var stays) ? (int)(stays * 1000) : 1500);
         if (mine == finishing && !busy) Quit(code);
     }
 
