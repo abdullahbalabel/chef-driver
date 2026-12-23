@@ -29,8 +29,8 @@ internal sealed class SetupWindow
     private readonly SettingsHost host;
     private readonly SettingsStore settings;
     private readonly Action finished;
-    private readonly Aurora aurora;
-    private readonly ChefFigure chef;
+    private readonly Backdrop backdrop;
+    private readonly Figure chef;
     private readonly RadialGradientBrush halo = new(Color.FromArgb(56, Glow.Lime.R, Glow.Lime.G, Glow.Lime.B), Color.FromArgb(0, Glow.Lime.R, Glow.Lime.G, Glow.Lime.B));
     private readonly Grid pageHolder = new() { VerticalAlignment = VerticalAlignment.Center };
     private readonly StackPanel dots = new() { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
@@ -44,14 +44,21 @@ internal sealed class SetupWindow
     public SetupWindow(SettingsHost host, Action finished, string start = "Hello")
     {
         (this.host, settings, this.finished) = (host, host.Settings, finished);
-        aurora = new Aurora(1, settings.CalmMotion);
-        chef = new ChefFigure(218, calm: settings.CalmMotion);
+        Skin.Choose(settings);
+        backdrop = new Backdrop(1, settings.CalmMotion);
+        chef = new Figure(218, still: settings.CalmMotion);
         var floating = new TranslateTransform();
         chef.RenderTransform = floating;
-        if (!settings.CalmMotion) floating.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(8, -8, TimeSpan.FromSeconds(1.9)) { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever, EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut } });
-        var stage = new Grid { Width = 400, Margin = new(10, 0, 0, 0), Children = {
+        var lights = new Grid { Children = {
             new Ellipse { Width = 440, Height = 440, Fill = halo, Margin = new(-30) },
-            new Ellipse { Width = 350, Height = 104, Fill = new RadialGradientBrush(Color.FromArgb(130, Glow.Lime.R, Glow.Lime.G, Glow.Lime.B), Color.FromArgb(0, Glow.Lime.R, Glow.Lime.G, Glow.Lime.B)), RenderTransform = new TranslateTransform(0, 162) }, chef } };
+            new Ellipse { Width = 350, Height = 104, Fill = new RadialGradientBrush(Color.FromArgb(130, Glow.Lime.R, Glow.Lime.G, Glow.Lime.B), Color.FromArgb(0, Glow.Lime.R, Glow.Lime.G, Glow.Lime.B)), RenderTransform = new TranslateTransform(0, 162) } } };
+        var stage = new Grid { Width = 400, Margin = new(10, 0, 0, 0), Children = { lights, chef } };
+        // Chef floats over a pool of light; in the calm look nothing does.
+        stage.Wear(s =>
+        {
+            lights.Visibility = s.IsCalm ? Visibility.Collapsed : Visibility.Visible;
+            floating.BeginAnimation(TranslateTransform.YProperty, s.IsCalm || settings.CalmMotion ? null : new DoubleAnimation(8, -8, TimeSpan.FromSeconds(1.9)) { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever, EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut } });
+        });
 
         main = Glow.Button("Let's go", Main, filled: true, large: true);
         main.IsDefault = true;
@@ -72,8 +79,8 @@ internal sealed class SetupWindow
         DockPanel.SetDock(stage, Dock.Left);
         both.Children.Add(stage);
         both.Children.Add(right);
-        root = new Grid { Children = { aurora, both } };
-        Window = Glow.Window("Welcome to Chef Driver", 976, Math.Min(640, SystemParameters.WorkArea.Height), false, root);
+        root = new Grid { Children = { backdrop, both } };
+        Window = Glow.Window("Welcome to Chef Driver", 976, Math.Min(640, SystemParameters.WorkArea.Height), false, root, settings);
         // Coming back from a terminal (after signing in) or from Windows Settings checks again.
         Window.Activated += (_, _) => { if (step == Step.Brain && brain is { Ready: false }) brain.AskClaude(); };
         watch.Tick += (_, _) => Refresh();
@@ -83,6 +90,11 @@ internal sealed class SetupWindow
         host.Engine.Send("claudeStatus", new() { ["claudePath"] = settings.ClaudePath });
     }
 
+    /// The user chose another look. The page and what is typed in it stay.
+    public void Dress() => Skin.SetNow(Window, Skin.Choose(settings));
+
+    private void UseLook() { host.UseLook(); Dress(); }
+
     // Pages
 
     private void Go(Step next)
@@ -91,9 +103,9 @@ internal sealed class SetupWindow
         var forward = next > step;
         step = next;
         var (title, text, _) = words[(int)next];
-        var big = Glow.Text(title, next is Step.Hello or Step.Ready ? 56 : 47, FontWeights.Bold);
+        var big = Glow.Title(title, next is Step.Hello or Step.Ready ? 56 : 47);
         big.FontFamily = Glow.Display;
-        big.Foreground = new LinearGradientBrush(Colors.White, Color.FromArgb(199, 255, 255, 255), 90);
+        big.Wear(s => big.Foreground = s.IsCalm ? s.Ink() : new LinearGradientBrush(Colors.White, Color.FromArgb(199, 255, 255, 255), 90));
         big.TextWrapping = TextWrapping.NoWrap;
         var line = Glow.Text(text, 16.5, opacity: 0.74);
         (line.LineHeight, line.MaxWidth, line.HorizontalAlignment, line.Margin) = (25, 450, HorizontalAlignment.Left, new(2, 10, 0, 0));
@@ -104,11 +116,12 @@ internal sealed class SetupWindow
         dots.Children.Clear();
         foreach (var one in Enum.GetValues<Step>())
         {
-            var dot = new Border { Width = one == step ? 34 : 9, Height = 9, CornerRadius = new(4.5), Background = one == step ? Glow.Shine(0) : Glow.White(one < step ? 0.5 : 0.17), Margin = new(0, 8, 7, 8) };
+            var dot = new Border { Width = one == step ? 34 : 9, Height = 9, CornerRadius = new(4.5), Margin = new(0, 8, 7, 8) };
+            dot.Wear(s => dot.Background = one == step ? s.Accent(0) : s.IsCalm ? one < step ? s.Ink(0.5) : s.Fill(0.17) : Glow.White(one < step ? 0.5 : 0.17));
             dots.Children.Add(Glow.Click(dot, $"Step {(int)one + 1} of {words.Length}: {words[(int)one].title}", () => Go(one)));
         }
-        aurora.Phase((int)step / 4.0);
-        if (step == Step.Ready && !settings.CalmMotion) root.Children.Add(new Confetti());
+        backdrop.Phase((int)step / 4.0);
+        if (step == Step.Ready && !settings.CalmMotion && !Skin.Now(root).IsCalm) root.Children.Add(new Confetti());
         Refresh();
     }
 
@@ -116,24 +129,26 @@ internal sealed class SetupWindow
     {
         if (settings.CalmMotion || pageHolder.Children.Count == 0) { pageHolder.Children.Clear(); pageHolder.Children.Add(page); return; }
         var old = (FrameworkElement)pageHolder.Children[^1];
+        var isCalm = Skin.Now(root).IsCalm;
+        var far = isCalm ? 14 : 70;
         while (pageHolder.Children.Count > 1) pageHolder.Children.RemoveAt(0);
         void Move(FrameworkElement e, double from, double to, double fromShown, double toShown, Action? after = null)
         {
             var place = new TranslateTransform(from, 0);
-            var blur = new BlurEffect { Radius = Math.Abs(from) / 7 };
+            var blur = isCalm ? null : new BlurEffect { Radius = Math.Abs(from) / 7 };
             (e.RenderTransform, e.Effect) = (place, blur);
-            var time = TimeSpan.FromMilliseconds(420);
+            var time = TimeSpan.FromMilliseconds(isCalm ? 260 : 420);
             var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
             var slide = new DoubleAnimation(from, to, time) { EasingFunction = ease };
             slide.Completed += (_, _) => { e.Effect = null; after?.Invoke(); };
             place.BeginAnimation(TranslateTransform.XProperty, slide);
-            blur.BeginAnimation(BlurEffect.RadiusProperty, new DoubleAnimation(Math.Abs(to) / 7, time) { EasingFunction = ease });
+            blur?.BeginAnimation(BlurEffect.RadiusProperty, new DoubleAnimation(Math.Abs(to) / 7, time) { EasingFunction = ease });
             e.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(fromShown, toShown, time));
         }
         pageHolder.Children.Add(page);
         old.IsHitTestVisible = false;
-        Move(old, 0, forward ? -70 : 70, 1, 0, () => pageHolder.Children.Remove(old));
-        Move(page, forward ? 70 : -70, 0, 0, 1);
+        Move(old, 0, forward ? -far : far, 1, 0, () => pageHolder.Children.Remove(old));
+        Move(page, forward ? far : -far, 0, 0, 1);
     }
 
     private FrameworkElement? Extra()
@@ -145,19 +160,21 @@ internal sealed class SetupWindow
                 var row = new WrapPanel();
                 foreach (var (glyph, name) in new[] { ("\uE8B0", "Clicks"), ("\uE765", "Types"), ("\uE76D", "Points things out") })
                 {
-                    var chip = Glow.Glass(new StackPanel { Orientation = Orientation.Horizontal, Margin = new(14, 9, 14, 10), Children = { Glow.Icon(glyph, 14), new TextBlock { Text = name, FontSize = 13, FontWeight = FontWeights.Medium, Foreground = Glow.White(1), Margin = new(9, 0, 0, 0) } } }, 16);
+                    var label = new TextBlock { Text = name, FontSize = 13, FontWeight = FontWeights.Medium, Margin = new(9, 0, 0, 0) };
+                    label.Wear(s => label.Foreground = s.Ink());
+                    var chip = Glow.Glass(new StackPanel { Orientation = Orientation.Horizontal, Margin = new(14, 9, 14, 10), Children = { Glow.Icon(glyph, 14), label } }, 16);
                     chip.Margin = new(0, 0, 10, 8);
                     row.Children.Add(chip);
                 }
                 return row;
             case Step.Look:
-                return new LookChoice(settings, host.UseLook) { Width = 452, HorizontalAlignment = HorizontalAlignment.Left };
+                return new LookChoice(settings, UseLook) { Width = 452, HorizontalAlignment = HorizontalAlignment.Left };
             case Step.Brain:
                 brainArea = new StackPanel();
                 FillBrain();
                 return brainArea;
             case Step.Voice:
-                var pane = Glow.Glass(new StackPanel { Orientation = Orientation.Horizontal, Margin = new(26, 18, 26, 18), Children = { Glow.Icon("\uE720", 24), new VoiceBars(34, 60, calm: settings.CalmMotion) { Margin = new(20, 0, 0, 0) } } }, 28);
+                var pane = Glow.Glass(new StackPanel { Orientation = Orientation.Horizontal, Margin = new(26, 18, 26, 18), Children = { Glow.Icon("\uE720", 24), new Speaking(34, 60, settings.CalmMotion) { Margin = new(20, 0, 0, 0) } } }, 28);
                 pane.HorizontalAlignment = HorizontalAlignment.Left;
                 return pane;
             default:
@@ -212,21 +229,22 @@ internal sealed class SetupWindow
 
     private static FrameworkElement Choice(bool isOn, string glyph, string title, string detail, Action act)
     {
-        var mark = Glow.Icon(isOn ? "\uE73E" : "", 11, Look.Brush(Colors.Black, 0.85));
-        var badge = new Border { Width = 19, Height = 19, CornerRadius = new(9.5), Background = isOn ? Look.Brush(Glow.Lime) : null, BorderBrush = Glow.White(isOn ? 0 : 0.25), BorderThickness = new(1.4), Child = mark };
+        var mark = Glow.Icon(isOn ? "\uE73E" : "", 11, s => s.OnAccent(0.85));
+        var badge = new Border { Width = 19, Height = 19, CornerRadius = new(9.5), BorderThickness = new(1.4), Child = mark };
+        badge.Wear(s => (badge.Background, badge.BorderBrush) = (isOn ? Look.Brush(s.Colour) : null, isOn ? Brushes.Transparent : s.IsCalm ? s.Ink(0.5) : Glow.White(0.25)));
         DockPanel.SetDock(badge, Dock.Right);
-        var sign = Glow.Icon(glyph, 19, isOn ? Look.Brush(Glow.Lime) : Glow.White(0.6));
+        var sign = Glow.Icon(glyph, 19, s => isOn ? s.AccentWords : s.Ink(0.6));
         sign.HorizontalAlignment = HorizontalAlignment.Left;
         var small = Glow.Text(detail, 12, opacity: 0.6);
         (small.TextWrapping, small.TextTrimming, small.Margin) = (TextWrapping.NoWrap, TextTrimming.CharacterEllipsis, new(0, 2, 0, 0));
         var name = Glow.Text(title, 16, FontWeights.SemiBold);
         name.Margin = new(0, 12, 0, 0);
         var pane = Glow.Glass(new StackPanel { Width = 186, Margin = new(18), Children = { new DockPanel { Children = { badge, sign } }, name, small } }, 20, isOn);
-        if (isOn) pane.Effect = new DropShadowEffect { Color = Glow.Lime, BlurRadius = 24, ShadowDepth = 0, Opacity = 0.25 };
+        if (isOn) pane.Wear(s => pane.Effect = s.Shine(24, 0.25));
         var card = Glow.Click(pane, title + (isOn ? ", chosen" : ""), act);
         card.Margin = new(0, 0, 14, 0);
         (card.RenderTransformOrigin, card.RenderTransform) = (new(0.5, 0.5), new ScaleTransform());
-        void Size(double s) { foreach (var p in new[] { ScaleTransform.ScaleXProperty, ScaleTransform.ScaleYProperty }) ((ScaleTransform)card.RenderTransform).BeginAnimation(p, Glow.Spring(s, 240)); }
+        void Size(double s) { foreach (var p in new[] { ScaleTransform.ScaleXProperty, ScaleTransform.ScaleYProperty }) ((ScaleTransform)card.RenderTransform).BeginAnimation(p, Skin.Now(card).Size(s, 240)); }
         card.MouseEnter += (_, _) => Size(1.03);
         card.MouseLeave += (_, _) => Size(1);
         return card;

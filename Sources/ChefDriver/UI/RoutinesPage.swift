@@ -31,11 +31,12 @@ struct SettingsRoutinesTab: View {
     @ObservedObject var store = RoutineStore.shared
     /// Which ones are open. (Pictures open the first.)
     @State var open: Set<String> = []
+    @Environment(\.skin) private var skin
 
     var body: some View {
         if store.routines.isEmpty {
             Section {
-                Text("No routines yet").font(.system(size: 15, weight: .semibold, design: .rounded))
+                Text("No routines yet").font(.system(size: 15, weight: .semibold, design: skin.design))
                 note("When Chef has finished a task well, say “save it as Monthly invoices”. Later “Hey Chef, monthly invoices” does it again, and he asks only about what changed, such as the month.")
                 own("بعد مهمة ناجحة قول «احفظها باسم فواتير الشهر». وبعدها «يا شيف، فواتير الشهر».", 12).foregroundStyle(.secondary)
             }
@@ -65,6 +66,7 @@ private struct RoutineCard: View {
     @State private var who = ""
     @State private var most = ""
     @State private var asksToDelete = false
+    @Environment(\.skin) private var skin
 
     private var runs: [RoutineRun] { store.runs.filter { $0.routine == routine.id } }
     private func change(_ edit: (inout Routine) -> Void) { var new = routine; edit(&new); if new != routine { store.edit(new) } }
@@ -115,7 +117,7 @@ private struct RoutineCard: View {
         most = routine.maxAmount.map { AnswerPanel.shown($0).replacingOccurrences(of: ",", with: "") } ?? ""
     }
 
-    private func title(_ text: String) -> some View { Text(text).font(.system(size: 13, weight: .semibold, design: .rounded)).foregroundStyle(.secondary).padding(.top, 6) }
+    private func title(_ text: String) -> some View { Text(text).font(.system(size: 13, weight: .semibold, design: skin.design)).foregroundStyle(.secondary).padding(.top, 6) }
 
     @ViewBuilder private var details: some View {
         title("What it does")
@@ -174,9 +176,9 @@ private struct RoutineCard: View {
 
     private func record(_ run: RoutineRun) -> some View {
         HStack(alignment: .top, spacing: 10) {
-            Image(systemName: run.end == .done ? "checkmark.circle.fill" : run.end == nil ? "pause.circle.fill" : "exclamationmark.circle.fill").foregroundStyle(run.end == .done ? Look.mint : .orange).font(.system(size: 13))
+            Image(systemName: run.end == .done ? "checkmark.circle.fill" : run.end == nil ? "pause.circle.fill" : "exclamationmark.circle.fill").foregroundStyle(run.end == .done ? (skin.isCalm ? skin.accentWords : Look.mint) : skin.warning).font(.system(size: 13))
             VStack(alignment: .leading, spacing: 3) {
-                Text("\(Self.when(run.started))   ·   \(Self.ending(run))" + (run.bySchedule ? "   ·   by itself" : "")).font(.system(size: 13, weight: .semibold, design: .rounded))
+                Text("\(Self.when(run.started))   ·   \(Self.ending(run))" + (run.bySchedule ? "   ·   by itself" : "")).font(.system(size: 13, weight: .semibold, design: skin.design))
                 if !run.values.isEmpty { own(run.values.values.sorted().joined(separator: ", "), 12.5).foregroundStyle(.secondary) }
                 ForEach(Array(run.steps.enumerated()), id: \.offset) { _, step in own("• \(step)", 12.5).foregroundStyle(.secondary) }
                 if !run.result.isEmpty { own(run.result, 12.5) }

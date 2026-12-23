@@ -31,9 +31,9 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         window.isReleasedWhenClosed = false
         window.minSize = NSSize(width: 860, height: 560)
         if autosavesFrame { window.setFrameAutosaveName("ChefDriverSettingsWindowV3") }
-        let host = NSHostingView(rootView: SettingsView(
+        let host = NSHostingView(rootView: Dressed { SettingsView(
             settings: settings, permissions: permissionMonitor, claude: self.claudeStatus,
-            onDone: { [weak window] in window?.close() }, tab: tab ?? .general))
+            onDone: { [weak window] in window?.close() }, tab: tab ?? .general) })
         // Only enforce the minimum size; the user may resize the window freely.
         host.sizingOptions = [.minSize]
         window.contentView = host
@@ -71,6 +71,9 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     }
 
     func close() { window.close() }
+
+    /// For pictures: laid out and drawn, but nobody sees it.
+    func debugShowUnseen() { window.uiShowUnseen(); claudeStatus.recheck() }
 
     /// For pictures of a long page.
     func debugHeight(_ height: CGFloat) { window.setContentSize(NSSize(width: 980, height: height)) }
@@ -121,13 +124,12 @@ private struct SettingsView: View {
             SettingsSidebar(tab: $tab, mood: tab == .permissions && permissionsReady ? .proud : tab.mood, onDone: onDone)
             form
         }
-        .background { Aurora(phase: Double(SettingsTab.allCases.firstIndex(of: tab) ?? 0) / 8, strength: 0.85) }
+        .background { Backdrop(phase: Double(SettingsTab.allCases.firstIndex(of: tab) ?? 0) / 8, strength: 0.85) }
         .animation(.easeInOut(duration: 1.1), value: tab)
         .toggleStyle(GlowToggleStyle())
         .labeledContentStyle(GlowRowStyle())
         .textFieldStyle(GlowFieldStyle())
         .buttonStyle(GlowButtonStyle(filled: false))
-        .tint(Look.mint)
         .frame(minWidth: 860, minHeight: 560)
     }
 
