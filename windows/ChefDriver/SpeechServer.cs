@@ -40,11 +40,26 @@ internal sealed partial record SpeechServer(string Address, string Model, string
     internal static List<string> Pieces(string text, int most = 280)
     {
         List<string> all = [];
-        foreach (var sentence in LiveWords.Sentences(text))
+        foreach (var sentence in LiveWords.Sentences(text).SelectMany(s => Cut(s, most)))
             // The first one alone, unless it is only a word: then the voice would stop for the second right away.
             if (all.Count > 0 && (all.Count == 1 ? all[0].Length < 25 : all[^1].Length + sentence.Length < most)) all[^1] += " " + sentence;
             else all.Add(sentence);
         return all;
+    }
+
+    /// A sentence without an end, at its commas or at least between words.
+    private static IEnumerable<string> Cut(string sentence, int most)
+    {
+        while (sentence.Length > most)
+        {
+            var at = sentence.LastIndexOfAny(['،', ',', ';', '؛', ':'], most - 1);
+            if (at < 0) at = sentence.LastIndexOf(' ', most - 1);
+            if (at < 0) at = most - 1;
+            var part = sentence[..(at + 1)].Trim();
+            if (part.Any(char.IsLetterOrDigit)) yield return part;
+            sentence = sentence[(at + 1)..].Trim();
+        }
+        if (sentence.Any(char.IsLetterOrDigit)) yield return sentence;
     }
 
     /// The sound of a text.
@@ -93,19 +108,25 @@ internal sealed partial record SpeechServer(string Address, string Model, string
 /// The user's own voice server in Settings > Voice: where it is, which model and voice, and a try.
 internal static class SpeechPane
 {
-    // Only for trying it; what Chef says goes through the app's own.
-    private static readonly Lazy<Speaker> trial = new();
+    /// Only for trying it; what Chef says goes through the app's own. It is his voice all the same: he knows it in the microphone, and
+    /// "stop" ends it.
+    public static Speaker? Trial { get; private set; }
 
     public static StackPanel Rows(SettingsStore settings, Action keep)
     {
+        var rows = new StackPanel();
         var state = Glow.Text("", 12, opacity: 0.6);
         state.TextWrapping = TextWrapping.Wrap;
         ContentControl model = new() { Focusable = false }, voice = new() { Focusable = false };
-        var asked = 0;
+        var (asked, trying) = (0, false);
+        Task looking = Task.CompletedTask;
 
         // From its list; typed where it has none.
         void Choose(ContentControl place, string title, IReadOnlyList<(string id, string name)> known, Func<string> now, Action<string> use)
         {
+            // What is being typed stays; a typed name isn't lost to a list that comes late.
+            if (place.Tag is TextBox old && (known.Count == 0 || old.IsKeyboardFocused)) { if (!old.IsKeyboardFocused) old.Text = now(); return; }
+            place.Tag = null;
             if (known.Count > 0)
             {
                 IReadOnlyList<(string, string)> all = now() is { Length: > 0 } mine && known.All(k => k.id != mine) ? [.. known, (mine, mine)] : known;
@@ -116,6 +137,7 @@ internal static class SpeechPane
             void Use() { var text = box.Text.Trim(); if (text == now()) return; use(text); keep(); }
             box.LostKeyboardFocus += (_, _) => Use();
             box.KeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Return) Use(); };
+            place.Tag = box;
             place.Content = Glow.Field(box, title, 330, "The server's own");
         }
         void Show(SpeechServer.Offer offer)
@@ -123,9 +145,11 @@ internal static class SpeechPane
             Choose(model, "Model", offer.Models, () => settings.SpeechModel, v => settings.SpeechModel = v);
             Choose(voice, "Voice of the server", offer.Voices, () => settings.SpeechVoice, v => settings.SpeechVoice = v);
         }
-        async void Look()
+        void Look() => looking = Ask();
+        async Task Ask()
         {
             var mine = ++asked;
+            trying = false;
             state.Text = "Asking the server…";
             var offer = await SpeechServer.Of(settings).Look();
             if (mine != asked) return;
@@ -135,42 +159,48 @@ internal static class SpeechPane
                 if (settings.SpeechVoice.Length == 0 && offer.Voices.Count > 0) settings.SpeechVoice = offer.Voices[0].id;
                 keep();
             }
-            state.Text = offer.Problem is { } problem ? "✗ " + problem : "✓ The server answers" + (offer.Voices.Count > 0 ? $" and has {offer.Voices.Count} voices." : ". It has no list of voices: type the name of one.");
+            if (!trying) state.Text = offer.Problem is { } problem ? "✗ " + problem : "✓ The server answers" + (offer.Voices.Count > 0 ? $" and has {offer.Voices.Count} voices." : ". It has no list of voices: type the name of one.");
             Show(offer);
         }
 
         var address = new TextBox { Text = settings.SpeechAddress };
-        void Move()
+        // null: it is no address; true: a new one.
+        bool? Move()
         {
             var text = address.Text.Trim();
             var whole = SpeechServer.Whole(text);
-            if (text.Length > 0 && whole.Length == 0) { asked++; state.Text = "✗ This is no address. It looks like http://127.0.0.1:8000/v1"; return; }
+            if (text.Length > 0 && whole.Length == 0) { asked++; state.Text = "✗ This is no address. It looks like http://127.0.0.1:8000/v1"; return null; }
             address.Text = whole;
-            if (whole == settings.SpeechAddress) return;
+            if (whole == settings.SpeechAddress) return false;
             // Another server has other names.
             (settings.SpeechAddress, settings.SpeechModel, settings.SpeechVoice) = (whole, "", "");
             keep();
             Look();
+            return true;
         }
         address.LostKeyboardFocus += (_, _) => Move();
         address.KeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Return) Move(); };
-        var test = Glow.Button("Try it", () =>
+        var test = Glow.Button("Try it", async () =>
         {
-            Move();
+            if (Move() is null) return;
+            (trying, state.Text) = (true, "Making the sound…");
+            // A server that was only just entered: first its names for the model and the voice.
+            if (settings.SpeechModel.Length == 0 || settings.SpeechVoice.Length == 0) await looking;
+            if (!trying) return;
+            var trial = Trial ??= new();
             var arabic = BarWords.Arabic(settings);
-            state.Text = "Making the sound…";
             var clock = System.Diagnostics.Stopwatch.StartNew();
             void Tell(string text) => state.Dispatcher.BeginInvoke(() => state.Text = text);
-            trial.Value.Stop();
-            trial.Value.Server = () => SpeechServer.Of(settings);
-            trial.Value.Began = () => Tell($"✓ It speaks, {clock.Elapsed.TotalSeconds:0.0} seconds after it was asked.");
-            trial.Value.Failed = why => Tell("✗ The server didn't speak: " + why);
-            trial.Value.Say(arabic ? "أهلا بيك. ده الصوت اللي هتسمعه لما الشغل يخلص." : "Hello. This is the voice you will hear when the work is done.");
+            trial.Stop();
+            trial.Server = () => SpeechServer.Of(settings);
+            trial.Began = () => Tell($"✓ It speaks, {clock.Elapsed.TotalSeconds:0.0} seconds after it was asked.");
+            trial.Failed = why => Tell("✗ The server didn't speak: " + why);
+            trial.Say(arabic ? "أهلا بيك. ده الصوت اللي هتسمعه لما الشغل يخلص." : "Hello. This is the voice you will hear when the work is done.");
         });
-        var again = Glow.Button("Check again", () => { Move(); Look(); });
+        var again = Glow.Button("Check again", () => { if (Move() == false) Look(); });
+        rows.Unloaded += (_, _) => Trial?.Stop();
         Show(new([], []));
         Look();
-        var rows = new StackPanel();
         foreach (var row in new FrameworkElement[]
         {
             Glow.Row("Address of the server", Glow.Field(address, "Address of the server", 330, "http://127.0.0.1:8000/v1")),

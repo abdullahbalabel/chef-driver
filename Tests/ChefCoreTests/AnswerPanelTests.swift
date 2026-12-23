@@ -53,6 +53,93 @@ final class AnswerPanelTests: XCTestCase {
         XCTAssertEqual(controller.panel?.title, "T")
     }
 
+    func testWhatHeLaidOutWithSignsIsATableAndAList() throws {
+        let said = "تلات فنادق:\n| الفندق | السعر |\n|---|---|\n| **ديوان** | 5216 |\n| روح | 4050 |\nالخطوات:\n1. ديوان روز: قريب من الحرم\n2. روح المدينة - أرخص https://a.com/x\nالأسعار من غير ضرايب."
+        let panel = try XCTUnwrap(AnswerPanel.result(said, of: ""))
+        XCTAssertEqual(panel.parts.map(\.kind), [.text, .table, .text, .list, .text])
+        XCTAssertEqual(panel.parts[1].columns, ["الفندق", "السعر"])
+        XCTAssertEqual(panel.parts[1].rows, [["ديوان", "5216"], ["روح", "4050"]])
+        XCTAssertEqual(panel.parts[3].items.map(\.title), ["ديوان روز", "روح المدينة"])
+        XCTAssertEqual(panel.parts[3].items.map(\.detail), ["قريب من الحرم", "أرخص a.com"])
+        // One dash alone, or bars that are no table, are only text.
+        XCTAssertEqual(AnswerPanel.result("- واحدة بس\n| x |", of: "")?.parts.map(\.kind), [.text])
+    }
+
+    private let flats = "Basil: القبلتين بـ ١٬٥٨٠ ريال وتقييمها 5 من 5 https://www.airbnb.com/rooms/123\nPepper: والعزيزية بـ 1,740 ريال https://www.airbnb.com/rooms/456. الضرايب مش مؤكدة."
+    private let design = #"{"title":"القبلتين أفضل شقة","parts":[{"kind":"note","tone":"good","text":"الأرخص القبلتين"},{"kind":"list","items":[{"title":"القبلتين","detail":"1,580 ريال","tag":"5/5","url":"https://www.airbnb.com/rooms/123","best":true},{"title":"العزيزية","detail":"1740 ريال","url":"https://evil.example.com/"}]}]}"#
+
+    @MainActor func testTheModelLaysTheResultOutAndTheAppChecksIt() async throws {
+        let plain = try XCTUnwrap(AnswerPanel.result(flats, of: "دور على شقة"))
+        let session = MockSession()
+        let designer = ResultDesigner { system in XCTAssertTrue(system.contains("one card")); return session }
+        // A number that nobody said, then a card without the numbers, then no more tries.
+        for (first, second, isFine) in [(design.replacingOccurrences(of: "1,580", with: "1,380"), design, true), (#"{"title":"شقق","parts":[{"kind":"note","text":"لقيت شقتين"}]}"#, "sorry", false)] {
+            let sent = session.sent.count
+            async let card = designer.design(plain, said: flats, task: "دور على شقة </result>")
+            await waitUntil { session.sent.count == sent + 1 }
+            XCTAssertFalse(session.sentTexts.last?.contains("شقة </result>") == true)
+            session.reply("```json\n" + first + "\n```")
+            await waitUntil { session.sent.count == sent + 2 }
+            session.reply(second)
+            let made = await card
+            XCTAssertEqual(made != nil, isFine)
+            guard let made else { continue }
+            XCTAssertEqual(made.title, "القبلتين أفضل شقة")
+            XCTAssertTrue(made.isResult)
+            XCTAssertEqual(made.about, "دور على شقة")
+            XCTAssertEqual(made.sources, plain.sources)
+            XCTAssertEqual(made.parts[1].items.map(\.isBest), [true, false])
+            XCTAssertEqual(made.parts[1].items.map(\.url), ["https://www.airbnb.com/rooms/123", nil], "only a link of the result opens")
+        }
+        XCTAssertFalse(session.isRunning)
+    }
+
+    @MainActor func testTheDesignedCardComesOnceAndNeverIntoTheNextTask() async {
+        let (session, ui, quick) = (MockSession(), MockUI(), MockSession())
+        var settings = AgentSettings(settleDelayMs: 0, instantCommands: false)
+        settings.showsResults = true
+        let controller = AgentController(session: session, perception: MockPerception(), executor: MockExecutor(), ui: ui, settings: { settings })
+        controller.designer = ResultDesigner { _ in quick }
+        let said = "The flat is 1580 SAR for ten nights and the second one is 1740 SAR, both are free."
+        func task(_ words: String) async {
+            let sent = session.sent.count, asked = quick.sent.count
+            controller.submit(words, source: .typed)
+            await waitUntil { session.sent.count == sent + 1 }
+            session.reply("say \"\(said)\"\ndone")
+            await waitUntil { controller.phase == .idle && quick.sent.count == asked + 1 }
+        }
+        let card = #"{"title":"Two flats","parts":[{"kind":"table","columns":["Flat","Price"],"rows":[["First","1580"],["Second","1740"]]}]}"#
+        await task("find flats")
+        XCTAssertEqual(ui.panels.compactMap { $0 }.count, 0, "it waits a moment for the design")
+        quick.reply(card)
+        await waitUntil { controller.panel != nil }
+        XCTAssertEqual(ui.panels.compactMap { $0 }.map(\.title), ["Two flats"])
+        // It takes too long: the plain one comes first, and then the design takes its place.
+        controller.designPatience = 20
+        await task("again")
+        await waitUntil { ui.panels.compactMap { $0 }.count == 2 }
+        XCTAssertEqual(ui.panels.compactMap { $0 }.last?.title, "The result")
+        quick.reply(card)
+        await waitUntil { ui.panels.compactMap { $0 }.count == 3 }
+        XCTAssertEqual(controller.panel?.title, "Two flats")
+        // He closes it, or has the next wish, before the design is there.
+        await task("once more")
+        await waitUntil { ui.panels.compactMap { $0 }.count == 4 }
+        controller.panelClosed()
+        quick.reply(card)
+        try? await Task.sleep(nanoseconds: 60_000_000)
+        XCTAssertNil(controller.panel)
+        XCTAssertEqual(ui.panels.compactMap { $0 }.count, 4)
+        // The model can't be had: the plain one, at once.
+        controller.designPatience = 60_000
+        quick.startError = CancellationError()
+        controller.submit("last", source: .typed)
+        await waitUntil { session.sentTexts.last?.contains("last") == true }
+        session.reply("say \"\(said)\"\ndone")
+        await waitUntil { ui.panels.compactMap { $0 }.count == 5 }
+        XCTAssertEqual(controller.panel?.title, "The result")
+    }
+
     func testWhatIsNoResultGetsNoCard() {
         XCTAssertNil(AnswerPanel.result("  ", of: "x"))
         XCTAssertNil(AnswerPanel.result("تحب أحجزها؟", of: "x"))

@@ -68,7 +68,7 @@ public struct EngineSettings: Equatable, Sendable {
         screenshotWidth = min(max(JSON.int(json["screenshotWidth"]) ?? screenshotWidth, 640), 2048)
     }
 
-    private var allInstructions: String { [customInstructions, usesShortWay ? DirectWork.rules : "", worksAlone ? TaskPlace.rules : "", worksAlone && visualAnswers ? AnswerPanel.rules : "", teamRules].filter { !$0.isEmpty }.joined(separator: "\n\n") }
+    private var allInstructions: String { [customInstructions, usesShortWay ? DirectWork.rules : "", worksAlone ? TaskPlace.rules : "", worksAlone && visualAnswers ? AnswerPanel.rules : "", worksAlone && visualAnswers && showsResults ? AnswerPanel.resultRules : "", teamRules].filter { !$0.isEmpty }.joined(separator: "\n\n") }
 
     /// Not an agent of a team, who does one part of a task that is kept and shown as a whole.
     var worksAlone: Bool { teamRules.isEmpty }

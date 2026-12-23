@@ -835,14 +835,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                              use: LiveUse(folder: Self.liveFolder), makeSound: { WebLiveSound() })
         let server = ServerVoice(server: { settings.speechServer }, sound: ServerSound().sound)
         let talk = LiveTalk(live: live, here: .init(say: { if !settings.saysWithServer { here.speak($0, afterwards: $1) } else if settings.speaks != .never { server.speak($0, afterwards: $1) } },
-                                                    saying: { server.saying ?? here.saying }, stop: { server.stop(); here.stop() }))
+                                                    saying: { server.saying ?? SpeechServerRows.trial?.saying ?? here.saying }, stop: { server.stop(); SpeechServerRows.trial?.stop(); here.stop() },
+                                                    isBusy: { server.isBusy || here.saying != nil }))
+        server.sounds = { [weak talk] in talk?.serverSounds() }
         server.waits = { [weak talk] in talk?.isSpokenTo == true }
         server.failed = { [weak talk] in talk?.serverFailed($0) }
         talk.state.usesServer = { settings.saysWithServer }
         serverVoice = server
         // Turning the voice off, or choosing another one, silences what is already playing.
+        let who = { [settings.liveVoice, settings.usesSpeechServer, settings.speechServerHelps] }
+        var before = who()
         settings.objectWillChange.receive(on: DispatchQueue.main)
-            .sink { [weak server] in if settings.speaks == .never || !settings.saysWithServer { server?.stop() } }.store(in: &cancellables)
+            .sink { [weak server, weak here] in
+                let now = who()
+                if settings.speaks == .never || now != before { server?.stop(); here?.stop() }
+                before = now
+            }.store(in: &cancellables)
         return talk
     }
 
@@ -930,6 +938,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         conversation.planIsArabic = { [weak self] in (self?.agent.place?.steps.first?.text).map(CalmWords.isArabic) ?? false }
         // With Claude always the model that is quick and good at it, whatever does the work.
         conversation.understanding.makeSession = { [weak self] system in
+            guard let self else { return nil }
+            return TeamRun.bareSession(system: system, modelID: self.quickModel, settings: self.settings, effort: "low")
+        }
+        agent.designer = ResultDesigner { [weak self] system in
             guard let self else { return nil }
             return TeamRun.bareSession(system: system, modelID: self.quickModel, settings: self.settings, effort: "low")
         }

@@ -198,6 +198,7 @@ internal sealed partial class ChefApp
     {
         EndSilence();
         speaker.Value.Server = () => SpeechServer.Chosen(settings);
+        speaker.Value.Chosen = () => $"{settings.VoiceServer} {settings.LocalVoiceHelps} {settings.ServerHelps}";
         speaker.Value.Failed = why => Dispatcher.BeginInvoke(() => { Log("voice server", why); OnlyWritten(new(LiveTrouble.VoiceServer, null)); });
         speaker.Value.Allowed = () => settings.SpeaksWhen != "never";
         speaker.Value.Say(text);
@@ -236,7 +237,7 @@ internal sealed partial class ChefApp
         get
         {
             if (LiveSpeaks) liveSpokeAt = Environment.TickCount64;
-            return Environment.TickCount64 - liveSpokeAt < 2500 && !(speaker.IsValueCreated && speaker.Value.Speaking) ? live!.Words : speaker.IsValueCreated ? speaker.Value.Words : "";
+            return Environment.TickCount64 - liveSpokeAt < 2500 && !(speaker.IsValueCreated && speaker.Value.Speaking) ? live!.Words : speaker.IsValueCreated && speaker.Value.Speaking || SpeechPane.Trial is null ? speaker.IsValueCreated ? speaker.Value.Words : "" : SpeechPane.Trial.Words;
         }
     }
 }

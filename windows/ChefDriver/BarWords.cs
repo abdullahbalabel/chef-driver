@@ -70,6 +70,8 @@ internal static class BarWords
         ["I'll look at the screen first, so nothing is done twice."] = "هبص على الشاشة الأول عشان ما أعملش حاجة مرتين.",
         ["Links"] = "اللينكات",
         ["Keep"] = "احتفظ بها",
+        ["Open"] = "افتح",
+        ["Best choice"] = "الأفضل",
         ["Close"] = "اقفل",
         ["Saved in Pictures › Chef"] = "اتحفظت في الصور › Chef",
         ["Worked out here"] = "محسوبة هنا",

@@ -226,10 +226,53 @@ struct AnswerPanelCard: View {
         case .bars, .line, .pie: chart(part)
         case .table: table(part)
         case .cards: cards(part)
+        case .list: items(part)
+        case .note: note(part)
         case .steps: steps(part)
         case .drawing: drawing(part)
         case .text: VStack(alignment: .leading, spacing: 7 * k) { ForEach(Array(part.lines.enumerated()), id: \.offset) { _, line in text(line, 14, p.ink).textSelection(.enabled) } }
+            .padding(.horizontal, 13 * k).padding(.vertical, 10 * k).background(box(p.fill))
         }
+    }
+
+    private func box(_ colour: Color) -> some View { RoundedRectangle(cornerRadius: 12 * k, style: .continuous).fill(colour) }
+
+    /// What was found or done, each in a box of its own; the one he recommends stands out.
+    private func items(_ part: AnswerPanel.Part) -> some View {
+        VStack(alignment: .leading, spacing: 8 * k) {
+            ForEach(Array(part.items.enumerated()), id: \.offset) { i, item in
+                HStack(alignment: .top, spacing: 11 * k) {
+                    VStack(alignment: .leading, spacing: 2 * k) {
+                        if item.isBest { text("★ " + CalmWords.of("Best choice", ar), 11.5, p.accent, bold: true) }
+                        text(item.title, 14, p.ink, bold: true)
+                        if let detail = item.detail, !detail.isEmpty { text(detail, 13, p.soft) }
+                        if let url = item.url.flatMap(URL.init(string:)), ["http", "https"].contains(url.scheme?.lowercased() ?? "") {
+                            Link(CalmWords.of("Open", ar) + " ↗", destination: url).font(.system(size: 12.5 * k, weight: .semibold)).foregroundStyle(p.accent).padding(.top, 3 * k).help(url.host ?? "")
+                        }
+                    }
+                    if let tag = item.tag, !tag.isEmpty {
+                        Text(tag).font(.system(size: 12.5 * k, weight: .semibold)).foregroundStyle(p.ink).lineLimit(2)
+                            .padding(.horizontal, 9 * k).padding(.vertical, 3 * k).background(RoundedRectangle(cornerRadius: 9 * k, style: .continuous).fill(colour(i).opacity(0.2)))
+                            .frame(maxWidth: 130 * k, alignment: .trailing).fixedSize(horizontal: true, vertical: false)
+                    }
+                }
+                .padding(.leading, 14 * k)
+                .overlay(alignment: .leading) { Capsule().fill(colour(i)).frame(width: 3 * k) }
+                .padding(.horizontal, 13 * k).padding(.vertical, 10 * k)
+                .background(box(p.fill))
+                .overlay { if item.isBest { RoundedRectangle(cornerRadius: 12 * k, style: .continuous).strokeBorder(p.accent, lineWidth: 1.5 * k) } }
+            }
+        }
+    }
+
+    /// The one sentence that has to stand out.
+    private func note(_ part: AnswerPanel.Part) -> some View {
+        let (sign, tint) = switch part.tone { case "good": ("checkmark.circle.fill", p.accent); case "warn": ("exclamationmark.triangle.fill", p.amber); default: ("info.circle.fill", colour(1)) }
+        return HStack(alignment: .firstTextBaseline, spacing: 11 * k) {
+            Image(systemName: sign).font(.system(size: 14 * k)).foregroundStyle(tint).accessibilityHidden(true)
+            text(part.lines.joined(separator: " "), 14.5, p.ink, bold: part.tone == "good").textSelection(.enabled)
+        }
+        .padding(.horizontal, 13 * k).padding(.vertical, 10 * k).background(box(tint.opacity(0.15)))
     }
 
     private func unit(_ part: AnswerPanel.Part) -> String { part.unit.map { $0.isEmpty ? "" : $0 == "%" ? "%" : " \($0)" } ?? "" }
@@ -249,10 +292,11 @@ struct AnswerPanelCard: View {
     }
 
     private func table(_ part: AnswerPanel.Part) -> some View {
-        Grid(alignment: .leading, horizontalSpacing: 10 * k, verticalSpacing: 0) {
+        // The names of the columns on a band of their own, and every second row a little lighter.
+        Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
             ForEach(Array(([part.columns] + part.rows).enumerated()), id: \.offset) { i, row in
-                GridRow { ForEach(Array(row.enumerated()), id: \.offset) { j, cell in text(cell, 13, i == 0 ? p.soft : p.ink, bold: i > 0 && j == 0).monospacedDigit().padding(.vertical, 7 * k) } }
-                Rectangle().fill(p.line).frame(height: 1).gridCellColumns(max(1, part.columns.count))
+                GridRow { ForEach(Array(row.enumerated()), id: \.offset) { j, cell in text(cell, 13, p.ink, bold: i == 0 || j == 0).monospacedDigit().padding(.vertical, 7 * k).padding(.leading, 10 * k).padding(.trailing, 6 * k) } }
+                    .background(i == 0 ? colour(0).opacity(0.16) : i % 2 == 0 ? p.fill : .clear)
             }
         }
     }
@@ -261,8 +305,9 @@ struct AnswerPanelCard: View {
         let small = part.cards.count == 3 || part.cards.count > 4
         let columns = Array(repeating: GridItem(.flexible(), spacing: 8 * k, alignment: .top), count: part.cards.count == 1 ? 1 : small ? 3 : 2)
         return LazyVGrid(columns: columns, alignment: .leading, spacing: 8 * k) {
-            ForEach(Array(part.cards.enumerated()), id: \.offset) { _, card in
+            ForEach(Array(part.cards.enumerated()), id: \.offset) { i, card in
                 VStack(alignment: .leading, spacing: 1) {
+                    Capsule().fill(colour(i)).frame(width: 22 * k, height: 3 * k).padding(.bottom, 5 * k)
                     text(card.label, 12, p.soft)
                     text(card.value + unit(part), small ? 17 : 21, p.ink, bold: true)
                     if let note = card.note, !note.isEmpty { text(note, 12, p.soft) }

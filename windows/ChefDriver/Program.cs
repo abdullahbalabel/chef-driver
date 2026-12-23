@@ -27,7 +27,7 @@ internal sealed partial class ChefApp : Application
     /// `--ears <folder>` (tests): the sound of next.wav in it, instead of a microphone.
     private string? tape { get; init; }
     private readonly Lazy<Speaker> speaker = new();
-    private bool Talking => speaker.IsValueCreated && speaker.Value.Speaking || LiveSpeaks;
+    private bool Talking => speaker.IsValueCreated && speaker.Value.Speaking || LiveSpeaks || SpeechPane.Trial?.Speaking == true;
     private bool Speaking => speaker.IsValueCreated && speaker.Value.Busy || live?.Busy == true;
     private SettingsWindow? settingsWindow;
     private SetupWindow? setup;
@@ -862,7 +862,7 @@ internal sealed partial class ChefApp : Application
     private void SpeakAnswer(string text) => Speak(settings.SaysShort ? LiveWords.Short(LiveWords.Aloud(text, Speaker.LanguageOf(text) == "ar"), Speaker.LanguageOf(text) == "ar") : text);
 
     /// He was answered while he still spoke.
-    private void Hush() { if (speaker.IsValueCreated) speaker.Value.Stop(); live?.Quiet(); }
+    private void Hush() { SpeechPane.Trial?.Stop(); if (speaker.IsValueCreated) speaker.Value.Stop(); live?.Quiet(); }
 
     /// His question, on the screen and for the conversation. Deleting and paying get a word that has to be said.
     private async Task<bool> AskUser(string text, string? arabic = null)

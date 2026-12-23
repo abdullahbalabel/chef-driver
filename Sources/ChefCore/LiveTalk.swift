@@ -35,7 +35,11 @@ public final class LiveTalk {
         public var say: (_ text: String, _ afterwards: Bool) -> Void
         public var saying: () -> String?
         public var stop: () -> Void
-        public init(say: @escaping (String, Bool) -> Void, saying: @escaping () -> String?, stop: @escaping () -> Void) { (self.say, self.saying, self.stop) = (say, saying, stop) }
+        /// Something is being said, or a sound for it is still being made.
+        public var isBusy: () -> Bool
+        public init(say: @escaping (String, Bool) -> Void, saying: @escaping () -> String?, stop: @escaping () -> Void, isBusy: (() -> Bool)? = nil) {
+            (self.say, self.saying, self.stop, self.isBusy) = (say, saying, stop, isBusy ?? { saying() != nil })
+        }
     }
 
     public var state = State()
@@ -83,7 +87,7 @@ public final class LiveTalk {
         live.isWorking = { [weak self] in self?.state.isBusy() ?? false }
         live.mustWait = { [weak self] in
             guard let self else { return false }
-            return self.state.isListening() && self.state.isHearing() || self.here.saying() != nil
+            return self.state.isListening() && self.state.isHearing() || self.here.isBusy()
         }
     }
 
@@ -253,6 +257,9 @@ public final class LiveTalk {
         log("voice server: \(why)")
         isSilent(LiveSilence(why: .voiceServer))
     }
+
+    /// A sound of it begins: the live voice doesn't hear it.
+    public func serverSounds() { mayHear() }
 
     /// Somebody is in the middle of saying something to him.
     public var isSpokenTo: Bool { state.isListening() && state.isHearing() }

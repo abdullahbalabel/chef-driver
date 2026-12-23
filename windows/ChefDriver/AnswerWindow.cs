@@ -206,7 +206,7 @@ internal sealed class AnswerWindow
 
     private FrameworkElement Part(JsonObject part) => (string?)part["kind"] switch
     {
-        "table" => Table(part), "cards" => Cards(part), "steps" => Steps(part), "drawing" => Drawing(part), "text" => Paragraphs(part), _ => Chart(part),
+        "table" => Table(part), "cards" => Cards(part), "list" => Items(part), "note" => Note(part), "steps" => Steps(part), "drawing" => Drawing(part), "text" => Paragraphs(part), _ => Chart(part),
     };
 
     private static List<string> Strings(JsonNode? list) => (list as JsonArray ?? []).Select(v => (string?)v ?? "").ToList();
@@ -234,14 +234,15 @@ internal sealed class AnswerWindow
         {
             var row = grid.RowDefinitions.Count;
             grid.RowDefinitions.Add(new());
-            var under = new Border { BorderBrush = tone.Line, BorderThickness = new(0, 0, 0, 1) };
+            // The names of the columns on a band of their own, and every second row a little lighter.
+            var under = new Border { CornerRadius = new(8), Background = isHead ? Look.Brush(Colour(0), 0.16) : row % 2 == 0 ? tone.Fill : Brushes.Transparent };
             Grid.SetRow(under, row);
             Grid.SetColumnSpan(under, columns.Count);
             grid.Children.Add(under);
             for (var i = 0; i < cells.Count; i++)
             {
-                var cell = Text(cells[i], 13, isHead ? tone.Soft : tone.Ink, !isHead && i == 0);
-                cell.Margin = new(0, 7, 10, 8);
+                var cell = Text(cells[i], 13, tone.Ink, isHead || i == 0);
+                cell.Margin = new(10, 7, 8, 8);
                 System.Windows.Documents.Typography.SetNumeralAlignment(cell, FontNumeralAlignment.Tabular);
                 Grid.SetRow(cell, row);
                 Grid.SetColumn(cell, i);
@@ -257,11 +258,12 @@ internal sealed class AnswerWindow
     {
         var cards = part["cards"]!.AsArray().Select(c => (JsonObject)c!).ToList();
         var grid = new System.Windows.Controls.Primitives.UniformGrid { Columns = cards.Count == 1 ? 1 : cards.Count is 3 or > 4 ? 3 : 2, Margin = new(-4) };
-        foreach (var c in cards)
+        for (var i = 0; i < cards.Count; i++)
         {
+            var c = cards[i];
             var value = Text((string?)c["value"] + Unit(part), cards.Count is 3 or > 4 ? 17 : 21, tone.Ink, true);
             value.Margin = new(0, 1, 0, 0);
-            var inside = new StackPanel { Children = { Text((string?)c["label"] ?? "", 12, tone.Soft), value } };
+            var inside = new StackPanel { Children = { new Border { Height = 3, Width = 22, CornerRadius = new(1.5), Background = Look.Brush(Colour(i)), HorizontalAlignment = HorizontalAlignment.Left, Margin = new(0, 1, 0, 6) }, Text((string?)c["label"] ?? "", 12, tone.Soft), value } };
             if ((string?)c["note"] is { Length: > 0 } note) inside.Children.Add(Text(note, 12, tone.Soft));
             grid.Children.Add(new Border { CornerRadius = new(12), Background = tone.Fill, Padding = new(12, 9, 12, 10), Margin = new(4), Child = inside });
         }
@@ -272,8 +274,69 @@ internal sealed class AnswerWindow
     private FrameworkElement Paragraphs(JsonObject part)
     {
         var list = new StackPanel();
-        foreach (var line in Strings(part["lines"])) { var words = Text(line, 14, tone.Ink); words.Margin = new(0, 0, 0, 7); words.LineHeight = 21; list.Children.Add(words); }
+        foreach (var line in Strings(part["lines"])) { var words = Text(line, 14, tone.Ink); words.Margin = new(0, list.Children.Count == 0 ? 0 : 7, 0, 0); words.LineHeight = 21; list.Children.Add(words); }
+        return Box(list, tone.Fill);
+    }
+
+    private static Border Box(UIElement inside, Brush fill) => new() { CornerRadius = new(12), Background = fill, Padding = new(13, 10, 13, 11), Child = inside };
+
+    /// What was found or done, each in a box of its own; the one he recommends stands out.
+    private FrameworkElement Items(JsonObject part)
+    {
+        var list = new StackPanel();
+        var items = part["items"]!.AsArray().Select(i => (JsonObject)i!).ToList();
+        for (var i = 0; i < items.Count; i++)
+        {
+            var (item, colour) = (items[i], Colour(i));
+            var isBest = (bool?)item["isBest"] == true;
+            var words = new StackPanel();
+            var name = Text((string?)item["title"] ?? "", 14, tone.Ink, true);
+            if (isBest) words.Children.Add(Text("★ " + BarWords.Of("Best choice", arabic), 11.5, tone.Accent, true));
+            words.Children.Add(name);
+            if ((string?)item["detail"] is { Length: > 0 } detail) { var more = Text(detail, 13, tone.Soft); (more.Margin, more.LineHeight) = (new(0, 2, 0, 0), 19); words.Children.Add(more); }
+            if ((string?)item["url"] is { Length: > 0 } url && Link(BarWords.Of("Open", arabic) + " ↗", url) is { } link)
+            {
+                var open = Text("", 12.5, tone.Accent, true);
+                (open.FlowDirection, open.TextAlignment, open.Margin) = (arabic ? FlowDirection.RightToLeft : FlowDirection.LeftToRight, TextAlignment.Left, new(0, 5, 0, 0));
+                open.Inlines.Add(link);
+                words.Children.Add(open);
+            }
+            var row = new DockPanel();
+            if ((string?)item["tag"] is { Length: > 0 } tag)
+            {
+                var pill = new Border { CornerRadius = new(9), Background = Look.Brush(colour, 0.2), Padding = new(9, 2, 9, 3), Margin = new(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Top, MaxWidth = 130, Child = Text(tag, 12.5, tone.Ink, true) };
+                DockPanel.SetDock(pill, Dock.Right);
+                row.Children.Add(pill);
+            }
+            var strip = new Border { Width = 3, CornerRadius = new(1.5), Background = Look.Brush(colour), Margin = new(0, 1, 11, 1) };
+            DockPanel.SetDock(strip, Dock.Left);
+            row.Children.Add(strip);
+            row.Children.Add(words);
+            var box = Box(row, tone.Fill);
+            box.Margin = new(0, i == 0 ? 0 : 8, 0, 0);
+            if (isBest) (box.BorderBrush, box.BorderThickness) = (tone.Accent, new(1.5));
+            list.Children.Add(box);
+        }
         return list;
+    }
+
+    /// The one sentence that has to stand out.
+    private FrameworkElement Note(JsonObject part)
+    {
+        var (sign, colour) = (string?)part["tone"] switch { "good" => ("\uE73E", tone.Accent), "warn" => ("\uE7BA", tone.Amber), _ => ("\uE946", Look.Brush(Colour(1))) };
+        var icon = new TextBlock { Text = sign, FontFamily = Glow.Icons, FontSize = 14, Foreground = colour, Margin = new(0, 4, 11, 0), VerticalAlignment = VerticalAlignment.Top };
+        DockPanel.SetDock(icon, Dock.Left);
+        var words = Text(string.Join(" ", Strings(part["lines"])), 14.5, tone.Ink, (string?)part["tone"] == "good");
+        words.LineHeight = 21;
+        return Box(new DockPanel { Children = { icon, words } }, Look.Brush(((SolidColorBrush)colour).Color, 0.15));
+    }
+
+    private System.Windows.Documents.Hyperlink? Link(string name, string url)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var address) || address.Scheme is not ("http" or "https")) return null;
+        var link = new System.Windows.Documents.Hyperlink(new System.Windows.Documents.Run(name)) { Foreground = tone.Accent, TextDecorations = null, Focusable = false, ToolTip = address.Host };
+        link.Click += (_, _) => { try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(address.AbsoluteUri) { UseShellExecute = true }); } catch (System.ComponentModel.Win32Exception) { } };
+        return link;
     }
 
     private FrameworkElement Steps(JsonObject part)
@@ -341,13 +404,7 @@ internal sealed class AnswerWindow
         {
             if (i > 0) Add(arabic ? "، " : ", ");
             var name = (string?)sources[i]["text"] ?? "";
-            if ((string?)sources[i]["url"] is { Length: > 0 } url && Uri.TryCreate(url, UriKind.Absolute, out var address) && address.Scheme is "http" or "https")
-            {
-                var link = new System.Windows.Documents.Hyperlink(new System.Windows.Documents.Run(name)) { Foreground = tone.Accent, TextDecorations = null, Focusable = false, ToolTip = address.Host };
-                link.Click += (_, _) => { try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(address.AbsoluteUri) { UseShellExecute = true }); } catch (System.ComponentModel.Win32Exception) { } };
-                words.Inlines.Add(link);
-            }
-            else Add(name);
+            if ((string?)sources[i]["url"] is { Length: > 0 } url && Link(name, url) is { } link) words.Inlines.Add(link); else Add(name);
         }
         if ((bool?)panel["computed"] == true) Add((sources.Count > 0 ? "  ·  " : "") + BarWords.Of("Worked out here", arabic));
         if (words.Inlines.Count > 0) list.Children.Add(words);

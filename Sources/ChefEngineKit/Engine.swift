@@ -43,6 +43,7 @@ public final class Engine: AgentUI {
         }
         controller.goOnWithTeam = { [weak self] place in self?.host.notify("teamGoesOn", ["text": place.task]) }
         understanding.makeSession = { [weak self] in self?.quickSession(system: $0) }
+        controller.designer = ResultDesigner { [weak self] in self?.quickSession(system: $0) }
         understanding.moment = { [weak self] in self.map { $0.controller.heardMoment(routines: $0.desk.book?.routines ?? []) } ?? HeardMoment() }
         understanding.onRequest = { [weak self] in self?.controller.understood = ($0, $1) }
         desk.askValue = { [weak self] question, suggestion in

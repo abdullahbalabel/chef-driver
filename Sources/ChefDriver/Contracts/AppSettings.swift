@@ -313,7 +313,7 @@ final class AppSettings: ObservableObject {
     /// The user's own, and how to take the short way, plan longer tasks and show answers, when those are on.
     var allInstructions: String {
         let alone = AgentOptions.worksAlone
-        return [customInstructions, AgentOptions.shortWay ? DirectWork.rules(withExcel: MacExcel.isInstalled) : "", alone ? TaskPlace.rules : "", alone && AgentOptions.visualAnswers ? AnswerPanel.rules : ""].filter { !$0.isEmpty }.joined(separator: "\n\n")
+        return [customInstructions, AgentOptions.shortWay ? DirectWork.rules(withExcel: MacExcel.isInstalled) : "", alone ? TaskPlace.rules : "", alone && AgentOptions.visualAnswers ? AnswerPanel.rules : "", alone && AgentOptions.visualAnswers && AgentOptions.showsResults ? AnswerPanel.resultRules : ""].filter { !$0.isEmpty }.joined(separator: "\n\n")
     }
 
     /// How long the model may think before it answers. `chosen` may be one that was set by hand.

@@ -213,7 +213,14 @@ public final class AgentController: ActionExecutorDelegate {
     /// All that he said since the model last thought: an answer can be several sentences in a row. What he answered to a question in
     /// between is no part of it.
     private var answer: [String] = [], asides: [String] = [], answerIsOld = false
-    public func panelClosed() { panel = nil }
+    public func panelClosed() { panel = nil; dropDesign() }
+
+    /// Lays out what a task came to, so that it is seen and not read. nil: the words stay as they are.
+    public var designer: ResultDesigner?
+    private var designing: Task<Void, Never>?
+    /// How long the user waits for the card before the plain one comes up, in milliseconds.
+    var designPatience = 9000
+    private func dropDesign() { designing?.cancel(); designing = nil }
 
     static let takeoverFeedback = "The user took over the mouse and keyboard: your commands that hadn't run yet were dropped, "
         + "and the screen may have changed. Check it before you continue."
@@ -823,6 +830,7 @@ public final class AgentController: ActionExecutorDelegate {
         unsentTaskInstruction = instruction
         (taskInWords, lastSaid, doingNow, planIsOpen, askedIfLeft) = (instruction, "", nil, false, false)
         (panelIsNew, didWork, answer, asides, answerIsOld) = (false, false, [], [], false)
+        dropDesign()
         ui.agentTaskStarted(instruction)
         if let left, !left.steps.isEmpty { var shown = left; shown.interrupted = nil; ui.agentPlace(shown, aloud: "", goesOn: false) }
 
@@ -1503,6 +1511,7 @@ public final class AgentController: ActionExecutorDelegate {
                 let next = try AnswerPanel.read(json, known: facts)
                 panel = next
                 panelIsNew = true
+                dropDesign()
                 ui.agentPanel(next)
             } catch {
                 let problem = (error as? AnswerPanel.Problem)?.message ?? error.localizedDescription
@@ -1817,6 +1826,26 @@ public final class AgentController: ActionExecutorDelegate {
     public func showResult(_ said: String, of task: String) {
         let current = settings()
         guard current.showsResults, let result = AnswerPanel.result(said, of: task, withSmall: current.showsSmallResults) else { return }
+        dropDesign()
+        // "I opened Safari." needs no design.
+        guard current.visualAnswers, let designer, !AnswerPanel.isSmall(said) else { return put(result) }
+        let patience = designPatience, before = panel
+        designing = Task { [weak self] in
+            let plain = Task { [weak self] in
+                try? await Task.sleep(for: .milliseconds(patience))
+                if !Task.isCancelled { self?.put(result) }
+            }
+            let design = await withTaskCancellationHandler { await designer.design(result, said: said, task: task) } onCancel: { plain.cancel() }
+            plain.cancel()
+            guard let self, !Task.isCancelled else { return }
+            self.designing = nil
+            // A chart that came up meanwhile stays.
+            if self.panel == result || self.panel == before { self.put(design ?? result) }
+        }
+    }
+
+    private func put(_ result: AnswerPanel) {
+        guard panel != result else { return }
         panel = result
         ui.agentPanel(result)
     }

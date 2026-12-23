@@ -65,22 +65,26 @@ struct SpeechServerRows: View {
     @State private var state = ""
     @State private var asked = 0
     @State private var offer = SpeechServer.Offer()
-    @State private var trial: ServerVoice?
+    @State private var isTrying = false
+    @FocusState private var isInAddress: Bool
+    /// Only for trying it. It is his voice all the same: he knows it in the microphone, and "stop" ends it.
+    static private(set) var trial: ServerVoice?
 
     var body: some View {
         LabeledContent("Address of the server") {
-            TextField("Address of the server", text: $address, prompt: Text("http://127.0.0.1:8000/v1")).labelsHidden().frame(width: 280).onSubmit { move() }
+            TextField("Address of the server", text: $address, prompt: Text("http://127.0.0.1:8000/v1")).labelsHidden().frame(width: 280)
+                .focused($isInAddress).onSubmit { move() }.onChange(of: isInAddress) { if !isInAddress { move() } }
         }
         small(state)
         choice("Model", offer.models, $settings.speechModel)
         choice("Voice of the server", offer.voices, $settings.speechVoice)
         HStack(spacing: 10) {
             Button("Try it", action: tryIt).buttonStyle(GlowButtonStyle(filled: false))
-            Button("Check again") { if !move() { look() } }.buttonStyle(GlowButtonStyle(filled: false))
+            Button("Check again") { if move() == .same { look() } }.buttonStyle(GlowButtonStyle(filled: false))
         }
         small("Any server that reads aloud the way OpenAI's does (/v1/audio/speech). Only the text of what Chef says goes to this address. When it doesn't answer, the answer stays written and Chef's bar says so.")
             .onAppear { address = settings.speechAddress; look() }
-            .onDisappear { trial?.stop(); move() }
+            .onDisappear { Self.trial?.stop(); move() }
     }
 
     /// From its list; typed where it has none.
@@ -93,36 +97,49 @@ struct SpeechServerRows: View {
         }
     }
 
-    /// Takes the address that was typed. Another server has other names. True when it was a new one.
-    @discardableResult private func move() -> Bool {
+    /// Takes the address that was typed. Another server has other names.
+    private enum Move { case same, new, wrong }
+    @discardableResult private func move() -> Move {
         let whole = SpeechServer.whole(address)
-        if whole.isEmpty, !address.trimmingCharacters(in: .whitespaces).isEmpty { asked += 1; state = "✗ This is no address. It looks like http://127.0.0.1:8000/v1"; return true }
+        if whole.isEmpty, !address.trimmingCharacters(in: .whitespaces).isEmpty { asked += 1; state = "✗ This is no address. It looks like http://127.0.0.1:8000/v1"; return .wrong }
         address = whole
-        guard whole != settings.speechAddress else { return false }
+        guard whole != settings.speechAddress else { return .same }
         (settings.speechAddress, settings.speechModel, settings.speechVoice) = (whole, "", "")
         look()
-        return true
+        return .new
     }
 
-    private func look() {
+    @discardableResult private func look() -> Task<Void, Never> {
         asked += 1
         let mine = asked
+        isTrying = false
         state = "Asking the server…"
-        Task {
+        let task = Task {
             let found = await settings.speechServer.look()
             guard mine == asked else { return }
             offer = found
             if settings.speechModel.isEmpty, let first = found.models.first { settings.speechModel = first.id }
             if settings.speechVoice.isEmpty, let first = found.voices.first { settings.speechVoice = first.id }
-            state = found.problem.map { "✗ " + $0 } ?? "✓ The server answers" + (found.voices.isEmpty ? ". It has no list of voices: type the name of one." : " and has \(found.voices.count) voices.")
+            if !isTrying { state = found.problem.map { "✗ " + $0 } ?? "✓ The server answers" + (found.voices.isEmpty ? ". It has no list of voices: type the name of one." : " and has \(found.voices.count) voices.") }
+        }
+        looking = task
+        return task
+    }
+    @State private var looking: Task<Void, Never>?
+
+    private func tryIt() {
+        guard move() != .wrong else { return }
+        (isTrying, state) = (true, "Making the sound…")
+        Task {
+            // A server that was only just entered: first its names for the model and the voice.
+            if settings.speechModel.isEmpty || settings.speechVoice.isEmpty { await looking?.value }
+            if isTrying { say() }
         }
     }
 
-    private func tryIt() {
-        move()
-        state = "Making the sound…"
-        let voice = trial ?? ServerVoice(server: { [settings] in settings.speechServer }, sound: ServerSound().sound), start = Date()
-        trial = voice
+    private func say() {
+        let voice = Self.trial ?? ServerVoice(server: { [settings] in settings.speechServer }, sound: ServerSound().sound), start = Date()
+        Self.trial = voice
         voice.began = { state = "✓ It speaks, \(String(format: "%.1f", Date().timeIntervalSince(start))) seconds after it was asked." }
         voice.failed = { state = "✗ The server didn't speak: \($0)" }
         voice.speak(CalmLook.isArabic ? "أهلا بيك. ده الصوت اللي هتسمعه لما الشغل يخلص." : "Hello. This is the voice you will hear when the work is done.")

@@ -651,6 +651,8 @@ internal sealed class Speaker : IDisposable
     public Func<bool> Allowed { get; set; } = () => true;
     /// The user's own voice server speaks, not Windows. When it can't, no other voice comes in.
     public Func<SpeechServer?> Server { get; set; } = () => null;
+    /// Which voice is chosen. Another one in the middle of a sentence: he stops there.
+    public Func<string> Chosen { get; set; } = () => "";
     /// The server began to speak, or couldn't, and why. Any thread.
     public Action Began { get; set; } = () => { };
     public Action<string> Failed { get; set; } = _ => { };
@@ -681,13 +683,14 @@ internal sealed class Speaker : IDisposable
             while (mine == turn && waiting.TryDequeue(out var text))
             {
                 if (!Allowed()) continue;
+                var who = Chosen();
                 if (Server() is { } server) { await Play(server, text, mine); continue; }
                 var language = LanguageOf(text);
                 var voices = Windows.Media.SpeechSynthesis.SpeechSynthesizer.AllVoices;
                 if ((voices.FirstOrDefault(v => v.Language == "ar-EG" && language == "ar") ?? voices.FirstOrDefault(v => v.Language.StartsWith(language, StringComparison.OrdinalIgnoreCase))) is not { } chosen) continue;
                 voice.Voice = chosen;
                 using var sound = await voice.SynthesizeTextToStreamAsync(text);
-                await Play(sound, sound.ContentType, text, mine);
+                await Play(sound, sound.ContentType, text, mine, () => Allowed() && Chosen() == who);
             }
         }
         catch (Exception) { /* no sound device: the text is on the screen */ }
@@ -696,7 +699,7 @@ internal sealed class Speaker : IDisposable
     }
 
     /// One sound to its end, or to where he is stopped. False when it can't be played.
-    private async Task<bool> Play(Windows.Storage.Streams.IRandomAccessStream sound, string type, string text, int mine)
+    private async Task<bool> Play(Windows.Storage.Streams.IRandomAccessStream sound, string type, string text, int mine, Func<bool> goesOn)
     {
         for (var i = 0; i < 60 && mine == turn && Wait(); i++) await Task.Delay(100);
         if (mine != turn) return true;
@@ -708,7 +711,7 @@ internal sealed class Speaker : IDisposable
         player.MediaFailed += Broken;
         player.Source = Windows.Media.Core.MediaSource.CreateFromStream(sound, type);
         player.Play();
-        while (mine == turn && Allowed() && await Task.WhenAny(done.Task, Task.Delay(100)) != done.Task) { }
+        while (mine == turn && goesOn() && await Task.WhenAny(done.Task, Task.Delay(100)) != done.Task) { }
         player.MediaEnded -= End;
         player.MediaFailed -= Broken;
         player.Pause();
@@ -721,24 +724,28 @@ internal sealed class Speaker : IDisposable
     private async Task Play(SpeechServer server, string text, int mine)
     {
         using var stop = asking = new CancellationTokenSource();
+        var who = Chosen();
+        bool GoesOn() => mine == turn && Allowed() && Chosen() == who;
         try
         {
             var pieces = SpeechServer.Pieces(text);
             Task<(byte[] sound, string type)>? next = null;
-            for (var i = 0; i < pieces.Count && mine == turn && Allowed(); i++)
+            for (var i = 0; i < pieces.Count && GoesOn(); i++)
             {
-                var (bytes, type) = await (next ?? server.Say(pieces[i], stop.Token));
+                var made = next ?? server.Say(pieces[i], stop.Token);
+                while (await Task.WhenAny(made, Task.Delay(100)) != made) if (!GoesOn()) { _ = made.ContinueWith(t => t.Exception, TaskContinuationOptions.OnlyOnFaulted); return; }
+                var (bytes, type) = await made;
                 next = i + 1 < pieces.Count ? server.Say(pieces[i + 1], stop.Token) : null;
                 _ = next?.ContinueWith(t => t.Exception, TaskContinuationOptions.OnlyOnFaulted); // seen when its turn comes, or not needed any more
-                if (mine != turn || !Allowed()) return;
+                if (!GoesOn()) return;
                 if (i == 0) Began();
                 using var sound = new MemoryStream(bytes).AsRandomAccessStream();
-                if (!await Play(sound, type, text, mine)) throw new InvalidDataException("its sound can't be played");
+                if (!await Play(sound, type, text, mine, GoesOn)) throw new InvalidDataException("its sound can't be played");
             }
         }
-        catch (Exception e) when (e is System.Net.Http.HttpRequestException or OperationCanceledException or InvalidOperationException or IOException or InvalidDataException)
+        catch (Exception e) // whatever it is, the user is told why nobody speaks
         {
-            if (mine != turn) return; // he was told to be quiet
+            if (!GoesOn()) return; // he was told to be quiet
             waiting.Clear();
             Failed(e is OperationCanceledException ? "it took too long" : e.Message);
         }

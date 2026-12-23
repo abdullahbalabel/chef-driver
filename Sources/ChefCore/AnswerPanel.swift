@@ -19,6 +19,16 @@ public struct AnswerPanel: Codable, Equatable, Sendable {
         public var value: String
         public var note: String?
     }
+    /// One of several things: what was found, what was done, what there is to choose from. `isBest`: the one he recommends.
+    public struct Item: Codable, Equatable, Sendable {
+        public var title: String
+        public var detail: String?
+        /// A word or a number that stands out: "5/5", "free".
+        public var tag: String?
+        /// http or https only.
+        public var url: String?
+        public var isBest = false
+    }
     /// For a drawing, in a space of 100 by 60 with 0,0 at the top left.
     public struct Shape: Codable, Equatable, Sendable {
         public enum Kind: String, Codable, Sendable { case box, circle, line, arrow, text }
@@ -34,7 +44,7 @@ public struct AnswerPanel: Codable, Equatable, Sendable {
     }
     public struct Part: Codable, Equatable, Sendable {
         /// `text` is only written by the app itself, for what a task came to.
-        public enum Kind: String, Codable, Sendable { case bars, line, pie, table, cards, steps, drawing, text }
+        public enum Kind: String, Codable, Sendable { case bars, line, pie, table, cards, list, steps, note, drawing, text }
         public var kind: Kind
         public var title: String?
         /// Stands behind the numbers: "ر.س", "%".
@@ -48,8 +58,11 @@ public struct AnswerPanel: Codable, Equatable, Sendable {
         /// Which step it is about, from 1.
         public var at: Int?
         public var shapes: [Shape] = []
-        /// Paragraphs, for `text`.
+        public var items: [Item] = []
+        /// Paragraphs, for `text`; the one sentence of a `note`.
         public var lines: [String] = []
+        /// What a `note` means: good, info or warn.
+        public var tone: String?
 
         init(_ kind: Kind) { self.kind = kind }
     }
@@ -65,7 +78,7 @@ public struct AnswerPanel: Codable, Equatable, Sendable {
     public var isResult = false
     public var about: String?
 
-    public static let maxParts = 3, maxPoints = 40, maxSeries = 4, maxRows = 30, maxColumns = 6, maxCards = 8, maxSteps = 10, maxShapes = 30, maxText = 160
+    public static let maxParts = 3, maxPoints = 40, maxSeries = 4, maxRows = 30, maxColumns = 6, maxCards = 8, maxSteps = 10, maxShapes = 30, maxItems = 10, maxText = 160, maxLong = 320
 
     public static let rules = """
     # Showing an answer
@@ -75,6 +88,8 @@ public struct AnswerPanel: Codable, Equatable, Sendable {
     {"kind":"bars","unit":"SAR","labels":["Oct","Nov"],"series":[{"name":"Sales","values":[120,150]}]}     also "line" (over time) and "pie" (shares, one series)
     {"kind":"table","columns":["Hotel","Price"],"rows":[["Diwan","5216"],["Ruh","4050"]]}
     {"kind":"cards","cards":[{"label":"Total","value":"18220","note":"6 invoices"}]}
+    {"kind":"list","items":[{"title":"Diwan Rose","detail":"two rooms, 5 minutes from the mosque","tag":"8.6","url":"https://…","best":true}]}     several things that were found or done, each in a box of its own; tag, url and best (the one you recommend) only where there is one
+    {"kind":"note","tone":"good","text":"…"}     one sentence that has to stand out: good, info or warn
     {"kind":"steps","steps":["Open Settings","Choose Sound"],"at":1}
     {"kind":"drawing","shapes":[{"kind":"box","x":5,"y":5,"w":30,"h":15,"text":"Door","color":0},{"kind":"arrow","x":35,"y":12,"w":60,"h":12}]}     space 100 x 60; box, circle, line, arrow (w,h is where it ends), text
     - Numbers only from what you have read here: the screen, a file, a page, the user. Look them up first; never from memory, never estimated. The app checks each one and refuses the panel otherwise.
@@ -83,13 +98,20 @@ public struct AnswerPanel: Codable, Equatable, Sendable {
     - There is one panel. `show` again changes it: when the user wants it as a table, sorted, or with something added, send the whole panel new. An open one comes to you as <panel>.
     """
 
+    /// Added when the user wants to see what each task came to.
+    public static let resultRules = """
+    # Showing what a task came to
+    The user looks at a card when a task is over. When there is more to tell than one plain sentence (what you found, prices, options, what you did in several places), `show` it right after your last `say` and before `done`, laid out so that it is understood at a glance: a table or bars to compare, `cards` for the few numbers that count, a `list` for things that were found or done, a `note` for the point or for what is still open. Never the same thing twice. The `say` is then only the point, in one or two sentences. If the app refuses the panel, don't look anything up for it: leave out what it refused, or just go on to `done`.
+    """
+
     /// What is wrong with it, for the model.
     public struct Problem: Error, Equatable { public let message: String }
 
     // MARK: Reading
 
     /// Reads what the model wrote, works out what it left to the app, and checks every number against what it has read.
-    public static func read(_ json: String, known: KnownFacts) throws -> AnswerPanel {
+    /// `asResult`: the text it was made from names no sources; its links stand beside it.
+    public static func read(_ json: String, known: KnownFacts, asResult: Bool = false) throws -> AnswerPanel {
         guard let data = json.data(using: .utf8), let raw = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             throw Problem(message: "the JSON after show can't be read; it must be one line of valid JSON")
         }
@@ -98,24 +120,29 @@ public struct AnswerPanel: Codable, Equatable, Sendable {
         guard !panel.title.isEmpty else { throw Problem(message: "the panel needs a title") }
         let parts = raw["parts"] as? [[String: Any]] ?? (raw["kind"] != nil ? [raw] : [])
         guard !parts.isEmpty else { throw Problem(message: "the panel has no parts") }
-        guard parts.count <= maxParts else { throw Problem(message: "a panel has at most \(maxParts) parts") }
+        let most = asResult ? maxParts + 1 : maxParts
+        guard parts.count <= most else { throw Problem(message: "a panel has at most \(most) parts") }
         panel.parts = try parts.map { try reader.part($0) }
         for source in raw["sources"] as? [Any] ?? [] {
             let fields = source as? [String: Any]
             guard let text = Reader.text(fields?["text"] ?? source), !text.isEmpty else { continue }
-            let url = (fields?["url"] as? String).flatMap(URL.init(string:)).flatMap { ["http", "https"].contains($0.scheme?.lowercased() ?? "") && $0.host != nil ? $0.absoluteString : nil }
+            let url = web(fields?["url"])
             panel.sources.append(Source(text: text, url: url))
         }
         if !reader.unknown.isEmpty {
             throw Problem(message: "these numbers are in nothing you have read here: \(reader.unknown.prefix(8).joined(separator: ", ")). Read them first (open the page or the file), or let the app work them out with sum, average, minus, times or percent")
         }
-        if reader.hasNumbers {
+        if reader.hasNumbers, !asResult {
             guard !panel.sources.isEmpty else { throw Problem(message: "the panel shows numbers, so it needs `sources`: where they are from") }
             guard known.sawPicture || panel.sources.contains(where: { known.mentions($0.text) || known.mentions($0.url ?? "") }) else { throw Problem(message: "none of the sources is something you have read here; name the file, page or app the numbers are really from") }
         }
         panel.computed = reader.computed
         panel.fromPicture = reader.unsure
         return panel
+    }
+
+    private static func web(_ value: Any?) -> String? {
+        (value as? String).flatMap(URL.init(string:)).flatMap { ["http", "https"].contains($0.scheme?.lowercased() ?? "") && $0.host != nil ? $0.absoluteString : nil }
     }
 
     // MARK: What a task came to
@@ -155,11 +182,75 @@ public struct AnswerPanel: Codable, Equatable, Sendable {
                 if rest != line { part.title = line.split(separator: ":", maxSplits: 1).first.map { $0.trimmingCharacters(in: .whitespaces) } }
                 panel.parts.append(part)
             }
-            let clean = LiveWords.withoutForm(linked(rest))
-            if !clean.isEmpty { panel.parts[panel.parts.count - 1].lines.append(clean) }
+            panel.parts[panel.parts.count - 1].lines.append(linked(rest))
         }
-        panel.parts.removeAll(where: \.lines.isEmpty)
+        // What he laid out himself with signs becomes the part it stands for.
+        panel.parts = panel.parts.flatMap(laidOut)
         return panel.parts.isEmpty ? nil : panel
+    }
+
+    /// Lines with bars between them are a table, several with a dash or a number a list, and the rest stays text.
+    private static func laidOut(_ part: Part) -> [Part] {
+        var parts: [Part] = [], lines = part.lines[...]
+        func add(_ next: Part) { var next = next; if parts.isEmpty { next.title = part.title }; parts.append(next) }
+        while let line = lines.first {
+            let bars = lines.prefix { $0.hasPrefix("|") && $0.filter { $0 == "|" }.count >= 3 }
+            let points = lines.prefix { $0.firstMatch(of: point) != nil }
+            if bars.count >= 3 {
+                let rows = bars.map { $0.trimmingCharacters(in: CharacterSet(charactersIn: "| ")).split(separator: "|", omittingEmptySubsequences: false).map { LiveWords.withoutForm(String($0)).trimmingCharacters(in: .whitespaces) } }
+                    .filter { !$0.allSatisfy { $0.allSatisfy { "-: ".contains($0) } } }
+                if let columns = rows.first, (2...maxColumns).contains(columns.count), (2...maxRows + 1).contains(rows.count) {
+                    var table = Part(.table)
+                    (table.columns, table.rows) = (columns, rows.dropFirst().map { row in (0..<columns.count).map { $0 < row.count ? row[$0] : "" } })
+                    add(table)
+                    lines = lines.dropFirst(bars.count)
+                    continue
+                }
+            }
+            if (2...maxItems).contains(points.count) {
+                var list = Part(.list)
+                list.items = points.map { line in
+                    let text = LiveWords.withoutForm(String(line.replacing(point, with: "")))
+                    // "Diwan Rose: 5,216 SAR": a name, and what there is to say about it.
+                    if let cut = text.firstRange(of: #/:\s|\s[–—-]\s/#), text.distance(from: text.startIndex, to: cut.lowerBound) <= 60 {
+                        let detail = text[cut.upperBound...].trimmingCharacters(in: .whitespaces)
+                        if !detail.isEmpty { return Item(title: String(text[..<cut.lowerBound]), detail: detail) }
+                    }
+                    return Item(title: text)
+                }
+                add(list)
+                lines = lines.dropFirst(points.count)
+                continue
+            }
+            let clean = LiveWords.withoutForm(line)
+            lines = lines.dropFirst()
+            guard !clean.isEmpty else { continue }
+            if parts.last?.kind == .text { parts[parts.count - 1].lines.append(clean) } else { var text = Part(.text); text.lines = [clean]; add(text) }
+        }
+        return parts
+    }
+    nonisolated(unsafe) private static let point = #/^(?:[-*•–]|[0-9٠-٩]{1,2}[.)-])\s+/#
+
+    /// The same result, laid out by the model (`ResultDesigner`): what he was asked and the links stay, and an item opens only an address
+    /// that was in the result. nil when too much of what was said is missing.
+    func laidOut(as design: AnswerPanel, from said: String) -> AnswerPanel? {
+        var next = design
+        (next.isResult, next.about, next.sources, next.computed, next.fromPicture) = (true, about, sources, false, false)
+        let known = Set(sources.compactMap(\.url))
+        for (i, part) in next.parts.enumerated() { for (j, item) in part.items.enumerated() where item.url.map({ !known.contains($0) }) == true { next.parts[i].items[j].url = nil } }
+        // The figures carry the result; a card without them would be prettier than it is true.
+        var shown = KnownFacts()
+        shown.add(next.title)
+        for part in next.parts {
+            for text in part.labels + part.columns + part.steps + part.lines + [part.title ?? "", part.unit ?? ""] { shown.add(text) }
+            for row in part.rows { for text in row { shown.add(text) } }
+            for card in part.cards { shown.add("\(card.label) \(card.value) \(card.note ?? "")") }
+            for item in part.items { shown.add("\(item.title) \(item.detail ?? "") \(item.tag ?? "")") }
+            for series in part.series { for value in series.values { if let value { shown.add(Self.plain(value)) } } }
+        }
+        let numbers = KnownFacts.written(in: said.replacing(Self.linkInText, with: "")).filter { !$0.isEmpty }
+        guard numbers.filter({ $0.contains(where: shown.has) }).count * 10 >= numbers.count * 7 else { return nil }
+        return next
     }
 
     /// He only asks something back: that is no result.
@@ -188,10 +279,11 @@ public struct AnswerPanel: Codable, Equatable, Sendable {
         let known: KnownFacts
         var unknown: [String] = [], hasNumbers = false, computed = false, unsure = false
 
-        static func text(_ value: Any?) -> String? {
+        static func text(_ value: Any?) -> String? { text(value, most: maxText) }
+        static func text(_ value: Any?, most: Int) -> String? {
             guard let text = value as? String ?? (value as? NSNumber).map({ AnswerPanel.plain($0.doubleValue) }) else { return nil }
             let line = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-            return line.count > maxText ? String(line.prefix(maxText - 1)) + "…" : line
+            return line.count > most ? String(line.prefix(most - 1)) + "…" : line
         }
 
         /// A number as it is written, or a sum the app works out.
@@ -227,10 +319,10 @@ public struct AnswerPanel: Codable, Equatable, Sendable {
         }
 
         /// A cell or a value: a text, with every number in it checked, or a calculation.
-        mutating func cell(_ value: Any?) throws -> String {
+        mutating func cell(_ value: Any?, most: Int = maxText) throws -> String {
             if let work = value as? [String: Any] { return AnswerPanel.shown(try calculate(work)) }
             if let number = value as? NSNumber, !(value is String) { check(number.doubleValue, as: AnswerPanel.plain(number.doubleValue)); return AnswerPanel.shown(number.doubleValue) }
-            let text = Self.text(value) ?? ""
+            let text = Self.text(value, most: most) ?? ""
             for ways in KnownFacts.written(in: text) { check(ways.first(where: known.has) ?? ways[0], as: AnswerPanel.plain(ways[0])) }
             // "5216" alone is easier to read as "5,216"; a year stays a year.
             if let number = Double(text), abs(number) >= 10000 { return AnswerPanel.shown(number) }
@@ -238,9 +330,9 @@ public struct AnswerPanel: Codable, Equatable, Sendable {
         }
 
         mutating func part(_ raw: [String: Any]) throws -> Part {
-            let names = ["bar": "bars", "chart": "bars", "column": "bars", "columns": "bars", "facts": "cards", "list": "steps"]
+            let names = ["bar": "bars", "chart": "bars", "column": "bars", "columns": "bars", "facts": "cards", "items": "list", "callout": "note"]
             let name = (raw["kind"] as? String ?? raw["type"] as? String ?? "").lowercased()
-            guard let kind = Part.Kind(rawValue: names[name] ?? name), kind != .text else { throw Problem(message: "there is no part “\(name)”; use bars, line, pie, table, cards, steps or drawing") }
+            guard let kind = Part.Kind(rawValue: names[name] ?? name), kind != .text else { throw Problem(message: "there is no part “\(name)”; use bars, line, pie, table, cards, list, steps, note or drawing") }
             var part = Part(kind)
             part.title = Self.text(raw["title"])
             part.unit = Self.text(raw["unit"]).map { String($0.prefix(12)) }
@@ -267,6 +359,22 @@ public struct AnswerPanel: Codable, Equatable, Sendable {
                 let cards = raw["cards"] as? [[String: Any]] ?? []
                 try needs((1...maxCards).contains(cards.count), "1 to \(maxCards) cards")
                 part.cards = try cards.map { Card(label: Self.text($0["label"] ?? $0["title"]) ?? "", value: try cell($0["value"]), note: try $0["note"].map { try cell($0) }) }
+            case .list:
+                // "list" was once another word for steps.
+                let items = (raw["items"] as? [Any] ?? raw["steps"] as? [Any] ?? []).map { $0 as? [String: Any] ?? ["title": $0] }
+                try needs((1...maxItems).contains(items.count), "1 to \(maxItems) items")
+                part.items = try items.map { item in
+                    var one = Item(title: try cell(item["title"] ?? item["label"]))
+                    (one.detail, one.tag) = (try item["detail"].map { try cell($0, most: maxLong) }, try item["tag"].map { try cell($0) })
+                    (one.url, one.isBest) = (AnswerPanel.web(item["url"]), (item["best"] as? NSNumber)?.boolValue == true)
+                    return one
+                }
+                try needs(part.items.allSatisfy { !$0.title.isEmpty }, "a title for each item")
+            case .note:
+                let text = try cell(raw["text"] ?? raw["title"], most: maxLong)
+                try needs(!text.isEmpty, "a text")
+                (part.title, part.lines) = (nil, [text])
+                part.tone = (raw["tone"] as? String).flatMap { ["good", "info", "warn"].contains($0) ? $0 : nil } ?? "info"
             case .steps:
                 part.steps = (raw["steps"] as? [Any] ?? []).compactMap(Self.text)
                 try needs((1...maxSteps).contains(part.steps.count), "1 to \(maxSteps) steps")

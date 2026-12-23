@@ -88,6 +88,8 @@ public class LookTests
                 ("light", "table-en", """{"title":"Three hotels in Madinah","parts":[{"kind":"table","columns":["Hotel","Rating","Price a week"],"rows":[["Diwan Rose","8.6","5,216 SAR"],["Ruh Almadinah","8.2","4,050 SAR"],["Al Ritz","8.4","5,689 SAR"]]},{"kind":"line","title":"Price by week","labels":["1 Jan","8 Jan","15 Jan","22 Jan","29 Jan"],"series":[{"name":"Diwan","values":[5216,5400,4900,null,5100]},{"name":"Ruh","values":[4050,4200,4100,3990,4010]}]}],"sources":[{"text":"booking.com","url":"https://booking.com"}],"fromPicture":true}"""),
                 ("dark", "steps-ar", """{"title":"توصيل السماعة","parts":[{"kind":"steps","steps":["افتح الإعدادات","ادخل على Bluetooth","اختار اسم السماعة"],"at":2},{"kind":"drawing","shapes":[{"kind":"box","x":6,"y":18,"w":28,"h":18,"text":"الجهاز","color":0},{"kind":"circle","x":68,"y":16,"w":24,"h":22,"text":"السماعة","color":1},{"kind":"arrow","x":36,"y":27,"w":66,"h":27,"text":"Bluetooth","color":2}]}],"sources":[]}"""),
                 ("dark", "result-ar", """{"title":"النتيجة","isResult":true,"about":"عايزك تدورلي على شقة في المدينة لأربع أفراد من يوم عشرين يناير ليوم ثلاثين يناير","parts":[{"kind":"text","title":"Basil","lines":["أفضل ٣ شقق: القبلتين بـ ١٥٨٠ ريال للعشر ليالي وتقييمها ٥ من ٥ (airbnb.com)، والتانية airbnb.com 2.","شمول الضرائب مش مؤكّد."]},{"kind":"text","title":"Pepper","lines":["بعتّ لباسل النتايج، ورشّحت شقة القبلتين."]}],"sources":[{"text":"airbnb.com","url":"https://airbnb.com/rooms/1"},{"text":"airbnb.com 2","url":"https://airbnb.com/rooms/2"}]}"""),
+                ("dark", "designed-ar", """{"title":"القبلتين أفضل 3 شقق","isResult":true,"about":"عايزك تدورلي على شقة في المدينة لأربع أفراد","parts":[{"kind":"note","tone":"good","lines":["القبلتين هي الترشيح: الأرخص والأعلى تقييم."]},{"kind":"list","items":[{"title":"القبلتين","detail":"1,580 ريال لعشر ليالي، شارع هادي","tag":"5/5","url":"https://www.airbnb.com/rooms/123","isBest":true},{"title":"العزيزية","detail":"1,740 ريال لعشر ليالي","tag":"4.8","url":"https://www.airbnb.com/rooms/456","isBest":false},{"title":"Quba House","detail":"2,100 ريال لعشر ليالي","isBest":false}]},{"kind":"note","tone":"warn","lines":["شمول الضرائب في الأسعار مش مؤكد."]}],"sources":[{"text":"airbnb.com","url":"https://www.airbnb.com/rooms/123"}]}"""),
+                ("light", "designed-en", """{"title":"Pixel 12 is cheaper than iPhone 18","isResult":true,"about":"compare the prices","parts":[{"kind":"note","tone":"info","lines":["Both ship in 2 days."]},{"kind":"table","columns":["Phone","Jarir","Noon"],"rows":[["iPhone 18","3,999 SAR","3,899 SAR"],["Pixel 12","Not sold","3,199 SAR"],["Pixel 11","2,100 SAR","2,000 SAR"]]},{"kind":"cards","cards":[{"label":"Difference","value":"700 SAR"},{"label":"Shops","value":"2"}]}],"sources":[]}"""),
                 ("light", "pie-ar", """{"title":"المصاريف بالنوع","parts":[{"kind":"pie","unit":"ر.س","labels":["سكن","أكل","مواصلات"],"series":[{"name":"","values":[5200,2100,900]}]}],"sources":[{"text":"costs.xlsx"}]}"""),
             })
             {
@@ -108,7 +110,7 @@ public class LookTests
                 Assert.False(answer.IsOpen);
                 window.Close();
             }
-            Assert.Equal(5, closed);
+            Assert.Equal(7, closed);
         });
     }
 

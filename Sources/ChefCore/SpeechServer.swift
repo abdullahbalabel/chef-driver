@@ -2,6 +2,10 @@ import Foundation
 #if canImport(FoundationNetworking)
 import FoundationNetworking
 #endif
+#if canImport(Network)
+import Network
+import os
+#endif
 
 /// The user's own voice server, on this computer or another one: any that reads aloud the way OpenAI's does (`/v1/audio/speech`).
 /// It only speaks; the ears stay here. The text of what Chef says goes to its address and nowhere else.
@@ -40,11 +44,23 @@ public struct SpeechServer: Sendable, Equatable {
     /// A text in pieces, so that he begins after the first sentence and the next is made while he speaks.
     static func pieces(_ text: String, most: Int = 280) -> [String] {
         var all: [String] = []
-        for sentence in LiveWords.sentences(text) {
+        for sentence in LiveWords.sentences(text).flatMap({ cut($0, most: most) }) {
             // The first one alone, unless it is only a word: then the voice would stop for the second right away.
             if let last = all.last, all.count == 1 ? last.count < 25 : last.count + sentence.count < most { all[all.count - 1] += " " + sentence } else { all.append(sentence) }
         }
         return all
+    }
+
+    /// A sentence without an end, at its commas or at least between words.
+    private static func cut(_ sentence: String, most: Int) -> [String] {
+        var (parts, rest): ([String], Substring) = ([], sentence[...])
+        while rest.count > most {
+            let start = rest.prefix(most)
+            let at = start.lastIndex { "،,;؛:".contains($0) } ?? start.lastIndex(of: " ") ?? start.index(before: start.endIndex)
+            parts.append(rest[...at].trimmingCharacters(in: .whitespaces))
+            rest = rest[rest.index(after: at)...]
+        }
+        return (parts + [rest.trimmingCharacters(in: .whitespaces)]).filter { $0.contains { $0.isLetter || $0.isNumber } }
     }
 
     /// The sound of a text.
@@ -57,6 +73,7 @@ public struct SpeechServer: Sendable, Equatable {
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONSerialization.data(withJSONObject: ask)
+        try await Self.reach(url)
         let (sound, answer) = try await Self.web.data(for: request)
         let status = (answer as? HTTPURLResponse)?.statusCode ?? 0, type = answer.mimeType ?? ""
         guard (200..<300).contains(status) else { throw Problem("it answered \(status)") }
@@ -84,17 +101,45 @@ public struct SpeechServer: Sendable, Equatable {
             offer.voices = try await voices
         } catch {
             offer = Offer()
-            offer.problem = "Nothing answers at this address. Is the server on, and this computer in the same network?"
+            // Apple lets apps use plain http only for numbers and names of the own network.
+            offer.problem = (error as NSError).code == -1022 ? "macOS wants https for this name. Enter an https address, or the number of that computer (such as http://192.168.1.20:8000)." : "Nothing answers at this address. Is the server on, and this computer in the same network?"
         }
         return offer
     }
 
     private func list(_ path: String, _ name: String) async throws -> [Choice] {
         guard let url = URL(string: address + path) else { return [] }
+        try await Self.reach(url)
         let (body, answer) = try await Self.web.data(for: URLRequest(url: url, timeoutInterval: 12))
         // A server without this list can still speak: the name is typed then.
         guard (answer as? HTTPURLResponse)?.statusCode == 200 else { return [] }
         return Self.list(try? JSONSerialization.jsonObject(with: body), name)
+    }
+
+    /// A computer that is off doesn't say no, it says nothing: that is found out in seconds, before the text is sent.
+    private static func reach(_ url: URL) async throws {
+        #if canImport(Network)
+        guard let name = url.host, let port = NWEndpoint.Port(rawValue: UInt16(clamping: url.port ?? (url.scheme == "https" ? 443 : 80))) else { return }
+        let line = NWConnection(host: .init(name), port: port, using: .tcp)
+        defer { line.cancel() }
+        let isThere = await withTaskCancellationHandler {
+            await withCheckedContinuation { (done: CheckedContinuation<Bool, Never>) in
+                let once = OSAllocatedUnfairLock(initialState: false)
+                @Sendable func end(_ isThere: Bool) { if once.withLock({ let first = !$0; $0 = true; return first }) { done.resume(returning: isThere) } }
+                line.stateUpdateHandler = { state in
+                    switch state {
+                    case .ready: end(true)
+                    case .failed, .waiting, .cancelled: end(false)
+                    default: break
+                    }
+                }
+                line.start(queue: .global())
+                DispatchQueue.global().asyncAfter(deadline: .now() + 6) { end(false) }
+            }
+        } onCancel: { line.cancel() }
+        try Task.checkCancellation()
+        if !isThere { throw Problem("nothing answers at its address") }
+        #endif
     }
 
     /// The servers write their lists in different ways: names alone, or things with an id, in the open or under a name.
@@ -123,6 +168,8 @@ public final class ServerVoice {
     /// The server began to speak, or couldn't, and why.
     public var began: () -> Void = {}
     public var failed: (String) -> Void = { _ in }
+    /// A sound begins now.
+    public var sounds: () -> Void = {}
     /// He doesn't talk over somebody.
     public var waits: () -> Bool = { false }
     private let make: @Sendable (SpeechServer, String) async throws -> Data
@@ -173,6 +220,7 @@ public final class ServerVoice {
                     if i == 0 { began() }
                     for _ in 0..<60 where waits() { try? await Task.sleep(nanoseconds: 100_000_000); guard mine == turn else { return } }
                     (words, isSounding) = (text, true)
+                    sounds()
                     let isPlayed = await sound.play(data)
                     guard mine == turn else { return }
                     (isSounding, quietAt) = (false, ProcessInfo.processInfo.systemUptime)

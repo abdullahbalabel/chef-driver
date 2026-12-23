@@ -94,7 +94,7 @@ enum CalmWords {
         "Start": "ابدأ", "Leave it": "سيبها", "That's right": "تمام", "Say “start”, or change any step": "قول «ابدأ»، أو عدّل أي خطوة", "Say “go on” or “leave it”": "قول «كمّل» أو «سيبها»",
         "Say “yes”, or something else": "قول «أيوه»، أو قول غيرها", "Say it, or write it": "قولها أو اكتبها", "Say “save it as …” and I'll do it again for you": "قول «احفظها باسم …» وأكررها لك",
         "I'll go on by myself in a moment.": "هكمّل لوحدي بعد شوية.", "I'll look at the screen first, so nothing is done twice.": "هبص على الشاشة الأول عشان ما أعملش حاجة مرتين.",
-        "Keep": "احتفظ بها", "Close": "اقفل", "Links": "اللينكات", "Saved in Pictures › Chef": "اتحفظت في الصور › Chef", "Worked out here": "محسوبة هنا",
+        "Keep": "احتفظ بها", "Open": "افتح", "Best choice": "الأفضل", "Close": "اقفل", "Links": "اللينكات", "Saved in Pictures › Chef": "اتحفظت في الصور › Chef", "Worked out here": "محسوبة هنا",
         "Read from a picture of the screen, so please check": "مقرية من صورة الشاشة، راجعها", "Source": "المصدر",
     ]
     static func why(_ why: TaskPlace.Interruption, _ isArabic: Bool) -> String {
