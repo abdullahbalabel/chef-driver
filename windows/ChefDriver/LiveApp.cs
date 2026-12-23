@@ -19,7 +19,8 @@ internal sealed partial class ChefApp
     /// He was called by his name or with a click, not only told to wait. And until when the live voice may go on hearing without another word.
     private bool invited, orderOnly;
     private long hearsTo;
-    private volatile bool sessionLocked;
+    private volatile bool isLocked, isAway;
+    private bool sessionLocked => isLocked || isAway;
     /// What he said lately, with whichever voice: it comes back through the microphone.
     private readonly List<(string text, long at)> chefSaid = [];
     private long cleanAt = -10000;
@@ -44,7 +45,7 @@ internal sealed partial class ChefApp
         live = new LiveVoice(settings, new LiveUse(SettingsStore.Folder), async () => await CodexLink.Open(), () => new LiveSound(), act => Dispatcher.BeginInvoke(act))
         {
             Fed = tape is not null, Changed = ShowLive, Asked = OnLiveAsked, Broke = OnLiveBroke, Unsaid = SayHere, Heard = piece => TakeIn(piece, clean: true), Log = text => Log("live", text),
-            Working = () => busy || team is not null, Wait = () => listener?.InSpeech == true && awake || speaker.IsValueCreated && speaker.Value.Speaking,
+            Working = () => busy || team is not null, Wait = () => listener?.InSpeech == true && awake || speaker.IsValueCreated && speaker.Value.Busy,
         };
         liveWatch.Tick += (_, _) => WatchLive();
         liveWatch.Start();

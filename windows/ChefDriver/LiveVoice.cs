@@ -41,7 +41,8 @@ internal sealed class LiveVoice(SettingsStore settings, LiveUse use, Func<Task<I
     private ILiveSound? sound;
     private string thread = "", folder = "";
     private int session;
-    private bool micWanted, micOpen, gateOpen, sounds, turnOpen, repairs, disposed;
+    private bool micWanted, micOpen, gateOpen, sounds, turnOpen, disposed;
+    private Task? repairing;
     private long lastUse, lastWords, counted, closedAt, blockedTo, began;
     private TaskCompletionSource<string>? answer;
     private TaskCompletionSource? connected;
@@ -125,6 +126,7 @@ internal sealed class LiveVoice(SettingsStore settings, LiveUse use, Func<Task<I
             if (mine != session) return;
             thread = (string?)started["thread"]?["id"] ?? throw new LiveProblem(LiveTrouble.Changed, "no thread");
             await limits;
+            if (repairing is { } first) await first;
             if (settings.LiveVoiceName.Length > 0 || use.VoiceBefore is not null) before = await Lend(link, settings.LiveVoiceName);
             var offer = await offering;
             if (mine != session) return;
@@ -152,7 +154,7 @@ internal sealed class LiveVoice(SettingsStore settings, LiveUse use, Func<Task<I
         catch (OperationCanceledException) { } // hung up while it opened
         // Whatever else it is: he must never wait for a line that doesn't open.
         catch (Exception e) { if (mine == session) Fail(LiveTrouble.Changed, $"{e.GetType().Name}: {e.Message}"); }
-        finally { if (before is not null && !disposed) { if (codex is { } link) await GiveBack(link); else await Repair(); } }
+        finally { if (before is not null && !disposed) { if (codex is { } link) await GiveBack(link, before); else await Repair(); } }
     }
 
     /// The microphone of the web engine takes Chef's own voice out; when it can't be opened, the sound comes from the ears here.
@@ -194,18 +196,18 @@ internal sealed class LiveVoice(SettingsStore settings, LiveUse use, Func<Task<I
         catch (LiveProblem p) { Log("voice: " + p.Message); return use.VoiceBefore?.Split('\n')[0]; } // it speaks with the one it has
     }
 
-    private async Task GiveBack(ICodex link)
+    private async Task GiveBack(ICodex link, string old)
     {
-        if (use.VoiceBefore?.Split('\n') is not [var old, _]) return;
         try { await link.Ask("account/voiceSettings/write", new() { ["voice"] = old }); use.VoiceBefore = null; }
         catch (LiveProblem p) { Log("voice: " + p.Message); } // the next call begins with this
     }
 
     /// Chef ended, or lost Codex, while another voice was lent: ChatGPT gets its own back, whether or not the live voice is still chosen.
-    public async Task Repair()
+    public Task Repair() => use.VoiceBefore is null || repairing is not null || disposed || State != LiveState.Off ? Task.CompletedTask : repairing = PutBack();
+
+    private async Task PutBack()
     {
-        if (use.VoiceBefore is null || repairs || disposed || State != LiveState.Off) return;
-        repairs = true;
+        await Task.Yield();
         try
         {
             if (codex is { } link) { await Lend(link, ""); return; }
@@ -213,7 +215,7 @@ internal sealed class LiveVoice(SettingsStore settings, LiveUse use, Func<Task<I
             await Lend(own, "");
         }
         catch (LiveProblem p) { Log("voice: " + p.Message); }
-        finally { repairs = false; }
+        finally { repairing = null; }
     }
 
     private ILiveSound Wired(ILiveSound made)

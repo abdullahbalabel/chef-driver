@@ -82,10 +82,12 @@ internal sealed class LiveTurns
     public void Drop(long now, string said = "", bool everything = false)
     {
         if (LiveWords.Of(said).Count > 0) past.Add((said, now));
+        // What was stopped before it began is heard live a little later: that is no new wish.
+        if (everything && local is { } mine) past.Add((mine.text, now));
         live.RemoveAll(l => everything || LiveWords.Share(l.text, said) >= 0.5);
         for (var i = 0; i < live.Count; i++) if (now - live[i].at < Patience) live[i] = live[i] with { alone = false };
         if (everything) local = null;
-        deafTo = Math.Max(deafTo, now + Patience);
+        deafTo = Math.Max(deafTo, now + (everything ? Late : Patience));
     }
 
     /// The live voice is gone, or a question is about to open: what waits for better words goes on without.

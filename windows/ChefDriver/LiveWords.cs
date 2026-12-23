@@ -54,22 +54,29 @@ internal static partial class LiveWords
         return other <= (Of(heard).Any(his.Contains) ? 1 : 0) ? found : null;
     }
 
-    private static readonly HashSet<string> nots = ["لا", "لاء", "مش", "مفيش", "لم", "لن", "ليس", "بلاش", "ولا", "بدون", "no", "not", "never", "cannot", "without", "nothing", "none",
-        "dont", "cant", "wont", "didnt", "doesnt", "isnt", "arent", "wasnt", "werent", "couldnt", "wouldnt", "shouldnt", "hasnt", "havent", "hadnt"];
+    private static readonly HashSet<string> nots = ["لا", "لاء", "مش", "مفيش", "لم", "لن", "ليس", "بلاش", "ولا", "بدون", "no", "not", "never", "without", "nothing", "none"];
+    [GeneratedRegex(@"\b(can|won|shan|\w+?)(?:n['’]t|['’]t)\b", RegexOptions.IgnoreCase)] private static partial Regex ShortNot();
+    [GeneratedRegex(@"(?<=\w)['’](ll|m|re|ve|d|s)\b", RegexOptions.IgnoreCase)] private static partial Regex ShortVerb();
+
+    /// The words in one way of writing: "couldn't" is "could not", "ما فيش" and "مافيش" are "مفيش".
+    internal static List<string> Plainly(string text)
+    {
+        text = ShortNot().Replace(text, m => m.Groups[1].Value.ToLowerInvariant() switch { "wo" or "won" => "will", "sha" or "shan" => "shall", "ca" => "can", var verb => verb } + " not").Replace("cannot", "can not", StringComparison.OrdinalIgnoreCase);
+        text = ShortVerb().Replace(text, m => m.Groups[1].Value.ToLowerInvariant() switch { "ll" => " will", "m" => " am", "re" => " are", "ve" => " have", "d" => " would", _ => " is" });
+        static bool EndsSo(string w) => w.Length > 2 && w[^1] == 'ش' && w != "مش";
+        var words = new List<string>();
+        foreach (var word in Of(text))
+            if (words.Count > 0 && words[^1] is "ما" or "وما" && EndsSo(word)) words[^1] = words[^1][..^1] + word;
+            else words.Add(word.Length > 5 && word.StartsWith("ما", StringComparison.Ordinal) && EndsSo(word) ? "م" + word[2..] : word);
+        return words;
+    }
 
     /// How many times something is denied: "مش", "ما بعتش", "متبعتوش", "couldn't". A reading with one more or one less says the opposite.
-    internal static int Negations(List<string> words)
+    internal static int Negations(string text) => Plainly(text).Count(w =>
     {
-        static bool EndsSo(string w) => w.Length > 3 && w[^1] == 'ش';
-        var count = 0;
-        for (var i = 0; i < words.Count; i++)
-        {
-            var word = words[i].Length > 2 && words[i][0] is 'و' or 'ف' && !nots.Contains(words[i]) ? words[i][1..] : words[i];
-            if (nots.Contains(word) || word.Length > 4 && word[0] == 'م' && EndsSo(word)) count++;
-            else if (word == "ما" && i + 1 < words.Count && EndsSo(words[i + 1])) { count++; i++; }
-        }
-        return count;
-    }
+        var word = w.Length > 2 && w[0] is 'و' or 'ف' && !nots.Contains(w) ? w[1..] : w;
+        return nots.Contains(word) || word.Length > 4 && word[0] == 'م' && word[^1] == 'ش';
+    });
 
     /// The same word, or one that was heard or written a little differently.
     internal static bool Near(string a, string b)
@@ -95,19 +102,20 @@ internal static partial class LiveWords
     }
 
     /// The live reading of the same words, when it can be worked with; null when the one from here is safer. The live one usually has
-    /// the words better, but it can lose the beginning, stop before the end ("…but not to Mohamed"), run on, or add an order that nobody gave.
+    /// the words better, but it can lose the beginning, a name or a number, stop before the end ("…but not to Mohamed"), run on, or add an
+    /// order that nobody gave.
     public static string? Better(string local, string live)
     {
         var text = WithoutName(live);
         List<string> here = Of(local), there = Of(text);
         if (there.Count == 0) return null;
         if (here.Count == 0) return text;
-        if (there.Count * 4 < here.Count * 3 || there.Count * 3 > here.Count * 4 + 3) return null;
+        int Letters(List<string> words) => words.Sum(w => w.Length);
+        if (there.Count < here.Count && Letters(there) * 10 < Letters(here) * 9 || there.Count * 3 > here.Count * 4 + 3) return null;
         if (Share(local, text) < 0.6 && Alike(here, there) < 0.6) return null;
         if (!there.TakeLast(2).Any(w => Near(w, here[^1])) && Alike([.. here.TakeLast(2)], [.. there.TakeLast(3)]) < 0.4) return null;
-        if (Negations(here) != Negations(there) || there.Any(w => orders.ContainsKey(w) && !here.Contains(w))) return null;
-        static List<string> Numbers(List<string> words) => [.. words.Where(w => w.All(char.IsDigit)).Order()];
-        return Numbers(here) is { Count: > 0 } one && Numbers(there) is { Count: > 0 } two && !one.SequenceEqual(two) ? null : text;
+        if (Negations(local) != Negations(text) || there.Any(w => orders.ContainsKey(w) && !here.Contains(w))) return null;
+        return SpokenNumbers.In(here).SequenceEqual(SpokenNumbers.In(there)) ? text : null;
     }
 
     /// `text` without what was already done of it: nothing of it left, or the part that came after.

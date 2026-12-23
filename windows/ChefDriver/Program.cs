@@ -418,7 +418,6 @@ internal sealed partial class ChefApp : Application
     {
         // He asked for one value: this is it.
         if (panel.AsksValue) { panel.GiveValue(text); return; }
-        saidBefore = askings;
         answer?.Stay();
         if (!busy && team is null && task is null && !Desktop.Locked())
         {
@@ -466,7 +465,7 @@ internal sealed partial class ChefApp : Application
     {
         if (busy || team is not null) { panel.Finish(PanelState.Trouble, "Something needs attention", "I'm still busy with another task."); return; }
         outside = sending;
-        if (!bySchedule) settings.TakeTeamNext();
+        if (bySchedule) spokenTask = false; else settings.TakeTeamNext();
         (preparing, stopped) = (true, false);
         overlay.ClearDrawings();
         overlay.Pace = Overlay.PaceOf(settings.MouseSpeed);
@@ -500,8 +499,13 @@ internal sealed partial class ChefApp : Application
     /// The password screen, or somebody else's turn at this PC: nothing leaves it then.
     private void OnSession(object sender, Microsoft.Win32.SessionSwitchEventArgs e)
     {
-        if (e.Reason is Microsoft.Win32.SessionSwitchReason.SessionLock or Microsoft.Win32.SessionSwitchReason.ConsoleDisconnect) sessionLocked = true;
-        else if (e.Reason is Microsoft.Win32.SessionSwitchReason.SessionUnlock or Microsoft.Win32.SessionSwitchReason.ConsoleConnect) sessionLocked = false;
+        switch (e.Reason)
+        {
+            case Microsoft.Win32.SessionSwitchReason.SessionLock: isLocked = true; break;
+            case Microsoft.Win32.SessionSwitchReason.SessionUnlock: isLocked = false; break;
+            case Microsoft.Win32.SessionSwitchReason.ConsoleDisconnect or Microsoft.Win32.SessionSwitchReason.RemoteDisconnect: isAway = true; break;
+            case Microsoft.Win32.SessionSwitchReason.ConsoleConnect or Microsoft.Win32.SessionSwitchReason.RemoteConnect: isAway = false; break;
+        }
         if (sessionLocked) Dispatcher.BeginInvoke(() => live?.Close());
     }
 
@@ -550,9 +554,8 @@ internal sealed partial class ChefApp : Application
         if (!busy) { desktop.Background = settings.Background; desktop.Begin(); }
         panel.Asked(text);
         engine.Send("submit", new() { ["text"] = text, ["voice"] = spoken, ["frontBundle"] = Apps.Of(desktop.Target()).Bundle });
-        // A change to the plan instead of a yes: the engine has the words by now, so this no counts for nothing. A question that
-        // opened only after the words were said stays.
-        if (panel.IsAsking && saidBefore == askings) panel.Answer(false);
+        // A change to the plan instead of a yes: the engine has the words by now, so this no counts for nothing.
+        if (panel.IsAsking) panel.Answer(false);
     }
 
     /// The user took the mouse or keyboard, or let go of them. Working in the background makes no difference: whoever wants to go on
@@ -680,7 +683,7 @@ internal sealed partial class ChefApp : Application
     private long lastWords;
     /// Words count without his name now.
     private volatile bool awake;
-    private int nameAsked, askings, saidBefore;
+    private int nameAsked, askings;
     private readonly System.Collections.Concurrent.ConcurrentDictionary<int, TaskCompletionSource<(bool called, bool near, string? answer)>> names = new();
     /// Until when he stands still for somebody who spoke up; 0 when he doesn't.
     private long held;
@@ -754,7 +757,8 @@ internal sealed partial class ChefApp : Application
         // From the live voice only a wish counts: orders and approvals are heard here.
         fromLive.TryDequeue(out var asked);
         if (asked.live) { if (order == "ask" && !IsQuestionOpen) Wish(text); return; }
-        if (order is not "ask") turns.Drop(Environment.TickCount64, asked.text ?? "");
+        // Only his name: the live voice may have what came with it.
+        if (order is not "ask" && !(order is "listen" && (bool?)p["wait"] != true)) turns.Drop(Environment.TickCount64, asked.text ?? "");
         // What isn't for him is not kept, not even in a log.
         if (order is not ("ignore" or "unclear")) Log("heard", $"{order} {text}");
         if (order is not ("ignore" or "listen" or "tryAgain" or "unclear")) held = order == "goOn" ? held : 0;

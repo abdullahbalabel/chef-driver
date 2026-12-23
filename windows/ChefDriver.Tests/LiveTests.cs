@@ -488,6 +488,11 @@ public sealed class LiveTests : IDisposable
     [InlineData("متمسحش الملف القديم", "امسح الملف القديم", "متمسحش الملف القديم")] // it lost the no
     [InlineData("ابعت الملف", "افتح الإيميل بتاعي وابعت الملف", "ابعت الملف")] // it has more than was said now
     [InlineData("حوّل 250 جنيه لأحمد", "حوّل 520 جنيه لأحمد", "حوّل 250 جنيه لأحمد")]
+    [InlineData("حول 250 جنيه لاحمد", "حول جنيه لأحمد", "حول 250 جنيه لاحمد")]
+    [InlineData("احجز 3 تذاكر لدبي", "احجز تذاكر لدبي", "احجز 3 تذاكر لدبي")]
+    [InlineData("ابعت التقرير لاحمد ومنى بكره الصبح", "ابعت التقرير لأحمد بكرة الصبح", "ابعت التقرير لاحمد ومنى بكره الصبح")]
+    [InlineData("حول خمسين جنيه لاحمد", "حول خمستاشر جنيه لأحمد", "حول خمسين جنيه لاحمد")]
+    [InlineData("حول خمسين جنيه لاحمد", "حوّل 50 جنيه لأحمد", "حوّل 50 جنيه لأحمد")]
     public void TheBetterReadingWins(string local, string live, string best) => Assert.Equal(best, LiveWords.Better(local, live) ?? local);
 
     [Theory]
@@ -678,6 +683,30 @@ public sealed class LiveTests : IDisposable
     }
 
     [Fact]
+    public void WhatWasStoppedBeforeItBeganStaysStopped()
+    {
+        var turns = new LiveTurns();
+        turns.Local("امسح الفولدر القديم", 0, true);
+        turns.Drop(800, "وقف", everything: true);
+        Assert.Null(turns.Live("امسح الفولدر القديم", 4400));
+        Assert.Null(turns.Live("امسح الفولدر الأديم", 7400));
+        Assert.Null(turns.Due(60000, false));
+    }
+
+    [Fact]
+    public void ARepairAndACallAtTheSameTimeLeaveTheVoiceAsItWas()
+    {
+        new LiveUse(folder).VoiceBefore = "orbit\nnoor";
+        (codex.Voice, settings.LiveVoiceName) = ("noor", "noor");
+        var live = Make();
+        _ = live.Repair();
+        _ = live.Open();
+        thread.Run();
+        Assert.Equal((LiveState.On, "orbit"), (live.State, codex.Voice));
+        Assert.Null(new LiveUse(folder).VoiceBefore);
+    }
+
+    [Fact]
     public void TalkInTheRoomThatWasReadInAnotherWayIsNoWish()
     {
         var turns = new LiveTurns();
@@ -700,6 +729,28 @@ public sealed class LiveTests : IDisposable
     [InlineData("ملقتش الملف على سطح المكتب بتاعك.", "لقيت الملف على سطح المكتب بتاعك.", false)]
     [InlineData("راجعت الفواتير كلها وحطيت الشيت على سطح المكتب والغلط ملون بالأحمر.", "راجعت الفواتير كلها وحطيت الشيت على سطح المكتب والغلط ملون بالأحمر وشلت البرنامج كمان.", false)]
     [InlineData("فتحت لك Excel على الشيت الجديد.", "فتحت لك إكسيل على الشيت الجديد.", true)]
+    [InlineData("الحساب بـ 250 جنيه.", "الحساب بتسعمية جنيه.", false)]
+    [InlineData("الحساب بـ 250 جنيه.", "الحساب بميتين وخمسين جنيه.", true)]
+    [InlineData("الميعاد 10:30 الصبح.", "الميعاد حداشر ونص الصبح.", false)]
+    [InlineData("الميعاد 10:30 الصبح.", "الميعاد اتنين إلا ربع الصبح.", false)]
+    [InlineData("الميعاد 2:45 العصر.", "الميعاد تلاتة إلا ربع العصر.", true)]
+    [InlineData("حولت 1500 لأحمد و 250 لمنى.", "حولت متين وخمسين لأحمد وألف وخمسمية لمنى.", false)]
+    [InlineData("حولت 1500 لأحمد و 250 لمنى.", "حولت ألف وخمسمية لأحمد ومتين وخمسين لمنى.", true)]
+    [InlineData("بعت التقرير لأحمد.", "بعت التقرير لمحمد.", false)]
+    [InlineData("Your meeting is at 2:30 PM.", "Your meeting is at two thirty PM.", true)]
+    [InlineData("المبلغ 2500 جنيه.", "المبلغ ألفين وخمسمائة جنيه.", true)]
+    [InlineData("عندك 13 رسالة.", "عندك ثلاثة عشر رسالة.", true)]
+    [InlineData("مفيش رسايل جديدة النهارده.", "ما فيش رسايل جديدة النهارده.", true)]
+    [InlineData("ما فيش رسايل جديدة النهارده.", "مفيش رسايل جديدة النهارده.", true)]
+    [InlineData("I couldn't find it. I'll open the folder now.", "I could not find it. I will open the folder now.", true)]
+    [InlineData("فتحت لك ملف Budget Report Final على الشاشة.", "فتحت لك ملف بادجت ريبورت فاينال على الشاشة.", true)]
+    [InlineData("قفلت Excel وفتحت Word وسبت Outlook زي ما هو.", "قفلت إكسيل وفتحت وورد وسبت أوتلوك زي ما هو.", true)]
+    [InlineData("التسليم يوم 23/12/2026 الصبح.", "التسليم يوم تلاتة وعشرين اتناشر ألفين ستة وعشرين الصبح.", true)]
+    [InlineData("رقمه 01012345678 على الشاشة.", "رقمه صفر واحد صفر واحد اتنين تلاتة اربعة خمسة ستة سبعة تمانية على الشاشة.", true)]
+    [InlineData("السعر 99.99 دولار للسنة.", "السعر تسعة وتسعين دولار وتسعة وتسعين سنت للسنة.", true)]
+    [InlineData("راجعت فواتير أكتوبر كلها. لقيت 12 فاتورة، منهم اتنين مكررين من نفس المورد، وواحدة حسابها غلط بخمسين جنيه.", "راجعت فواتير أكتوبر كلها. لقيت اتناشر فاتورة، منهم اتنين مكررين من نفس المورد، وواحدة حسابها غلط بخمسين جنيه.", true)]
+    [InlineData("تم.", "تم.", true)]
+    [InlineData("تم.", "لأ.", false)]
     public void NothingFalseIsSaidInHisName(string text, string said, bool same)
     {
         var check = new SpokenCheck(text);
