@@ -127,6 +127,15 @@ internal sealed class SpokenCheck
         return less.Length > 2 && more.EndsWith(less, StringComparison.Ordinal) && more[..^less.Length] is "و" or "ف" or "ب" or "ل" or "ال" or "وال" or "بال" or "لل" or "عبد" || more == less + "الله";
     }
 
+    private static readonly HashSet<string> facts = ["الصبح", "الظهر", "العصر", "المغرب", "العشا", "بالليل", "الليل", "بكره", "امبارح", "النهارده", "ريال", "جنيه", "دولار", "درهم", "يورو", "دينار", "am", "pm", "today", "tomorrow", "yesterday", "dollars", "riyals", "pounds", "euros", "permanently"];
+    private static readonly string[] done = ["حذف", "مسح", "لغي", "لغا", "حجز", "دفع", "بعت", "ارسل", "نقل", "delet", "cancel", "remov", "book", "paid", "sent", "mov"];
+
+    private bool AreNeighbours(string first, string second)
+    {
+        static bool Same(string a, string b) => a == b || IsNear(a, b) || SpokenNumbers.IsNumber(a) && SpokenNumbers.IsNumber(b);
+        return words.Zip(words.Skip(1)).Any(p => Same(p.First, first) && Same(p.Second, second));
+    }
+
     /// "وتقييمه" is "تقييم". Never one for many ("المستند", "المستندات"), and no other name ("محمود", "محمودي").
     private static string Stem(string word)
     {
@@ -194,10 +203,10 @@ internal sealed class SpokenCheck
             if (!isOver && at == spoken.Count - 1 && word.Length > 2 && words.Any(w => w.Length <= word.Length + 3 && w.StartsWith(word, StringComparison.Ordinal))) continue;
             // Names in other letters; and now and then a tiny word.
             if (IsArabic(word) ? latin.Count > 0 && (signs.Contains(word) || IsLatinName(word)) : words.Any(IsArabic) && ++figures < 4 || latin.Count + signs.Count > 0 && signs.Contains(word) && text.IndexOfAny(['_', '.', '-', '/', '\\', '@']) >= 0) { inOtherWays += word.Length; continue; }
-            // One word in another form ("ستوديو") or put in ("من 93 مراجعة") in the middle of what is read right, word after word, is a slip
-            // of the tongue. He says something of his own only when the next word isn't of the text either. What was done, a "not" and a
-            // number are never slips: they are checked before and after this.
-            if (inTurn > 6 && word.Length > 3 && (at == spoken.Count - 1 ? !isOver : words.Contains(spoken[at + 1]) || SpokenNumbers.IsNumber(spoken[at + 1]) || words.Any(w => IsNear(w, spoken[at + 1])))) { inTurn = 0; inOtherWays += word.Length; continue; }
+            // One word put in ("من 93 مراجعة، ووضاح") in the middle of what is read right, word after word, is a slip of the tongue. Only put in:
+            // the words on both sides of it stand side by side in the text, so it takes the place of none. What was done, a "not", a
+            // number, a day and a currency are never slips.
+            if (inTurn > 6 && word.Length > 3 && !SpokenNumbers.Is(word) && !facts.Contains(word) && !done.Any(word.Contains) && (at == spoken.Count - 1 ? !isOver : AreNeighbours(spoken[at - 1], spoken[at + 1]))) { inTurn = 0; inOtherWays += word.Length; continue; }
             if (word.Length > 3 || ++strange > 1 + spoken.Count / 15) return true;
         }
         if (isOver && !Fits() || numbers.HasOtherDecimals(spokenText)) return isMisread = true;

@@ -138,6 +138,14 @@ struct SpokenCheck {
         return less.count > 2 && more.hasSuffix(less) && ["و", "ف", "ب", "ل", "ال", "وال", "بال", "لل", "عبد"].contains(String(more.dropLast(less.count))) || more == less + "الله"
     }
 
+    private static let facts: Set<String> = ["الصبح", "الظهر", "العصر", "المغرب", "العشا", "بالليل", "الليل", "بكره", "امبارح", "النهارده", "ريال", "جنيه", "دولار", "درهم", "يورو", "دينار", "am", "pm", "today", "tomorrow", "yesterday", "dollars", "riyals", "pounds", "euros", "permanently"]
+    private static let done = ["حذف", "مسح", "لغي", "لغا", "حجز", "دفع", "بعت", "ارسل", "نقل", "delet", "cancel", "remov", "book", "paid", "sent", "mov"]
+
+    private func areNeighbours(_ first: String, _ second: String) -> Bool {
+        func isSame(_ a: String, _ b: String) -> Bool { a == b || Self.isNear(a, b) || SpokenNumbers.isNumber(a) && SpokenNumbers.isNumber(b) }
+        return zip(words, words.dropFirst()).contains { isSame($0, first) && isSame($1, second) }
+    }
+
     /// "وتقييمه" is "تقييم". Never one for many ("المستند", "المستندات"), and no other name ("محمود", "محمودي").
     private static func stem(_ word: String) -> String {
         var word = word
@@ -245,10 +253,10 @@ struct SpokenCheck {
                 isOtherWay = hasArabic && figures < 4 || isSign && hasSigns
             }
             if isOtherWay { inOtherWays += word.count; continue }
-            // One word in another form ("ستوديو") or put in ("من 93 مراجعة") in the middle of what is read right, word after word, is a slip
-            // of the tongue. He says something of his own only when the next word isn't of the text either. What was done, a "not" and a
-            // number are never slips: they are checked before and after this.
-            if inTurn > 6, word.count > 3, at == heard.count - 1 ? !isOver : words.contains(heard[at + 1]) || SpokenNumbers.isNumber(heard[at + 1]) || words.contains(where: { Self.isNear($0, heard[at + 1]) }) {
+            // One word put in ("من 93 مراجعة، ووضاح") in the middle of what is read right, word after word, is a slip of the tongue. Only put in:
+            // the words on both sides of it stand side by side in the text, so it takes the place of none. What was done, a "not", a
+            // number, a day and a currency are never slips.
+            if inTurn > 6, word.count > 3, !SpokenNumbers.isOne(word), !Self.facts.contains(word), !Self.done.contains(where: word.contains), at == heard.count - 1 ? !isOver : areNeighbours(heard[at - 1], heard[at + 1]) {
                 inTurn = 0
                 inOtherWays += word.count
                 continue
