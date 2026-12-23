@@ -144,7 +144,7 @@ public class TeamTests(ITestOutputHelper output)
             if (body.Contains("You lead a small team")) return "member | Basil | Nowhere One | Find the price and tell Pepper. | On it.\nmember | Pepper | Nowhere Two | Hear Basil and write it down. | I wait.\nmember | Mango | Nowhere Three | Hear Pepper and check it. | Me too.\nlead | Go.";
             var who = new[] { "Basil", "Pepper", "Mango" }.First(n => body.Contains($"You are {n}."));
             asked.Enqueue(who + ": " + body);
-            if (who == "Basil") return "tell Pepper \"It is 45.\"\nsay \"The price is 45.\"\ndone\n";
+            if (who == "Basil") return "tell Pepper \"It is 45.\"\nsay \"The price is 45.\"\nsay \"It can change.\"\ndone\n";
             if (who == "Mango") return body.Contains("I wrote 45.") ? "say \"45 is right.\"\ndone\n" : "hear Pepper\nlook\n";
             if (!body.Contains("It is 45.")) return "hear Basil\nlook\n";
             if (!gone) return null;
@@ -180,7 +180,7 @@ public class TeamTests(ITestOutputHelper output)
                     output.WriteLine($"== {outcome} {team!.Why}: {result}");
                     Assert.Equal(Team.Outcome.Broken, outcome);
                     Assert.Equal("connection", team.Why);
-                    Assert.Contains("Basil: The price is 45.", result);
+                    Assert.Contains("Basil: The price is 45. It can change.", result);
                     Assert.Contains("Mango didn't finish: it waits for Pepper", result);
                     Assert.True(File.Exists(Path.Combine(folder, "task-pepper.json")) && !File.Exists(Path.Combine(folder, "task-basil.json")));
                     lead.Send("teamLeft", new() { ["why"] = team.Why, ["problem"] = result });
@@ -190,7 +190,7 @@ public class TeamTests(ITestOutputHelper output)
                     (outcome, result) = Work(goOn, true);
                     output.WriteLine($"== {outcome}: {result}");
                     Assert.Equal(Team.Outcome.Finished, outcome);
-                    Assert.Equal(["Basil: The price is 45.", "Pepper: 45 is written down.", "Mango: 45 is right."], result.Split('\n'));
+                    Assert.Equal(["Basil: The price is 45. It can change.", "Pepper: 45 is written down.", "Mango: 45 is right."], result.Split('\n'));
                     Assert.DoesNotContain(asked.Skip(turns), a => a.StartsWith("Basil"));
                     Assert.Contains(asked.Skip(turns), a => a.StartsWith("Pepper") && a.Contains("You have worked on this task before"));
                 }

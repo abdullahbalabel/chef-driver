@@ -20,6 +20,8 @@ internal sealed class Team
         public string Said = "", Problem = "", Doing = "";
         public string? DoingArabic;
         public bool Busy, Worked, Over, Refused;
+        /// It thought since it last said something: what comes now is a new answer.
+        public bool Thought = true;
         /// Why its engine left its part unfinished ("connection", "limit"…). It kept its place.
         public string Left = "";
         /// Its window from before a break, and what it was told then.
@@ -445,6 +447,7 @@ internal sealed class Team
             case "phase":
                 me.Busy = (bool?)p["busy"] == true;
                 if (me.Busy) me.Worked = true;
+                if ((string?)p["phase"] == "thinking") me.Thought = true;
                 if (!me.Over && ChefLife.For((string?)p["phase"]) is { } mood && mood != Mood.Happy) me.Overlay.Feel(mood);
                 if ((string?)p["phase"] == "error") { me.Problem = (string?)p["text"] ?? "it stopped"; me.Worked = true; }
                 break;
@@ -452,8 +455,10 @@ internal sealed class Team
             case "place": if ((string?)p["interrupted"] is { Length: > 0 } why) { me.Left = why; if (me.Problem.Length == 0) me.Problem = "it isn't finished yet"; } break;
             case "activity": if ((string?)p["text"] is { Length: > 0 } text) { (me.Doing, me.DoingArabic) = (text, (string?)p["arabic"]); step($"{me.Name}: {text}"); ShowRows(); } break;
             case "said":
-                me.Said = (string?)p["text"] ?? "";
-                if (settings.SpeechBubbles) me.Overlay.Speak(me.Said, Math.Clamp(1.6 + me.Said.Length / 20.0, 2.6, 6));
+                var words = (string?)p["text"] ?? "";
+                // An answer can be several sentences in a row: all of them are its result, not only the last.
+                (me.Said, me.Thought) = (me.Thought || me.Said.Length == 0 ? words : me.Said + " " + words, false);
+                if (settings.SpeechBubbles) me.Overlay.Speak(words, Math.Clamp(1.6 + words.Length / 20.0, 2.6, 6));
                 break;
         }
     }

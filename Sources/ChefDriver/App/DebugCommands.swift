@@ -337,11 +337,14 @@ private final class TaskRunnerUI: AgentUI {
     /// Why he stopped before the end.
     private(set) var left: TaskPlace.Interruption?
 
-    func agentPhaseChanged(_ phase: AgentPhase) {}
+    /// It thought since it last said something: what comes now is a new answer.
+    private var thought = true
+    func agentPhaseChanged(_ phase: AgentPhase) { if phase == .thinking { thought = true } }
     func agentActivity(_ text: String?) {}
     func agentSaid(_ text: String) {
         print("          say: \(text)")
-        lastSaid = text
+        // An answer can be several sentences in a row: all of them are its result, not only the last.
+        (lastSaid, thought) = (thought || lastSaid.isEmpty ? text : lastSaid + " " + text, false)
         overlay?.showAgentReply(text)
     }
     func agentError(_ text: String) { lastError = text; print("          error: \(text)") }
