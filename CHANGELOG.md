@@ -107,6 +107,10 @@ All notable changes to Chef Driver are listed here. The format follows [Keep a C
 
 ### Fixed
 
+- Teams: every agent has a part of the screen that fits it (halves, a half and two quarters, quarters or columns), and his window stays there. One that is maximized, minimized, moved or made full screen goes back, unless you did that yourself. On the Mac the tiling of macOS does it; keys that move windows or go to another desktop are refused.
+- Teams on Windows: with several windows of one browser, what an agent typed could end up in a teammate's window.
+- Teams on the Mac: with any model but Claude the agents didn't know that they were a team, and looked for each other in WhatsApp. An agent also stays in his own program now.
+- ChatGPT's models: a pause that ChatGPT asks for (so many requests a minute) no longer ends the work, and Chef says what he waits for.
 - Text with quotes inside (`say "The heading is "Example""`) is no longer cut off at the second quote.
 - An agent of a team that waits for a teammate can no longer finish before it has read the answer.
 - The menus in Setup and Settings (provider, model, language and others) can be used again: their entries were all greyed out.

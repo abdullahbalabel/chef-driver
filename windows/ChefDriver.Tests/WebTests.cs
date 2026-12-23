@@ -181,10 +181,13 @@ public class WebTests(ITestOutputHelper output)
         next.Dispose();
     });
 
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern nint SetThreadDpiAwarenessContext(nint context);
+
     /// A page or a menu can still bring full screen: the agent never looks at that, his window goes back to its part first.
     [Fact]
     public Task Real_FullScreenEndsBeforeHeLooks() => With(18477, async browsers =>
     {
+        SetThreadDpiAwarenessContext(-4); // real pixels, as in the app
         var work = Native.WorkArea(Native.MonitorFromPoint(default, 1));
         var part = new Native.RECT { Left = work.Left + work.Width / 2, Top = work.Top, Right = work.Right, Bottom = work.Bottom };
         var desktop = new Desktop { App = "Microsoft Edge", Background = true, Area = part, Skip = h => !browsers.New.Contains(h) };
