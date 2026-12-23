@@ -61,7 +61,7 @@ Chef has his own pointer and works in his own window, even when yours is on top.
 
 Press the microphone and talk, or turn on open conversation and call him: "Hey Chef" or "يا شيف". He starts at your first short breath, takes a correction while he already works ("October, no, I mean November"), stops when you say stop and can answer out loud. A speech model made for Egyptian Arabic is there too. Your speech is turned into text on your own computer, so no recording goes to the AI model.
 
-Experimental, on Windows and off by default: ChatGPT's live voice can do the hearing and speaking, on your own ChatGPT plan. Only then does your voice leave the PC, and a sign shows it. [Details](docs/WINDOWS.md)
+Experimental and off by default: ChatGPT's live voice can do the hearing and speaking, on your own ChatGPT plan. Only then does your voice leave the computer, and a sign shows it. [Details](docs/WINDOWS.md)
 
 ### Finishes long jobs, and does them again
 
@@ -145,7 +145,7 @@ What is different:
 | System | macOS 14 or later, Apple Silicon or Intel | Tested on Windows 11, 64-bit |
 | Call Chef | Control + Option + Space | Ctrl + Alt + Space |
 | Speech to text | Apple's recognizer or an Egyptian Arabic model | Whisper, Windows' own, or an Egyptian Arabic model you set up |
-| ChatGPT's live voice (experimental) | Not yet | Off until you turn it on |
+| ChatGPT's live voice (experimental) | Off until you turn it on | Off until you turn it on |
 | API keys are kept in | Keychain | Credential Manager |
 
 ## Quick start
@@ -250,7 +250,7 @@ He reads the names of buttons and fields first and takes a screenshot only when 
 ## Your data
 
 - **No Chef Driver server.** What he reads from the screen goes straight from your computer to the model you picked, or nowhere with a local model.
-- **Your voice** is turned into text on your computer. Two exceptions: on a Mac, a language that isn't installed can use Apple's speech service, and on Windows ChatGPT's live voice, when you turn it on, sends what it hears to OpenAI. While Chef listens to you, the words said around him go as text to your model, which finds out what is meant for him; never what is said before his name. Settings > Voice turns that off.
+- **Your voice** is turned into text on your computer. Two exceptions: on a Mac, a language that isn't installed can use Apple's speech service, and ChatGPT's live voice, when you turn it on, sends what it hears to OpenAI. While Chef listens to you, the words said around him go as text to your model, which finds out what is meant for him; never what is said before his name. Settings > Voice turns that off.
 - **Keys** are kept in the Mac's Keychain or the Windows Credential Manager.
 - **On disk** there are only your settings, the voice model and the memory file. No recordings and no screenshots.
 

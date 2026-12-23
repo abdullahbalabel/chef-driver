@@ -205,6 +205,10 @@ final class AppSettings: ObservableObject {
     /// Who writes the text of a spoken instruction: the Egyptian model on this Mac (Apple's text as the
     /// fallback) or Apple's speech recognition alone.
     @Published var voiceAccuracy: VoiceAccuracy { didSet { defaults.set(voiceAccuracy.rawValue, forKey: Keys.voiceAccuracy) } }
+    /// ChatGPT's live voice talks with the user (experimental), with which voice (empty: ChatGPT's own), and how many minutes a day.
+    @Published var liveVoice: Bool { didSet { defaults.set(liveVoice, forKey: Keys.liveVoice) } }
+    @Published var liveVoiceName: String { didSet { defaults.set(liveVoiceName, forKey: Keys.liveVoiceName) } }
+    @Published var liveMinutes: Int { didSet { defaults.set(liveMinutes, forKey: Keys.liveMinutes) } }
     @Published var speakReplies: Bool { didSet { defaults.set(speakReplies, forKey: Keys.speak) } }
     @Published var hotKey: HotKeyPreset { didSet { defaults.set(hotKey.rawValue, forKey: Keys.hotKey) } }
     /// Pause the agent while the user moves the mouse or types.
@@ -243,6 +247,10 @@ final class AppSettings: ObservableObject {
         let pause = defaults.double(forKey: Keys.voicePause)
         voiceCommitPause = pause > 0 ? pause : 0.7
         voiceAccuracy = VoiceAccuracy(rawValue: defaults.string(forKey: Keys.voiceAccuracy) ?? "") ?? .best
+        liveVoice = defaults.bool(forKey: Keys.liveVoice)
+        liveVoiceName = defaults.string(forKey: Keys.liveVoiceName) ?? ""
+        let minutes = defaults.integer(forKey: Keys.liveMinutes)
+        liveMinutes = minutes > 0 ? minutes : 15
         speakReplies = defaults.bool(forKey: Keys.speak)
         hotKey = HotKeyPreset(rawValue: defaults.string(forKey: Keys.hotKey) ?? "") ?? .controlOptionSpace
         pauseOnUserInput = defaults.object(forKey: Keys.pauseOnInput) as? Bool ?? true
@@ -433,6 +441,9 @@ final class AppSettings: ObservableObject {
         static let voicePause = "voiceCommitPause"
         static let voiceAccuracy = "voiceAccuracy"
         static let speak = "speakReplies"
+        static let liveVoice = "liveVoice"
+        static let liveVoiceName = "liveVoiceName"
+        static let liveMinutes = "liveMinutes"
         static let hotKey = "hotKey"
         static let pauseOnInput = "pauseOnUserInput"
         static let instantCommands = "instantCommands"

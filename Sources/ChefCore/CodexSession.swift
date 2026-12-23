@@ -30,18 +30,23 @@ public enum CodexCLI {
     public static func find() async throws -> String {
         let found = await Task.detached(priority: .userInitiated) { () -> String? in
             if let path = candidatePaths().first(where: ClaudeCLI.isExecutableFile) { return path }
-            #if os(Windows)
-            return PlatformProcess.findOnPath("codex")
-            #else
-            let env = ClaudeLaunchConfig.sanitizedEnvironment(ProcessInfo.processInfo.environment)
-            guard let output = ClaudeProcessRunner.run("/bin/zsh", ["-lc", "command -v codex"], environment: env, timeout: 3),
-                  !output.timedOut, output.status == 0 else { return nil }
-            return output.stdout.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
-                .last { $0.hasPrefix("/") && ClaudeCLI.isExecutableFile($0) }
-            #endif
+            return onPath()
         }.value
         guard let found else { throw CodexError.notInstalled }
         return found
+    }
+
+    /// What the PATH says. It asks a shell: never on the main thread.
+    static func onPath() -> String? {
+        #if os(Windows)
+        return PlatformProcess.findOnPath("codex")
+        #else
+        let env = ClaudeLaunchConfig.sanitizedEnvironment(ProcessInfo.processInfo.environment)
+        guard let output = ClaudeProcessRunner.run("/bin/zsh", ["-lc", "command -v codex"], environment: env, timeout: 3),
+              !output.timedOut, output.status == 0 else { return nil }
+        return output.stdout.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
+            .last { $0.hasPrefix("/") && ClaudeCLI.isExecutableFile($0) }
+        #endif
     }
 
     /// Without any API key or token: with one, Codex would send the user another bill. A Codex from npm is a script that needs the
@@ -213,6 +218,8 @@ final class CodexProcess: CodexPipe, @unchecked Sendable {
 final class CodexClient {
     var heard: ((_ method: String, _ params: [String: Any]) -> Void)?
     var ended: (() -> Void)?
+    /// What the words of an error mean to whoever asks here.
+    var understand: (String) -> Error = { CodexError.meaning($0) }
     private var pipe: CodexPipe?
     private var last = 0
     private var asked: [Int: CheckedContinuation<[String: Any], Error>] = [:]
@@ -270,7 +277,7 @@ final class CodexClient {
             if let id = message["id"] { send(["id": id, "error": ["code": -32601, "message": "Not available in Chef Driver."] as [String: Any]]) }
             else { heard?(method, message["params"] as? [String: Any] ?? [:]) }
         } else if let id = CodexCLI.whole(message["id"]) {
-            if let wrong = message["error"] as? [String: Any] { answer(id, .failure(CodexError.meaning(wrong["message"] as? String ?? ""))) }
+            if let wrong = message["error"] as? [String: Any] { answer(id, .failure(understand(wrong["message"] as? String ?? ""))) }
             else { answer(id, .success(message["result"] as? [String: Any] ?? [:])) }
         }
     }

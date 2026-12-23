@@ -380,7 +380,7 @@ extension OpenTalk {
     }
 
     /// A clear order to him, also when there is nothing yet that it could be about.
-    func clearOrder(in heard: Heard) -> SpokenOrder? {
+    public func clearOrder(in heard: Heard) -> SpokenOrder? {
         guard heard.called || heard.open || isAwake(at: heard.at) || goesOn(after: heard.gap), let words = wordsForHim(in: heard) else { return nil }
         let plain = SpokenWords.of(words)
         return SpokenOrder.isOnlyNo(plain) ? .no : SpokenOrder.of(plain, asked: false) ?? Self.orderAfterSomeName(plain)

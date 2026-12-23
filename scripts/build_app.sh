@@ -79,6 +79,9 @@ rm -rf "$APP_DIR"
 mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources"
 cp "$BINARY" "$APP_DIR/Contents/MacOS/$APP_NAME"
 cp "$ICON_CACHE" "$APP_DIR/Contents/Resources/AppIcon.icns"
+# The page that carries the live voice, the same as on Windows.
+mkdir -p "$APP_DIR/Contents/Resources/Live"
+cp "$ROOT/windows/ChefDriver/Live/live.js" "$ROOT/windows/ChefDriver/Live/live-worklet.js" "$APP_DIR/Contents/Resources/Live/"
 printf 'APPL????' > "$APP_DIR/Contents/PkgInfo"
 
 cat > "$APP_DIR/Contents/Info.plist" <<PLIST
