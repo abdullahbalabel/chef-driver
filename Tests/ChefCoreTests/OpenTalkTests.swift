@@ -235,6 +235,11 @@ final class OpenTalkTests: XCTestCase {
         }
         let other = atWork(60)
         XCTAssertTrue(other.hears("استنى", at: now))
+        XCTAssertTrue(other.wokeWithoutName, "so nothing may leave this computer yet")
+        XCTAssertTrue(other.hears("يا شيف", at: now) && !other.wokeWithoutName)
+        XCTAssertTrue(atWork(60).hears("يا شيف استنى", at: now))
+        other.sleep()
+        XCTAssertTrue(other.hears("استنى", at: now))
         XCTAssertEqual(other.heard("استنى يا محمد أنا جاي", called: true, at: now + 1), .ignore)
         XCTAssertFalse(other.isAwake(at: now + 1), "and he sleeps again")
         for stop in ["وقف", "stop", "خلاص وقف"] { // and so does "stop": he can always be interrupted

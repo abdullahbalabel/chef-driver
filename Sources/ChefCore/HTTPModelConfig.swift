@@ -15,6 +15,9 @@ public enum ModelBackend: String, Codable, Sendable, CaseIterable {
     /// The local OpenCode CLI, run as a background server (`OpenCodeSession`): OpenCode's free models and
     /// any provider signed in to OpenCode.
     case openCode
+    /// ChatGPT's models through the Codex on this computer and its own sign-in (`CodexSession`): part of the
+    /// user's ChatGPT plan, no key.
+    case codex
 }
 
 /// How the API key is sent to an Anthropic Messages-compatible API. (OpenAI-compatible APIs always get
@@ -181,6 +184,7 @@ public struct HTTPModelConfig: Sendable, Equatable {
     public var providerName: String {
         if backend == .ollama { return "Ollama" }
         if backend == .openCode { return "OpenCode" }
+        if backend == .codex { return "ChatGPT" }
         let host = Self.normalizedHost(baseURL)
         func matches(_ domains: String...) -> Bool {
             domains.contains { host == $0 || host.hasSuffix("." + $0) }
@@ -284,7 +288,7 @@ public struct HTTPModelConfig: Sendable, Equatable {
         switch backend {
         case .anthropicAPI: return true
         case .openAI: return !isLocalNetworkHost
-        case .ollama, .claudeCode, .openCode: return false
+        case .ollama, .claudeCode, .openCode, .codex: return false
         }
     }
 }
@@ -472,8 +476,18 @@ public struct ModelPreset: Sendable, Equatable, Identifiable {
         textOnlyModels: ["deepseek-v4.1-flash-free", "hy4-flash-free"],
         setupNote: "Install OpenCode from opencode.ai; its free models need no account or key. Chef Driver runs it in the background. Any model OpenCode can use works too, like github-copilot/<model>.")
 
+    /// ChatGPT's models through the Codex of the user, alone or inside the ChatGPT app (`CodexSession`). Nothing to pay
+    /// beside their ChatGPT plan; the work counts against its Codex limit.
+    public static let chatgpt = ModelPreset(
+        id: "chatgpt", title: "ChatGPT (your plan, through Codex)", backend: .codex,
+        baseURL: URL(string: "http://127.0.0.1")!,
+        defaultModel: "gpt-6.1-terra",
+        models: ["gpt-6.1-terra", "gpt-6.2-sol", "gpt-6.3-astra", "gpt-6-luna"],
+        needsAPIKey: false, keyHelpURL: URL(string: "https://openai.com/codex/"),
+        setupNote: "Experimental. Uses the ChatGPT app or Codex on this computer and its sign-in: no key, but it counts against the Codex limit of your ChatGPT plan, the same one that OpenBot uses.")
+
     public static let all: [ModelPreset] = [
-        .opencode, .minimax, .deepseek, .kimi, .openrouter, .openai, .gemini, .groq, .anthropic, .ollama, .lmstudio, .custom, .customOpenAI,
+        .opencode, .chatgpt, .minimax, .deepseek, .kimi, .openrouter, .openai, .gemini, .groq, .anthropic, .ollama, .lmstudio, .custom, .customOpenAI,
     ]
 
     public static func preset(id: String) -> ModelPreset? {

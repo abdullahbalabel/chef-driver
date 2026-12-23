@@ -6,7 +6,7 @@ Model names change often. Everything here was checked against provider documenta
 
 ## How Chef Driver talks to models
 
-There are five backends:
+There are six backends:
 
 | Backend | Wire format | Endpoint Chef Driver calls | Used by |
 | --- | --- | --- | --- |
@@ -15,6 +15,7 @@ There are five backends:
 | `openAI` | OpenAI Chat Completions, streamed with server-sent events | `{base URL}/chat/completions` | OpenAI, Gemini, Groq, LM Studio, custom OpenAI-compatible |
 | `ollama` | Ollama's native API, streamed as NDJSON | `{base URL}/api/chat` | Ollama |
 | `openCode` | A local `opencode serve` process: REST to start a turn, server-sent events for the reply | `http://127.0.0.1:<random port>` | OpenCode |
+| `codex` | A local `codex app-server` process: JSON lines over stdin/stdout | none (a local process) | ChatGPT |
 
 For the Anthropic format, a base URL that already ends in `/v1` or `/v1/messages` is accepted as is. For the OpenAI format, the base URL is the part before `/chat/completions` and normally ends in `/v1`.
 
@@ -33,6 +34,7 @@ Some models can't read images. A preset lists them as text-only (the DeepSeek mo
 | Id | Title | Backend | Base URL | Auth header | Default model | Suggested models |
 | --- | --- | --- | --- | --- | --- | --- |
 | `opencode` | OpenCode (free models) | `openCode` | a local server Chef Driver starts | Basic auth with a random password | `deepseek-v4.1-flash-free` | `deepseek-v4.1-flash-free`, `mimo-v2.6-flash-free`, `nemotron-3.5-super-vl-free`, `hy4-flash-free`, listed with `opencode models` |
+| `chatgpt` | ChatGPT (your plan, through Codex) | `codex` | none | the sign-in of Codex, which Chef Driver never reads | `gpt-6.1-terra` | `gpt-6.1-terra`, `gpt-6.2-sol`, `gpt-6.3-astra`, `gpt-6-luna`, listed by Codex |
 | `minimax` | MiniMax | `anthropicAPI` | `https://api.minimax.io/anthropic` | `x-api-key` | `DeepSeek-Flash` | `DeepSeek-Flash`, `MiniMax-M3.1-Flash`, `MiniMax-M3` |
 | `deepseek` | DeepSeek | `anthropicAPI` | `https://api.deepseek.com/anthropic` | `x-api-key` | `deepseek-flash` | `deepseek-flash`, `deepseek-v4-pro` |
 | `kimi` | Kimi (Moonshot) | `anthropicAPI` | `https://api.moonshot.ai/anthropic` | `Authorization: Bearer` | `kimi-k2.7-code-highspeed` | `kimi-k2.7-code-highspeed`, `kimi-k3`, `kimi-k2.6` |

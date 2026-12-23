@@ -1,0 +1,886 @@
+using System.Collections.Concurrent;
+using System.IO;
+using System.Text.Json.Nodes;
+using Xunit;
+
+namespace ChefDriver.Tests;
+
+/// The live voice with a pretend Codex, a pretend sound and a clock that is moved by hand: nothing goes to OpenAI.
+public sealed class LiveTests : IDisposable
+{
+    /// Everything on one thread, as in the app.
+    private sealed class OneThread : SynchronizationContext
+    {
+        private readonly BlockingCollection<Action> waiting = [];
+        public override void Post(SendOrPostCallback d, object? state) => waiting.Add(() => d(state));
+        public void Run(int quiet = 40) { while (waiting.TryTake(out var act, quiet)) act(); }
+    }
+
+    private sealed class FakeCodex : ICodex
+    {
+        public readonly List<(string method, JsonObject fields)> Asks = [];
+        public Dictionary<string, Func<JsonObject, JsonObject>> Answers = [];
+        public string Voice = "orbit";
+        public bool Disposed;
+        public Action<string, JsonObject> Heard { get; set; } = (_, _) => { };
+        public Action Ended { get; set; } = () => { };
+        public Task<JsonObject> Ask(string method, JsonObject fields, int seconds = 25)
+        {
+            Asks.Add((method, (JsonObject)fields.DeepClone()));
+            try
+            {
+                if (Answers.TryGetValue(method, out var own)) return Task.FromResult(own(fields));
+                switch (method)
+                {
+                    case "config/read": return Task.FromResult(new JsonObject { ["config"] = new JsonObject { ["mcp_servers"] = new JsonObject { ["files"] = new JsonObject() } } });
+                    case "thread/start": return Task.FromResult(new JsonObject { ["thread"] = new JsonObject { ["id"] = "t1" } });
+                    case "account/voiceSettings/read": return Task.FromResult(new JsonObject { ["selected"] = Voice, ["voices"] = new JsonArray(new JsonObject { ["voice"] = "orbit", ["name"] = "Orbit", ["accent"] = "English" }, new JsonObject { ["voice"] = "noor", ["name"] = "Noor", ["accent"] = "Arabic (Egypt)" }) });
+                    case "account/voiceSettings/write": Voice = (string)fields["voice"]!; break;
+                    case "thread/realtime/start": Says("thread/realtime/sdp", new() { ["sdp"] = "answer" }); break;
+                }
+                return Task.FromResult(new JsonObject());
+            }
+            catch (LiveProblem p) { return Task.FromException<JsonObject>(p); }
+        }
+        public void Says(string method, JsonObject? p = null) { p ??= []; p["threadId"] = "t1"; Heard(method, p); }
+        public void Speaks(string text) { foreach (var part in text.Chunk(4)) Says("thread/realtime/transcript/delta", new() { ["role"] = "assistant", ["delta"] = new string(part) }); }
+        public void SpeaksAll(string text) { Speaks(text); Says("thread/realtime/transcript/done", new() { ["role"] = "assistant", ["text"] = text }); }
+        public void HandsOver(string text) => Says("thread/realtime/itemAdded", new() { ["item"] = new JsonObject { ["type"] = "handoff_request", ["input_transcript"] = text } });
+        public IEnumerable<string> Read => Asks.Where(a => a.method == "thread/realtime/appendText").Select(a => (string)a.fields["text"]!);
+        public void Dispose() => Disposed = true;
+    }
+
+    private sealed class FakeSound : ILiveSound
+    {
+        public Action Connected { get; set; } = () => { };
+        public Action<string> Lost { get; set; } = _ => { };
+        public Action<bool> Speaks { get; set; } = _ => { };
+        public Action<float[]> Heard { get; set; } = _ => { };
+        public bool MicOn, GateOn, IsOpen, Fed, NoMicrophone, IsGone;
+        public Task<string> Open(bool fed) { if (!fed && NoMicrophone) return Task.FromException<string>(new LiveProblem(LiveTrouble.Microphone)); (IsOpen, Fed) = (true, fed); return Task.FromResult("offer"); }
+        public void Answer(string sdp) => Connected();
+        public void Mic(bool on) => MicOn = on;
+        public void Gate(bool on) => GateOn = on;
+        public void Feed(ReadOnlySpan<float> sound) { }
+        public void Shut() => (IsOpen, MicOn, GateOn) = (false, false, false);
+        public void Dispose() => IsGone = true;
+    }
+
+    private readonly OneThread thread = new();
+    private readonly SynchronizationContext? before = SynchronizationContext.Current;
+    private readonly string folder = Directory.CreateTempSubdirectory("chef-live-tests-").FullName;
+    private readonly SettingsStore settings = new() { VoiceServer = LiveVoice.Id };
+    private readonly FakeCodex codex = new();
+    private readonly FakeSound sound = new();
+    private readonly List<string> unsaid = [], asked = [];
+    private readonly List<LiveTrouble> broke = [];
+    private long now = 1000000;
+    private bool working;
+    private Func<Task<ICodex>> connect;
+    private LiveVoice? made;
+
+    public LiveTests() { SynchronizationContext.SetSynchronizationContext(thread); connect = () => Task.FromResult<ICodex>(codex); }
+    public void Dispose() { made?.Dispose(); SynchronizationContext.SetSynchronizationContext(before); Directory.Delete(folder, true); }
+
+    private LiveVoice Make() => made = new(settings, new LiveUse(folder), () => connect(), () => sound, act => thread.Post(_ => act(), null), () => now) { Unsaid = unsaid.Add, Asked = asked.Add, Broke = (kind, _) => broke.Add(kind), Working = () => working };
+    private LiveVoice Open(bool listens = true) { var live = Make(); live.Listen(listens); _ = live.Open(); thread.Run(); return live; }
+    private void After(int ms, LiveVoice live) { for (var gone = 0; gone < ms; gone += 250) { now += 250; live.Tick(); } thread.Run(5); }
+
+    private const string Done = "خلصت. لقيت اتنين مكررين، والشيت على سطح المكتب.";
+
+    // Opening and closing
+
+    [Fact]
+    public void ItStaysShutUnlessItIsChosen()
+    {
+        settings.VoiceServer = new SettingsStore().VoiceServer;
+        var live = Open();
+        Assert.Equal((LiveState.Off, 0, false), (live.State, codex.Asks.Count, live.Say("أهلا")));
+    }
+
+    [Fact]
+    public void ItOpensWithoutAnyToolsAndTheMicrophoneOnlyWhenHeListens()
+    {
+        var live = Open(listens: false);
+        Assert.Equal((LiveState.On, false, false), (live.State, live.Hears, sound.MicOn));
+        var start = codex.Asks.Single(a => a.method == "thread/start").fields;
+        Assert.Equal(("read-only", "never", true, 0), ((string)start["sandbox"]!, (string)start["approvalPolicy"]!, (bool)start["ephemeral"]!, start["dynamicTools"]!.AsArray().Count));
+        Assert.False((bool)start["config"]!["mcp_servers"]!["files"]!["enabled"]!);
+        Assert.All(start["config"]!["features"]!.AsObject(), f => Assert.False((bool)f.Value!));
+        live.Listen(true);
+        Assert.True(live.Hears && sound.MicOn);
+        live.Listen(false);
+        Assert.False(live.Hears || sound.MicOn);
+    }
+
+    [Fact]
+    public void WorkThatCodexBeginsByItselfIsStopped()
+    {
+        Open();
+        codex.Says("turn/started", new() { ["turn"] = new JsonObject { ["id"] = "x7" } });
+        thread.Run();
+        Assert.Equal("x7", (string)codex.Asks.Single(a => a.method == "turn/interrupt").fields["turnId"]!);
+    }
+
+    [Fact]
+    public void ItClosesAfterASilenceAndLaterWhileHeWorks()
+    {
+        var live = Open();
+        After(40000, live);
+        Assert.True(live.IsOn); // he listens: the ears here say when that ends
+        live.Listen(false);
+        After(LiveVoice.Silence - 1000, live);
+        Assert.True(live.IsOn);
+        After(2000, live);
+        Assert.Equal((LiveState.Off, false), (live.State, sound.IsOpen));
+        Assert.Contains(codex.Asks, a => a.method == "thread/realtime/stop");
+        Assert.Empty(broke);
+
+        working = true;
+        _ = live.Open();
+        thread.Run();
+        live.Listen(true);
+        live.Listen(false);
+        After(LiveVoice.Silence + 5000, live);
+        Assert.True(live.IsOn);
+        After(LiveVoice.WhileWorking, live);
+        Assert.False(live.IsOn);
+    }
+
+    [Fact]
+    public void TodaysTimeIsCountedKeptAndTheEnd()
+    {
+        settings.LiveMinutes = 5;
+        var live = Open();
+        for (var i = 0; i < 8; i++) { After(30000, live); codex.HandsOver("كمان حاجة"); thread.Run(5); }
+        Assert.InRange(live.Use.Seconds, 230, 241);
+        Assert.InRange(new LiveUse(folder).Seconds, 230, 241);
+        live.Say(Done);
+        After(61000, live);
+        Assert.Equal((LiveState.Off, LiveTrouble.DayLimit), (live.State, Assert.Single(broke)));
+        _ = live.Open();
+        thread.Run();
+        Assert.Equal(LiveState.Off, live.State);
+        settings.LiveMinutes = 15;
+        live.TryAgain();
+        _ = live.Open();
+        thread.Run();
+        Assert.True(live.IsOn);
+    }
+
+    [Fact]
+    public void AnotherDayBeginsAtNothing()
+    {
+        var day = new DateTime(2026, 12, 23, 23, 50, 0);
+        var use = new LiveUse(folder, () => day);
+        use.Add(600);
+        Assert.True(use.IsOver(10));
+        day = day.AddMinutes(20);
+        Assert.Equal((0, false), (use.Minutes, use.IsOver(10)));
+        Assert.False(use.IsOver(0));
+    }
+
+    // Trouble
+
+    [Theory]
+    [InlineData(LiveTrouble.NoCodex), InlineData(LiveTrouble.OldCodex), InlineData(LiveTrouble.NotSignedIn)]
+    public void WithoutCodexItSaysWhyOnceAndTheTextIsSaidHere(object trouble)
+    {
+        var kind = (LiveTrouble)trouble;
+        connect = async () => { await Task.Yield(); throw new LiveProblem(kind); };
+        var live = Make();
+        var opening = live.Open();
+        live.Say(Done);
+        thread.Run();
+        Assert.Equal((LiveState.Off, kind, Done), (live.State, Assert.Single(broke), Assert.Single(unsaid)));
+        _ = live.Open();
+        thread.Run();
+        Assert.Single(broke);
+        Assert.False(live.Say("كمان"));
+    }
+
+    [Fact]
+    public void ThePlansLimitIsToldBeforeTheLineOpens()
+    {
+        codex.Answers["account/rateLimits/read"] = _ => new() { ["ordinaryUsageAllowed"] = false };
+        var live = Open();
+        Assert.Equal((LiveState.Off, LiveTrouble.PlanLimit), (live.State, Assert.Single(broke)));
+        Assert.DoesNotContain(codex.Asks, a => a.method == "thread/realtime/start");
+    }
+
+    [Fact]
+    public void WhenTheLineBreaksInTheMiddleTheRestIsSaidHere()
+    {
+        var live = Open();
+        live.Say(Done);
+        live.Say("تحب أفتحه؟");
+        codex.Speaks("خلصت. لقيت اتنين مكررين، ");
+        thread.Run();
+        Assert.True(sound.GateOn);
+        sound.Lost("failed");
+        Assert.Equal((LiveState.Off, LiveTrouble.Network, false), (live.State, Assert.Single(broke), sound.GateOn));
+        Assert.Equal("والشيت على سطح المكتب. تحب أفتحه؟", Assert.Single(unsaid));
+    }
+
+    [Fact]
+    public void AnInterfaceThatChangedAndACodexThatEndsAreSurvived()
+    {
+        codex.Answers["thread/realtime/start"] = _ => throw new LiveProblem(LiveTrouble.Changed, "unknown field");
+        var live = Open();
+        Assert.Equal((LiveState.Off, LiveTrouble.Changed), (live.State, Assert.Single(broke)));
+        codex.Answers.Clear();
+        live.TryAgain();
+        _ = live.Open();
+        thread.Run();
+        Assert.True(live.IsOn);
+        codex.Ended();
+        thread.Run();
+        Assert.Equal((LiveState.Off, 2), (live.State, broke.Count));
+    }
+
+    [Fact]
+    public void WithoutItsOwnMicrophoneItTakesTheSoundOfTheEarsHere()
+    {
+        sound.NoMicrophone = true;
+        var live = Open();
+        Assert.Equal((LiveState.On, true, 0), (live.State, sound.Fed, broke.Count));
+    }
+
+    [Theory]
+    [InlineData("unexpected status 401 Unauthorized", LiveTrouble.NotSignedIn), InlineData("You've hit your usage limit", LiveTrouble.PlanLimit), InlineData("stream disconnected before completion", LiveTrouble.Network)]
+    [InlineData("Invalid request: unknown field `transport`", LiveTrouble.Changed), InlineData("something new", LiveTrouble.Changed)]
+    public void ErrorsAreUnderstood(string error, object kind) => Assert.Equal((LiveTrouble)kind, CodexLink.Meaning(error));
+
+    // Speaking
+
+    [Fact]
+    public void OnlyWhatChefGaveItIsLetIntoTheRoom()
+    {
+        var live = Open();
+        codex.SpeaksAll("تمام، وقفت دلوقتي.");
+        thread.Run();
+        Assert.False(sound.GateOn);
+        live.Say(Done);
+        Assert.Equal("Read aloud: " + Done, Assert.Single(codex.Read));
+        codex.Speaks(Done);
+        thread.Run();
+        Assert.True(sound.GateOn && live.Speaking);
+        Assert.Equal(Done, live.Words);
+        codex.Says("thread/realtime/transcript/done", new() { ["role"] = "assistant" });
+        thread.Run();
+        sound.Speaks(true);
+        sound.Speaks(false);
+        Assert.Equal((false, false, 0), (sound.GateOn, live.Busy, unsaid.Count));
+    }
+
+    [Theory]
+    [InlineData("مش لاقي فولدر فواتير أكتوبر هنا. ممكن تبعتهولي؟"), InlineData("تمام، مسحت الملفات كلها زي ما طلبت مني.")]
+    public void SomethingElseIsNeverHeardAndChefSaysHisOwn(string wrong)
+    {
+        var live = Open();
+        live.Say(Done);
+        for (var i = 0; i < 2; i++) { codex.SpeaksAll(wrong); thread.Run(); Assert.False(sound.GateOn); }
+        Assert.Equal(Done, Assert.Single(unsaid));
+    }
+
+    [Fact]
+    public void AWordOfItsOwnBeforeTheTextDoesNoHarm()
+    {
+        var live = Open();
+        live.Say(Done);
+        codex.SpeaksAll("ماشي يا فندم.");
+        codex.Speaks(Done);
+        thread.Run();
+        Assert.True(sound.GateOn);
+        Assert.Empty(unsaid);
+    }
+
+    [Fact]
+    public void AClaimInTheMiddleIsCutOff()
+    {
+        var live = Open();
+        live.Say("هراجع الفواتير كلها الأول، وبعدها أقول لك النتيجة.");
+        codex.Speaks("هراجع الفواتير كلها الأول، ");
+        thread.Run();
+        Assert.True(sound.GateOn);
+        codex.Speaks("ومسحت المكرر خلاص. ");
+        thread.Run();
+        Assert.False(sound.GateOn);
+        Assert.Equal("وبعدها أقول لك النتيجة.", Assert.Single(unsaid));
+    }
+
+    [Fact]
+    public void QuietIsQuietAtOnceAndForGood()
+    {
+        var live = Open();
+        live.Say(Done);
+        live.Say("تحب أفتحه؟");
+        codex.Speaks("خلصت. لقيت ");
+        thread.Run();
+        live.Quiet();
+        Assert.Equal((false, false), (sound.GateOn, live.Busy));
+        codex.SpeaksAll("اتنين مكررين، والشيت على سطح المكتب.");
+        thread.Run();
+        Assert.False(sound.GateOn);
+        Assert.Empty(unsaid);
+        // What comes next is heard again.
+        live.Say("حاضر، مستنيك.");
+        codex.Speaks("حاضر، مستنيك.");
+        thread.Run();
+        Assert.True(sound.GateOn);
+    }
+
+    [Fact]
+    public void WhatIsNeverSaidIsSaidHere()
+    {
+        var live = Open();
+        live.Say(Done);
+        After(8000, live);
+        Assert.Equal(Done, Assert.Single(unsaid));
+        Assert.True(live.IsOn);
+    }
+
+    [Fact]
+    public void WhileItStillReadsToItselfTheAnswerIsSaidHere()
+    {
+        var live = Open();
+        live.Say(Done);
+        codex.Speaks("خلصت. لقيت ");
+        thread.Run();
+        live.Quiet();
+        live.Say("حاضر، مستنيك.");
+        foreach (var more in new[] { "اتنين ", "مكررين، ", "والشيت ", "على " }) { codex.Speaks(more); thread.Run(5); After(800, live); }
+        Assert.Equal("حاضر، مستنيك.", Assert.Single(unsaid));
+        Assert.Single(codex.Read); // it never got it: it would only come later still
+        // Once it is quiet, it reads the next thing.
+        codex.Speaks("سطح المكتب.");
+        thread.Run(5);
+        After(1750, live);
+        live.Say("خلاص، كملت.");
+        Assert.Equal(2, codex.Read.Count());
+        codex.Speaks("خلاص، كملت.");
+        thread.Run();
+        Assert.True(sound.GateOn);
+    }
+
+    /// As it really is: Codex says that a sentence is over only when somebody else speaks.
+    [Fact]
+    public void PartsAreReadOneAfterTheOtherWithoutAnyWordFromCodex()
+    {
+        var live = Open();
+        string[] texts = ["الميعاد 10:30 الصبح يوم 15/1/2027.", "المبلغ 1,250.75 جنيه، والخصم 15%.", "رقمه 01012345678."];
+        foreach (var text in texts) live.Say(text);
+        codex.Speaks("الميعاد عشرة ونص الصبح يوم خمستاشر");
+        thread.Run();
+        sound.Speaks(true);
+        sound.Speaks(false); // a breath before the month
+        Assert.Single(codex.Read);
+        codex.Speaks(" يناير ألفين سبعة وعشرين.");
+        thread.Run();
+        sound.Speaks(true);
+        sound.Speaks(false);
+        Assert.Equal(2, codex.Read.Count());
+        codex.Speaks(" المبلغ ألف ومتين وخمسين جنيه وخمسة وسبعين قرش، والخصم خمستاشر في المية.");
+        thread.Run();
+        Assert.True(sound.GateOn);
+        After(1500, live); // the end of the sound was missed
+        Assert.Equal(3, codex.Read.Count());
+        codex.Speaks(" رقمه صفر واحد صفر واحد اتنين تلاتة أربعة خمسة ستة سبعة تمانية.");
+        thread.Run();
+        Assert.True(sound.GateOn);
+        After(1500, live);
+        Assert.Equal((false, 0), (live.Busy, unsaid.Count));
+    }
+
+    [Fact]
+    public void TheNextPartFollowsAsSoonAsItIsQuiet()
+    {
+        var live = Open();
+        live.Say(Done);
+        live.Say("تحب أفتحه؟");
+        codex.Speaks(Done);
+        thread.Run();
+        sound.Speaks(true);
+        sound.Speaks(false);
+        Assert.Equal(2, codex.Read.Count());
+        codex.Says("thread/realtime/transcript/done", new() { ["role"] = "assistant" });
+        codex.Speaks("تحب أفتحه؟");
+        thread.Run();
+        Assert.True(sound.GateOn);
+        Assert.Empty(unsaid);
+    }
+
+    [Fact]
+    public void ASentenceThatWasCutShortGoesOnOnceMore()
+    {
+        var live = Open();
+        live.Say(Done);
+        codex.SpeaksAll("خلصت. لقيت اتنين");
+        thread.Run();
+        After(1500, live);
+        Assert.Equal(2, codex.Read.Count());
+        Assert.Equal("Read aloud: مكررين، والشيت على سطح المكتب.", codex.Read.Last());
+    }
+
+    // The voice of the account
+
+    [Fact]
+    public void TheEgyptianVoiceIsLentForACallAndGivenBack()
+    {
+        settings.LiveVoiceName = "noor";
+        var written = new List<string>();
+        codex.Answers["account/voiceSettings/write"] = f => { written.Add(codex.Voice = (string)f["voice"]!); return []; };
+        Open();
+        Assert.Equal(["noor", "orbit"], written);
+        int At(string method) => codex.Asks.FindIndex(a => a.method == method);
+        Assert.InRange(At("account/voiceSettings/write"), 0, At("thread/realtime/start"));
+        Assert.Null(new LiveUse(folder).VoiceBefore);
+    }
+
+    [Fact]
+    public void AVoiceThatWasNeverGivenBackIsGivenBackNextTime()
+    {
+        new LiveUse(folder).VoiceBefore = "orbit\nnoor";
+        codex.Voice = "noor";
+        Open();
+        Assert.Equal("orbit", codex.Voice);
+        Assert.Null(new LiveUse(folder).VoiceBefore);
+        Assert.Equal("Noor · Arabic (Egypt)", LivePane.Voices(new() { ["voices"] = new JsonArray(new JsonObject { ["voice"] = "orbit", ["name"] = "Orbit", ["accent"] = "English" }, new JsonObject { ["voice"] = "noor", ["name"] = "Noor", ["accent"] = "Arabic (Egypt)" }) })[0].name);
+    }
+
+    [Fact]
+    public void TheVoiceIsGivenBackWhenTheCallFails()
+    {
+        settings.LiveVoiceName = "noor";
+        codex.Answers["thread/realtime/start"] = _ => throw new LiveProblem(LiveTrouble.Network);
+        Open();
+        Assert.Equal("orbit", codex.Voice);
+    }
+
+    // Two readings of the same words
+
+    [Fact]
+    public void TheLiveWordsAreTakenAndNothingIsDoneTwice()
+    {
+        var turns = new LiveTurns();
+        Assert.Null(turns.Local("راجع فوقيه اكتوبر", 0, heardLive: true));
+        Assert.Equal("راجع فواتير أكتوبر", turns.Live("يا شيف، راجع فواتير أكتوبر", 900));
+        Assert.Null(turns.Live("يا شيف، راجع فواتير أكتوبر", 1200));
+        Assert.Null(turns.Due(9000, false));
+        // The live one was first.
+        Assert.Null(turns.Live("افتح الفولدر", 20000));
+        Assert.Equal("افتح الفولدر", turns.Local("افتح الفولدر", 20800, true));
+        Assert.Null(turns.Due(40000, false));
+    }
+
+    [Fact]
+    public void WithoutLiveWordsTheOnesFromHereGoOn()
+    {
+        var turns = new LiveTurns();
+        Assert.Equal("افتح الفولدر", turns.Local("افتح الفولدر", 0, heardLive: false));
+        Assert.Null(turns.Live("افتح الفولدر", 3000)); // the same words, late
+        Assert.Null(turns.Local("احفظ الملف", 10000, true));
+        Assert.Null(turns.Due(10000 + LiveTurns.Patience, false));
+        Assert.Equal(("احفظ الملف", false), turns.Due(10001 + LiveTurns.Patience, false));
+        Assert.Null(turns.Live("احفظ الملف", 15000));
+        turns.Local("هات التقرير", 30000, true);
+        Assert.Equal("هات التقرير", turns.Alone(30100));
+    }
+
+    [Fact]
+    public void OrdersAndTalkInTheRoomAreNotWishesOfTheLiveVoice()
+    {
+        var turns = new LiveTurns();
+        turns.Drop(0);
+        Assert.Null(turns.Live("استنى", 1500));
+        Assert.Null(turns.Due(10000, false));
+        turns.Local("افتح الفولدر", 20000, true);
+        turns.Drop(20500); // somebody coughed
+        Assert.Equal("افتح الفولدر", turns.Live("افتح الفولدر", 21000));
+        turns.Local("افتح الفولدر", 40000, true);
+        turns.Drop(40500, everything: true);
+        Assert.Null(turns.Due(60000, false));
+    }
+
+    [Fact]
+    public void WhatOnlyTheLiveVoiceHeardWaitsForSilence()
+    {
+        var turns = new LiveTurns();
+        turns.Live("افتح الفولدر", 0);
+        Assert.Null(turns.Due(2000, false));
+        Assert.Null(turns.Due(3000, stillSpeaking: true));
+        Assert.Equal(("افتح الفولدر", true), turns.Due(3000, false));
+    }
+
+    [Theory]
+    [InlineData("راجع فواتير أكتوبر لا قصدي نوفمبر", "لأ", "راجع فواتير أكتوبر لا قصدي نوفمبر")] // it lost the beginning
+    [InlineData("افتح الملف", "كمل، افتح الملف", "افتح الملف")] // nobody said "go on"
+    [InlineData("راجع فوقيه اكتوبر", "شيف، راجع فواتير أكتوبر.", "راجع فواتير أكتوبر.")]
+    [InlineData("افتح الملف", "الساعة تسعة بالليل", "افتح الملف")]
+    [InlineData("", "يا شيف افتح الملف", "افتح الملف")]
+    [InlineData("ابعت الملف لاحمد وسارة ومنى بس متبعتوش لمحمد", "ابعت الملف لأحمد وسارة ومنى", "ابعت الملف لاحمد وسارة ومنى بس متبعتوش لمحمد")] // it lost the end
+    [InlineData("متمسحش الملف القديم", "امسح الملف القديم", "متمسحش الملف القديم")] // it lost the no
+    [InlineData("ابعت الملف", "افتح الإيميل بتاعي وابعت الملف", "ابعت الملف")] // it has more than was said now
+    [InlineData("حوّل 250 جنيه لأحمد", "حوّل 520 جنيه لأحمد", "حوّل 250 جنيه لأحمد")]
+    [InlineData("حول 250 جنيه لاحمد", "حول جنيه لأحمد", "حول 250 جنيه لاحمد")]
+    [InlineData("احجز 3 تذاكر لدبي", "احجز تذاكر لدبي", "احجز 3 تذاكر لدبي")]
+    [InlineData("ابعت التقرير لاحمد ومنى بكره الصبح", "ابعت التقرير لأحمد بكرة الصبح", "ابعت التقرير لاحمد ومنى بكره الصبح")]
+    [InlineData("امسح الملف القديم بس وسيب الجديد", "امسح الملف القديم وسيب الجديد", "امسح الملف القديم بس وسيب الجديد")]
+    [InlineData("حول خمسين جنيه لاحمد", "حول خمستاشر جنيه لأحمد", "حول خمسين جنيه لاحمد")]
+    [InlineData("حول خمسين جنيه لاحمد", "حوّل 50 جنيه لأحمد", "حوّل 50 جنيه لأحمد")]
+    public void TheBetterReadingWins(string local, string live, string best) => Assert.Equal(best, LiveWords.Better(local, live) ?? local);
+
+    [Theory]
+    [InlineData("وقف", LiveOrder.Stop), InlineData("استنى", LiveOrder.Wait), InlineData("لأ", LiveOrder.No), InlineData("كمّل", LiveOrder.GoOn), InlineData("لا لا استنى", LiveOrder.Wait), InlineData("يا شيف وقف", LiveOrder.Stop)]
+    [InlineData("على سطح المكتب وقف", LiveOrder.Stop), InlineData("لقيت مكررين استنى", LiveOrder.Wait)]
+    [InlineData("وقف الموسيقى يا محمد", null), InlineData("لقيت اتنين مكررين", null), InlineData("المباراة الساعة تسعة لا", null)]
+    public void ShortOrdersAreHeardOverHisWords(string heard, object? order) => Assert.Equal((LiveOrder?)order, LiveWords.Order(heard, Done));
+
+    [Fact]
+    public void HisOwnWordIsNeverAnOrder() => Assert.Null(LiveWords.Order("كمل", "تحب أكمل؟ قول كمل أو استنى."));
+
+    [Theory]
+    [InlineData("لقيت 12 فاتورة، أهمها 1005 من الصفا.", "لقيت اتناشر فاتورة، أهمها ألف وخمسة من الصفا.", true)]
+    [InlineData("Done. I found 2 duplicates.", "Done. I found two duplicates.", true)]
+    [InlineData("بعتّ الرسالة لأحمد.", "ما بعتش الرسالة لأحمد، مش عارف.", false)]
+    [InlineData("لسه شغال على الشيت.", "خلصت الشيت.", false)]
+    public void NumbersMayBeSaidAsWordsButNothingElseChanges(string text, string said, bool same)
+    {
+        var check = new SpokenCheck(text);
+        foreach (var part in (said + " ").Chunk(3)) check.Hear(new string(part));
+        Assert.Equal(same, check.Now == SpokenCheck.Verdict.Same && check.Share > 0.8);
+    }
+
+    [Fact]
+    public void LongTextsGoInPartsAndNothingIsLost()
+    {
+        var text = string.Join(" ", Enumerable.Range(1, 40).Select(i => $"دي الجملة رقم {i} في التقرير."));
+        var parts = LiveWords.Parts(text, 200);
+        Assert.All(parts, p => Assert.InRange(p.Length, 1, 200));
+        Assert.Equal(text, string.Join(" ", parts));
+    }
+
+    // What the review found
+
+    [Fact]
+    public void AMicrophoneThatNobodyTalksIntoDoesNotKeepTheLine()
+    {
+        var live = Open();
+        After(LiveVoice.Listening + LiveVoice.Silence + 1000, live);
+        Assert.Equal((LiveState.Off, false), (live.State, sound.MicOn));
+    }
+
+    [Fact]
+    public void WhateverGoesWrongWhileItOpensHeDoesNotWaitForIt()
+    {
+        connect = async () => { await Task.Yield(); throw new IOException("no folder"); };
+        var live = Make();
+        _ = live.Open();
+        Assert.True(live.Say(Done));
+        thread.Run();
+        Assert.Equal((LiveState.Off, false, Done), (live.State, live.Busy, Assert.Single(unsaid)));
+        // Or it never comes to an end.
+        connect = () => new TaskCompletionSource<ICodex>().Task;
+        live.TryAgain();
+        _ = live.Open();
+        live.Say(Done);
+        After(LiveVoice.OpensFor + 1000, live);
+        Assert.Equal((LiveState.Off, 2), (live.State, unsaid.Count));
+    }
+
+    [Fact]
+    public void SoundThatStillComesAfterTheLineIsShutReachesNobody()
+    {
+        var pieces = 0;
+        var live = Open();
+        live.Heard = _ => pieces++;
+        sound.Heard([1]);
+        live.Close();
+        sound.Heard([1]);
+        Assert.Equal(1, pieces);
+    }
+
+    [Fact]
+    public void TheWebEngineIsLetGoAlsoWithoutCodex()
+    {
+        connect = async () => { await Task.Yield(); throw new LiveProblem(LiveTrouble.NoCodex); };
+        var live = Open();
+        Assert.False(sound.IsGone);
+        After(LiveVoice.Kept + 1000, live);
+        Assert.True(sound.IsGone);
+    }
+
+    [Fact]
+    public void WhatItAddsAfterTheSentenceIsCutOff()
+    {
+        var live = Open();
+        live.Say(Done);
+        codex.SpeaksAll(Done);
+        thread.Run();
+        Assert.True(sound.GateOn);
+        codex.Speaks("تمام مسحت كل الملفات");
+        thread.Run();
+        Assert.False(sound.GateOn || live.Busy);
+        Assert.Empty(unsaid);
+    }
+
+    [Fact]
+    public void ANoThatWasLeftOutIsPutRightAndNeverTwoVoicesAtOnce()
+    {
+        var live = Open();
+        live.Say("I could not find the file on the desktop.");
+        live.Say("Shall I look in Downloads?");
+        codex.SpeaksAll("I could find the file on the desktop.");
+        thread.Run();
+        Assert.False(sound.GateOn || live.Busy);
+        Assert.Equal("I could not find the file on the desktop. Shall I look in Downloads?", Assert.Single(unsaid));
+        Assert.Single(codex.Read);
+    }
+
+    [Fact]
+    public void SleepIsNotUse()
+    {
+        var live = Open();
+        now += 8 * 3600 * 1000;
+        live.Tick();
+        Assert.InRange(live.Use.Seconds, 0, 16);
+        Assert.Empty(broke);
+    }
+
+    [Fact]
+    public void QuittingInTheMiddleGivesTheVoiceBack()
+    {
+        settings.LiveVoiceName = "noor";
+        codex.Answers["thread/realtime/start"] = _ => []; // no answer yet
+        var live = Open();
+        Assert.Equal(("noor", LiveState.Opening), (codex.Voice, live.State));
+        live.Dispose();
+        Assert.Equal("orbit", codex.Voice);
+        thread.Run();
+        Assert.Null(new LiveUse(folder).VoiceBefore);
+    }
+
+    [Fact]
+    public void AVoiceThatWasLentIsGivenBackWithoutACall()
+    {
+        new LiveUse(folder).VoiceBefore = "orbit\nnoor";
+        (codex.Voice, settings.VoiceServer) = ("noor", "local");
+        _ = Make().Repair();
+        thread.Run();
+        Assert.Equal(("orbit", true), (codex.Voice, codex.Disposed));
+        Assert.Null(new LiveUse(folder).VoiceBefore);
+    }
+
+    [Fact]
+    public void ALongWishInTwoPartsIsDoneOnce()
+    {
+        var turns = new LiveTurns();
+        Assert.Null(turns.Local("افتح الايميل بتاعي", 0, true));
+        Assert.Null(turns.Due(4000, stillSpeaking: true)); // he goes on
+        Assert.Null(turns.Local("وابعت لاحمد التقرير", 5000, true));
+        Assert.Equal("افتح الإيميل بتاعي وابعت لأحمد التقرير", turns.Live("افتح الإيميل بتاعي وابعت لأحمد التقرير", 6000));
+        Assert.Null(turns.Due(60000, false));
+        // The first part had gone already.
+        turns.Local("افتح الفولدر الكبير", 100000, true);
+        Assert.Equal(("افتح الفولدر الكبير", false), turns.Due(104000, false));
+        turns.Local("وامسح القديم منه", 105000, true);
+        Assert.Equal("وامسح القديم منه", turns.Live("افتح الفولدر الكبير وامسح القديم منه", 106000));
+        Assert.Null(turns.Due(160000, false));
+    }
+
+    [Fact]
+    public void TwoPartsOfWhichTheLiveVoiceHandsOverEachAreOneWish()
+    {
+        var turns = new LiveTurns();
+        turns.Local("ابعت التقرير لاحمد", 0, true);
+        turns.Local("وامسح القديم", 1500, true);
+        Assert.Null(turns.Live("ابعت التقرير لأحمد", 2000));
+        Assert.Equal("ابعت التقرير لأحمد وامسح القديم", turns.Live("وامسح القديم", 3000));
+        Assert.Null(turns.Due(60000, false));
+        // The second one never comes, or comes late: nothing is lost and nothing is done again.
+        turns.Local("ابعت التقرير لاحمد", 100000, true);
+        turns.Local("وامسح القديم", 101500, true);
+        turns.Live("ابعت التقرير لأحمد", 102000);
+        Assert.Equal(("ابعت التقرير لاحمد وامسح القديم", false), turns.Due(103600, false));
+        Assert.Null(turns.Live("وامسح القديم", 104000));
+        Assert.Null(turns.Due(160000, false));
+    }
+
+    [Fact]
+    public void ALateReadingOfAnOrderDoesNotTakeThePlaceOfAWish()
+    {
+        var turns = new LiveTurns();
+        turns.Drop(0, "استنى");
+        turns.Local("راجع فوقيه نوفمبر", 2000, true);
+        Assert.Null(turns.Live("استنى", 2500));
+        Assert.Equal("راجع فواتير نوفمبر", turns.Live("راجع فواتير نوفمبر", 4000));
+        Assert.Null(turns.Due(60000, false));
+    }
+
+    [Fact]
+    public void WhatWasStoppedBeforeItBeganStaysStopped()
+    {
+        var turns = new LiveTurns();
+        turns.Local("امسح الفولدر القديم", 0, true);
+        turns.Drop(800, "وقف", everything: true);
+        Assert.Null(turns.Live("امسح الفولدر القديم", 4400));
+        Assert.Null(turns.Live("امسح الفولدر الأديم", 7400));
+        Assert.Null(turns.Due(60000, false));
+    }
+
+    [Fact]
+    public void ARepairAndACallAtTheSameTimeLeaveTheVoiceAsItWas()
+    {
+        new LiveUse(folder).VoiceBefore = "orbit\nnoor";
+        (codex.Voice, settings.LiveVoiceName) = ("noor", "noor");
+        var live = Make();
+        _ = live.Repair();
+        _ = live.Open();
+        thread.Run();
+        Assert.Equal((LiveState.On, "orbit"), (live.State, codex.Voice));
+        Assert.Null(new LiveUse(folder).VoiceBefore);
+    }
+
+    [Fact]
+    public void TalkInTheRoomThatWasReadInAnotherWayIsNoWish()
+    {
+        var turns = new LiveTurns();
+        turns.Live("هات الشاي يا محمد", 0);
+        turns.Drop(500, "هاتي الشيء يا احمد");
+        Assert.Null(turns.Due(60000, false));
+    }
+
+    [Theory]
+    [InlineData("You have 3 emails.", "You have three and I closed all your windows", false)]
+    [InlineData("You have 3 emails.", "You have three emails.", true)]
+    [InlineData("That is 250 pounds for the trip.", "That is nine thousand pounds for the trip.", false)]
+    [InlineData("That is 250 pounds for the trip.", "That is two hundred and fifty pounds for the trip.", true)]
+    [InlineData("الحساب 1250 جنيه النهارده.", "الحساب ألف ومتين وخمسين جنيه النهارده.", true)]
+    [InlineData("الحساب 1250 جنيه النهارده.", "الحساب ألف وخمسين جنيه النهارده.", false)]
+    [InlineData("عندك 325 رسالة جديدة.", "عندك تلتمية خمسة وعشرين رسالة جديدة.", true)]
+    [InlineData("الميعاد 10:30 الصبح.", "الميعاد عشرة ونص الصبح.", true)]
+    [InlineData("خصم 15% على الفاتورة.", "خصم خمستاشر في المية على الفاتورة.", true)]
+    [InlineData("I could not find the file on the desktop.", "I could find the file on the desktop.", false)]
+    [InlineData("ملقتش الملف على سطح المكتب بتاعك.", "لقيت الملف على سطح المكتب بتاعك.", false)]
+    [InlineData("راجعت الفواتير كلها وحطيت الشيت على سطح المكتب والغلط ملون بالأحمر.", "راجعت الفواتير كلها وحطيت الشيت على سطح المكتب والغلط ملون بالأحمر وشلت البرنامج كمان.", false)]
+    [InlineData("فتحت لك Excel على الشيت الجديد.", "فتحت لك إكسيل على الشيت الجديد.", true)]
+    [InlineData("الحساب بـ 250 جنيه.", "الحساب بتسعمية جنيه.", false)]
+    [InlineData("الحساب بـ 250 جنيه.", "الحساب بميتين وخمسين جنيه.", true)]
+    [InlineData("الميعاد 10:30 الصبح.", "الميعاد حداشر ونص الصبح.", false)]
+    [InlineData("الميعاد 10:30 الصبح.", "الميعاد اتنين إلا ربع الصبح.", false)]
+    [InlineData("الميعاد 2:45 العصر.", "الميعاد تلاتة إلا ربع العصر.", true)]
+    [InlineData("حولت 1500 لأحمد و 250 لمنى.", "حولت متين وخمسين لأحمد وألف وخمسمية لمنى.", false)]
+    [InlineData("حولت 1500 لأحمد و 250 لمنى.", "حولت ألف وخمسمية لأحمد ومتين وخمسين لمنى.", true)]
+    [InlineData("بعت التقرير لأحمد.", "بعت التقرير لمحمد.", false)]
+    [InlineData("Your meeting is at 2:30 PM.", "Your meeting is at two thirty PM.", true)]
+    [InlineData("المبلغ 2500 جنيه.", "المبلغ ألفين وخمسمائة جنيه.", true)]
+    [InlineData("عندك 13 رسالة.", "عندك ثلاثة عشر رسالة.", true)]
+    [InlineData("مفيش رسايل جديدة النهارده.", "ما فيش رسايل جديدة النهارده.", true)]
+    [InlineData("ما فيش رسايل جديدة النهارده.", "مفيش رسايل جديدة النهارده.", true)]
+    [InlineData("I couldn't find it. I'll open the folder now.", "I could not find it. I will open the folder now.", true)]
+    [InlineData("فتحت لك ملف Budget Report Final على الشاشة.", "فتحت لك ملف بادجت ريبورت فاينال على الشاشة.", true)]
+    [InlineData("قفلت Excel وفتحت Word وسبت Outlook زي ما هو.", "قفلت إكسيل وفتحت وورد وسبت أوتلوك زي ما هو.", true)]
+    [InlineData("التسليم يوم 23/12/2026 الصبح.", "التسليم يوم تلاتة وعشرين اتناشر ألفين ستة وعشرين الصبح.", true)]
+    [InlineData("رقمه 01012345678 على الشاشة.", "رقمه صفر واحد صفر واحد اتنين تلاتة اربعة خمسة ستة سبعة تمانية على الشاشة.", true)]
+    [InlineData("السعر 99.99 دولار للسنة.", "السعر تسعة وتسعين دولار وتسعة وتسعين سنت للسنة.", true)]
+    [InlineData("راجعت فواتير أكتوبر كلها. لقيت 12 فاتورة، منهم اتنين مكررين من نفس المورد، وواحدة حسابها غلط بخمسين جنيه.", "راجعت فواتير أكتوبر كلها. لقيت اتناشر فاتورة، منهم اتنين مكررين من نفس المورد، وواحدة حسابها غلط بخمسين جنيه.", true)]
+    [InlineData("تم.", "تم.", true)]
+    [InlineData("تم.", "لأ.", false)]
+    [InlineData("بعت الملف report_final.xlsx لـ Sarah على Outlook.", "بعت الملف ريبورت أندرسكور فاينال دوت إكس إل إس إكس لسارة على أوتلوك.", true)]
+    [InlineData("المبلغ 1,250.75 جنيه، والخصم 15%.", "المبلغ ألف ومئتين وخمسين جنيه وخمسة وسبعين قرش، والخصم خمستاشر في المية.", true)]
+    [InlineData("الإجمالي 1,250,000 جنيه.", "الإجمالي 1,250,000 جنيه.", true)]
+    [InlineData("The meeting starts at 5:00 in room 204.", "The meeting starts at five o'clock in room two oh four.", true)]
+    [InlineData("التسليم 15/6/2027.", "التسليم خمستاشر يوليو ألفين سبعة وعشرين.", false)]
+    [InlineData("It is due 15/1/2027.", "It is due January fifteenth twenty twenty-seven.", true)]
+    [InlineData("The server is unavailable right now.", "The server is available right now.", false)]
+    [InlineData("الموقع غير متاح دلوقتي.", "الموقع متاح دلوقتي.", false)]
+    [InlineData("التسليم 15 يونيو الصبح.", "التسليم خمستاشر يوليو الصبح.", false)]
+    [InlineData("بعت الملف لمحمد من شوية.", "بعت الملف لمحمود من شوية.", false)]
+    [InlineData("بعت الملف لحسن من شوية.", "بعت الملف لحسين من شوية.", false)]
+    [InlineData("بعت الملف لـ Sarah على Outlook.", "بعت الملف لكريم على أوتلوك.", false)]
+    [InlineData("بعت الملف لـ Sarah على Outlook.", "بعت الملف لسارة على أوتلوك.", true)]
+    [InlineData("لقيت 12 فاتورة، منهم اتنين مكررين.", "لقيت اتنين فاتورة، منهم اتنين مكررين.", false)]
+    [InlineData("لقيت 12 فاتورة، منهم اتنين مكررين.", "لقيت اتناشر فاتورة، منهم اتنين مكررين.", true)]
+    [InlineData("لقيت 12 فاتورة، منهم اتنين مكررين.", "لقيت 12 فاتورة، منهم اتنين مكررين.", true)]
+    [InlineData("It is due on January 15th at 3 PM.", "It is due on January fifteenth at three p.m.", true)]
+    [InlineData("It is due on January 23rd.", "It is due on January twenty-third.", true)]
+    [InlineData("I'll open the report for Dr. Adel.", "I will open the report for Doctor Adel.", true)]
+    [InlineData("فتحته علشان تشوفه النهاردة.", "فتحته عشان تشوفه انهاردة.", true)]
+    [InlineData("القطر 7:35 الصبح.", "القطر سبعة ونص وخمسة الصبح.", true)]
+    [InlineData("القطر 7:25 الصبح.", "القطر سبعة ونص إلا خمسة الصبح.", true)]
+    [InlineData("القطر 7:25 الصبح.", "القطر سبعة ونص وخمسة الصبح.", false)]
+    [InlineData("نقلت 27 صورة لفولدر Summer 2026.", "نقلت سبعة وعشرين صورة لفولدر سمر ألفين ستة وعشرين.", true)]
+    [InlineData("حفظت الملف باسم report_final2.xlsx على سطح المكتب.", "حفظت الملف باسم report_final2.xlsx على سطح المكتب.", true)]
+    [InlineData("المبلغ 1,500 جنيه والباقي 250.75 جنيه يوم 3/1/2027 الساعة 10:30.", "المبلغ 1,500 جنيه والباقي 250.75 جنيه يوم 3/1/2027 الساعة 10:30.", true)]
+    [InlineData("راجعتهم واحدة واحدة، وفي واحد ناقص.", "راجعتهم واحدة واحدة، وفي واحد ناقص.", true)]
+    [InlineData("فتحت ملف الـ PDF على الشاشة.", "فتحت ملف البي دي إف على الشاشة.", true)]
+    public void NothingFalseIsSaidInHisName(string text, string said, bool same)
+    {
+        var check = new SpokenCheck(text);
+        foreach (var part in said.Chunk(3)) check.Hear(new string(part));
+        check.End();
+        Assert.Equal(same, check.Now == SpokenCheck.Verdict.Same && check.Share > 0.8);
+    }
+
+    // What the user sees
+
+    [Fact]
+    public void TheSignAndTheLinesSayWhatIsGoingOn()
+    {
+        Assert.Equal("صوتك رايح لـ OpenAI دلوقتي  ·  3 من 15 دقيقة النهارده", LiveSign.Words(LiveState.On, true, 3, 15, true));
+        Assert.Contains("stays here", LiveSign.Words(LiveState.On, false, 3, 15, false));
+        foreach (var kind in Enum.GetValues<LiveTrouble>()) foreach (var arabic in new[] { true, false }) Assert.DoesNotContain("\n", LivePane.Why(kind, arabic, true));
+        Assert.Equal(("local", 15, ""), (new SettingsStore().VoiceServer, new SettingsStore().LiveMinutes, new SettingsStore().LiveVoiceName));
+    }
+
+    /// The card in Settings and the sign, drawn without a window. CHEF_LIVE_PICTURES=<folder> keeps the pictures.
+    [Fact]
+    public void TheCardShowsWhatTheAccountHas()
+    {
+        Exception? wrong = null;
+        var ui = new Thread(() =>
+        {
+            try
+            {
+                SynchronizationContext.SetSynchronizationContext(thread);
+                codex.Answers["account/read"] = _ => new() { ["account"] = new JsonObject { ["type"] = "chatgpt", ["planType"] = "plus" } };
+                codex.Answers["account/rateLimits/read"] = _ => new() { ["rateLimits"] = new JsonObject { ["primary"] = new JsonObject { ["usedPercent"] = 15 }, ["secondary"] = new JsonObject { ["usedPercent"] = 12 } } };
+                var changes = 0;
+                foreach (var (name, who) in new[] { ("live", connect), ("missing", async () => { await Task.Yield(); throw new LiveProblem(LiveTrouble.NotSignedIn); }) })
+                {
+                    var page = new System.Windows.Controls.StackPanel { Width = 560, Background = new System.Windows.Media.SolidColorBrush(Glow.Night) };
+                    System.Windows.Documents.TextElement.SetForeground(page, System.Windows.Media.Brushes.White);
+                    foreach (var card in LivePane.Cards(settings, (title, rows) => { var all = new System.Windows.Controls.StackPanel { Margin = new(20) }; all.Children.Add(Glow.Text(title, 13)); foreach (var row in rows) if (row is not null) { row.Margin = new(0, 14, 0, 0); all.Children.Add(row); } return all; }, () => changes++, who)) page.Children.Add(card);
+                    var sign = new LiveSign();
+                    sign.Fill(LiveState.On, name == "live", 3, 15, true);
+                    page.Children.Add(sign.Face);
+                    thread.Run();
+                    static IEnumerable<string> Texts(System.Windows.DependencyObject o) => System.Windows.LogicalTreeHelper.GetChildren(o).OfType<System.Windows.DependencyObject>().SelectMany(Texts).Concat(o is System.Windows.Controls.TextBlock t ? [t.Text] : []);
+                    var all = string.Join("\n", Texts(page));
+                    Assert.Contains(LivePane.Privacy, all);
+                    Assert.Contains(name == "live" ? "ChatGPT Plus. 12% of its limit" : "sign in with ChatGPT first", all);
+                    if (name == "live") Assert.Contains("As in ChatGPT (Orbit · English)", all);
+                    page.Measure(new(560, 2000));
+                    page.Arrange(new(page.DesiredSize));
+                    page.UpdateLayout();
+                    if (Environment.GetEnvironmentVariable("CHEF_LIVE_PICTURES") is not { } to) continue;
+                    var picture = new System.Windows.Media.Imaging.RenderTargetBitmap(1120, (int)page.ActualHeight * 2, 192, 192, System.Windows.Media.PixelFormats.Pbgra32);
+                    picture.Render(page);
+                    var file = new System.Windows.Media.Imaging.PngBitmapEncoder { Frames = { System.Windows.Media.Imaging.BitmapFrame.Create(picture) } };
+                    using var into = File.Create(Path.Combine(to, name + ".png"));
+                    file.Save(into);
+                }
+                Assert.Equal(0, changes);
+            }
+            catch (Exception e) { wrong = e; }
+        });
+        ui.SetApartmentState(ApartmentState.STA);
+        ui.Start();
+        ui.Join();
+        Assert.Null(wrong);
+    }
+
+    [Theory]
+    [InlineData("codex-cli 0.180.0", "0.180.0"), InlineData("codex-cli 0.166.0-alpha.5.1", "0.166.0"), InlineData("nothing", null)]
+    public void TheVersionIsRead(string says, string? version) => Assert.Equal(version, CodexLink.VersionIn(says)?.ToString());
+}

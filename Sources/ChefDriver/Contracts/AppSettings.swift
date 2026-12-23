@@ -94,7 +94,7 @@ struct ModelChoice: Identifiable, Hashable {
             let model = apiModel(for: id)
             let cost = preset.backend == .openCode
                 ? (model.hasSuffix("-free") ? "free through OpenCode" : "through OpenCode")
-                : preset.isLocal ? "runs on this Mac" : "uses your API key"
+                : preset.backend == .codex ? "part of your ChatGPT plan" : preset.isLocal ? "runs on this Mac" : "uses your API key"
             return ModelChoice(id: id, name: shortName(model: model, preset: preset),
                                detail: "\(model.isEmpty ? "No model chosen" : model) on \(preset.title) — \(cost)")
         }

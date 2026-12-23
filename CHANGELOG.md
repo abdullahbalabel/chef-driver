@@ -6,6 +6,8 @@ All notable changes to Chef Driver are listed here. The format follows [Keep a C
 
 ### Added
 
+- Windows, experimental, off by default: ChatGPT's live voice can hear and speak for Chef (Settings > Voice), through the Codex or ChatGPT app you have and your own plan. It opens after his name or a click, a sign shows when your voice leaves the PC, it closes after a silence and has a limit for each day. His name, "stop", "wait", "no", "go on" and every approval are still heard on the PC only, and he says nothing that isn't his. When anything goes wrong, he goes on with the voice of the PC.
+- Experimental: ChatGPT's models as another brain, through the same Codex. No key; it counts against the Codex limit of your ChatGPT plan. Claude stays the one he begins with.
 - Open conversation: "Hey Chef" or "يا شيف" starts it, and you can interrupt, change the task and approve by voice. Paying and deleting take a word shown on the screen. Off until you turn it on in Settings > Voice; what is said before his name never leaves the computer.
 - Talk to him while he works, the way people talk: a new condition or a correction in the same breath ("October, no, I mean November") changes the rest and keeps what is done, "um…" makes him wait for the rest, "no no wait" holds him, "never mind" ends it, and "how far are you?" is answered without disturbing the work. Talk in the room without his name does nothing.
 - A long sentence with breaths in it reaches him whole: he stands still while you go on, and when his plan is on the screen already, it is told again with the rest. When he hears something while a question is open and can't make sense of it, he says so on the screen.

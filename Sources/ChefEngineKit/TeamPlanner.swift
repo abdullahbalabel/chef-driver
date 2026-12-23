@@ -52,7 +52,11 @@ extension Engine {
             config.exampleUser = ""
             config.exampleReply = ""
             let final = config
-            session = config.backend == .openCode ? OpenCodeSession(configProvider: { final }) : HTTPModelSession(configProvider: { final })
+            session = switch config.backend {
+            case .openCode: OpenCodeSession(configProvider: { final })
+            case .codex: CodexSession(configProvider: { final }, path: codexPath)
+            default: HTTPModelSession(configProvider: { final })
+            }
         } else {
             _ = await ClaudeCLI.status(override: settings.claudePath)
             guard var config = ClaudeCLI.makeLaunchConfig(settings: settings.agent) else { throw ClaudeSessionError.cliNotFound }

@@ -406,7 +406,7 @@ internal sealed partial class Listener : IDisposable
                     var (isHim, answer, words) = await Named(start, speaks);
                     if (isHim) Called();
                     // Half of "لازم" is "لا": it counts when it was followed by quiet, or is still there at the next look.
-                    var isAnswer = answer is "yes" or "no" && (isOver || isLast || answer == maybe);
+                    var isAnswer = answer is "yes" or "no" or "order" && (isOver || isLast || answer == maybe);
                     (maybe, maybeFrom) = (answer, startAt);
                     lock (gate)
                     {
