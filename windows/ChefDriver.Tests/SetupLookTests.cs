@@ -4,6 +4,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using Boxes = System.Windows.Controls.Panel;
 using Xunit;
 
 namespace ChefDriver.Tests;
@@ -33,9 +34,13 @@ public class SetupLookTests
         content.UpdateLayout();
         var picture = new RenderTargetBitmap((int)(content.ActualWidth * 1.25), (int)(content.ActualHeight * 1.25), 120, 120, PixelFormats.Pbgra32);
         var ground = new DrawingVisual();
-        using (var c = ground.RenderOpen()) c.DrawRectangle(window.Background, null, new(0, 0, content.ActualWidth, content.ActualHeight));
+        using (var c = ground.RenderOpen())
+        {
+            var all = new Rect(0, 0, content.ActualWidth, content.ActualHeight);
+            c.DrawRectangle(window.Background, null, all);
+            c.DrawRectangle(new VisualBrush(content) { Stretch = Stretch.None, AlignmentX = AlignmentX.Left, AlignmentY = AlignmentY.Top, ViewboxUnits = BrushMappingMode.Absolute, Viewbox = all }, null, all);
+        }
         picture.Render(ground);
-        picture.Render(content);
         return picture;
     }
 
@@ -79,6 +84,19 @@ public class SetupLookTests
             LookTests.Pump(500);
             Save(own.Window, $"setup-{name}-brain-key");
             own.Window.Close();
+            foreach (var form in style == "calm" ? new[] { "arrow", "chef" } : [])
+            {
+                var other = new SetupWindow(Host(style, tone, form), () => { }, "Look");
+                Show(other.Window);
+                LookTests.Pump(500);
+                Save(other.Window, $"form-{name}-setup-{form}");
+                other.Window.Close();
+                var agents = new SettingsWindow(Host(style, tone, form), "Agents");
+                Show(agents.Window);
+                LookTests.Pump(500);
+                Save(agents.Window, $"form-{name}-agents-{form}");
+                agents.Window.Close();
+            }
             var settings = new SettingsWindow(Host(style, tone));
             Show(settings.Window);
             foreach (var page in pages)
@@ -91,6 +109,13 @@ public class SetupLookTests
                     """)!);
                 LookTests.Pump(450);
                 Save(settings.Window, $"settings-{name}-{page}".ToLowerInvariant());
+                if (page != "Routines") continue;
+                Press(settings.Window, "Open");
+                LookTests.Pump(300);
+                settings.Window.Height = 1300;
+                LookTests.Pump(300);
+                Save(settings.Window, $"form-{name}-routine-open");
+                settings.Window.Height = 720;
             }
             settings.Window.Close();
         });
@@ -99,59 +124,204 @@ public class SetupLookTests
     private static IEnumerable<DependencyObject> All(DependencyObject o) => Enumerable.Range(0, VisualTreeHelper.GetChildrenCount(o)).Select(i => VisualTreeHelper.GetChild(o, i)).SelectMany(c => All(c).Prepend(c));
     private static T Find<T>(Window window, string name) where T : FrameworkElement => All(window).OfType<T>().First(e => System.Windows.Automation.AutomationProperties.GetName(e) == name);
     private static void Press(Window window, string name) => Find<Button>(window, name).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
-    private static Color Ground(Window window) => ((SolidColorBrush)window.Background).Color;
 
-    /// How much of the right side, where no figure moves, is different.
-    private static double Difference(RenderTargetBitmap a, RenderTargetBitmap b)
+    private static string Told(Brush? brush) => brush switch
     {
-        Assert.Equal((a.PixelWidth, a.PixelHeight), (b.PixelWidth, b.PixelHeight));
-        int left = a.PixelWidth * 45 / 100, wide = a.PixelWidth - left, high = a.PixelHeight, count = 0;
-        byte[] Of(RenderTargetBitmap p) { var bytes = new byte[wide * 4 * high]; p.CopyPixels(new(left, 0, wide, high), bytes, wide * 4, 0); return bytes; }
-        var (x, y) = (Of(a), Of(b));
-        for (var i = 0; i < x.Length; i += 4) if (Math.Abs(x[i] - y[i]) > 6 || Math.Abs(x[i + 1] - y[i + 1]) > 6 || Math.Abs(x[i + 2] - y[i + 2]) > 6) count++;
-        return count / (double)(wide * high);
+        null => "none", SolidColorBrush b => b.Opacity == 0 || b.Color.A == 0 ? "clear" : $"{b.Color} {b.Opacity:0.##}", GradientBrush g => string.Join(",", g.GradientStops.Select(p => $"{p.Color}@{p.Offset:0.##}")), _ => brush.GetType().Name,
+    };
+
+    /// What every part of a window looks like, without what always moves.
+    private static List<string> Looks(Window window)
+    {
+        List<string> looks = [$"window {Told(window.Background)} {window.FontFamily.Source}"];
+        void Add(DependencyObject o)
+        {
+            if (o is ChefFigure or CalmFigure or Aurora or VoiceBars or VoiceLine) { if (((UIElement)o).Visibility == Visibility.Visible) looks.Add(o.GetType().Name + " " + ((FrameworkElement)o).ActualWidth); return; }
+            if (o is FrameworkElement { Visibility: Visibility.Visible } e)
+            {
+                var place = e is Figure ? new() : e.TransformToAncestor(window).Transform(new()); // he floats
+                looks.Add($"{e.GetType().Name} {place.X:0} {place.Y:0} {e.ActualWidth:0}×{e.ActualHeight:0} {e.Opacity:0.##} {(e.Effect as System.Windows.Media.Effects.DropShadowEffect)?.BlurRadius}" + e switch
+                {
+                    Border b => $" {Told(b.Background)} {Told(b.BorderBrush)} {b.CornerRadius} {b.BorderThickness}",
+                    TextBlock t => $" “{t.Text}” {Told(t.Foreground)} {t.FontSize} {t.FontWeight} {t.FontFamily.Source}",
+                    Control c => $" {Told(c.Foreground)} {Told((c as TextBox)?.CaretBrush)}",
+                    System.Windows.Shapes.Shape h => $" {Told(h.Fill)} {Told(h.Stroke)}", _ => "",
+                });
+            }
+            else if (o is UIElement) return;
+            for (var i = 0; i < VisualTreeHelper.GetChildrenCount(o); i++) Add(VisualTreeHelper.GetChild(o, i));
+        }
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(window); i++) Add(VisualTreeHelper.GetChild(window, i));
+        return looks;
     }
 
-    /// A window that changed its look, there and back and in both tones, is the same as one that opened in it.
-    [Fact]
-    public void TheLookChangesWhereItIsChosen()
+    private static void Same(Window fresh, Window changed, string when)
+    {
+        var (a, b) = (Looks(fresh), Looks(changed));
+        // Pages come in, and pills and knobs go to their places.
+        for (var i = 0; i < 40 && !a.SequenceEqual(b); i++) { LookTests.Pump(50); (a, b) = (Looks(fresh), Looks(changed)); }
+        var other = a.Except(b).Take(6).Select(l => "wanted " + l).Concat(b.Except(a).Take(6).Select(l => "is     " + l)).ToList();
+        Assert.True(other.Count == 0 && a.Count == b.Count, $"{when}: {a.Count} and {b.Count} parts\n" + string.Join("\n", other));
+    }
+
+    private static readonly (string style, string tone, string form)[] changes =
+        [("calm", "dark", "ring"), ("classic", "dark", "ring"), ("calm", "light", "arrow"), ("classic", "light", "arrow"), ("calm", "dark", "chef"), ("calm", "light", "chef"), ("calm", "dark", "ring"), ("classic", "dark", "ring"), ("calm", "light", "ring")];
+
+    /// Every part of a window that changed its look, there and back and in both tones, is the same as in one that opened in it.
+    /// Also with all movements on, which hold their last value.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TheLookChangesWhereItIsChosen(bool still)
     {
         Prepare();
         LookTests.OnScreenThread(() =>
         {
-            RenderTargetBitmap Fresh(string style, string tone, string form) { var w = new SetupWindow(Host(style, tone, form), () => { }, "Look"); Show(w.Window); LookTests.Pump(300); var p = Picture(w.Window); w.Window.Close(); return p; }
             var told = 0;
-            var host = Host("classic", "dark");
+            var host = Host("classic", "dark", still: still);
             var changing = new SettingsHost { Settings = host.Settings, Engine = host.Engine, Providers = host.Providers, Reconfigure = () => { }, UseLook = () => told++ };
             var setup = new SetupWindow(changing, () => { }, "Look");
             Show(setup.Window);
-            LookTests.Pump(300);
-            var cards = Find<Button>(setup.Window, "Calm");
-            foreach (var (press, style, tone, form) in new[] { ("Calm", "calm", "dark", "ring"), ("Playful", "classic", "dark", "ring"), ("Calm", "calm", "light", "arrow"), ("Playful", "classic", "light", "arrow"), ("Calm", "calm", "dark", "chef") })
+            LookTests.Pump(400);
+            var card = Find<Button>(setup.Window, "Calm");
+            Button Now(string name) => All(setup.Window).OfType<Button>().First(b => System.Windows.Automation.AutomationProperties.GetName(b).StartsWith(name, StringComparison.Ordinal));
+            var clicks = 0;
+            foreach (var (style, tone, form) in changes)
             {
+                var click = style != host.Settings.Style;
                 (host.Settings.Tone, host.Settings.AgentForm) = (tone, form);
-                Press(setup.Window, press);
+                if (click) { clicks++; Now(style == "calm" ? "Calm" : "Playful").RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent)); } else setup.Dress(); // as Settings or Windows would
                 Assert.Equal(style, host.Settings.Style);
-                Assert.Equal(style == "classic" ? Glow.Night : tone == "dark" ? Color.FromRgb(0x10, 0x12, 0x14) : Color.FromRgb(0xF2, 0xF3, 0xF1), Ground(setup.Window));
-                Assert.Same(cards, All(setup.Window).OfType<Button>().First(b => System.Windows.Automation.AutomationProperties.GetName(b).StartsWith("Calm", StringComparison.Ordinal))); // nothing was built again
-                LookTests.Pump(400);
-                Assert.InRange(Difference(Picture(setup.Window), Fresh(style, tone, form)), 0, 0.02);
-                Skin.Choose(host.Settings);
-                Assert.Equal(style != "calm" || form == "chef", All(setup.Window).OfType<Figure>().Single().Children[0] is ChefFigure);
+                Assert.Same(card, Now("Calm")); // nothing was built again
+                LookTests.Pump(still ? 60 : 300);
+                var fresh = new SetupWindow(Host(style, tone, form, still: still), () => { }, "Look");
+                Show(fresh.Window);
+                LookTests.Pump(still ? 60 : 300);
+                Same(fresh.Window, setup.Window, $"{style} {tone} {form}");
+                fresh.Window.Close();
             }
-            Assert.Equal(5, told);
-            // Another tone while it is open, as Settings or Windows would change it.
-            foreach (var tone in new[] { "light", "dark", "light" })
-            {
-                host.Settings.Tone = tone;
-                setup.Dress();
-                LookTests.Pump(150);
-                Assert.InRange(Difference(Picture(setup.Window), Fresh("calm", tone, "chef")), 0, 0.02);
-            }
-            Assert.NotEmpty(All(setup.Window).OfType<TextBlock>().Where(t => t.Text == "Pick my look."));
+            Assert.Equal(clicks, told);
             setup.Window.Close();
-            // What is outside these windows keeps its own look.
-            Assert.Same(Skin.Classic.Ring, Glow.Click(new Border(), "x", () => { }).FocusVisualStyle);
+        });
+    }
+
+    [Theory]
+    [InlineData("General", true)]
+    [InlineData("Look", true)]
+    [InlineData("Behavior", true)]
+    [InlineData("Agents", true)]
+    [InlineData("Look", false)]
+    public void SettingsChangeTheLookToo(string page, bool still)
+    {
+        Prepare();
+        LookTests.OnScreenThread(() =>
+        {
+            var host = Host("classic", "dark", still: still);
+            var settings = new SettingsWindow(host, page);
+            Show(settings.Window);
+            LookTests.Pump(still ? 60 : 300);
+            foreach (var (style, tone, form) in changes)
+            {
+                (host.Settings.Style, host.Settings.Tone, host.Settings.AgentForm) = (style, tone, form);
+                settings.Dress(); // as when it is chosen in Setup
+                LookTests.Pump(still ? 60 : 300);
+                // On this page the choices show what is chosen, and they were made before.
+                if (page == "Look") { settings.Window.Close(); settings = new SettingsWindow(host, page); Show(settings.Window); LookTests.Pump(still ? 60 : 300); }
+                var fresh = new SettingsWindow(Host(style, tone, form, still: still), page);
+                Show(fresh.Window);
+                LookTests.Pump(still ? 60 : 300);
+                Same(fresh.Window, settings.Window, $"{page} {style} {tone} {form}");
+                fresh.Window.Close();
+            }
+            settings.Window.Close();
+        });
+    }
+
+    /// His fur takes a lot of memory: one Chef is made for a place, however often the look changes, and none for a page that is left in the calm look.
+    [Fact]
+    public void ChefIsMadeOnce()
+    {
+        Prepare();
+        LookTests.OnScreenThread(() =>
+        {
+            var host = Host("classic", "dark");
+            var setup = new SetupWindow(host, () => { }, "Look");
+            Show(setup.Window);
+            LookTests.Pump(200);
+            var figure = All(setup.Window).OfType<Figure>().Single();
+            var chefs = All(setup.Window).OfType<ChefFigure>().ToHashSet();
+            for (var i = 0; i < 20; i++)
+            {
+                (host.Settings.Style, host.Settings.AgentForm) = (i % 2 == 0 ? "calm" : "classic", i % 4 == 0 ? "chef" : "ring");
+                setup.Dress();
+                LookTests.Pump(20);
+                Assert.True(All(setup.Window).OfType<ChefFigure>().All(chefs.Contains));
+                Assert.Equal(host.Settings.Style == "classic" || host.Settings.AgentForm == "chef", figure.Children.OfType<ChefFigure>().Single().IsVisible);
+                Assert.Equal(host.Settings.Style == "calm" && host.Settings.AgentForm == "ring" ? 1 : 0, figure.Children.OfType<CalmFigure>().Count());
+            }
+            setup.Window.Close();
+
+            var settings = new SettingsWindow(Host("calm", "dark", still: false), "Agents");
+            Show(settings.Window);
+            LookTests.Pump(200);
+            var left = All(settings.Window).OfType<Figure>().ToList();
+            settings.Show("General");
+            LookTests.Pump(100);
+            var keys = All(settings.Window).OfType<Keycaps>().Single();
+            settings.Show("Behavior");
+            LookTests.Pump(100);
+            Assert.Equal(4, left.Count);
+            Assert.All(left, f => Assert.Empty(f.Children.OfType<ChefFigure>()));
+            Assert.All(keys.Children.OfType<UIElement>(), k => Assert.IsType<Border>(k)); // still the quiet ones
+            settings.Window.Close();
+        });
+    }
+
+    /// The line around what the keyboard is on goes with the look, also when it is there already; the bar's buttons keep theirs.
+    [Fact]
+    public void TheKeyboardsLineGoesWithTheLook()
+    {
+        Prepare();
+        LookTests.OnScreenThread(() =>
+        {
+            var host = Host("classic", "dark");
+            var setup = new SetupWindow(host, () => { }, "Look");
+            Show(setup.Window);
+            LookTests.Pump(100);
+            // As WPF does when the keyboard arrives.
+            Color Line(Boxes into) { var ring = new Control { Style = Glow.Click(new Border(), "x", () => { }).FocusVisualStyle }; into.Children.Add(ring); LookTests.Pump(60); return Of(into); }
+            Color Of(Boxes into) => ((SolidColorBrush)All(into.Children[^1]).OfType<System.Windows.Shapes.Rectangle>().Single().Stroke).Color;
+            var root = (Boxes)setup.Window.Content;
+            Assert.Equal(Glow.Lime, Line(root));
+            (host.Settings.Style, host.Settings.Tone) = ("calm", "light");
+            setup.Dress();
+            Assert.Equal(CalmTone.Fixed(false).Accent.Color, Of(root));
+            setup.Window.Close();
+            var bar = new Window { Content = new Grid(), Width = 200, Height = 100 };
+            Show(bar);
+            Assert.Equal(Glow.Lime, Line((Boxes)bar.Content));
+            bar.Close();
+        });
+    }
+
+    [Fact]
+    public void WhatIsTypedInTheInstructionsIsKept()
+    {
+        Prepare();
+        LookTests.OnScreenThread(() =>
+        {
+            var host = Host("calm", "dark");
+            var settings = new SettingsWindow(host);
+            Show(settings.Window);
+            LookTests.Pump(100);
+            Find<TextBox>(settings.Window, "Custom instructions").Text = "Be short";
+            settings.Show("Voice");
+            Assert.Equal("Be short", host.Settings.CustomInstructions);
+            settings.Show("General");
+            LookTests.Pump(100);
+            Find<TextBox>(settings.Window, "Custom instructions").Text = "Be very short ";
+            settings.Window.Close();
+            Assert.Equal("Be very short", host.Settings.CustomInstructions);
         });
     }
 
@@ -212,7 +382,7 @@ public class SetupLookTests
                 var (text, brush, font) = e switch { TextBlock t => (t.Text, t.Foreground, t.FontFamily), TextBox t => (t.Text, t.Foreground, t.FontFamily), _ => ("", null, null) };
                 if (text.Length == 0) continue;
                 List<Brush?> under = [];
-                for (DependencyObject? up = VisualTreeHelper.GetParent(e); up is not null; up = VisualTreeHelper.GetParent(up)) under.Add(up switch { Border b => b.Background, System.Windows.Controls.Panel p => p.Background, Window w => w.Background, _ => null });
+                for (DependencyObject? up = VisualTreeHelper.GetParent(e); up is not null; up = VisualTreeHelper.GetParent(up)) under.Add(up switch { Border b => b.Background, Boxes p => p.Background, Window w => w.Background, _ => null });
                 under.Reverse();
                 Assert.All(under.Where(b => b is not null), b => Assert.IsType<SolidColorBrush>(b));
                 var ground = under.OfType<SolidColorBrush>().Aggregate(Colors.Gray, Over);

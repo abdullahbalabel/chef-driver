@@ -56,6 +56,8 @@ internal sealed class SettingsWindow
     private StackPanel? claude;
     private RoutinesPage? routines;
     private Page page = (Page)(-1);
+    /// Saves the custom instructions as they are on the page now.
+    private Action? keepWords;
 
     public SettingsWindow(SettingsHost host, string start = "General")
     {
@@ -89,12 +91,13 @@ internal sealed class SettingsWindow
         Window = Glow.Window("Chef Driver Settings", 980, Math.Min(720, SystemParameters.WorkArea.Height), true, new Grid { Children = { backdrop, both } }, settings);
         (Window.MinWidth, Window.MinHeight) = (860, 520);
         Window.PreviewKeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Escape) Window.Close(); };
+        Window.Closing += (_, _) => keepWords?.Invoke();
         Show(Enum.Parse<Page>(start));
     }
 
     private Button Tab(Page p, string glyph)
     {
-        var sign = Glow.Icon(glyph, 14);
+        var sign = Glow.Icon(glyph, 14, Brushes.White);
         var tile = new Border { Width = 30, Height = 30, CornerRadius = new(9), Child = sign };
         var title = Glow.Text(p.ToString(), 14, FontWeights.Medium, 0.65);
         title.Margin = new(12, 0, 0, 0);
@@ -102,21 +105,23 @@ internal sealed class SettingsWindow
         var row = new Border { Padding = new(7), BorderThickness = new(1), Child = new StackPanel { Orientation = Orientation.Horizontal, Children = { tile, title } } };
         var tab = Glow.Click(row, p.ToString(), () => Show(p));
         tab.Margin = new(0, 0, 0, 4);
+        var isOver = false;
         void Paint()
         {
             var (isOn, s) = (page == p, Skin.Now(row));
+            if (isOn) isOver = false;
             row.CornerRadius = new(s.IsCalm ? 10 : 14);
-            row.Background = isOn ? s.Fill(0.075) : tab.IsMouseOver ? s.Fill(0.05) : Brushes.Transparent;
+            row.Background = isOn ? s.Fill(0.075) : isOver ? s.Fill(0.05) : Brushes.Transparent;
             row.BorderBrush = isOn && !s.IsCalm ? new LinearGradientBrush(Color.FromArgb(62, 255, 255, 255), Color.FromArgb(10, 255, 255, 255), 90) : Brushes.Transparent;
             tile.Background = s.IsCalm ? Brushes.Transparent : isOn ? s.Accent() : s.Fill(0.07);
             tile.Effect = isOn ? s.Shine(14, 0.5) : null;
             sign.Foreground = !isOn ? s.Ink(0.65) : s.IsCalm ? s.AccentWords : s.OnAccent(0.8);
             (title.Foreground, title.FontWeight) = (s.Ink(isOn ? 1 : 0.65), isOn ? FontWeights.SemiBold : FontWeights.Medium);
         }
-        tab.MouseEnter += (_, _) => Paint();
-        tab.MouseLeave += (_, _) => Paint();
+        tab.MouseEnter += (_, _) => { isOver = true; Paint(); };
+        tab.MouseLeave += (_, _) => { isOver = false; Paint(); };
         tabs.Add(Paint);
-        tab.Wear(_ => Paint());
+        title.Wear(_ => Paint()); // the last of the row to be painted, so nothing in it is painted over
         return tab;
     }
 
@@ -130,6 +135,8 @@ internal sealed class SettingsWindow
     private void Show(Page next)
     {
         if (page == next) return;
+        keepWords?.Invoke();
+        keepWords = null;
         page = next;
         foreach (var paint in tabs) paint();
         var (_, glyphs, tagline, mood) = pages[(int)next];
@@ -222,8 +229,8 @@ internal sealed class SettingsWindow
             problem.Visibility = works ? Visibility.Collapsed : Visibility.Visible;
         })), problem } });
         var words = new TextBox { AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 90, Text = settings.CustomInstructions, MaxHeight = 220, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, VerticalContentAlignment = VerticalAlignment.Top };
-        words.LostKeyboardFocus += (_, _) => { if (words.Text.Trim() == settings.CustomInstructions) return; settings.CustomInstructions = words.Text.Trim(); KeepAndTell(); };
-        Window.Closing += (_, _) => { if (words.Text.Trim() == settings.CustomInstructions) return; settings.CustomInstructions = words.Text.Trim(); KeepAndTell(); };
+        keepWords = () => { if (words.Text.Trim() == settings.CustomInstructions) return; settings.CustomInstructions = words.Text.Trim(); KeepAndTell(); };
+        words.LostKeyboardFocus += (_, _) => keepWords?.Invoke();
         yield return Card("Custom instructions", Glow.Field(words, "Custom instructions", hint: "e.g. Prefer keyboard shortcuts. My browser is Edge."), Small("Added to every task."));
     }
 
@@ -346,16 +353,14 @@ internal sealed class SettingsWindow
     private IEnumerable<FrameworkElement> Looks()
     {
         var more = new StackPanel();
-        void Changed() { UseLook(); more.Visibility = settings.Style == "calm" ? Visibility.Visible : Visibility.Collapsed; }
-        yield return Card("How Chef looks", new LookChoice(settings, Changed), Small("The change shows at once, also while Chef works."));
+        yield return Card("How Chef looks", new LookChoice(settings, UseLook), Small("The change shows at once, also while Chef works."));
         more.Children.Add(Card("The calm look",
             Glow.Row("Agents on the screen", Glow.Choice("Agents on the screen", [("ring", "Ring"), ("arrow", "Pointer"), ("chef", "Chef")], settings.AgentForm, v => { settings.AgentForm = v; Keep(); UseLook(); })),
             Glow.Row("Light", Glow.Choice("Light", [("system", "Like Windows"), ("dark", "Dark"), ("light", "Light")], settings.Tone, v => { settings.Tone = v; Keep(); UseLook(); })),
             Glow.Row("See-through bar", Glow.Choice("See-through bar", [("none", "Off"), ("little", "A little"), ("more", "More")], settings.SeeThrough, v => { settings.SeeThrough = v; Keep(); host.UseLook(); })),
             Glow.Row("Words in the bar", Glow.Choice("Words in the bar", [("auto", "As I write"), ("ar", "العربية"), ("en", "English")], settings.BarLanguage, v => { settings.BarLanguage = v; Keep(); host.UseLook(); })),
             Small("Drag the bar to move it along the lower edge of any screen.")));
-        more.Visibility = settings.Style == "calm" ? Visibility.Visible : Visibility.Collapsed;
-        yield return more;
+        yield return more.Wear(s => more.Visibility = s.IsCalm ? Visibility.Visible : Visibility.Collapsed);
     }
 
     private IEnumerable<FrameworkElement> Agents()

@@ -26,10 +26,9 @@ internal sealed class Skin
     private Skin(CalmTone? tone, string form)
     {
         (Tone, Form) = (tone, form);
-        if (tone is null) { (Ground, AccentWords, Ring) = (Look.Brush(Glow.Night), Look.Brush(Glow.Lime), Glow.FocusRing(Look.Brush(Glow.Lime))); return; }
+        if (tone is null) { (Ground, AccentWords) = (Look.Brush(Glow.Night), Look.Brush(Glow.Lime)); return; }
         Ground = Look.Brush(tone.Dark ? Color.FromRgb(0x10, 0x12, 0x14) : Color.FromRgb(0xF2, 0xF3, 0xF1));
         AccentWords = tone.Dark ? tone.Accent : Look.Brush(Color.FromRgb(0x1F, 0x70, 0x48));
-        Ring = Glow.FocusRing(tone.Accent);
     }
 
     /// What the user chose.
@@ -56,7 +55,6 @@ internal sealed class Skin
     public Color Colour => Tone?.Accent.Color ?? Glow.Lime;
     /// Behind everything.
     public Brush Ground { get; }
-    public Style Ring { get; }
     public FontFamily Font => IsCalm ? CalmMark.Font : Glow.Display;
 
     /// Light around something; the calm look has none.
@@ -78,11 +76,12 @@ internal sealed class Skin
 
     // Wearing it
 
-    /// The look of a window and of everything in it.
+    /// The look of a window and of everything in it. Null outside such a window: there a part looks as in the first look,
+    /// and one that was taken out keeps what it wore.
     public static readonly DependencyProperty NowProperty = DependencyProperty.RegisterAttached("Now", typeof(Skin), typeof(Skin),
-        new FrameworkPropertyMetadata(Classic, FrameworkPropertyMetadataOptions.Inherits, (d, e) => { if (d.GetValue(PaintsProperty) is List<Paint> all) foreach (var one in all) one.Put((Skin)e.NewValue); }));
+        new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.Inherits, (d, e) => { if (e.NewValue is Skin skin && d.GetValue(PaintsProperty) is List<Paint> all) foreach (var one in all) one.Put(skin); }));
     private static readonly DependencyProperty PaintsProperty = DependencyProperty.RegisterAttached("Paints", typeof(List<Paint>), typeof(Skin));
-    public static Skin Now(DependencyObject e) => (Skin)e.GetValue(NowProperty);
+    public static Skin Now(DependencyObject e) => (Skin?)e.GetValue(NowProperty) ?? Classic;
     public static void SetNow(DependencyObject e, Skin skin) => e.SetValue(NowProperty, skin);
 
     private sealed class Paint(Action<Skin> put)
@@ -146,7 +145,9 @@ internal sealed class Figure : Grid
 {
     private readonly double size, hue;
     private readonly bool still;
+    /// Made once and hidden while a ring or an arrow stands here: his fur takes a lot of the graphics card's memory.
     private ChefFigure? chef;
+    private CalmFigure? mark;
     private Mood? mood;
     private Point? gaze;
 
@@ -162,12 +163,21 @@ internal sealed class Figure : Grid
 
     private void Dress(Skin s)
     {
-        Children.Clear();
-        chef = null;
-        if (s.Tone is { } tone && s.Form != "chef") { Children.Add(new CalmFigure(s.Form, hue, tone, size * (size > 100 ? 0.56 : 0.72), still)); return; }
-        chef = new ChefFigure(s.IsCalm ? size * 0.76 : size, hue, still) { Gaze = gaze };
-        if (mood is { } m) chef.Mood = m;
-        Children.Add(chef);
+        Children.Remove(mark);
+        mark = null;
+        if (s.Tone is { } tone && s.Form != "chef")
+        {
+            if (chef is not null) chef.Visibility = Visibility.Collapsed;
+            Children.Add(mark = new CalmFigure(s.Form, hue, tone, size * (size > 100 ? 0.56 : 0.72), still));
+            return;
+        }
+        if (chef is null)
+        {
+            Children.Add(chef = new ChefFigure(size, hue, still) { Gaze = gaze, RenderTransformOrigin = new(0.5, 0.5) });
+            if (mood is { } m) chef.Mood = m;
+        }
+        chef.Visibility = Visibility.Visible;
+        chef.RenderTransform = s.IsCalm ? new ScaleTransform(0.76, 0.76) : null;
     }
 }
 
