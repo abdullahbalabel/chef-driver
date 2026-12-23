@@ -15,19 +15,19 @@ final class CodexSessionTests: XCTestCase {
         var threads = 0, turns = 0
         /// Codex stops a turn when it is asked to; a hanging one doesn't.
         var hangs = false
-        var answersTurns = true
+        var answersTurns = true, isIsolated = true, isSilent = false
 
         func write(_ line: String) {
             let message = (try? JSONSerialization.jsonObject(with: Data(line.utf8))) as? [String: Any] ?? [:]
             guard let method = message["method"] as? String else { refused.append(message["error"] ?? ""); return }
             let params = message["params"] as? [String: Any] ?? [:]
             asked.append((method, params))
-            guard let id = message["id"] else { return }
+            guard let id = message["id"], !isSilent else { return }
             var result: [String: Any] = [:]
             switch method {
             case "account/read": result = ["account": ["type": account]]
             case "config/read": result = ["config": ["mcp_servers": ["files": ["command": "x"]]]]
-            case "thread/start": threads += 1; result = ["thread": ["id": "t\(threads)"]]
+            case "thread/start": threads += 1; result = ["thread": ["id": "t\(threads)"], "isolatedDynamicTools": isIsolated]
             case "turn/start":
                 turns += 1
                 if let startError { return say(["id": id, "error": ["code": -32000, "message": startError]]) }
@@ -65,9 +65,9 @@ final class CodexSessionTests: XCTestCase {
     private var found: Result<String, CodexError> = .success("codex")
     private var prepare: (Pretend) -> Void = { _ in }
 
-    private func make(patience: Double = 5) -> CodexSession {
+    private func make(patience: Double = 5, silence: Double = 60) -> CodexSession {
         let session = CodexSession(config: { [unowned self] in ModelPreset.chatgpt.makeConfig(model: self.model, systemPrompt: self.prompt) },
-                                   path: { [unowned self] in try self.found.get() }, patience: patience) { [unowned self] _, onLine, onEnd in
+                                   path: { [unowned self] in try self.found.get() }, patience: patience, silence: silence) { [unowned self] _, onLine, onEnd in
             let pipe = Pretend()
             (pipe.onLine, pipe.onEnd) = ({ onLine($0) }, { onEnd() })
             self.prepare(pipe)
@@ -114,8 +114,11 @@ final class CodexSessionTests: XCTestCase {
         let thread = try XCTUnwrap(pipes[0].asked.first { $0.method == "thread/start" }?.params)
         XCTAssertEqual([thread["sandbox"] as? String, thread["approvalPolicy"] as? String, thread["model"] as? String], ["read-only", "never", "gpt-6.1-terra"])
         XCTAssertEqual(thread["ephemeral"] as? Bool, true)
-        XCTAssertTrue((thread["baseInstructions"] as? String ?? "").hasPrefix("You are Chef."))
+        XCTAssertEqual(thread["isolatedDynamicTools"] as? Bool, true)
+        XCTAssertEqual([thread["serviceTier"] as? String, thread["modelProvider"] as? String], ["default", "openai"])
+        XCTAssertTrue((thread["developerInstructions"] as? String ?? "").hasPrefix("You are Chef."))
         let config = try XCTUnwrap(thread["config"] as? [String: Any])
+        XCTAssertEqual((config["notify"] as? [Any])?.count, 0, "their program is not told what is on the screen")
         XCTAssertEqual((config["mcp_servers"] as? [String: [String: Bool]])?["files"], ["enabled": false])
         XCTAssertTrue((config["features"] as? [String: Bool] ?? [:]).values.allSatisfy { !$0 })
         pipes[0].say(["id": 77, "method": "item/commandExecution/requestApproval", "params": [:]])
@@ -125,8 +128,11 @@ final class CodexSessionTests: XCTestCase {
     }
 
     func testAnApiKeyIsNeverUsed() async throws {
-        let base = ["PATH": "x", "OPENAI_API_KEY": "k", "Codex_Api_Key": "k", "CODEX_ACCESS_TOKEN": "k"]
-        XCTAssertEqual(CodexCLI.environment(base), ["PATH": "x"])
+        let env = CodexCLI.environment(["PATH": "/x", "OPENAI_API_KEY": "k", "Codex_Api_Key": "k", "CODEX_ACCESS_TOKEN": "k"], path: "/nvm/v22/bin/codex")
+        XCTAssertEqual(Array(env.keys), ["PATH"])
+        #if !os(Windows)
+        XCTAssertTrue(env["PATH"]!.hasPrefix("/nvm/v22/bin:") && env["PATH"]!.hasSuffix("/x"))
+        #endif
         prepare = { $0.account = "apiKey" }
         let session = make()
         try session.send(text: "hi", imageJPEG: nil, priority: nil)
@@ -159,29 +165,100 @@ final class CodexSessionTests: XCTestCase {
         try session.send(text: "one", imageJPEG: nil, priority: nil)
         await until("asked") { self.pipes.first?.turns == 1 }
         session.interrupt()
+        // The next message knows nothing of a new conversation: it is said, not sent into an empty one.
         try session.send(text: "two", imageJPEG: nil, priority: nil)
-        await until("another") { self.pipes.count == 2 && self.pipes[1].texts() == ["two"] }
+        await until("said") { self.results.count == 2 }
+        XCTAssertEqual(results[1].text, CodexError.noAnswer.errorDescription)
         XCTAssertTrue(pipes[0].isStopped)
-        XCTAssertEqual(results.count, 1)
+        try session.send(text: "three", imageJPEG: nil, priority: nil)
+        await until("another") { self.pipes.count == 2 && self.pipes[1].texts() == ["three"] }
     }
 
-    func testRestartForgetsTheConversationButKeepsCodex() async throws {
-        let session = make()
+    /// Nothing is heard of a turn any more, or Codex never even answers: it ends, and another Codex does the next one.
+    func testASilentCodexIsReplaced() async throws {
+        let session = make(silence: 0.3)
         try session.send(text: "one", imageJPEG: nil, priority: nil)
         await until("asked") { self.pipes.first?.turns == 1 }
-        try session.restart(config: nil)
-        pipes[0].writes("late", item: "old") // still of the old conversation
-        try session.send(text: "two", imageJPEG: nil, priority: nil)
-        await until("again") { self.pipes[0].threads == 2 && self.pipes[0].texts() == ["one", "two"] }
-        XCTAssertEqual(pipes.count, 1)
-        XCTAssertEqual(results.count, 0)
-        // Other instructions: another conversation.
-        pipes[0].writes("ok\n")
+        pipes[0].writes("look")
+        await until("failed") { self.results.count == 1 }
+        XCTAssertEqual(results[0].text, CodexError.noAnswer.errorDescription)
+        XCTAssertTrue(pipes[0].isStopped)
+        pipes[0].writes("click #1\n") // too late: nobody's answer
         pipes[0].completes()
-        await until("answered") { self.results.count == 1 }
-        prompt = "You are Chef. Be brief."
+        prepare = { $0.answersTurns = false }
+        try session.send(text: "two", imageJPEG: nil, priority: nil)
+        await until("failed again") { self.results.count == 2 }
+        XCTAssertTrue(results[1].isError)
+        XCTAssertTrue(pipes[1].isStopped)
+        prepare = { _ in }
         try session.send(text: "three", imageJPEG: nil, priority: nil)
-        await until("new prompt") { self.pipes[0].threads == 3 && self.pipes[0].texts().last == "three" }
+        await until("asked again") { self.pipes.count == 3 && self.pipes[2].texts() == ["three"] }
+        pipes[2].writes("done\n")
+        pipes[2].completes()
+        await until("works again") { self.results.count == 3 }
+        XCTAssertEqual(results[2].text, "done\n")
+    }
+
+    func testStoppedWhileCodexOpensNothingIsSent() async throws {
+        let session = make()
+        try session.send(text: "one", imageJPEG: nil, priority: nil)
+        session.interrupt()
+        await until("ended") { self.results.count == 1 }
+        XCTAssertEqual(results[0].subtype, "interrupted")
+        await until("open") { self.pipes.first?.threads == 1 }
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(pipes[0].turns, 0)
+        // And nothing stays behind when he is closed while it opens.
+        session.shutdown()
+        prepare = { $0.isSilent = true }
+        try session.start()
+        await until("opening") { self.pipes.count == 2 }
+        session.shutdown()
+        XCTAssertTrue(pipes[1].isStopped)
+    }
+
+    func testACodexThatBringsItsToolsAlongIsNotUsed() async throws {
+        prepare = { $0.isIsolated = false }
+        let session = make()
+        try session.send(text: "one", imageJPEG: nil, priority: nil)
+        await until("refused") { self.results.count == 1 }
+        XCTAssertEqual(results[0].text, CodexError.tooOld.errorDescription)
+        XCTAssertEqual(pipes[0].turns, 0)
+    }
+
+    func testRestartForgetsTheConversationButKeepsAnIdleCodex() async throws {
+        let session = make()
+        func one(_ text: String, results count: Int) async throws {
+            try session.send(text: text, imageJPEG: nil, priority: nil)
+            await until("asked") { self.pipes.last?.texts().last == text }
+            pipes.last!.writes("ok\n")
+            pipes.last!.completes()
+            await until("answered") { self.results.count == count }
+        }
+        try await one("one", results: 1)
+        // Other instructions: from the next conversation on.
+        prompt = "You are Chef. Be brief."
+        try await one("two", results: 2)
+        XCTAssertEqual(pipes[0].threads, 1)
+        try session.restart(config: nil)
+        try await one("three", results: 3)
+        XCTAssertEqual([pipes.count, pipes[0].threads], [1, 2])
+        XCTAssertTrue((pipes[0].asked.last { $0.method == "thread/start" }?.params["developerInstructions"] as? String ?? "").contains("Be brief."))
+        // In the middle of something: another Codex, and nothing of the old conversation is heard.
+        try session.send(text: "four", imageJPEG: nil, priority: nil)
+        await until("asked") { self.pipes[0].turns == 4 }
+        try session.restart(config: nil)
+        XCTAssertTrue(pipes[0].isStopped)
+        pipes[0].writes("late")
+        try session.send(text: "five", imageJPEG: nil, priority: nil)
+        await until("again") { self.pipes.count == 2 && self.pipes[1].texts() == ["five"] }
+        XCTAssertEqual(results.count, 3)
+    }
+
+    /// Whoever lets him go on alone comes back to the task when the limit or the connection is back.
+    func testWhatPassesIsKnownAsPassing() {
+        for problem in [CodexError.limit, .noAnswer, .offline, .ended] { XCTAssertTrue(AgentController.passes(problem.errorDescription!), "\(problem)") }
+        for problem in [CodexError.notSignedIn, .notInstalled, .tooOld] { XCTAssertFalse(AgentController.passes(problem.errorDescription!), "\(problem)") }
     }
 
     func testWhatGoesWrongIsSaidPlainlyAndTheNextTurnWorks() async throws {

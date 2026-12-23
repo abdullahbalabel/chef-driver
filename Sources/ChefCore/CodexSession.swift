@@ -45,19 +45,26 @@ public enum CodexCLI {
         return found
     }
 
-    /// Without any API key or token: with one, Codex would send the user another bill.
-    static func environment(_ base: [String: String]) -> [String: String] {
-        base.filter { !["OPENAI_API_KEY", "CODEX_API_KEY", "CODEX_ACCESS_TOKEN"].contains($0.key.uppercased()) }
+    /// Without any API key or token: with one, Codex would send the user another bill. A Codex from npm is a script that needs the
+    /// `node` beside it, which an app that was started from the Finder doesn't have in its PATH.
+    static func environment(_ base: [String: String], path: String) -> [String: String] {
+        var env = ClaudeLaunchConfig.sanitizedEnvironment(base).filter { !["OPENAI_API_KEY", "CODEX_API_KEY", "CODEX_ACCESS_TOKEN"].contains($0.key.uppercased()) }
+        #if !os(Windows)
+        env["PATH"] = (path as NSString).deletingLastPathComponent + ":" + (env["PATH"] ?? "/usr/bin:/bin")
+        #endif
+        return env
     }
 
     static let features = ["shell_tool", "unified_exec", "apps", "plugins", "hooks", "multi_agent", "multi_agent_v2", "js_repl", "browser_use", "computer_use",
-                           "image_generation", "memories", "code_mode", "in_app_browser", "goals", "tool_search", "web_search"]
+                           "image_generation", "memories", "code_mode", "in_app_browser", "goals", "tool_search", "web_search", "view_image", "sleep_tool", "tool_suggest"]
 
-    /// A conversation that is not saved, with no tools, no folder and none of the user's own Codex set-up.
+    /// A conversation that is not saved, with no tools, no folder and none of the user's own Codex set-up: not their instructions,
+    /// skills and servers, not the program they have told about every answer (`notify`), and not the faster service, which
+    /// uses the plan up sooner.
     static func threadParams(model: String, prompt: String, effort: String, servers: [String], folder: String) -> [String: Any] {
-        ["model": model, "cwd": folder, "ephemeral": true, "sandbox": "read-only", "approvalPolicy": "never", "environments": [Any](), "dynamicTools": [Any](),
-         "baseInstructions": prompt, "developerInstructions": "Answer only with Chef Driver commands, one on each line.",
-         "config": ["model_reasoning_effort": effort, "web_search": "disabled", "include_environment_context": false, "include_permissions_instructions": false,
+        ["model": model, "modelProvider": "openai", "serviceTier": "default", "isolatedDynamicTools": true, "cwd": folder, "ephemeral": true, "sandbox": "read-only", "approvalPolicy": "never", "environments": [Any](), "dynamicTools": [Any](),
+         "baseInstructions": "You are the brain of Chef Driver. Answer only with its commands, one on each line.", "developerInstructions": prompt, // the first of them is sent twice
+         "config": ["notify": [Any](), "skills": ["include_instructions": false], "model_reasoning_effort": effort, "web_search": "disabled", "include_environment_context": false, "include_permissions_instructions": false,
                     "features": Dictionary(uniqueKeysWithValues: features.map { ($0, false) }),
                     "mcp_servers": Dictionary(uniqueKeysWithValues: servers.map { ($0, ["enabled": false]) })] as [String: Any]]
     }
@@ -88,7 +95,7 @@ public enum CodexCLI {
 }
 
 public enum CodexError: Error, LocalizedError, Equatable, Sendable {
-    case notInstalled, notSignedIn, limit, offline, noAnswer, ended
+    case notInstalled, tooOld, notSignedIn, limit, offline, noAnswer, ended
     case noModel(String)
     case tooLong
     case failed(String)
@@ -96,10 +103,11 @@ public enum CodexError: Error, LocalizedError, Equatable, Sendable {
     public var errorDescription: String? {
         switch self {
         case .notInstalled: return "Codex isn't on this computer. Install the ChatGPT app or Codex from OpenAI, sign in, then try again."
+        case .tooOld: return "This Codex is too old. Update the ChatGPT app or Codex, then try again."
         case .notSignedIn: return "Codex isn't signed in with ChatGPT. Open the ChatGPT app or Codex, sign in there, then try again."
-        case .limit: return "The Codex limit of your ChatGPT plan is used up for now. Try again later, or pick Claude in Chef Driver Settings."
+        case .limit: return "The Codex usage limit of your ChatGPT plan is reached for now. Try again later, or pick Claude in Chef Driver Settings."
         case .offline: return "Codex can't reach OpenAI. Check the internet connection, then try again."
-        case .noAnswer: return "Codex doesn't answer. Try again."
+        case .noAnswer: return "Codex didn't respond. Try again."
         case .ended: return "Codex stopped unexpectedly. Try again."
         case .noModel(let name): return "Your ChatGPT plan has no \(name) in Codex. Pick another model in Chef Driver Settings."
         case .tooLong: return "The task got too long for this model. Start it again in smaller parts."
@@ -157,7 +165,7 @@ final class CodexProcess: CodexPipe, @unchecked Sendable {
         process.executableURL = URL(fileURLWithPath: path)
         process.arguments = ["app-server"]
         process.currentDirectoryURL = FileManager.default.temporaryDirectory
-        process.environment = CodexCLI.environment(ProcessInfo.processInfo.environment)
+        process.environment = CodexCLI.environment(ProcessInfo.processInfo.environment, path: path)
         (process.standardInput, process.standardOutput, process.standardError) = (input, output, FileHandle.nullDevice)
         do { try process.run() } catch { throw CodexError.failed("it didn't start: \(error.localizedDescription)") }
         let handle = output.fileHandleForReading
@@ -206,9 +214,10 @@ final class CodexClient {
 
     var isOpen: Bool { pipe != nil }
 
-    /// Started, greeted, and signed in with ChatGPT.
-    static func open(path: String, launch: CodexLaunch = CodexProcess.launch) async throws -> CodexClient {
+    /// Started, greeted, and signed in with ChatGPT. `made`: it can be stopped while it still begins.
+    static func open(path: String, launch: CodexLaunch = CodexProcess.launch, made: (CodexClient) -> Void = { _ in }) async throws -> CodexClient {
         let client = CodexClient()
+        made(client)
         client.pipe = try launch(path, { [weak client] in client?.read($0) }, { [weak client] in client?.end() })
         do {
             _ = try await client.ask("initialize", ["clientInfo": ["name": "chef_driver", "title": "Chef Driver", "version": "1"],
@@ -279,6 +288,7 @@ public final class CodexSession: ClaudeSessioning {
 
     private final class Turn {
         let started = ContinuousClock.now
+        var heard = ContinuousClock.now
         let model: String
         var id: String?
         var text = "", item = ""
@@ -291,11 +301,12 @@ public final class CodexSession: ClaudeSessioning {
     private let config: () -> HTTPModelConfig?
     private let path: () async throws -> String
     private let launch: CodexLaunch
-    private let patience: Double
-    private var client: CodexClient?
+    private let patience: Double, silence: Double
+    /// `opened`: the same one, already while it begins.
+    private var client: CodexClient?, opened: CodexClient?
     private var opening: Task<Void, Never>?
-    /// The conversation, and the prompt it was started with.
-    private var thread: (id: String, prompt: String)?
+    /// The conversation, the prompt it was started with, and whether anything was said in it.
+    private var thread: (id: String, prompt: String, isUsed: Bool)?
     private var queue: [Waiting] = []
     private var active: Turn?
     /// Interrupted, and not finished at Codex yet: a new message before that would be added to it.
@@ -309,8 +320,9 @@ public final class CodexSession: ClaudeSessioning {
         self.init(config: configProvider, path: path, launch: CodexProcess.launch)
     }
 
-    init(config: @escaping () -> HTTPModelConfig?, path: @escaping () async throws -> String, patience: Double = 5, launch: @escaping CodexLaunch) {
-        (self.config, self.path, self.patience, self.launch) = (config, path, patience, launch)
+    /// `patience`: seconds until an interrupted Codex has to be quiet. `silence`: how long a turn may go on without a sign of life.
+    init(config: @escaping () -> HTTPModelConfig?, path: @escaping () async throws -> String, patience: Double = 5, silence: Double = 60, launch: @escaping CodexLaunch) {
+        (self.config, self.path, self.patience, self.silence, self.launch) = (config, path, patience, silence, launch)
     }
 
     public var keepsEarlierScreens: Bool { !isShortened && !isNearlyFull }
@@ -324,18 +336,23 @@ public final class CodexSession: ClaudeSessioning {
     public func send(text: String, imageJPEG: Data?, priority: MessagePriority?) throws {
         try start()
         isShortened = false
+        if priority == .now, active != nil { interrupt() }
         queue.append(Waiting(text: text, image: imageJPEG))
-        if priority == .now { interrupt() }
         next()
     }
 
+    /// The turn that runs, or what still waits for Codex: that is not sent any more.
     public func interrupt() {
-        guard let turn = active else { return }
-        active = nil
-        if !turn.text.isEmpty { outbox.append(.messageStop) }
-        outbox.append(.result(TurnResult(isError: false, subtype: "interrupted", text: turn.text.isEmpty ? nil : turn.text, durationMs: turn.ms,
-                                         inputTokens: turn.input, outputTokens: turn.output, cacheReadTokens: turn.cached, terminalReason: "interrupted")))
-        leave(turn)
+        if let turn = active {
+            active = nil
+            if !turn.text.isEmpty { outbox.append(.messageStop) }
+            outbox.append(.result(TurnResult(isError: false, subtype: "interrupted", text: turn.text.isEmpty ? nil : turn.text, durationMs: turn.ms,
+                                             inputTokens: turn.input, outputTokens: turn.output, cacheReadTokens: turn.cached, terminalReason: "interrupted")))
+            leave(turn)
+        } else if !queue.isEmpty {
+            queue.removeFirst()
+            outbox.append(.result(TurnResult(isError: false, subtype: "interrupted", text: nil, durationMs: 0, terminalReason: "interrupted")))
+        } else { return }
         tellSoon()
     }
 
@@ -349,11 +366,16 @@ public final class CodexSession: ClaudeSessioning {
 
     public func shutdown() {
         drop()
-        opening?.cancel()
-        opening = nil
-        client?.stop()
-        client = nil
+        replace()
         isRunning = false
+    }
+
+    /// Nothing of this Codex is waited for any more; the next message starts another one.
+    private func replace() {
+        opening?.cancel()
+        opened?.stop()
+        client?.stop()
+        (opening, opened, client, thread, leaving) = (nil, nil, nil, nil, nil)
     }
 
     private func valid() throws -> HTTPModelConfig {
@@ -368,13 +390,12 @@ public final class CodexSession: ClaudeSessioning {
 
     /// Forgets the conversation and everything that waits in it.
     private func drop() {
-        if let turn = active { active = nil; leave(turn) }
+        // In the middle of something, nobody knows when this Codex is free again.
+        if active != nil || leaving != nil || opening != nil { replace() }
         if let thread, let client { Task { _ = try? await client.ask("thread/unsubscribe", ["threadId": thread.id]) } }
-        (thread, leaving, isShortened, isNearlyFull) = (nil, nil, false, false)
+        (active, thread, isShortened, isNearlyFull) = (nil, nil, false, false)
         queue.removeAll()
         outbox.removeAll()
-        opening?.cancel()
-        opening = nil
     }
 
     // MARK: Codex
@@ -385,7 +406,8 @@ public final class CodexSession: ClaudeSessioning {
         opening = Task { [weak self] in
             do { try await self?.open() } catch {
                 guard let self, !Task.isCancelled else { return }
-                self.opening = nil
+                if error as? CodexError == .noAnswer { self.replace() }
+                (self.opening, self.opened) = (nil, nil)
                 self.failAll(CodexError.words(error))
             }
         }
@@ -394,7 +416,7 @@ public final class CodexSession: ClaudeSessioning {
     private func open() async throws {
         let config = try valid()
         if client?.isOpen != true {
-            let made = try await CodexClient.open(path: try await path(), launch: launch)
+            let made = try await CodexClient.open(path: try await path(), launch: launch) { self.opened = $0 }
             guard !Task.isCancelled else { return made.stop() }
             made.heard = { [weak self] in self?.hear($0, $1) }
             made.ended = { [weak self] in self?.gone() }
@@ -409,8 +431,10 @@ public final class CodexSession: ClaudeSessioning {
                                                                               folder: FileManager.default.temporaryDirectory.path))
         guard !Task.isCancelled else { return }
         guard let id = (made["thread"] as? [String: Any])?["id"] as? String else { throw CodexError.failed("it didn't begin a conversation.") }
-        thread = (id, prompt)
-        opening = nil
+        // One that doesn't know how to keep the user's own set-up out would bring its tools along.
+        guard made["isolatedDynamicTools"] as? Bool == true else { throw CodexError.tooOld }
+        thread = (id, prompt, false)
+        (opening, opened) = (nil, nil)
         outbox.append(.initialized(sessionID: id, model: config.model))
         tell()
         next()
@@ -419,9 +443,7 @@ public final class CodexSession: ClaudeSessioning {
     /// Codex ended by itself. The next message starts it again.
     private func gone() {
         codexLog.error("Codex ended by itself")
-        (client, thread, leaving) = (nil, nil, nil)
-        opening?.cancel()
-        opening = nil
+        replace()
         failAll(CodexError.words(CodexError.ended))
     }
 
@@ -430,22 +452,42 @@ public final class CodexSession: ClaudeSessioning {
     private func next() {
         guard isRunning, active == nil, leaving == nil, opening == nil, !queue.isEmpty else { return }
         guard let config = try? valid() else { return failAll("Check the model in Chef Driver Settings.") }
-        guard let client, client.isOpen, let thread, thread.prompt == Self.prompt(config) else { thread = nil; return connect() }
+        // Other instructions count from the next conversation on: in the middle of this one, the task would be forgotten.
+        guard let client, client.isOpen, let thread, thread.isUsed || thread.prompt == Self.prompt(config) else { thread = nil; return connect() }
+        self.thread?.isUsed = true
         let waiting = queue.removeFirst()
         let turn = Turn(model: config.model)
         active = turn
         var input: [[String: Any]] = []
         if let image = waiting.image, config.sendsImages { input.append(["type": "image", "url": "data:image/jpeg;base64," + image.base64EncodedString()]) }
         input.append(["type": "text", "text": waiting.text, "text_elements": [Any]()])
+        watch(turn)
         Task { [weak self] in
             do {
                 let made = try await client.ask("turn/start", ["threadId": thread.id, "input": input, "model": config.model])
                 self?.name(turn, (made["turn"] as? [String: Any])?["id"] as? String)
             } catch {
                 guard let self else { return }
+                let problem = error as? CodexError ?? .noAnswer
+                if problem == .noAnswer, self.active === turn || self.leaving === turn { self.replace() }
                 if self.leaving === turn { self.leaving = nil; self.next() }
-                self.fail(turn, error as? CodexError ?? .noAnswer)
+                self.fail(turn, problem)
             }
+        }
+    }
+
+    /// A turn of which nothing is heard any more ends, and Codex with it: a late answer must never be taken for the next one.
+    private func watch(_ turn: Turn) {
+        Task { [weak self, silence] in
+            while true {
+                let quiet = Double(HTTPModelSession.milliseconds(turn.heard.duration(to: .now))) / 1000
+                if quiet >= silence { break }
+                try? await Task.sleep(for: .seconds(max(silence - quiet, 0.01)))
+                guard self?.active === turn else { return }
+            }
+            guard let self, self.active === turn else { return }
+            self.replace()
+            self.fail(turn, .noAnswer)
         }
     }
 
@@ -460,11 +502,10 @@ public final class CodexSession: ClaudeSessioning {
         stopAtCodex(turn)
         Task { [weak self, patience] in
             try? await Task.sleep(for: .seconds(patience))
-            // It doesn't stop: a fresh Codex is better than waiting for one that hangs.
+            // It doesn't stop. What waits belongs to a conversation that is lost with it: that is said, not guessed at.
             guard let self, self.leaving === turn else { return }
-            self.client?.stop()
-            (self.client, self.thread, self.leaving) = (nil, nil, nil)
-            self.next()
+            self.replace()
+            self.failAll(CodexError.words(CodexError.noAnswer))
         }
     }
 
@@ -480,6 +521,7 @@ public final class CodexSession: ClaudeSessioning {
         if method == "turn/started", let turn = active ?? leaving { name(turn, id) }
         if method == "turn/completed", let old = leaving, old.id == nil || old.id == id { leaving = nil; return next() }
         guard let turn = active, turn.id == nil || id == nil || turn.id == id else { return }
+        turn.heard = .now
         switch method {
         case "item/agentMessage/delta":
             guard var text = p["delta"] as? String, !text.isEmpty else { return }

@@ -121,7 +121,8 @@ internal sealed class LiveVoice(SettingsStore settings, LiveUse use, Func<Task<I
             var started = await link.Ask("thread/start", new()
             {
                 ["cwd"] = folder, ["ephemeral"] = true, ["sandbox"] = "read-only", ["approvalPolicy"] = "never", ["dynamicTools"] = new JsonArray(), ["baseInstructions"] = "Reply with one word: ok.",
-                ["config"] = new JsonObject { ["web_search"] = "disabled", ["mcp_servers"] = off, ["features"] = new JsonObject(features.Select(f => KeyValuePair.Create(f, (JsonNode?)false))), ["model_reasoning_effort"] = "low", ["include_environment_context"] = false },
+                ["serviceTier"] = "default", // the faster one uses the plan up sooner
+                ["config"] = new JsonObject { ["notify"] = new JsonArray(), ["skills"] = new JsonObject { ["include_instructions"] = false }, ["web_search"] = "disabled", ["mcp_servers"] = off, ["features"] = new JsonObject(features.Select(f => KeyValuePair.Create(f, (JsonNode?)false))), ["model_reasoning_effort"] = "low", ["include_environment_context"] = false },
             });
             if (mine != session) return;
             thread = (string?)started["thread"]?["id"] ?? throw new LiveProblem(LiveTrouble.Changed, "no thread");

@@ -53,7 +53,7 @@ public final class Engine: AgentUI {
     func codexPath() async throws -> String {
         let found = try await host.call("codex", [:])
         if let path = found["path"] as? String { return path }
-        throw found["old"] as? Bool == true ? CodexError.failed("it is too old. Update the ChatGPT app or Codex, then try again.") : CodexError.notInstalled
+        throw found["old"] as? Bool == true ? CodexError.tooOld : CodexError.notInstalled
     }
 
     /// Handles one message from the host.

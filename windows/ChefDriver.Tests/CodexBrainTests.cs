@@ -45,6 +45,7 @@ public sealed class CodexBrainTests(ITestOutputHelper output)
             if (method is not "observe") Note(method + " " + p.ToJsonString());
             if (method == "codex") return new() { ["path"] = CodexLink.Find().GetAwaiter().GetResult().path };
             if (method == "type") typed += (string?)p["text"];
+            if (method == "resolve") return new() { ["found"] = true, ["point"] = new JsonArray(340, 210), ["role"] = "AXTextArea", ["label"] = "Text", ["enabled"] = true };
             if (method != "observe") return null;
             return new()
             {
