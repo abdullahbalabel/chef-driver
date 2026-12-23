@@ -117,31 +117,37 @@ final class Conversation {
         (called, open, over, maybe) = (false, false, nil, nil)
         // While it is decided what they are for, the words stay on the screen and he stands still.
         weighing += 1
-        understanding.hear(heard, talk: talk) { [weak self] in self?.weighing -= 1; self?.act(on: $0) }
+        understanding.hear(heard, talk: talk) { [weak self] in self?.weighing -= 1; self?.act(on: $0, heard: heard.text) }
     }
 
     private var weighing = 0
 
-    private func act(on order: OpenTalk.Order) {
+    private func act(on order: OpenTalk.Order, heard: String) {
         if !called, !open { onLiveWords(nil) }
         awakeUntil = Date() + talk.awakeFor()
         switch order {
-        case .ignore, .goOn: release()
-        case .listen: if isBusy(), talk.approval == nil || isTeam() { hold(for: talk.waits ? talk.waitsFor : 8) }
+        case .goOn: release()
+        // Somebody may be saying more by now, or what they said is still being weighed.
+        case .ignore: if !called, !open, weighing == 0 { release() }
+        case .listen: if microphoneIsOn, isBusy(), talk.approval == nil || isTeam() { hold(for: talk.waits ? talk.waitsFor : 8) }
         case .ask(let words):
             heldUntil = nil
             if !isBusy() { begunTo = Date() + 15 }
             onAsk(words)
+            holdOn()
         case .stop:
             heldUntil = nil
             onStop()
         case .approve: speaker.stop(); onAnswer(true); release()
-        case .decline: speaker.stop(); onAnswer(false); release()
-        case .tryAgain(let clickOnly): onWrongWord(clickOnly, text)
+        case .decline: speaker.stop(); onAnswer(false); release(); holdOn()
+        case .tryAgain(let clickOnly): onWrongWord(clickOnly, heard)
         case .unclear: onUnclear()
         }
         show()
     }
+
+    /// He was told to wait after these words, while they were still being weighed: they count, and he waits.
+    private func holdOn() { if talk.waits, microphoneIsOn, isBusy() { hold(for: talk.waitsFor) } }
 
     /// He asks something: how it can be answered by voice, or nil while the microphone is off.
     func asks(_ question: String) -> VoiceApproval? {

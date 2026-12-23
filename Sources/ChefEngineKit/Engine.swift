@@ -123,7 +123,7 @@ public final class Engine: AgentUI {
             settings.memory?.finished(message["text"] as? String ?? "", result: message["result"] as? String ?? "")
         case "stopPlanning": planner?.shutdown(); planner = nil
         case "told": executor.told(by: message["from"] as? String ?? "", message["text"] as? String ?? "")
-        case "shutdown": understanding.use(false); controller.quit()
+        case "shutdown": understanding.stopped(); understanding.use(false); controller.quit()
         default: host.notify("log", ["text": "unknown message \(message["type"] as? String ?? "?")"])
         }
     }
@@ -212,6 +212,8 @@ public final class Engine: AgentUI {
         case "quiet": openTalk.answered()
         case "sleep": openTalk.sleep()
         case "hold": controller.hold()
+        // The host acted on an order over his own words.
+        case "obeyed": understanding.obey(text == "stop" ? .stop : text == "goOn" ? .goOn : .wait)
         case "goOn": controller.release()
         case "heard":
             understanding.hear(.init(text, called: message["called"] as? Bool ?? false, open: message["open"] as? Bool ?? false, chefSays: message["chefSays"] as? String, gap: JSON.double(message["gap"])), talk: openTalk) { [weak self] in self?.tell($0, id: JSON.int(message["id"])) }

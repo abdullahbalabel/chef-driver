@@ -250,7 +250,7 @@ He reads the names of buttons and fields first and takes a screenshot only when 
 ## Your data
 
 - **No Chef Driver server.** What he reads from the screen goes straight from your computer to the model you picked, or nowhere with a local model.
-- **Your voice** is turned into text on your computer. Two exceptions: on a Mac, a language that isn't installed can use Apple's speech service, and on Windows ChatGPT's live voice, when you turn it on, sends what it hears to OpenAI.
+- **Your voice** is turned into text on your computer. Two exceptions: on a Mac, a language that isn't installed can use Apple's speech service, and on Windows ChatGPT's live voice, when you turn it on, sends what it hears to OpenAI. While Chef listens to you, the words said around him go as text to your model, which finds out what is meant for him; never what is said before his name. Settings > Voice turns that off.
 - **Keys** are kept in the Mac's Keychain or the Windows Credential Manager.
 - **On disk** there are only your settings, the voice model and the memory file. No recordings and no screenshots.
 

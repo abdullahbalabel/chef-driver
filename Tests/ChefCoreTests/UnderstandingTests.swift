@@ -159,7 +159,10 @@ final class UnderstandingTests: XCTestCase {
         XCTAssertEqual(send, .unclear, "sending needs a yes that is in the words")
         XCTAssertNotNil(talk.approval)
         let yes = await hear("أيوه ابعتها له بسرعة", model: #"{"do":"approve"}"#)
-        XCTAssertEqual(yes, .approve)
+        XCTAssertEqual(yes, .unclear, "he sends nothing because a model takes something for a yes")
+        XCTAssertNotNil(talk.approval)
+        hear("أيوه")
+        XCTAssertEqual(orders.last, .approve)
         // Late: the rules, and unclear stays unclear.
         talk.asks(OpenTalk.planQuestion)
         let before = orders.count
@@ -223,6 +226,105 @@ final class UnderstandingTests: XCTestCase {
         await waitUntil { orders.count == 2 }
         XCTAssertEqual(orders, [.listen, .listen])
         XCTAssertTrue(talk.waits)
+    }
+
+    func testWaitHoldsAlsoAgainstAYesOrAChangeFromBefore() async {
+        talk.busy = true
+        talk.asks(OpenTalk.planQuestion)
+        let before = Date(timeIntervalSinceNow: -0.1)
+        hear("طب ما تمشي فيها يا عم الحاج", at: before)
+        await waitUntil { asked == 1 }
+        hear("استنى")
+        session.reply(#"{"do":"approve"}"#)
+        await waitUntil { orders.count == 2 }
+        XCTAssertEqual(orders, [.listen, .listen])
+        XCTAssertNotNil(talk.approval)
+        // A change counts, and he goes on waiting.
+        talk.askedNoMore()
+        hear("خليهم أقل من 3000", at: before)
+        await waitUntil { asked == 2 }
+        hear("استنى")
+        session.reply(#"{"do":"request"}"#)
+        await waitUntil { orders.count == 4 }
+        XCTAssertEqual(orders.last, .ask("خليهم أقل من 3000"))
+        XCTAssertTrue(talk.waits)
+    }
+
+    func testGoOnIsNotUndoneEither() async {
+        talk.busy = true
+        talk.answered()
+        hear("هنتعشى إيه النهارده", at: Date(timeIntervalSinceNow: -0.1))
+        await waitUntil { asked == 1 }
+        hear("استنى")
+        hear("كمل")
+        session.reply(#"{"do":"ignore"}"#)
+        await waitUntil { orders.count == 3 }
+        XCTAssertEqual(orders, [.listen, .goOn, .ignore])
+        XCTAssertFalse(talk.waits)
+    }
+
+    func testStoppedBeforeHeBegan() async {
+        for (text, last) in [("وقف", OpenTalk.Order.ignore), ("لا", .ignore), ("استنى", .listen)] {
+            let (count, sent) = (orders.count, asked)
+            hear("يا شيف افتح الفولدر", at: Date(timeIntervalSinceNow: -0.1))
+            await waitUntil { asked == sent + 1 }
+            hear(text)
+            session.reply(#"{"do":"request"}"#)
+            await waitUntil { orders.count == count + 2 }
+            XCTAssertEqual(orders.last, last, text)
+        }
+    }
+
+    func testAChangeBeforeTheYesStillCounts() async {
+        talk.busy = true
+        talk.asks(OpenTalk.planQuestion)
+        for (model, order) in [(#"{"do":"request"}"#, OpenTalk.Order.ask("وزود العنوان كمان")), (#"{"do":"stop"}"#, .ignore)] {
+            let (count, sent) = (orders.count, asked)
+            talk.asks(OpenTalk.planQuestion)
+            hear("وزود العنوان كمان", at: Date(timeIntervalSinceNow: -0.1))
+            await waitUntil { asked == sent + 1 }
+            hear("ابدأ")
+            XCTAssertEqual(orders.last, .approve)
+            session.reply(model)
+            await waitUntil { orders.count == count + 2 }
+            XCTAssertEqual(orders.last, order)
+        }
+    }
+
+    func testAnAnswerIsNotForTheNextValue() async {
+        for model in [#"{"do":"value","text":"نوفمبر"}"#, #"{"do":"approve"}"#, #"{"do":"request"}"#] {
+            let (count, sent) = (orders.count, asked)
+            (talk.valueQuestion, talk.suggestion, talk.wantsValue) = ("فواتير أنهي شهر؟", "سبتمبر", true)
+            _ = talk.hears("يا شيف")
+            hear("آه زي ما قلت كده")
+            await waitUntil { asked == sent + 1 }
+            talk.wantsValue = false // he typed it
+            (talk.valueQuestion, talk.suggestion, talk.wantsValue) = ("لمين؟", "أحمد", true)
+            session.reply(model)
+            await waitUntil { orders.count == count + 1 }
+            XCTAssertEqual(orders.last, .ignore)
+            talk.wantsValue = false
+        }
+    }
+
+    func testWhatWasSaidBeforeHisNameIsNotRepeatedEither() async {
+        talk.busy = true
+        let text = "كلمت الدكتور النهارده يا شيف استنى"
+        XCTAssertTrue(talk.hears(text, chefSays: "براجع الفواتير"))
+        hear(text, called: true, says: "براجع الفواتير")
+        _ = await hear("طب هي الساعة كام", model: #"{"do":"request","asks":true}"#)
+        XCTAssertFalse(session.sentTexts.last!.contains("الدكتور"), session.sentTexts.last!)
+    }
+
+    func testTheMicrophoneGoesOffAndNothingIsLost() async {
+        talk.busy = true
+        talk.answered()
+        hear("خليهم أقل من 3000")
+        await waitUntil { asked == 1 }
+        ears.use(false)
+        talk.sleep()
+        await waitUntil { orders.count == 1 }
+        XCTAssertEqual(orders, [.ask("خليهم أقل من 3000")])
     }
 
     // MARK: Late, broken, and in order

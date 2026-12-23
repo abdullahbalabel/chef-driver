@@ -166,6 +166,7 @@ internal sealed partial class ChefApp
         if (live is null || !LiveChosen || LiveWords.Order(text, ChefWords) is not { } order) return false;
         Log("heard", $"over his words: {order}");
         Hush();
+        Tell("obeyed", new() { ["text"] = order == LiveOrder.Stop || order == LiveOrder.No && panel.IsAsking ? "stop" : order == LiveOrder.GoOn ? "goOn" : "wait" });
         turns.Drop(Environment.TickCount64, text, everything: order == LiveOrder.Stop);
         obeyedAt = lastWords = Environment.TickCount64;
         awakeTo = lastWords + 8000;

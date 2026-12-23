@@ -62,18 +62,22 @@ public final class Understanding {
     private var last: Task<Void, Never>?
     /// Counts what makes the words that are still being weighed pointless.
     private var round = 0
-    /// When he was told to wait: what was said before that doesn't set him going again.
-    private var toldToWait = Date.distantPast
+    /// The last clear "wait" (`waits`) or "go on", and the last clear yes. What was said before them and is understood later doesn't undo them.
+    private var told: (waits: Bool, at: Date)?
+    private var saidYes = Date.distantPast
+    /// How many things are being weighed.
+    private var weighing = 0
 
     public init() {}
 
     // MARK: On and off
 
-    /// The microphone is on and the user lets the model decide: a session is made ready.
+    /// The microphone is on and the user lets the model decide: a session is made ready. When it goes off, the rules decide what is
+    /// still being weighed: nothing that was said is lost.
     public func use(_ on: Bool) {
         guard on != isOn else { return }
         isOn = on
-        if on { warmUp() } else { close(); before = []; round += 1 }
+        if on { warmUp() } else { close(); before = [] }
     }
 
     /// Another model was chosen.
@@ -131,7 +135,7 @@ public final class Understanding {
 
     /// nil: the model didn't say in time.
     func decide(_ words: String, now: String, routines: [String]) async -> Meaning? {
-        if session == nil { warmUp() }
+        if isOn, session == nil { warmUp() }
         guard let session else { return nil }
         let question = Self.question(words, now: now, routines: routines, before: before)
         text = ""
@@ -163,29 +167,76 @@ public final class Understanding {
     // MARK: The conversation
 
     /// Decides what was heard: at once when it is clear, else when the model has answered. One after another, in the order it was said.
+    /// A clear order overtakes what is still being weighed, and what was said before it doesn't undo it.
     public func hear(_ heard: OpenTalk.Heard, talk: OpenTalk, then: @escaping (OpenTalk.Order) -> Void) {
         if isOn, session == nil { warmUp() }
+        // "No" while what he was about to begin with is being weighed: that, and nothing of its own.
+        if weighing > 0, !talk.busy, !talk.wantsValue, talk.approval == nil, talk.clearOrder(in: heard) == .no { round += 1; return then(.ignore) }
         // No model to ask: nobody waits.
         guard session != nil, let open = talk.weigh(heard) else {
-            let wasAwake = talk.isAwake(at: heard.at)
+            let wasAwake = talk.isAwake(at: heard.at), clear = talk.clearOrder(in: heard), forHim = talk.wordsForHim(in: heard)
             let order = talk.heard(heard)
-            if [.stop, .approve, .decline].contains(order) { round += 1 } // what is still being weighed was about something that is over
-            if order == .listen, talk.waits { toldToWait = Date() }
-            if wasAwake, isOn, talk.approval?.word == nil, order != .ignore { note("They: \(heard.text)") }
+            switch order {
+            case .stop, .decline: round += 1 // what is still being weighed was about something that is over
+            case .approve: saidYes = Date()
+            case .goOn: told = (false, Date())
+            case .listen where talk.waits: told = (true, Date())
+            // He has nothing to stop yet, but what he was about to begin with is being weighed.
+            case .listen, .ignore: if weighing > 0, let clear { obey(clear) }
+            default: break
+            }
+            if wasAwake, isOn, talk.approval?.word == nil, order != .ignore, let forHim { note("They: \(forHim)") }
             return then(order)
         }
         let mine = round, previous = last
+        weighing += 1
         last = Task { [weak self] in
             await previous?.value
-            guard let self, mine == self.round else { return then(.ignore) }
-            let now = Self.describe(self.moment(), talk: talk, called: open.named, at: heard.at)
-            let meaning = await self.decide(open.words, now: now, routines: self.moment().routines)
-            guard mine == self.round else { return then(.ignore) }
-            self.note("They: \(open.words)\(meaning == .ignore ? " (not for Chef)" : "")")
-            if case .request(let asks) = meaning { self.onRequest(open.words, asks) }
-            let order = meaning.map { talk.heard(heard, open, means: $0, hasWaitingTask: self.moment().hasWaitingTask) } ?? talk.heardWithoutModel(heard, open)
-            if order == .ignore, self.toldToWait > heard.at { talk.goOnWaiting(); return then(.listen) }
+            guard let self else { return then(.ignore) }
+            let order = await self.weighed(heard, open, talk, since: mine)
+            self.weighing -= 1
             then(order)
+        }
+    }
+
+    private func weighed(_ heard: OpenTalk.Heard, _ open: OpenTalk.Open, _ talk: OpenTalk, since mine: Int) async -> OpenTalk.Order {
+        guard mine == round else { return .ignore }
+        let now = Self.describe(moment(), talk: talk, called: open.named, at: heard.at)
+        let meaning = await decide(open.words, now: now, routines: moment().routines)
+        guard mine == round else { return .ignore }
+        note("They: \(open.words)\(meaning == .ignore ? " (not for Chef)" : "")")
+        var asks: Bool?
+        if case .request(let only)? = meaning { asks = only }
+        // The question got its yes meanwhile: only something more to do still counts.
+        let isAnswered = saidYes > heard.at
+        if isAnswered, meaning != nil, asks == nil { return .ignore }
+        let waits = told.flatMap { $0.at > heard.at ? $0.waits : nil }
+        func wait() -> OpenTalk.Order { talk.goOnWaiting(); return .listen }
+        if waits == true {
+            if let meaning, [.approve, .goOn, .wait, .ignore].contains(meaning) { return wait() }
+            // Told to wait before he began: he doesn't begin.
+            if !talk.busy, !talk.wantsValue, talk.approval == nil { return wait() }
+        } else if waits == false, let meaning, [.goOn, .wait, .ignore].contains(meaning) { return .ignore }
+        if let asks { onRequest(open.words, asks) }
+        let order = meaning.map { talk.heard(heard, open, means: $0, hasWaitingTask: moment().hasWaitingTask) } ?? talk.heardWithoutModel(heard, open)
+        switch order {
+        case .ask where waits == true, .decline where waits == true: talk.goOnWaiting() // it counts, and he waits on
+        case .ask, .decline, .unclear, .tryAgain: break
+        case .listen where waits == true, .goOn where waits == true, .ignore where waits == true: return wait()
+        case .listen where waits == false: talk.waits = false; return .ignore
+        case .stop where isAnswered, .listen where isAnswered: talk.waits = false; return .ignore
+        default: break
+        }
+        return order
+    }
+
+    /// The app acted on an order by itself, before anybody was asked: what is still being weighed was said before it.
+    public func obey(_ order: SpokenOrder) {
+        switch order {
+        case .stop, .no: round += 1
+        case .wait: told = (true, Date())
+        case .goOn: told = (false, Date())
+        case .yes: break
         }
     }
 
@@ -314,10 +365,24 @@ extension OpenTalk {
     func heardWithoutModel(_ heard: Heard, _ open: Open) -> Order {
         guard open.asked == questions else { return .ignore }
         if approval != nil, asksAboutPlan, SpokenOrder.of(SpokenWords.of(open.words), asked: true) != .yes, SpokenOrder.isNearlyYes(SpokenWords.of(open.words)) { return .unclear }
+        var heard = heard
+        heard.open = true // he was listening when it was said, also when he isn't any more
         return self.heard(heard)
     }
 
     func goOnWaiting() { waits = true }
+
+    /// Of what was heard, what may be repeated to the model: never what came before his name.
+    func wordsForHim(in heard: Heard) -> String? {
+        wordsAfterName(in: heard.text, called: heard.called, open: heard.open || goesOn(after: heard.gap), chefSays: heard.chefSays, at: heard.at) ?? (heard.called || heard.chefSays != nil ? nil : heard.text)
+    }
+
+    /// A clear order to him, also when there is nothing yet that it could be about.
+    func clearOrder(in heard: Heard) -> SpokenOrder? {
+        guard heard.called || heard.open || isAwake(at: heard.at) || goesOn(after: heard.gap), let words = wordsForHim(in: heard) else { return nil }
+        let plain = SpokenWords.of(words)
+        return SpokenOrder.isOnlyNo(plain) ? .no : SpokenOrder.of(plain, asked: false) ?? Self.orderAfterSomeName(plain)
+    }
 
     /// The same as `heard`, for words that the model understood.
     func heard(_ heard: Heard, _ open: Open, means meaning: Meaning, hasWaitingTask: Bool) -> Order {
@@ -333,17 +398,17 @@ extension OpenTalk {
         }
         // Another question by now, or none: what was meant for the old one counts for nothing.
         let isAsking = open.asked == questions && approval != nil && approval?.word == nil
-        /// Sending something needs a yes that is in the words. His plan does nothing by itself.
+        /// Only for his plan, which does nothing by itself. Sending something needs a clear yes, and that one was never weighed: the
+        /// question stays.
         func approve() -> Order {
             guard isAsking else { return .ignore }
-            let plain = SpokenWords.of(words)
-            guard asksAboutPlan || SpokenOrder.hasYes(plain) else { return .unclear }
+            guard asksAboutPlan else { return .unclear }
             (approval, awakeUntil) = (nil, now + Self.sameBreath)
             return .approve
         }
         func decline() -> Order { (approval, awakeUntil) = (nil, now + Self.afterAnswer); return .decline }
 
-        if approval?.word != nil, open.asked != questions { return .ignore }
+        if open.asked != questions, approval?.word != nil || wantsValue { return .ignore } // meant for a question that is gone
         switch meaning {
         case .ignore:
             if isAsking || wantsValue { return .unclear }

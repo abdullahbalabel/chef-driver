@@ -574,6 +574,7 @@ public final class OpenTalk {
         }
         let goesOn = goesOn(after: gap)
         let order = meaning(of: text, called: called, open: open || goesOn, chefSays: chefSays, goesOn: goesOn, at: now)
+        if waitsFor == 12, order == .listen { awakeUntil = min(awakeUntil, now + waitsFor) }
         switch order {
         case .ask, .listen: wasForHim = true
         case .ignore where SpokenOrder.isOnlySound(SpokenWords.of(text)): break // still thinking

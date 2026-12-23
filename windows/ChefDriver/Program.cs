@@ -418,6 +418,8 @@ internal sealed partial class ChefApp : Application
     private async void Submit(string text, bool spoken)
     {
         // He asked for one value: this is it.
+        var waits = thenWaits;
+        thenWaits = false;
         if (panel.AsksValue) { panel.GiveValue(text); return; }
         answer?.Stay();
         if (!busy && team is null && task is null && !Desktop.Locked())
@@ -434,12 +436,13 @@ internal sealed partial class ChefApp : Application
         // "How far are you?" is answered from what he knows; the work isn't disturbed, not even a team's.
         else if (task is null) switch ((string?)(await Route(text))?["kind"])
         {
-            case "progress" or "handled": held = 0; team?.Release(); return; // also "save it as…" for when he is done
+            case "progress" or "handled": held = 0; if (waits) HoldOn(); else team?.Release(); return; // also "save it as…" for when he is done
             case "stop": StopWork(); return;
             case "wait": if (!panel.IsAsking || team is not null) Hold(30); return;
             case "onWithIt": if (panel.AsksAboutPlan) panel.Answer(true); else LetGo(); return;
         }
         Start(text, spoken);
+        if (waits) HoldOn();
     }
 
     private async Task<JsonObject?> Route(string text)
@@ -697,6 +700,9 @@ internal sealed partial class ChefApp : Application
     private int weighedLast;
     /// When he was stopped, and when he was last told something over his own words.
     private long stoppedAt, obeyedAt;
+    /// The next wish is followed by a wait.
+    private bool thenWaits;
+    private void HoldOn() { if (listener is not null && (busy || team is not null)) { held = 0; Hold(30); } }
 
     private int Weigh(string text, bool whileLive = false, bool live = false) { weighed[++weighedLast] = (live, text, whileLive, Environment.TickCount64); return weighedLast; }
 
@@ -770,25 +776,28 @@ internal sealed partial class ChefApp : Application
         if (listener?.InSpeech != true) panel.Heard("");
         // The answer may have taken a moment. What was said before he was stopped counts no more, and what was for somebody else
         // doesn't end a "wait" that came after it.
-        if (heard.at < stoppedAt || heard.at < obeyedAt && order is "ignore") return;
+        if (heard.at < stoppedAt || heard.at < obeyedAt && order is not ("ask" or "decline" or "stop")) return;
         // From the live voice only a wish counts: orders and approvals are heard here.
-        if (heard.live) { if (order == "ask" && !IsQuestionOpen) Wish(text); return; }
+        if (heard.live) { if (order == "ask" && !panel.AsksValue) Wish(text); return; }
         // Only his name: the live voice may have what came with it.
         if (order is not "ask" && !(order is "listen" && (bool?)p["wait"] != true)) turns.Drop(Environment.TickCount64, heard.text);
         // What isn't for him is not kept, not even in a log.
         if (order is not ("ignore" or "unclear")) Log("heard", $"{order} {text}");
         if (order is not ("ignore" or "listen" or "tryAgain" or "unclear")) held = order == "goOn" ? held : 0;
+        var waits = (bool?)p["wait"] == true;
         switch (order)
         {
-            case "listen": if (busy && (!panel.IsAsking || team is not null)) Hold((bool?)p["wait"] == true ? (int)((double?)p["waitFor"] ?? 30) : 8); break;
-            case "ask": OnWish(text, heard.whileLive); break;
+            case "listen": if (listener is not null && busy && (!panel.IsAsking || team is not null)) Hold(waits ? (int)((double?)p["waitFor"] ?? 30) : 8); break;
+            // He was told to wait after these words, while they were still being weighed: they count, and he waits.
+            case "ask": if (waits) { thenWaits = true; Wish(text); } else OnWish(text, heard.whileLive); break;
             case "stop": StopWork(); break;
             case "goOn": LetGo(); break;
             case "approve": Hush(); panel.Answer(true); team?.Release(); break;
-            case "decline": Hush(); panel.Answer(false); team?.Release(); break;
+            case "decline": Hush(); panel.Answer(false); team?.Release(); if (waits) HoldOn(); break;
             case "unclear": panel.Unclear(); break;
             case "tryAgain": panel.WrongWord((bool?)p["clickOnly"] == true, heard.text); break;
-            default: LetGo(); break;
+            // Somebody may be saying more by now, or what they said is still being weighed.
+            default: if (listener?.InSpeech != true && weighed.Count == 0) LetGo(); break;
         }
         awakeTo = Environment.TickCount64 + (long)((double?)p["awakeFor"] * 1000 ?? 0);
         if (listener is not null) Wake((bool?)p["awake"] == true);
