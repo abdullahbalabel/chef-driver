@@ -91,7 +91,7 @@ internal sealed partial class ChefApp : Application
         overlay.Dress(settings);
         panel = Front.Make(settings);
         (panel.Submit, panel.Stop, panel.NewConversation, panel.ClearScreen, panel.OpenSettings, panel.Quit, panel.ModelChoices) = (Submit, () => StopWork(), () => engine.Send("newConversation"), ClearScreen, () => OpenSettings(), () => Quit(0), ModelChoices);
-        (panel.Talk, panel.Team, panel.ReturnFocus, panel.Typing) = (ToggleTalk, _ => { }, () => desktop.FocusTarget(), () => { if (!prewarmed) { prewarmed = true; engine.Send("prewarm"); } if (busy && (!panel.IsAsking || team is not null) && !panel.AsksValue) Hold(20); });
+        (panel.Talk, panel.Team, panel.ReturnFocus, panel.Typing) = (ToggleTalk, _ => { }, () => desktop.FocusTarget(), () => { WarmBrain(); if (busy && (!panel.IsAsking || team is not null) && !panel.AsksValue) Hold(20); });
         (panel.GoOn, panel.LeaveIt) = (GoOn, () => { engine.Send("forgetPlace"); panel.Steps(null); });
         desktop.AskValue = (question, guess) => { Log("value", question); return Dispatcher.InvokeAsync(() => AskValue(question, guess)).Task.Unwrap(); };
         Microsoft.Win32.SystemEvents.PowerModeChanged += OnPower;
@@ -224,8 +224,18 @@ internal sealed partial class ChefApp : Application
         engine.Start(path);
         engine.Send("configure", settings.ForEngine());
         engine.Send("providers");
+        prewarmed = false;
+        WarmBrain();
         Tell("mode", new() { ["always"] = settings.AlwaysListen });
         if (listener is not null) Tell("ears", new() { ["on"] = true });
+    }
+
+    /// The model is ready before the first task, whether that is typed or spoken: as soon as Chef is open.
+    private void WarmBrain()
+    {
+        if (prewarmed || !settings.Welcomed || task is not null) return;
+        prewarmed = true;
+        engine.Send("prewarm");
     }
 
     private static string Brief(string method, JsonObject answer) => method == "observe"
@@ -598,6 +608,7 @@ internal sealed partial class ChefApp : Application
     /// The microphone button. When he always listens for his name, a click calls him, or lets him go again.
     private void ToggleTalk()
     {
+        WarmBrain();
         if (listener is null) { StartTalk(); if (listener is not null) OpenLive(); if (listener is not null && busy && !panel.IsAsking) Hold(8); return; }
         if (!settings.AlwaysListen) { EndTalk(); return; }
         if (awake) { Tell("sleep"); LetGo(); Wake(false); } else { Tell("called"); OnCalled(); }
@@ -749,6 +760,7 @@ internal sealed partial class ChefApp : Application
     /// `byUser`: with his name or a click. A "wait" to nobody by name, or a question of his own, wakes him too, but opens no line to anywhere.
     private void OnCalled(bool byUser = true)
     {
+        WarmBrain();
         Log("called", "");
         if (!byUser) invited = false;
         lastWords = Environment.TickCount64;
