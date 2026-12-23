@@ -289,7 +289,8 @@ internal static class Apps
     public static async Task<Opened> OpenLink(string url, nint own, string? agent, CancellationToken cancel)
     {
         // Only a web address goes on a browser's command line.
-        if (!Uri.TryCreate(url, UriKind.Absolute, out var address) || address.Scheme is not ("http" or "https")) return await OpenUrl(url, cancel);
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var address) || address.Scheme is not ("http" or "https"))
+            return agent is null ? await OpenUrl(url, cancel) : throw new InvalidOperationException($"you work in {agent} only; that would open another program"); // "mailto:", "whatsapp:"…
         if (agent is not null && !IsBrowser(agent)) throw new InvalidOperationException($"you work in {agent} only; a teammate does the web");
         var window = own != 0 && IsBrowserWindow(own) ? own : agent is null ? Windows().FirstOrDefault(IsBrowserWindow) : 0;
         if (window == 0)

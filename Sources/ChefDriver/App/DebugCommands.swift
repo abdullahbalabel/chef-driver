@@ -170,7 +170,9 @@ enum TaskRunner {
             print("error: \(problem)")
             return 2
         }
-        if let config = api.config {
+        if var config = api.config {
+            // Without this every model but Claude knew nothing of its team: it looked for a teammate among the user's contacts.
+            if team != nil { config.systemPrompt = SystemPrompt.build(customInstructions: frozen.customInstructions) }
             session = makeAPISession(config)
             print("model: \(config.model) on \(config.providerName) (\(config.baseURL.absoluteString)), screenshots \(config.sendsImages ? "on" : "off")")
         } else {

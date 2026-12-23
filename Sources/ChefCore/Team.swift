@@ -172,6 +172,7 @@ public struct TeamPlan: Codable, Equatable, Sendable {
         tell \(example) "text"    send a teammate a result or a question; short and exact. `tell all "text"` for everyone
         hear \(example)           wait here until \(example) tells you something; write `look` on the next line to read it
 
+        - Your teammates are agents, not people. The only way to reach them is `tell`: never look for them in a chat, mail or any other app.
         \(finished != nil
             ? "- The team was interrupted and goes on now. Your window from before is used again when it is still there; <screen> shows what you have. If something you did isn't in it, look for the file you saved, or do that again; never do anything twice. Never open another window for the same work.\n- What teammates told you before the break is told to you again. `hear` on one who has finished answers at once."
             : windowIsReady

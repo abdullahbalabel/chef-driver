@@ -130,6 +130,8 @@ final class AppLauncher {
         guard !query.isEmpty else { throw AppLauncherError.emptyTarget }
 
         if let url = Self.explicitURL(from: query) {
+            // "mailto:", "whatsapp:"… belong to another program.
+            if Stage.isOn, url.isFileURL ? url.pathExtension.lowercased() == "app" : !["http", "https"].contains(url.scheme?.lowercased() ?? "") { throw Self.notHis(query) }
             if let prompt = Self.approvalPrompt(for: url) { try await approve(prompt) }
             return try await openURL(url)
         }
@@ -166,7 +168,22 @@ final class AppLauncher {
 
     // MARK: - Launching
 
+    /// An agent of a team has one program.
+    private static func notHis(_ name: String) -> AppLauncherError { .openFailed(name, reason: "you work in \(TargetApp.query ?? "your app") only; a teammate does the rest, and you reach teammates with `tell`") }
+    private static func isHis(_ target: LaunchTarget) -> Bool {
+        guard Stage.isOn, let own = TargetApp.query.map(normalize), !own.isEmpty else { return true }
+        let (name, url) = switch target {
+        case let .running(app, name): (normalize(name), app.bundleURL)
+        case let .installed(url, name): (normalize(name), Optional(url))
+        }
+        if let mine = TargetApp.resolve()?.bundleURL, let url { return mine.standardizedFileURL == url.standardizedFileURL }
+        return name == own || name.contains(own) || own.contains(name) || aliases[own].map(normalize) == name
+    }
+
     private func launch(_ target: LaunchTarget) async throws -> OpenResult {
+        if !Self.isHis(target) {
+            switch target { case let .running(_, name), let .installed(_, name): throw Self.notHis(name) }
+        }
         let pid: pid_t
         let name: String
         let wasRunning: Bool

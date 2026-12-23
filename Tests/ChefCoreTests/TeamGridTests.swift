@@ -50,6 +50,7 @@ final class TeamGridTests: XCTestCase {
     func testTheyAreToldThatTheWindowStays() {
         let plan = TeamPlan(goal: "compare", opening: "", members: [TeamMember(name: "Basil", app: "Safari", job: "a", line: ""), TeamMember(name: "Pepper", app: "Safari", job: "b", line: "")])
         for ready in [true, false] { XCTAssertTrue(plan.rules(for: "Basil", windowIsReady: ready).contains("never go to another desktop")) }
+        XCTAssertTrue(plan.rules(for: "Basil", windowIsReady: true).contains("never look for them in a chat"))
     }
 }
 

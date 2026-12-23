@@ -123,6 +123,14 @@ public class PlaceTests
         }
     }
 
+    /// A teammate is no contact: nothing an agent opens leads into a chat or mail program.
+    [Fact]
+    public async Task AnAgentOfATeamOpensNoOtherProgramThroughALink()
+    {
+        foreach (var link in new[] { "mailto:pepper@example.com", "whatsapp://send?text=302" })
+            await Assert.ThrowsAsync<InvalidOperationException>(() => Apps.OpenLink(link, 0, "Microsoft Edge", default));
+    }
+
     [Fact]
     public async Task EveryAgentGetsAPartOfTheScreen()
     {
