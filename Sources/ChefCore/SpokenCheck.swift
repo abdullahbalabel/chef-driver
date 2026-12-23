@@ -176,8 +176,21 @@ struct SpokenCheck {
         }
     }
 
+    /// "هفتح لك" is "هفتحلك", and the other way round, as the text has it.
+    private func joined(_ spoken: [String]) -> [String] {
+        var all: [String] = [], i = 0
+        while i < spoken.count {
+            let word = spoken[i]
+            i += 1
+            if words.contains(word) { all.append(word); continue }
+            if i < spoken.count, words.contains(word + spoken[i]) { all.append(word + spoken[i]); i += 1; continue }
+            if let at = words.indices.dropLast().first(where: { words[$0] + words[$0 + 1] == word }) { all += [words[at], words[at + 1]] } else { all.append(word) }
+        }
+        return all
+    }
+
     private mutating func isWrong(_ spokenText: String, isOver: Bool) -> Bool {
-        let heard = LiveWords.plainly(spokenText)
+        let heard = joined(LiveWords.plainly(spokenText))
         var numbers = textNumbers
         var number: [String] = []
         inOtherWays = 0
@@ -192,7 +205,7 @@ struct SpokenCheck {
             number.removeAll()
             return true
         }
-        for word in heard {
+        for (at, word) in heard.enumerated() {
             let isKnown = words.contains(word)
             if numbers.any, !number.isEmpty && SpokenNumbers.isUnit(word) || SpokenNumbers.isOne(word) && !(isKnown && SpokenNumbers.isUnit(word)) {
                 number.append(word)
@@ -204,6 +217,8 @@ struct SpokenCheck {
             let rest = String(word.dropFirst())
             if Self.claims.contains(word) || word.count > 3 && (word.first == "و" || word.first == "ف") && Self.claims.contains(rest) && !words.contains(rest) { return true }
             if words.contains(where: { Self.isNear($0, word) }) { continue }
+            // "هفتح" of "هفتحلك": the rest of it may still come.
+            if !isOver, at == heard.count - 1, word.count > 2, words.contains(where: { $0.count <= word.count + 3 && $0.hasPrefix(word) }) { continue }
             // Names in other letters; and now and then a tiny word.
             let isSign = Self.signs.contains(word)
             var isOtherWay: Bool

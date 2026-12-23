@@ -143,9 +143,22 @@ internal sealed class SpokenCheck
         });
     }
 
+    /// "هفتح لك" is "هفتحلك", and the other way round, as the text has it.
+    private List<string> Joined(List<string> spoken)
+    {
+        var all = new List<string>();
+        for (var i = 0; i < spoken.Count; i++)
+        {
+            if (i + 1 < spoken.Count && !words.Contains(spoken[i]) && words.Contains(spoken[i] + spoken[i + 1])) { all.Add(spoken[i] + spoken[++i]); continue; }
+            var at = words.Contains(spoken[i]) ? -1 : Enumerable.Range(0, Math.Max(0, words.Count - 1)).FirstOrDefault(j => words[j] + words[j + 1] == spoken[i], -1);
+            if (at < 0) all.Add(spoken[i]); else all.AddRange([words[at], words[at + 1]]);
+        }
+        return all;
+    }
+
     private bool IsWrong(string spokenText, bool isOver)
     {
-        var spoken = LiveWords.Plainly(spokenText);
+        var spoken = Joined(LiveWords.Plainly(spokenText));
         var numbers = new SpokenNumbers(text);
         var number = new List<string>();
         inOtherWays = 0;
@@ -153,13 +166,15 @@ internal sealed class SpokenCheck
         if (spoken.Count <= words.Count && spoken.SequenceEqual(words.Take(spoken.Count))) { isAllSaid = spoken.Count == words.Count; return isMisread = false; }
         var (strange, figures) = (0, 0);
         bool Fits() { if (numbers.Fit(number)) { number.Clear(); return true; } return false; }
-        foreach (var word in spoken)
+        foreach (var (at, word) in spoken.Index())
         {
             if (numbers.Any && (number.Count > 0 && SpokenNumbers.IsUnit(word) || SpokenNumbers.Is(word) && !(words.Contains(word) && SpokenNumbers.IsUnit(word)))) { number.Add(word); inOtherWays += word.Length; continue; }
             if (!Fits()) return isMisread = true;
             if (words.Contains(word)) continue;
             if (claims.Contains(word) || word.Length > 3 && word[0] is 'و' or 'ف' && claims.Contains(word[1..]) && !words.Contains(word[1..])) return true;
             if (words.Any(w => IsNear(w, word))) continue;
+            // "هفتح" of "هفتحلك": the rest of it may still come.
+            if (!isOver && at == spoken.Count - 1 && word.Length > 2 && words.Any(w => w.Length <= word.Length + 3 && w.StartsWith(word, StringComparison.Ordinal))) continue;
             // Names in other letters; and now and then a tiny word.
             if (IsArabic(word) ? latin.Count > 0 && (signs.Contains(word) || IsLatinName(word)) : words.Any(IsArabic) && ++figures < 4 || latin.Count + signs.Count > 0 && signs.Contains(word) && text.IndexOfAny(['_', '.', '-', '/', '\\', '@']) >= 0) { inOtherWays += word.Length; continue; }
             if (word.Length > 3 || ++strange > 1 + spoken.Count / 15) return true;

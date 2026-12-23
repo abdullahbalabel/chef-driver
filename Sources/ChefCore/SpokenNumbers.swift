@@ -21,7 +21,7 @@ struct SpokenNumbers {
     ]
     /// Part of an hour, or of one: what it can stand for behind the point or the colon.
     private static let shares: [String: [String]] = ["نص": ["30", "5", "50"], "نصف": ["30", "5", "50"], "half": ["30", "5", "50"], "ربع": ["15", "25"], "الربع": ["15", "25"], "quarter": ["15", "25"], "تلت": ["20"], "ثلث": ["20"]]
-    private static let units: Set<String> = ["في", "بالميه", "الميه", "المايه", "بالمايه", "percent", "دولار", "dollar", "dollars", "يورو", "euro", "euros", "سنت", "cent", "cents", "قرش", "and", "و", "فاصله", "point", "a", "شرطه", "على", "الساعه", "oclock"]
+    private static let units: Set<String> = ["في", "بالميه", "الميه", "المايه", "بالمايه", "percent", "دولار", "dollar", "dollars", "يورو", "euro", "euros", "سنت", "cent", "cents", "قرش", "and", "و", "فاصله", "فاصل", "point", "a", "شرطه", "على", "الساعه", "oclock"]
     private static let before = ["و", "ف", "ب", "ل", "ال", "وب", "ول", "وال", "بال", "لل"]
 
     private let written: [(digits: String, parts: [String])]
