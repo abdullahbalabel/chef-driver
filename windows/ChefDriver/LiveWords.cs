@@ -54,19 +54,27 @@ internal static partial class LiveWords
         return other <= (Of(heard).Any(his.Contains) ? 1 : 0) ? found : null;
     }
 
-    private static readonly HashSet<string> nots = ["لا", "لاء", "مش", "مفيش", "لم", "لن", "ليس", "بلاش", "ولا", "بدون", "no", "not", "never", "without", "nothing", "none"];
+    private static readonly HashSet<string> nots = ["لا", "لاء", "مش", "مفيش", "لم", "لن", "ليس", "بلاش", "ولا", "بدون", "غير", "no", "not", "never", "without", "nothing", "none"];
     [GeneratedRegex(@"\b(can|won|shan|\w+?)(?:n['’]t|['’]t)\b", RegexOptions.IgnoreCase)] private static partial Regex ShortNot();
     [GeneratedRegex(@"(?<=\w)['’](ll|m|re|ve|d|s)\b", RegexOptions.IgnoreCase)] private static partial Regex ShortVerb();
 
-    /// The words in one way of writing: "couldn't" is "could not", "ما فيش" and "مافيش" are "مفيش".
+    private static readonly Dictionary<string, string[]> written = new()
+    {
+        ["علشان"] = ["عشان"], ["انهارده"] = ["النهارده"], ["برضه"] = ["برضو"], ["دا"] = ["ده"], ["دلوقت"] = ["دلوقتي"], ["dr"] = ["doctor"], ["mr"] = ["mister"], ["gb"] = ["gigabytes"], ["mb"] = ["megabytes"], ["kb"] = ["kilobytes"], ["kg"] = ["kilograms"], ["km"] = ["kilometers"],
+        ["egp"] = ["egyptian", "pounds"], ["usd"] = ["us", "dollars"], ["ok"] = ["okay"],
+    };
+
+    /// The words in one way of writing: "couldn't" is "could not", "ما فيش" and "مافيش" are "مفيش", "p.m." is "pm".
     internal static List<string> Plainly(string text)
     {
         text = ShortNot().Replace(text, m => m.Groups[1].Value.ToLowerInvariant() switch { "wo" or "won" => "will", "sha" or "shan" => "shall", "ca" => "can", var verb => verb } + " not").Replace("cannot", "can not", StringComparison.OrdinalIgnoreCase);
         text = ShortVerb().Replace(text, m => m.Groups[1].Value.ToLowerInvariant() switch { "ll" => " will", "m" => " am", "re" => " are", "ve" => " have", "d" => " would", _ => " is" });
+        text = Regex.Replace(text, @"\b([ap])\.\s?m\b\.?", "$1m", RegexOptions.IgnoreCase);
         static bool EndsSo(string w) => w.Length > 2 && w[^1] == 'ش' && w != "مش";
         var words = new List<string>();
         foreach (var word in Of(text))
             if (words.Count > 0 && words[^1] is "ما" or "وما" && EndsSo(word)) words[^1] = words[^1][..^1] + word;
+            else if (written.TryGetValue(word, out var others)) words.AddRange(others);
             else words.Add(word.Length > 5 && word.StartsWith("ما", StringComparison.Ordinal) && EndsSo(word) ? "م" + word[2..] : word);
         return words;
     }
@@ -114,6 +122,9 @@ internal static partial class LiveWords
         if (there.Count < here.Count && Letters(there) * 10 < Letters(here) * 9 || there.Count * 3 > here.Count * 4 + 3) return null;
         if (Share(local, text) < 0.6 && Alike(here, there) < 0.6) return null;
         if (!there.TakeLast(2).Any(w => Near(w, here[^1])) && Alike([.. here.TakeLast(2)], [.. there.TakeLast(3)]) < 0.4) return null;
+        // "Only the old one", "all except…": the small words that matter most.
+        static int Limits(List<string> words) => words.Count(w => w is "بس" or "فقط" or "الا" or "ماعدا" or "عدا" or "لو" or "قبل" or "بعد" or "only" or "except" or "unless" or "if" or "before" or "after");
+        if (Limits(here) != Limits(there)) return null;
         if (Negations(local) != Negations(text) || there.Any(w => orders.ContainsKey(w) && !here.Contains(w))) return null;
         return SpokenNumbers.In(here).SequenceEqual(SpokenNumbers.In(there)) ? text : null;
     }

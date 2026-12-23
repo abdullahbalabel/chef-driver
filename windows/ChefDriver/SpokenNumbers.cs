@@ -6,7 +6,7 @@ namespace ChefDriver;
 /// 10:30 as "عشرة ونص", 2026 as "twenty twenty-six" and a telephone number figure by figure.
 internal sealed partial class SpokenNumbers
 {
-    [GeneratedRegex(@"\d+(?:[.,:/٫٬-]\d+)*")] private static partial Regex Written();
+    [GeneratedRegex(@"\d+(?:[.,:/٫٬-]\d+)*|[^\W\d_]+")] private static partial Regex Written();
 
     private static readonly Dictionary<string, long> values = new()
     {
@@ -14,7 +14,8 @@ internal sealed partial class SpokenNumbers
         ["سته"] = 6, ["ست"] = 6, ["سبعه"] = 7, ["سبع"] = 7, ["تمانيه"] = 8, ["تمن"] = 8, ["تمان"] = 8, ["ثمانيه"] = 8, ["ثماني"] = 8, ["ثمان"] = 8, ["تسعه"] = 9, ["تسع"] = 9, ["عشره"] = 10, ["عشر"] = 10, ["حداشر"] = 11, ["اتناشر"] = 12, ["تلتاشر"] = 13, ["تلاتاشر"] = 13,
         ["اربعتاشر"] = 14, ["خمستاشر"] = 15, ["ستاشر"] = 16, ["سبعتاشر"] = 17, ["تمنتاشر"] = 18, ["تسعتاشر"] = 19, ["عشرين"] = 20, ["عشرون"] = 20, ["تلاتين"] = 30, ["ثلاثين"] = 30, ["اربعين"] = 40, ["خمسين"] = 50, ["ستين"] = 60, ["سبعين"] = 70, ["تمانين"] = 80, ["ثمانين"] = 80, ["تسعين"] = 90,
         ["ميه"] = 100, ["مايه"] = 100, ["ميت"] = 100, ["متين"] = 200, ["ميتين"] = 200, ["مايتين"] = 200, ["الف"] = 1000, ["الفين"] = 2000, ["الاف"] = 1000, ["تلاف"] = 1000, ["مليون"] = 1000000, ["مليونين"] = 2000000, ["ملايين"] = 1000000,
-        ["zero"] = 0, ["oh"] = 0, ["one"] = 1, ["two"] = 2, ["three"] = 3, ["four"] = 4, ["five"] = 5, ["six"] = 6, ["seven"] = 7, ["eight"] = 8, ["nine"] = 9, ["ten"] = 10, ["eleven"] = 11, ["twelve"] = 12, ["thirteen"] = 13, ["fourteen"] = 14, ["fifteen"] = 15,
+        ["first"] = 1, ["second"] = 2, ["third"] = 3, ["fourth"] = 4, ["fifth"] = 5, ["sixth"] = 6, ["seventh"] = 7, ["eighth"] = 8, ["ninth"] = 9, ["tenth"] = 10, ["eleventh"] = 11, ["twelfth"] = 12, ["thirteenth"] = 13, ["fourteenth"] = 14, ["fifteenth"] = 15,
+        ["sixteenth"] = 16, ["seventeenth"] = 17, ["eighteenth"] = 18, ["nineteenth"] = 19, ["twentieth"] = 20, ["thirtieth"] = 30, ["زيرو"] = 0, ["zero"] = 0, ["oh"] = 0, ["one"] = 1, ["two"] = 2, ["three"] = 3, ["four"] = 4, ["five"] = 5, ["six"] = 6, ["seven"] = 7, ["eight"] = 8, ["nine"] = 9, ["ten"] = 10, ["eleven"] = 11, ["twelve"] = 12, ["thirteen"] = 13, ["fourteen"] = 14, ["fifteen"] = 15,
         ["sixteen"] = 16, ["seventeen"] = 17, ["eighteen"] = 18, ["nineteen"] = 19, ["twenty"] = 20, ["thirty"] = 30, ["forty"] = 40, ["fifty"] = 50, ["sixty"] = 60, ["seventy"] = 70, ["eighty"] = 80, ["ninety"] = 90, ["hundred"] = 100, ["thousand"] = 1000, ["million"] = 1000000,
     };
     /// Part of an hour, or of one: what it can stand for behind the point or the colon.
@@ -23,23 +24,36 @@ internal sealed partial class SpokenNumbers
     private static readonly string[] before = ["و", "ف", "ب", "ل", "ال", "وب", "ول", "وال", "بال", "لل"];
 
     private readonly List<(string digits, List<string> parts)> written = [];
-    /// Up to here they were said: a number doesn't come back later as another one's.
+    /// Up to here they were said, each in its turn: no other number of the text takes its place. `isHalf`: "ten" of 10:30 so far.
     private int at;
+    private bool isHalf;
     public bool Any => written.Count > 0;
+    public bool AllSaid => at + (isHalf ? 1 : 0) >= written.Count;
 
     private static string Digits(string text) => string.Concat(text.Where(char.IsDigit).Select(c => (int)char.GetNumericValue(c)));
     private static string Short(string digits) => digits.TrimStart('0') is { Length: > 0 } n ? n : "0";
 
     public SpokenNumbers(string text)
     {
-        foreach (Match m in Written().Matches(text)) written.Add((Digits(m.Value), [.. m.Value.Split('.', ',', ':', '/', '-', '٫', '٬').Select(p => Short(Digits(p)))]));
+        // Written in words ("منهم اتنين") they count, too.
+        var group = new List<string>();
+        void Close() { if (group.Count > 0 && One(group) is { } n) written.Add((n.ToString(), [n.ToString()])); group.Clear(); }
+        foreach (Match m in Written().Matches(text))
+        {
+            if (char.IsDigit(m.Value[0])) { Close(); written.Add((Digits(m.Value), [.. m.Value.Split('.', ',', ':', '/', '-', '٫', '٬').Select(p => Short(Digits(p)))])); continue; }
+            var word = LiveWords.Of(m.Value) is [var one] ? one : "";
+            if (Value(word) is null) { Close(); continue; }
+            if (group.Count > 0 && One([.. group, word]) is null) Close();
+            group.Add(word);
+        }
+        Close();
     }
 
     private static string Bare(string word) => before.Where(b => word.Length > b.Length + 1 && word.StartsWith(b, StringComparison.Ordinal)).Select(b => word[b.Length..]).FirstOrDefault(w => Plain(w) is not null || parts.ContainsKey(w)) ?? word;
 
     private static long? Plain(string word)
     {
-        if (word.All(char.IsDigit)) return long.TryParse(Digits(word), out var n) ? n : null;
+        if (word.Any(char.IsDigit)) return long.TryParse(Digits(word), out var n) ? n : null; // also "15th"
         if (values.TryGetValue(word, out var value)) return value;
         // "تلتمية", "خمسمائة"
         foreach (var end in new[] { "ميه", "مايه" })
@@ -60,7 +74,7 @@ internal sealed partial class SpokenNumbers
         long all = 0, now = 0;
         for (var i = 0; i < said.Count; i++)
         {
-            if (Value(said[i]) is not { } n || said[i].All(char.IsDigit)) return null;
+            if (Value(said[i]) is not { } n || said[i].Any(char.IsDigit)) return null;
             if (n is 1000 or 1000000) { if (all > 0 && all < n) return null; all += n * Math.Max(now, 1); now = 0; }
             else if (n is 2000 or 2000000) { if (now > 0 || all > 0) return null; all = n; }
             else if (n == 100 && now is > 0 and < 100 && !said[i].StartsWith('و')) now *= 100;
@@ -75,23 +89,26 @@ internal sealed partial class SpokenNumbers
     {
         var said = words.Where(w => !units.Contains(w)).ToList();
         if (said.Count == 0) return true;
-        if (said.Count > 14) return string.Concat(said.Select(w => Value(w)?.ToString() ?? "?")) is var all && written.Skip(at).Any(w => w.digits == all);
-        for (var i = at; i < written.Count; i++) if (Rest(said, 0, i) is { } next) { at = next; return true; }
+        if (said.Count > 14) return at < written.Count && written[at].digits == string.Concat(said.Select(w => Value(w)?.ToString() ?? "?")) && ++at > 0;
+        for (var i = at; i <= at + (isHalf ? 1 : 0) && i < written.Count; i++) if (Rest(said, 0, i) is { } next) { (at, isHalf) = next; return true; }
         return false;
     }
 
     /// The words from \`from\` on are the numbers from \`which\` on. Returns where the text goes on.
-    private int? Rest(List<string> said, int from, int which)
+    private (int at, bool isHalf)? Rest(List<string> said, int from, int which)
     {
-        if (from == said.Count) return which;
+        if (from == said.Count) return (which, false);
         if (which == written.Count) return null;
         for (var to = said.Count; to > from; to--) if (IsRead(said[from..to], written[which]) && Rest(said, to, which + 1) is { } next) return next;
         // Only a part of it so far: "عشرة" of 10:30, before a word in between.
-        return written[which].parts.Count > 1 && One(said[from..]) is { } n && written[which].parts.Contains(n.ToString()) ? which : null;
+        return written[which].parts.Count > 1 && One(said[from..]) is { } n && written[which].parts.Contains(n.ToString()) ? (which, true) : null;
     }
 
     private static bool IsRead(List<string> said, (string digits, List<string> parts) number)
     {
+        // "سبعة ونص وخمسة", "سبعة ونص إلا خمسة"
+        if (said.FindIndex(w => Part(w)?[0] == "30") is > 0 and var half && half < said.Count - 1 && number.parts is [var early, var late] && One(said[..half])?.ToString() == early && One(said[^1..]) is { } more)
+            return half == said.Count - 2 && late == (30 + more).ToString() || half == said.Count - 3 && said[half + 1] == "الا" && late == (30 - more).ToString();
         // "تلاتة إلا ربع" is 2:45.
         if (said.IndexOf("الا") is > 0 and var less && less == said.Count - 2)
             return One(said[..less]) is { } hour && number.parts is [var h, var m] && h == (hour == 1 ? 12 : hour - 1).ToString() && (Part(said[^1])?.Any(p => (60 - int.Parse(p)).ToString() == m) == true || Value(said[^1]) is { } minutes && (60 - minutes).ToString() == m);
