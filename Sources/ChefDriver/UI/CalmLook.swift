@@ -252,16 +252,18 @@ struct CalmBarView: View {
     var body: some View {
         let palette = CalmPalette(dark: scheme == .dark)
         let moment = model.calmMoment
+        // Beside the notch there is no room for words: why an answer is only written stands below it.
+        let saysWhy = model.live?.silence != nil && model.notch.width > 0
         let shape = UnevenRoundedRectangle(topLeadingRadius: 0, bottomLeadingRadius: moment == .rest ? 16 : 22, bottomTrailingRadius: moment == .rest ? 16 : 22, topTrailingRadius: 0, style: .continuous)
         VStack(spacing: 0) {
             ZStack(alignment: .top) {
                 VStack(spacing: 0) {
                     content(moment, palette)
-                    if let live = model.live, moment != .rest { LiveLine(sign: live, isArabic: ar, ink: palette.ink, soft: palette.soft, on: palette.accent).padding(.top, 9) }
+                    if let live = model.live, moment != .rest || saysWhy { LiveLine(sign: live, isArabic: ar, ink: palette.ink, soft: palette.soft, on: palette.accent).padding(.top, moment == .rest ? 3 : 9) }
                 }
                     .padding(.horizontal, 16)
                     .padding(.top, moment == .rest ? 0 : model.notch.height + 10)
-                    .padding(.bottom, moment == .rest ? 0 : 13)
+                    .padding(.bottom, moment == .rest ? saysWhy ? 10 : 0 : 13)
                     .frame(width: model.width)
                     .id(moment)
                     .transition(reduceMotion ? .opacity : .asymmetric(insertion: .modifier(active: CalmSwap(y: 7), identity: CalmSwap(y: 0)), removal: .modifier(active: CalmSwap(y: -5), identity: CalmSwap(y: 0))))
