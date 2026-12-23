@@ -1,4 +1,5 @@
 import AppKit
+import ChefCore
 import SwiftUI
 import XCTest
 @testable import ChefDriver
