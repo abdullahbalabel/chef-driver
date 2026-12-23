@@ -139,9 +139,20 @@ internal static class InputSender
         }
     }
 
+    /// Windows 11's Notepad loses characters that come quickly: it writes the last one in place of those before it. Its text box takes
+    /// the whole text at once, at the cursor and as one step that can be undone.
+    internal static bool Insert(nint box, string text)
+    {
+        if (box == 0 || text.Length == 0 || Native.Class(box) != "RichEditD2DPT") return false;
+        // It may still write it later: typing it as well would write it twice.
+        if (Native.SendMessageTimeout(box, 0xC2, 1, text.Replace("\r\n", "\r").Replace('\n', '\r'), 2, 5000, out _) == 0) throw new InvalidOperationException("Notepad isn't answering; look at what it says before typing again");
+        return true;
+    }
+
     /// Types text as characters, whatever the keyboard layout. New lines press Return and tabs press Tab.
     public static async Task Type(string text, CancellationToken cancel)
     {
+        if (Insert(Native.Focused(), text)) return;
         var batch = new List<Native.INPUT>();
         async Task Flush()
         {

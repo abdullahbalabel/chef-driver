@@ -58,6 +58,11 @@ internal static partial class Native
     [DllImport("user32.dll")] public static extern bool UnregisterHotKey(nint h, int id);
     [DllImport("user32.dll", EntryPoint = "PostMessageW")] public static extern bool PostMessage(nint h, uint msg, nint w, nint l);
     [DllImport("user32.dll")] public static extern nint SendMessageTimeout(nint h, uint msg, nint w, nint l, uint flags, uint ms, out nint result);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern nint SendMessageTimeout(nint h, uint msg, nint w, string l, uint flags, uint ms, out nint result);
+    [StructLayout(LayoutKind.Sequential)] private struct ThreadFocus { public int size, flags; public nint active, focus, capture, menu, moving, caret; public int left, top, right, bottom; }
+    [DllImport("user32.dll")] private static extern bool GetGUIThreadInfo(uint thread, ref ThreadFocus info);
+    /// The box that gets what is typed now.
+    public static nint Focused() { var i = new ThreadFocus { size = Marshal.SizeOf<ThreadFocus>() }; return GetGUIThreadInfo(0, ref i) ? i.focus : 0; }
     [DllImport("user32.dll")] public static extern nint GetDlgItem(nint h, int id);
     [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(nint h, int a, out int v, int size);
     [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(nint h, int a, out RECT v, int size);

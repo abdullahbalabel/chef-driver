@@ -28,6 +28,9 @@ internal sealed partial class ChefApp
     private string noticed = "";
 
     private bool LiveChosen => settings.VoiceServer == LiveVoice.Id;
+    /// The line needs longer to open than he stays awake after his name alone: he waits for it, or it would open to nobody.
+    private bool LiveOpens => invited && live?.State == LiveState.Opening;
+    private bool wasOpen;
 
     /// The user called him or clicked the microphone: the only two things that open the line.
     private void OpenLive()
@@ -111,7 +114,9 @@ internal sealed partial class ChefApp
 
     private void ShowLive()
     {
-        if (live is null || live.State == LiveState.Off) { usesClean = false; sign?.Hide(); LiveMayHear(); return; }
+        if (live is null || live.State == LiveState.Off) { (usesClean, wasOpen) = (false, false); sign?.Hide(); LiveMayHear(); return; }
+        if (live.IsOn && !wasOpen && invited && awake) awakeTo = Math.Max(awakeTo, Environment.TickCount64 + 8000);
+        wasOpen = live.IsOn;
         (sign ??= new()).Show(live.State, live.Hears, live.Use.Minutes, settings.LiveMinutes, BarWords.Arabic(settings));
     }
 
