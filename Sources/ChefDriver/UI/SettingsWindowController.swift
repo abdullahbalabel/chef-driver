@@ -158,6 +158,7 @@ private struct SettingsView: View {
                 SettingsAgentsTab()
             case .voice:
                 voiceSection
+                LiveVoiceCard(settings: settings)
             case .connections:
                 SettingsConnectionsTab()
             case .permissions:

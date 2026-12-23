@@ -18,6 +18,9 @@ final class SpeechAudioSink: @unchecked Sendable {
 
     private let levelHandler: @Sendable (Float) -> Void
     private let recorder: UtteranceRecorder?
+    /// Takes the sound as well, 16,000 numbers a second, while it wants any. On the tap's thread.
+    private let taker: SoundTaker?
+    private let small = StreamingAudioConverter(outputFormat: AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: Double(UtteranceRecorder.sampleRate), channels: 1, interleaved: false)!)
     private let lock = NSLock()
     // Guarded by `lock`.
     private var consumer: Consumer?
@@ -26,8 +29,9 @@ final class SpeechAudioSink: @unchecked Sendable {
     private var noiseFloor: Float?
     private var lastVoiceTime: TimeInterval = -.infinity
 
-    init(recorder: UtteranceRecorder?, levelHandler: @escaping @Sendable (Float) -> Void) {
+    init(recorder: UtteranceRecorder?, taker: SoundTaker? = nil, levelHandler: @escaping @Sendable (Float) -> Void) {
         self.recorder = recorder
+        self.taker = taker
         self.levelHandler = levelHandler
     }
 
@@ -77,6 +81,7 @@ final class SpeechAudioSink: @unchecked Sendable {
 
         consumer?(buffer)
         recorder?.record(buffer, voicedFrameOffsets: voicedOffsets)
+        if let taker, taker.isOn, let less = small.convert(buffer), let data = less.floatChannelData { taker.take(Array(UnsafeBufferPointer(start: data[0], count: Int(less.frameLength)))) }
 
         let handler = levelHandler
         for update in updates {
@@ -120,6 +125,16 @@ final class SpeechAudioSink: @unchecked Sendable {
         guard rms > 0 else { return 0 }
         return min(1, max(0, (20 * log10(rms) + 50) / 50))
     }
+}
+
+/// Hands the microphone's sound on to the main actor, only while somebody there wants it.
+final class SoundTaker: @unchecked Sendable {
+    private let lock = NSLock()
+    private var on = false
+    private let handler: @Sendable ([Float]) -> Void
+    init(_ handler: @escaping @Sendable ([Float]) -> Void) { self.handler = handler }
+    var isOn: Bool { get { lock.lock(); defer { lock.unlock() }; return on } set { lock.lock(); on = newValue; lock.unlock() } }
+    func take(_ sound: [Float]) { DispatchQueue.main.async { [handler] in handler(sound) } }
 }
 
 /// Converts a stream of captured buffers to one format, keeping the resampler's state between

@@ -1,4 +1,5 @@
 import AVFoundation
+import ChefCore
 import Combine
 
 /// Chef's voice, as the conversation needs it.
@@ -9,6 +10,9 @@ protocol Voice: AnyObject {
     func speak(_ text: String, afterwards: Bool)
     func stop()
 }
+
+extension Voice { func speak(_ text: String) { speak(text, afterwards: false) } }
+extension LiveTalk: Voice {}
 
 /// Reads the agent's replies aloud when "Speak replies" is on.
 ///
@@ -50,8 +54,10 @@ final class ReplySpeaker: Voice {
     private var spokeAt: TimeInterval = -10
 
     /// Speaks `text`, cutting off anything still being spoken, or after it. Does nothing when replies are muted.
-    func speak(_ text: String, afterwards: Bool = false) {
-        guard settings.speakReplies else { return }
+    /// `always`: also then, for what the live voice couldn't say.
+    func speak(_ text: String, afterwards: Bool) { speak(text, afterwards: afterwards, always: false) }
+    func speak(_ text: String, afterwards: Bool, always: Bool) {
+        guard always || settings.speakReplies else { return }
         let spoken = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !spoken.isEmpty else { return }
 

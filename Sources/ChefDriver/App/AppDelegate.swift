@@ -15,7 +15,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private(set) var overlay: OverlayController!
     private var executor: ActionExecutor!
     private(set) var panel: CommandPanelController!
-    private var speaker: ReplySpeaker!
+    /// The voice of this Mac, and the live voice of ChatGPT beside it.
+    private var speaker: LiveTalk!
+    private var liveSign = LiveSign(), liveWatch: Timer?
+    static let liveFolder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("ChefDriver", isDirectory: true)
     private(set) var uiFanout: AgentUIFanout!
     private var session: ModelSessionRouter!
     private let apiKeys = APIKeyStore.shared
@@ -242,7 +245,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         panel = CommandPanelController(settings: settings)
-        speaker = ReplySpeaker(settings: settings)
+        speaker = makeSpeaker()
         speech = SpeechListener(settings: settings, voiceModel: VoiceModelStore.shared)
         conversation = Conversation(speaker: speaker)
         uiFanout = AgentUIFanout(panel: panel, speaker: speaker, conversation: conversation)
@@ -339,6 +342,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         wireAbilities()
         if AgentOptions.alwaysListen { startVoice() }
         if let text = DebugOptions.value(after: "--submit", in: arguments) { submitToAgent(text, source: .typed) } // the whole app, as if it was typed in the bar
+    }
+
+    /// The user's own ChatGPT voice goes back before he quits.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let live = speaker?.live, live.state != .off || live.use.voiceBefore != nil else { return .terminateNow }
+        Task {
+            await live.shutdown()
+            sender.reply(toApplicationShouldTerminate: true)
+        }
+        return .terminateLater
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -584,6 +597,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Sends an instruction to the agent. If Claude Code is still being located (just after launch)
     /// and is needed to start, waits for that first so the task doesn't fail with "not found".
     private func submitToAgent(_ text: String, source: InputSource) {
+        if source == .typed { speaker.wrote() }
         // Written while he, or his team, works: the same orders as said aloud.
         if source == .typed, team != nil || agent.phase.isBusy, let order = SpokenOrder.written(text) {
             switch order {
@@ -804,14 +818,68 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // MARK: Voice
 
+    private func makeSpeaker() -> LiveTalk {
+        let settings = self.settings, here = ReplySpeaker(settings: settings)
+        let live = LiveVoice(settings: LiveSettings(isChosen: { settings.liveVoice }, voiceName: { settings.liveVoiceName }, minutes: { settings.liveMinutes }),
+                             use: LiveUse(folder: Self.liveFolder), makeSound: { WebLiveSound() })
+        return LiveTalk(live: live, here: .init(say: { here.speak($0, afterwards: $1, always: true) }, saying: { here.saying }, stop: { here.stop() }))
+    }
+
+    /// The live voice beside the conversation: when it may hear, and whose words count.
+    private func wireLiveVoice() {
+        guard let speaker, let conversation, let speech else { return }
+        speaker.state.isListening = { [weak self] in self?.speech.isListening == true && self?.conversation.isAwake == true }
+        speaker.state.isHearing = { [weak self] in self?.speech.isHearing == true }
+        speaker.state.asksSomething = { [weak self] in self?.conversation.talk.approval != nil || self?.conversation.talk.wantsValue == true }
+        speaker.state.isBusy = { [weak self] in self?.agent.phase.isBusy == true || self?.team != nil }
+        speaker.state.isLocked = { [weak self] in self?.isLocked == true }
+        speaker.state.isArabic = { CalmLook.isArabic }
+        speaker.state.speaksReplies = { [settings] in settings.speakReplies }
+        speaker.onWish = { [weak self] text in
+            CalmLook.wrote(text)
+            self?.panel.voiceCommitted(text)
+            self?.submitToAgent(text, source: .voice)
+        }
+        speaker.understand = { [weak self] text in
+            guard case .ask(let words)? = self?.conversation.talk.heard(text, open: true) else { return nil }
+            return words
+        }
+        speaker.onTrouble = { [weak self] in self?.panel.agentSaid($0, inBubble: false) }
+        speaker.onOpened = { [weak self] in self?.conversation.wakes(for: 8) }
+        speaker.log = { [log] in log.info("Live voice: \($0, privacy: .private)") }
+        let taker = SoundTaker { [weak self] sound in MainActor.assumeIsolated { self?.speaker?.feed(sound) } }
+        speech.taker = taker
+        speaker.onChange = { [weak self] in
+            guard let self, let live = self.speaker?.live else { return }
+            taker.isOn = live.hears
+            if live.state == .off { self.liveSign.hide() } else { self.liveSign.show(live.state, hears: live.hears, used: live.use.minutes, limit: self.settings.liveMinutes) }
+        }
+        conversation.onCalled = { [weak self] in if $0 { self?.speaker.called() } else { self?.speaker.calledByNobody() } }
+        conversation.onNoWish = { [weak self] in self?.speaker.wasNoWish($0, everything: $1) }
+        conversation.orderOver = { [weak self] in self?.speaker.order($0, over: $1) }
+        conversation.onQuestion = { [weak self] in if $0 { self?.speaker.questionIsOpen() } else { self?.speaker.beforeQuestion() } }
+        conversation.onQuiet = { [weak self] in self?.speaker.answerIsNext() }
+        conversation.staysAwake = { [weak self] in self?.speaker?.isOpening == true }
+        liveWatch = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.speaker?.tick() }
+        }
+        // What went wrong before may be right now.
+        settings.$liveVoice.dropFirst().sink { [weak self] _ in self?.speaker?.live.tryAgain() }.store(in: &cancellables)
+        // Chef ended, last time, while ChatGPT had another voice than its own.
+        if speaker.live.use.voiceBefore != nil { speaker.live.repair() }
+    }
+
     private func wireSpeech() {
+        wireLiveVoice()
         speech.onPartial = { [weak self] text in
+            if !text.isEmpty { self?.speaker.words() }
             self?.conversation.partial(text)
         }
         speech.onUtterance = { [weak self] text in
             guard let self else { return }
             let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !trimmed.isEmpty else { return }
+            self.speaker.wordsOver()
             self.conversation.finished(trimmed, gap: self.speech.gap)
         }
         speech.onLevel = { [weak self] level in self?.panel.setVoiceLevel(level) }
@@ -825,11 +893,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         conversation.isTeam = { [weak self] in self?.team != nil }
         conversation.planIsArabic = { [weak self] in (self?.agent.place?.steps.first?.text).map(CalmWords.isArabic) ?? false }
         conversation.onLiveWords = { [weak self] in self?.panel.setLiveTranscript($0) }
-        conversation.onAsk = { [weak self] text in
-            CalmLook.wrote(text)
-            self?.panel.voiceCommitted(text)
-            self?.submitToAgent(text, source: .voice)
-        }
+        conversation.onAsk = { [weak self] in self?.speaker.heardHere($0) }
         conversation.onStop = { [weak self] in self?.speaker.stop(); self?.stopTask() }
         conversation.onHold = { [weak self] in
             guard let self else { return }
@@ -914,7 +978,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func toggleVoice() {
         if !speech.isListening {
             speaker.stop()
-            startVoice()
+            startVoice(clicked: true)
         } else if AgentOptions.alwaysListen {
             conversation.toggleAwake()
         } else {
@@ -925,7 +989,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    private func startVoice() {
+    private func startVoice(clicked: Bool = false) {
         Task { [weak self] in
             guard let self, !self.earsStart else { return }
             self.earsStart = true
@@ -935,6 +999,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 guard self.speech.isListening else { return } // turned off again in the meantime
                 self.earsFailed = 0
                 self.conversation.microphone(on: true)
+                if clicked { self.conversation.clicked() }
                 self.agent.prewarm()
                 self.session.warmUp() // The session may already be running: still open the API connection.
             } catch {
@@ -1530,7 +1595,7 @@ extension AppDelegate: PanelDelegate {
 @MainActor
 final class AgentUIFanout: AgentUI {
     private let panel: CommandPanelController
-    private let speaker: ReplySpeaker
+    private let speaker: any Voice
     private let conversation: Conversation
     var onTaskStarted: (() -> Void)?
     /// The connector reads the agent's newest reply and error through these.
@@ -1540,7 +1605,7 @@ final class AgentUIFanout: AgentUI {
     var allows: (String) async -> Bool = { _ in false }
     var onApproved: (_ question: String, _ inAdvance: Bool) -> Void = { _, _ in }
 
-    init(panel: CommandPanelController, speaker: ReplySpeaker, conversation: Conversation) {
+    init(panel: CommandPanelController, speaker: any Voice, conversation: Conversation) {
         self.panel = panel
         self.speaker = speaker
         self.conversation = conversation

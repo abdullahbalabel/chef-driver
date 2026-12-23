@@ -81,6 +81,9 @@ final class SpeechListener: SpeechListening {
     /// One certain word is on the screen and has to be said.
     var wantsWord: () -> Bool = { false }
 
+    /// Who else takes the microphone's sound (the live voice).
+    var taker: SoundTaker?
+
     private(set) var isListening = false
 
     private enum Tuning {
@@ -315,7 +318,7 @@ final class SpeechListener: SpeechListening {
         let format = input.outputFormat(forBus: 0)
         guard format.channelCount > 0, format.sampleRate > 0 else { throw SpeechListenerError.noInputDevice }
 
-        let sink = SpeechAudioSink(recorder: recorder, levelHandler: Self.levelHandler(for: self))
+        let sink = SpeechAudioSink(recorder: recorder, taker: taker, levelHandler: Self.levelHandler(for: self))
         input.removeTap(onBus: 0)
         // nil format: tap in the bus's current format, which avoids a format-mismatch exception
         // if the device changes between reading the format and installing the tap.

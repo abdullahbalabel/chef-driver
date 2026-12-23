@@ -1,0 +1,175 @@
+import XCTest
+@testable import ChefCore
+
+/// The live voice beside the ears and the voice of this computer, with a pretend line.
+@MainActor
+final class LiveTalkTests: XCTestCase {
+    private let folder = FileManager.default.temporaryDirectory.appendingPathComponent("chef-talk-tests-" + UUID().uuidString)
+    private let codex = LiveVoiceTests.FakeCodex(), sound = LiveVoiceTests.FakeSound()
+    private var isChosen = true, isListening = true, isHearing = false, asks = false, isLocked = false, speaksReplies = false
+    private var now = 1_000_000
+    private var wishes: [String] = [], here: [String] = [], trouble: [String] = [], saying: String?, opened = 0
+
+    override func tearDown() async throws { try? FileManager.default.removeItem(at: folder) }
+
+    private func make() -> LiveTalk {
+        let live = LiveVoice(settings: LiveSettings(isChosen: { self.isChosen }, voiceName: { "" }, minutes: { 15 }), use: LiveUse(folder: folder), connect: { self.codex }, makeSound: { self.sound }, clock: { self.now })
+        let talk = LiveTalk(live: live, here: .init(say: { text, _ in self.here.append(text) }, saying: { self.saying }, stop: { self.saying = nil }), clock: { self.now })
+        talk.state.isListening = { self.isListening }
+        talk.state.isHearing = { self.isHearing }
+        talk.state.asksSomething = { self.asks }
+        talk.state.isLocked = { self.isLocked }
+        talk.state.speaksReplies = { self.speaksReplies }
+        talk.onWish = { self.wishes.append($0) }
+        talk.onTrouble = { self.trouble.append($0) }
+        talk.onOpened = { self.opened += 1 }
+        talk.understand = { $0.contains("لي") ? $0 : nil }
+        return talk
+    }
+
+    private func settle() async { for _ in 0..<60 { await Task.yield() } }
+    private func after(_ ms: Int, _ talk: LiveTalk) async {
+        for _ in 0..<((ms + 249) / 250) { now += 250; talk.tick() }
+        await settle()
+    }
+    private func called() async -> LiveTalk {
+        let talk = make()
+        talk.called()
+        XCTAssertTrue(!isChosen || talk.isOpening)
+        await settle()
+        await after(250, talk)
+        return talk
+    }
+
+    func testOnlyHisNameOpensTheLineAndOnlyWhenItIsChosen() async {
+        isChosen = false
+        let off = await called()
+        XCTAssertEqual(off.live.state, .off)
+        isChosen = true
+        let talk = await called()
+        XCTAssertTrue(talk.live.isOn && sound.micOn)
+        XCTAssertEqual(opened, 1)
+        XCTAssertTrue(sound.isFed)
+    }
+
+    func testNothingIsHeardWhileAQuestionIsOpenWhileHeSpeaksOrWhileHeSleeps() async {
+        let talk = await called()
+        asks = true
+        talk.questionIsOpen()
+        XCTAssertFalse(sound.micOn)
+        asks = false
+        await after(250, talk)
+        XCTAssertTrue(sound.micOn)
+        saying = "أهلا"
+        await after(250, talk)
+        XCTAssertFalse(sound.micOn)
+        saying = nil
+        isListening = false
+        await after(250, talk)
+        XCTAssertFalse(sound.micOn)
+        isLocked = true
+        await after(250, talk)
+        XCTAssertEqual(talk.live.state, .off)
+    }
+
+    func testItDoesNotBeginToHearInTheMiddleOfASentence() async {
+        isHearing = true
+        let talk = await called()
+        XCTAssertTrue(talk.live.isOn)
+        XCTAssertFalse(sound.micOn)
+        isHearing = false
+        await after(250, talk)
+        XCTAssertTrue(sound.micOn)
+    }
+
+    func testTheBetterWordsAreTakenAndTheWishIsDoneOnce() async {
+        let talk = await called()
+        talk.words()
+        talk.wordsOver()
+        talk.heardHere("افتح النتابة وكتب اجتماع بكره")
+        XCTAssertEqual(wishes, [])
+        codex.handsOver("يا شيف، افتح النوتة واكتب اجتماع بكره")
+        await after(1000, talk)
+        XCTAssertEqual(wishes, ["افتح النوتة واكتب اجتماع بكره"])
+        await after(8000, talk)
+        XCTAssertEqual(wishes.count, 1)
+    }
+
+    func testAWishIsNeverLostWhenTheLiveVoiceSaysNothing() async {
+        let talk = await called()
+        talk.words()
+        talk.wordsOver()
+        talk.heardHere("افتح فولدر المستندات")
+        await after(4000, talk)
+        XCTAssertEqual(wishes, ["افتح فولدر المستندات"])
+    }
+
+    func testAWaitingWishGoesBeforeAQuestion() async {
+        let talk = await called()
+        talk.words()
+        talk.wordsOver()
+        talk.heardHere("افتح فولدر المستندات")
+        talk.beforeQuestion()
+        XCTAssertEqual(wishes, ["افتح فولدر المستندات"])
+    }
+
+    func testWhatOnlyTheLiveVoiceHeardIsUnderstoodFirst() async {
+        let talk = await called()
+        codex.handsOver("محمد جه امبارح")
+        await after(4000, talk)
+        XCTAssertEqual(wishes, [])
+        codex.handsOver("قول لي الساعة كام")
+        await after(4000, talk)
+        XCTAssertEqual(wishes, ["قول لي الساعة كام"])
+    }
+
+    func testASpokenTaskIsAnsweredAloudAndAWrittenOneIsNot() async {
+        let talk = await called()
+        talk.speak("خلصت الشيت.", afterwards: false)
+        await settle()
+        XCTAssertEqual(codex.read, [])
+        talk.heardHere("اعمل الشيت")
+        await after(4000, talk)
+        talk.speak("خلصت الشيت.", afterwards: false)
+        await settle()
+        XCTAssertEqual(codex.read.count, 1)
+        talk.wrote()
+        talk.speak("خلصت التاني.", afterwards: false)
+        await settle()
+        XCTAssertEqual(codex.read.count, 1)
+        XCTAssertEqual(here, [])
+    }
+
+    func testStopIsKnownOverHisOwnWords() async {
+        let talk = await called()
+        XCTAssertEqual(talk.order("المشي يوميا بيقوي القلب وقف", over: "المشي يوميا بيقوي القلب والرئتين"), .stop)
+        XCTAssertNil(talk.order("المشي يوميا بيقوي", over: "المشي يوميا بيقوي القلب والرئتين"))
+        isChosen = false
+        XCTAssertNil(talk.order("وقف", over: "المشي"))
+    }
+
+    func testWhenTheLineBreaksHeSaysSoOnceAndGoesOnHere() async {
+        let talk = await called()
+        sound.lost?("closed")
+        await settle()
+        XCTAssertEqual(talk.live.state, .off)
+        XCTAssertEqual(trouble.count, 1)
+        XCTAssertEqual(here, trouble)
+    }
+
+    func testTheTextsAreThere() {
+        for kind in LiveTrouble.allCases { for arabic in [true, false] { XCTAssertTrue(LiveTexts.why(kind, arabic: arabic, now: true).count > LiveTexts.why(kind, arabic: arabic, now: false).count) } }
+        XCTAssertTrue(LiveTexts.sign(.on, hears: true, used: 3, limit: 15, arabic: true).hasPrefix("صوتك رايح لـ OpenAI دلوقتي"))
+    }
+
+    func testTheSettingsShowTheAccountsOwnVoicesArabicFirst() async {
+        codex.answers["account/read"] = { _ in ["account": ["type": "chatgpt", "planType": "plus"]] }
+        codex.answers["account/rateLimits/read"] = { _ in ["rateLimits": ["secondary": ["usedPercent": 12]]] }
+        let account = await LiveAccount.look { self.codex }
+        XCTAssertEqual(account.voices.map(\.id), ["noor", "orbit"])
+        XCTAssertEqual(account.line, "Codex is ready, signed in with ChatGPT Plus. 12% of its limit is used.")
+        XCTAssertTrue(codex.isStopped)
+        let none = await LiveAccount.look { throw LiveProblem(.noCodex) }
+        XCTAssertEqual(none.missing, .noCodex)
+    }
+}

@@ -27,6 +27,18 @@ final class Conversation {
     /// Several agents work: while one asks something, the others can still be told to wait.
     var isTeam: () -> Bool = { false }
     var planIsArabic: () -> Bool = { false }
+    /// He was called: by name or a click, or only told to wait.
+    var onCalled: (_ byUser: Bool) -> Void = { _ in }
+    /// These words were no wish.
+    var onNoWish: (_ text: String, _ isStop: Bool) -> Void = { _, _ in }
+    /// An order in the middle of his own words, for a voice that has to be told at once.
+    var orderOver: (_ text: String, _ his: String) -> LiveOrder? = { _, _ in nil }
+    /// A question is about to open, and is open.
+    var onQuestion: (_ isOpen: Bool) -> Void = { _ in }
+    /// He is done and quiet: what comes next needs no name.
+    var onQuiet: () -> Void = {}
+    /// Something that he was called for isn't ready yet.
+    var staysAwake: () -> Bool = { false }
 
     private let speaker: Voice
     private var clock: Task<Void, Never>?
@@ -49,7 +61,8 @@ final class Conversation {
 
     init(speaker: Voice) { self.speaker = speaker }
 
-    var isAwake: Bool { talk.isAwake() || Date() < awakeUntil }
+    var isAwake: Bool { talk.isAwake() || Date() < awakeUntil || staysAwake() }
+    func wakes(for seconds: TimeInterval) { awakeUntil = max(awakeUntil, Date() + seconds); show() }
 
     func microphone(on: Bool) {
         microphoneIsOn = on
@@ -76,6 +89,9 @@ final class Conversation {
     func toggleAwake() {
         if isAwake { talk.sleep(); awakeUntil = .distantPast; release(); show() } else { _ = talk.hears("hey chef"); wasCalled() }
     }
+
+    /// The microphone was switched on with a click: that calls him, too.
+    func clicked() { onCalled(true) }
 
     /// The words so far of what is being said.
     func partial(_ text: String) {
@@ -107,6 +123,7 @@ final class Conversation {
     }
 
     private func finished(_ text: String, during saying: String?, gap: TimeInterval? = nil) {
+        if let saying, !called, !talk.asksAboutPlan, let order = orderOver(text, saying) { return obey(order, text) }
         // Only his name was said, and the second reading made something else of it ("Is she?"): that is no task.
         let isName = called && saying == nil && ChefName.isAlone(soFar) && text.split(separator: " ").count < 3
         soFar = ""
@@ -114,10 +131,14 @@ final class Conversation {
         (called, open, over, maybe) = (false, false, nil, nil)
         onLiveWords(nil)
         awakeUntil = Date() + talk.awakeFor()
+        // Only his name: the live voice may have what came with it.
+        var isWish = order == .listen && !talk.waits
+        defer { if !isWish { onNoWish(text, order == .stop) } }
         switch order {
         case .ignore, .goOn: release()
         case .listen: if isBusy(), talk.approval == nil || isTeam() { hold(for: talk.waits ? 30 : 8) }
         case .ask(let words):
+            isWish = true
             heldUntil = nil
             if !isBusy() { begunTo = Date() + 15 }
             onAsk(words)
@@ -132,13 +153,42 @@ final class Conversation {
         show()
     }
 
+    /// An order over his own words: he is quiet at once, and it counts.
+    private func obey(_ order: LiveOrder, _ text: String) {
+        (called, open, over, maybe) = (false, false, nil, nil)
+        soFar = ""
+        onLiveWords(nil)
+        speaker.stop()
+        onNoWish(text, order == .stop)
+        awakeUntil = Date() + 8
+        // "Stop" is for the work, also while he asks something in the middle of it.
+        if order == .stop, isBusy() {
+            heldUntil = nil
+            onStop()
+        } else if talk.approval != nil {
+            if order == .no || order == .stop { onAnswer(false) }
+        } else if order == .goOn {
+            release()
+        } else if order != .stop, isBusy() {
+            hold(for: 30)
+        }
+        show()
+    }
+
     /// He asks something: how it can be answered by voice, or nil while the microphone is off.
     func asks(_ question: String) -> VoiceApproval? {
+        onQuestion(false)
         let approval = talk.asks(question)
+        onQuestion(true)
         show()
         guard microphoneIsOn else { return nil }
+        // A word has to be read on the screen, and is said the moment it is seen: while he read a whole question out, he wouldn't hear it.
+        if approval.word != nil {
+            speaker.speak(CalmLook.isArabic ? "بص على الشاشة." : "Look at the screen.", afterwards: false)
+            return approval
+        }
         // Never the word. The plan's question is said without anything that could be taken for its answer.
-        speaker.speak(question == OpenTalk.planQuestion ? OpenTalk.planQuestionAloud(arabic: planIsArabic()) : question, afterwards: question == OpenTalk.planQuestion)
+        speaker.speak(question == OpenTalk.planQuestion ? OpenTalk.planQuestionAloud(arabic: planIsArabic()) : CalmLook.isArabic ? InArabic.of(question) ?? question : question, afterwards: question == OpenTalk.planQuestion)
         return approval
     }
 
@@ -147,9 +197,11 @@ final class Conversation {
     /// He needs one value: the user can say it without his name.
     func asksForValue(_ question: String) {
         guard microphoneIsOn else { return }
+        onQuestion(false)
         speaker.speak(question, afterwards: false)
         _ = talk.hears("hey chef")
         talk.wantsValue = true
+        onQuestion(true)
         awakeUntil = Date() + 30
         show()
     }
@@ -167,6 +219,7 @@ final class Conversation {
             while self?.speaker.saying != nil { try? await Task.sleep(for: .milliseconds(100)) }
             guard let self, !self.talk.busy else { return }
             self.talk.answered()
+            self.onQuiet()
             self.show()
         }
     }
@@ -176,6 +229,7 @@ final class Conversation {
         awakeUntil = Date() + 8
         if isBusy(), talk.approval == nil { hold(for: 8) }
         show()
+        onCalled(!talk.wokeWithoutName)
     }
 
     /// The user begins to write to him while he works: he waits for the rest.
