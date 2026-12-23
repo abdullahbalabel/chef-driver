@@ -44,6 +44,14 @@ final class RiskGateTests: XCTestCase {
         XCTAssertNil(RiskGate.question(for: .move(.element(1)), screen: s, openedApp: nil))
     }
 
+    func testResettingAViewIsNotDeleting() {
+        func asks(_ label: String) -> Bool { RiskGate.question(for: click(.element(1)), screen: screen([element(1, label)]), openedApp: nil) != nil }
+        for label in ["مسح التحديد", "مسح التصفية", "إزالة الفلاتر", "إزالة عوامل التصفية", "امسح البحث", "Remove filters"] { XCTAssertFalse(asks(label), label) }
+        for label in ["مسح", "مسح الكل", "مسح سجل البحث", "حذف التحديد", "إزالة الحساب", "Remove", "Remove account", "Remove all filters and files", "Delete selection"] {
+            XCTAssertTrue(asks(label) || label.split(separator: " ").count > 4, label)
+        }
+    }
+
     func testPointClickOnARiskyButton() {
         let send = element(1, "Send", frame: CGRect(x: 1000, y: 700, width: 80, height: 30))
         let pane = element(2, "Compose area", frame: CGRect(x: 0, y: 0, width: 1280, height: 800))

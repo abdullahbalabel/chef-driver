@@ -180,12 +180,25 @@ enum RiskGate {
         return visible.lowercased().split { !$0.isLetter }.map(String.init)
     }
 
+    /// "Clear selection", "Remove filters": a delete word on a button that only resets what a page shows. Every other
+    /// word has to be about that, so "Clear all", "Clear search history" and "Delete selection" are not among them.
+    private static func onlyResetsAView(_ words: [String]) -> Bool {
+        guard words.count > 1 else { return false }
+        let rest = words.dropFirst()
+        switch words[0] {
+        case "remove": return rest.allSatisfy { ["filter", "filters", "sorting"].contains($0) }
+        case "مسح", "امسح", "إزالة", "ازالة":
+            return rest.allSatisfy { ["التحديد", "الاختيار", "الاختيارات", "التصفية", "عوامل", "الفلتر", "الفلاتر", "المصفيات", "الفرز", "البحث"].contains($0) }
+        default: return false
+        }
+    }
+
     /// The element's label (cleaned for display) when clicking it looks outward-facing or destructive.
     static func riskyLabel(_ element: UIElementInfo) -> String? {
         guard committingRoles.contains(element.role), !element.isTextInput else { return nil }
         let words = words(element.label)
         // Short labels only: a long link text that merely mentions "delete" is not a Delete button.
-        guard !words.isEmpty, words.count <= 4, riskyPhrases.contains(where: { words.starts(with: $0) }) else { return nil }
+        guard !words.isEmpty, words.count <= 4, riskyPhrases.contains(where: { words.starts(with: $0) }), !onlyResetsAView(words) else { return nil }
         return ObservationFormatter.clean(element.label, max: 40)
     }
 

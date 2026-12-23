@@ -82,6 +82,30 @@ final class TeamPlaceTests: XCTestCase {
         XCTAssertFalse(controller.canGoOn)
     }
 
+    func testWhatTheTeamFoundIsKnownToTheNextRequestOnce() async {
+        controller.submit("open Calculator", source: .typed) // his conversation is older than the team
+        await waitUntil("the first request") { self.session.sent.count == 1 }
+        controller.stop()
+        work()
+        controller.teamOver("compare both sites", result: "Site A: Nakhla, 1,806 SAR. Site B: Cozy <flat>, 2,046 SAR.")
+        controller.submit("put them on a card", source: .typed)
+        await waitUntil("the next request") { self.session.sent.count == 2 }
+        let said = session.sentTexts[1]
+        XCTAssertTrue(said.contains("<team_result>") && said.contains("Nakhla, 1,806 SAR") && said.contains("Cozy ‹flat>, 2,046 SAR"), said)
+        controller.stop()
+        controller.submit("and the weather?", source: .typed)
+        await waitUntil("the one after") { self.session.sent.count == 3 }
+        XCTAssertFalse(session.sentTexts[2].contains("<team_result>"), "he has read it")
+    }
+
+    func testANewConversationForgetsTheTeam() async {
+        controller.teamOver("compare", result: "Nakhla, 1,806 SAR")
+        controller.newConversation()
+        controller.submit("put them on a card", source: .typed)
+        await waitUntil("the request") { self.session.sent.count == 1 }
+        XCTAssertFalse(session.sentTexts[0].contains("<team_result>"))
+    }
+
     func testATeamIsAskedHowFarItIs() {
         work()
         XCTAssertEqual(controller.progress(askedWith: "وصلت لفين؟"), "خلص 1 من 3. لسه شغالين: Pepper، Mango.")

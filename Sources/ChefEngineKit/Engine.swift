@@ -98,7 +98,7 @@ public final class Engine: AgentUI {
         case "teamWindow": if let window = JSON.int(message["window"]) { controller.teamWorks(message["name"] as? String ?? "", in: window) }
         case "teamLeft": controller.teamLeft((message["why"] as? String).flatMap(TaskPlace.Interruption.init(rawValue:)), problem: message["problem"] as? String ?? "")
         case "teamFinished":
-            if message["ok"] as? Bool == true { controller.teamOver(); desk.finishedByTeam(message["text"] as? String ?? "", message["result"] as? String ?? "") }
+            if message["ok"] as? Bool == true { controller.teamOver(message["text"] as? String ?? "", result: message["result"] as? String ?? ""); desk.finishedByTeam(message["text"] as? String ?? "", message["result"] as? String ?? "") }
             settings.memory?.finished(message["text"] as? String ?? "", result: message["result"] as? String ?? "")
         case "stopPlanning": planner?.shutdown(); planner = nil
         case "told": executor.told(by: message["from"] as? String ?? "", message["text"] as? String ?? "")

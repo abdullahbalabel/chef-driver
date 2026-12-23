@@ -632,7 +632,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             switch outcome {
             case .solo: self.submitToOne(text, source: source)
             case let .finished(result):
-                self.agent.teamOver()
+                self.agent.teamOver(text, result: result)
                 AgentOptions.memory?.finished(text, result: result)
                 self.desk.finishedByTeam(text, result)
                 self.uiFanout.agentSaid(result)
