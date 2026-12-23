@@ -96,7 +96,7 @@ enum ModelListing {
         do {
             let names = preset.backend == .openCode
                 ? try await OpenCodeCLI.listModels()
-                : try await HTTPModelSession.listModels(config, modelsURL: options.baseURL == nil ? preset.modelsURL : nil)
+                : preset.backend == .codex ? try await CodexCLI.listModels() : try await HTTPModelSession.listModels(config, modelsURL: options.baseURL == nil ? preset.modelsURL : nil)
             print("\(names.count) models from \(config.providerName) (\(config.baseURL.absoluteString)):")
             names.forEach { print($0) }
             return 0

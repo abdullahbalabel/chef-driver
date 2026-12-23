@@ -106,12 +106,13 @@ final class SwitchingSession: ClaudeSessioning {
     var eventHandler: ((ClaudeEvent) -> Void)? { didSet { active?.eventHandler = eventHandler } }
     var terminationHandler: ((String?) -> Void)? { didSet { active?.terminationHandler = terminationHandler } }
 
-    private enum Kind { case claude, http, openCode }
+    private enum Kind { case claude, http, openCode, codex }
     private let settings: @MainActor () -> EngineSettings
+    private let codexPath: () async throws -> String
     private var sessions: [Kind: ClaudeSessioning] = [:]
     private var active: ClaudeSessioning?
 
-    init(settings: @escaping @MainActor () -> EngineSettings) { self.settings = settings }
+    init(settings: @escaping @MainActor () -> EngineSettings, codexPath: @escaping () async throws -> String) { (self.settings, self.codexPath) = (settings, codexPath) }
 
     var isRunning: Bool { active?.isRunning ?? false }
     var keepsEarlierScreens: Bool { active?.keepsEarlierScreens ?? true }
@@ -127,7 +128,7 @@ final class SwitchingSession: ClaudeSessioning {
 
     private func select() -> ClaudeSessioning {
         let current = settings()
-        let kind: Kind = current.preset.map { $0.backend == .openCode ? .openCode : .http } ?? .claude
+        let kind: Kind = switch current.preset?.backend { case nil: .claude; case .openCode: .openCode; case .codex: .codex; default: .http }
         let target = sessions[kind] ?? make(kind)
         sessions[kind] = target
         if active !== target {
@@ -147,6 +148,7 @@ final class SwitchingSession: ClaudeSessioning {
         case .claude: return ClaudeSession(configProvider: { ClaudeCLI.makeLaunchConfig(settings: settings().agent) })
         case .http: return HTTPModelSession(configProvider: { settings().apiConfig() })
         case .openCode: return OpenCodeSession(configProvider: { settings().apiConfig() })
+        case .codex: return CodexSession(configProvider: { settings().apiConfig() }, path: codexPath)
         }
     }
 }

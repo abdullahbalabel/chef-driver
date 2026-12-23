@@ -255,7 +255,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             makeClaude: { [weak self] in ClaudeSession(configProvider: { [weak self] in self?.claudeLaunchConfig() }) },
             makeHTTP: { [weak self] in HTTPModelSession(configProvider: { [weak self] in self?.httpSessionConfig() }) },
             wantsOpenCode: { settings.apiPreset?.backend == .openCode },
-            makeOpenCode: { [weak self] in OpenCodeSession(configProvider: { [weak self] in self?.httpSessionConfig() }) })
+            makeOpenCode: { [weak self] in OpenCodeSession(configProvider: { [weak self] in self?.httpSessionConfig() }) },
+            wantsCodex: { settings.apiPreset?.backend == .codex },
+            makeCodex: { [weak self] in CodexSession(configProvider: { [weak self] in self?.httpSessionConfig() }) })
         agent = AgentController(session: session, perception: perception, executor: executor, ui: uiFanout,
                                 settings: { settings.agentSettings })
         agent.memory = { AgentOptions.memory }
@@ -439,6 +441,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 return
             }
             setSetupHint(nil)
+            if preset.backend == .codex {
+                let model = settings.model
+                if (try? await CodexCLI.find()) == nil, settings.model == model { setSetupHint(CodexError.notInstalled.errorDescription) }
+                return
+            }
             if preset.backend == .openCode {
                 let model = settings.model
                 if await OpenCodeCLI.resolve() == nil, settings.model == model {

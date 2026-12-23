@@ -1,0 +1,101 @@
+using System.Text.Json.Nodes;
+using System.Windows;
+using System.Windows.Controls;
+
+namespace ChefDriver;
+
+/// The live voice in Settings > Voice: who talks with the user, what leaves this PC, which voice, and how long a day.
+internal static class LivePane
+{
+    /// What the user has to know before turning it on, and while it is on.
+    internal const string Privacy = "Experimental. While it is on, the voice of everybody in the room and the text of what Chef says go to OpenAI, and it draws on the same Codex limit as OpenBot.";
+    internal const string PrivacyArabic = "تجريبي. طول ما هو شغال، صوت كل اللي في الأوضة ونص كلام شيف بيروحوا لـ OpenAI، وبيسحب من نفس حد Codex اللي OpenBot بيستخدمه.";
+
+    /// What Codex says about the account: what is missing, or the plan, how much is used and the voices.
+    internal sealed record Account(LiveTrouble? Missing, string Plan = "", int? Week = null, string Chosen = "", IReadOnlyList<(string id, string name)>? Voices = null);
+
+    internal static async Task<Account> Look(Func<Task<ICodex>> connect)
+    {
+        try
+        {
+            using var codex = await connect();
+            var plan = (string?)(await codex.Ask("account/read", new() { ["refreshToken"] = false }))["account"]?["planType"] ?? "";
+            int? week = null;
+            try
+            {
+                var limits = await codex.Ask("account/rateLimits/read", []);
+                week = double.TryParse((limits["rateLimits"]?["secondary"] ?? limits["rateLimits"]?["primary"])?["usedPercent"]?.ToJsonString(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var used) ? (int)used : null;
+            }
+            catch (LiveProblem) { }
+            var known = await codex.Ask("account/voiceSettings/read", []);
+            return new(null, plan, week, (string?)known["selected"] ?? "", Voices(known));
+        }
+        catch (LiveProblem p) { return new(p.Kind); }
+        catch (InvalidOperationException) { return new(LiveTrouble.Changed); } // it answers in another way now
+    }
+
+    /// The voices that this account really has, Arabic ones first.
+    internal static List<(string id, string name)> Voices(JsonObject known)
+    {
+        var all = (known["voices"] as JsonArray ?? []).OfType<JsonObject>().Select(v => (id: (string?)v["voice"] ?? "", name: (string?)v["name"] ?? "", accent: (string?)v["accent"] ?? "")).Where(v => v.id.Length > 0).ToList();
+        return [.. all.OrderByDescending(v => v.accent.Contains("Arabic", StringComparison.OrdinalIgnoreCase)).Select(v => (v.id, v.accent.Length > 0 ? $"{v.name} · {v.accent}" : v.name))];
+    }
+
+    /// What is needed, in one line. `now`: it was in use, and Chef goes on without it.
+    internal static string Why(LiveTrouble kind, bool arabic, bool now)
+    {
+        var line = kind switch
+        {
+            LiveTrouble.NoCodex => arabic ? "الصوت الحي محتاج برنامج Codex أو تطبيق ChatGPT متسطب على الجهاز." : "The live voice needs Codex or the ChatGPT app on this PC.",
+            LiveTrouble.OldCodex => arabic ? "الصوت الحي محتاج نسخة أحدث من Codex." : "The live voice needs a newer Codex.",
+            LiveTrouble.NotSignedIn => arabic ? "افتح Codex وسجّل دخول بحساب ChatGPT الأول." : "Open Codex and sign in with ChatGPT first.",
+            LiveTrouble.PlanLimit => arabic ? "حد Codex في اشتراك ChatGPT خلص دلوقتي." : "The Codex limit of your ChatGPT plan is used up for now.",
+            LiveTrouble.DayLimit => arabic ? "وقت الصوت الحي بتاع النهارده خلص." : "Today's time for the live voice is used up.",
+            LiveTrouble.Network => arabic ? "خط الصوت الحي قطع." : "The live voice lost its connection.",
+            LiveTrouble.Sound or LiveTrouble.Microphone => arabic ? "الصوت الحي ما عرفش يشغّل الصوت على الجهاز." : "The live voice couldn't use the sound of this PC.",
+            _ => arabic ? "الصوت الحي مش متاح دلوقتي من ناحية OpenAI." : "The live voice isn't available from OpenAI right now.",
+        };
+        return !now ? line : line + (arabic ? " كمّلت بصوت الجهاز." : " I'm going on with the voice of this PC.");
+    }
+
+    /// The card for the page. `card` builds it the way the page builds its own.
+    public static IEnumerable<FrameworkElement> Cards(SettingsStore settings, Func<string, FrameworkElement?[], FrameworkElement> card, Action changed, Func<Task<ICodex>>? connect = null)
+    {
+        static TextBlock Small(string text) => Glow.Text(text, 12, opacity: 0.6);
+        var more = new StackPanel();
+        var asked = 0;
+        void Keep() { settings.Save(); changed(); }
+
+        async void Fill()
+        {
+            more.Children.Clear();
+            var mine = ++asked;
+            if (settings.VoiceServer != LiveVoice.Id) { more.Children.Add(Small("Everything is heard and said on this PC.")); return; }
+            var privacy = Glow.Text(Privacy, 13, FontWeights.Medium);
+            var arabic = Glow.Text(PrivacyArabic, 13, FontWeights.Medium);
+            (privacy.TextWrapping, arabic.TextWrapping, arabic.FlowDirection) = (TextWrapping.Wrap, TextWrapping.Wrap, FlowDirection.RightToLeft);
+            var state = Small("Asking Codex…");
+            var voice = new Glow.Menu("Voice", [("", "As in ChatGPT")], settings.LiveVoiceName, v => { settings.LiveVoiceName = v; Keep(); });
+            var today = Small(Today(settings));
+            foreach (var row in new FrameworkElement[]
+            {
+                privacy, arabic, state, Glow.Row("Voice", voice),
+                Glow.Row("At most, a day", Glow.Choice("At most, a day", [(5, "5 min"), (15, "15 min"), (30, "30 min"), (60, "60 min")], settings.LiveMinutes, v => { settings.LiveMinutes = v; Keep(); today.Text = Today(settings); })),
+                today,
+                Small("It opens after “Hey Chef” or a click on the microphone, and closes after a silence. A sign at the top of the screen shows when your voice leaves this PC. “Stop”, “wait”, “no” and “go on” are always heard here, and so is the word for paying and deleting."),
+            }) { row.Margin = new(0, more.Children.Count == 0 ? 0 : 13, 0, 0); more.Children.Add(row); }
+            var account = await Look(connect ?? (async () => await CodexLink.Open()));
+            if (mine != asked) return;
+            state.Text = account.Missing is { } missing ? Why(missing, false, false) + "\n" + Why(missing, true, false)
+                : "Codex is ready, signed in with ChatGPT" + (account.Plan.Length > 0 ? " " + char.ToUpperInvariant(account.Plan[0]) + account.Plan[1..] : "") + (account.Week is { } week ? $". {week}% of its limit is used." : ".");
+            if (account.Voices is { Count: > 0 } voices) voice.Fill([("", "As in ChatGPT" + (voices.FirstOrDefault(v => v.id == account.Chosen).name is { } own ? $" ({own})" : "")), .. voices], settings.LiveVoiceName);
+        }
+
+        Fill();
+        yield return card("Who talks with you", [
+            Glow.Row("Voice", Glow.Choice("Who talks with you", [("local", "This PC"), (LiveVoice.Id, "ChatGPT live voice")], settings.VoiceServer, v => { settings.VoiceServer = v; Keep(); Fill(); })),
+            more]);
+    }
+
+    private static string Today(SettingsStore settings) => $"Used today: {new LiveUse(SettingsStore.Folder).Minutes} of {settings.LiveMinutes} minutes.";
+}

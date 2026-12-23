@@ -444,6 +444,8 @@ public final class OpenTalk {
     private var wasForHim = false
     /// He woke up because of a "wait" without his name, and until when he had been awake before that.
     private var wokeToWait: Date?
+    /// Nobody called him by his name: he woke up for a "wait" or "stop" that may be for somebody else.
+    public var wokeWithoutName: Bool { wokeToWait != nil }
     /// He asks for a value ("Which month?"): a no or "never mind" is an answer too.
     public var wantsValue = false
 

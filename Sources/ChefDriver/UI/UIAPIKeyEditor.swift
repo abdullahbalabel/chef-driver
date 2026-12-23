@@ -39,7 +39,7 @@ final class UIProviderSetupState: ObservableObject {
         Task { @MainActor in
             let outcome = config.backend == .openCode
                 ? await OpenCodeSession.testConnection(config)
-                : await HTTPModelSession.testConnection(config)
+                : config.backend == .codex ? await CodexCLI.check() : await HTTPModelSession.testConnection(config)
             guard self.presetID == id else { return }
             self.testing = false
             self.testResult = outcome
@@ -57,7 +57,7 @@ final class UIProviderSetupState: ObservableObject {
             do {
                 let names = config.backend == .openCode
                     ? try await OpenCodeCLI.listModels()
-                    : try await HTTPModelSession.listModels(config, modelsURL: modelsURL)
+                    : config.backend == .codex ? try await CodexCLI.listModels() : try await HTTPModelSession.listModels(config, modelsURL: modelsURL)
                 guard self.presetID == id else { return }
                 self.fetchedModels = names
                 self.listError = names.isEmpty ? "\(config.providerName) listed no models. Type the model name instead." : nil
@@ -157,7 +157,14 @@ struct UIProviderSetup: View {
 
     private var keyRow: some View {
         VStack(alignment: .leading, spacing: 6) {
-            if preset.backend == .openCode {
+            if preset.backend == .codex {
+                HStack(spacing: 12) {
+                    Text("No key needed: it uses the sign-in of ChatGPT or Codex on this Mac.").foregroundStyle(.secondary)
+                    if let url = preset.keyHelpURL { Link("Get Codex", destination: url).foregroundStyle(Color.accentColor) }
+                    Spacer(minLength: 0)
+                }
+                .font(.system(size: 11.5))
+            } else if preset.backend == .openCode {
                 // OpenCode needs no key here: its free models need none, other providers use OpenCode's own sign-in.
                 HStack(spacing: 12) {
                     Text("No key needed. For other providers, sign in with opencode auth login in Terminal.")
@@ -387,6 +394,9 @@ extension AppSettings {
     /// One sentence on where the screen goes with this provider, for Settings and onboarding.
     func privacyNote(for preset: ModelPreset) -> String {
         let url = baseURL(for: preset)
+        if preset.backend == .codex {
+            return "What Chef Driver sees on screen goes to OpenAI through Codex on this Mac; password fields never do."
+        }
         if preset.backend == .openCode {
             return "With OpenCode, what Chef Driver sees on screen goes through OpenCode to the model's provider (for free models, OpenCode's partners); password fields never are."
         }

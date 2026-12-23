@@ -132,6 +132,8 @@ Built-in tools, MCP servers, plugins, slash commands and `CLAUDE.md` files are a
 
 **OpenCodeSession** (`OpenCodeSession.swift`, `OpenCodeEvents.swift`, `OpenCodeCLI.swift`) has the same contract but runs a local `opencode serve` process with an isolated configuration and an agent whose only tool, `read`, must ask for permission; Chef Driver rejects every request, so no tool runs (OpenCode's free models refuse requests with no tools at all). A turn is one `prompt_async` call; `OpenCodeTurnReader` turns the server's event stream (message and part updates, text deltas, session status, tool permission requests) into text, usage, the end of the turn and permission requests, which `OpenCodeSession` rejects through `POST /permission/{id}/reply`. A "retry" status (rate limit) fails the turn at once.
 
+**CodexSession** (`CodexSession.swift`, experimental) has the same contract over one `codex app-server` process: the Codex the user already has, signed in with ChatGPT. API keys are taken out of its environment, so it can't cause another bill. Each conversation is an ephemeral thread without tools, folder or MCP servers, and anything Codex asks for is refused. An interrupted turn ends at once for Chef; the next one waits until Codex has let go of it, and a Codex that doesn't within 5 s is replaced.
+
 The provider list lives in `ModelPreset` in `HTTPModelConfig.swift`; see [PROVIDERS.md](PROVIDERS.md).
 
 ## Safety layers
