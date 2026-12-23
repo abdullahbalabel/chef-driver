@@ -74,7 +74,13 @@ public enum CodexCLI {
     public static func check(path: () async throws -> String = find) async -> ModelConnectionTest {
         let started = ContinuousClock.now
         var problem: String?
-        do { try await CodexClient.open(path: try await path()).stop() } catch { problem = CodexError.words(error) }
+        do {
+            let client = try await CodexClient.open(path: try await path())
+            defer { client.stop() }
+            // One that is too old says so only here. No model is asked.
+            let made = try await client.ask("thread/start", threadParams(model: ModelPreset.chatgpt.defaultModel, prompt: "", effort: "low", servers: [], folder: FileManager.default.temporaryDirectory.path))
+            guard made["isolatedDynamicTools"] as? Bool == true else { throw CodexError.tooOld }
+        } catch { problem = CodexError.words(error) }
         let ms = HTTPModelSession.milliseconds(started.duration(to: .now))
         return ModelConnectionTest(ok: problem == nil, firstTokenMs: nil, totalMs: ms, message: problem ?? "Codex is signed in with ChatGPT.")
     }
@@ -311,6 +317,8 @@ public final class CodexSession: ClaudeSessioning {
     private var active: Turn?
     /// Interrupted, and not finished at Codex yet: a new message before that would be added to it.
     private var leaving: Turn?
+    /// The conversation ended with its Codex, and nobody was told: the next message would come into an empty one.
+    private var isLost = false
     /// Codex shortened the conversation, or will soon.
     private var isShortened = false, isNearlyFull = false
     private var outbox: [ClaudeEvent] = []
@@ -328,13 +336,24 @@ public final class CodexSession: ClaudeSessioning {
     public var keepsEarlierScreens: Bool { !isShortened && !isNearlyFull }
 
     public func start() throws {
+        isLost = false
+        try begin()
+    }
+
+    private func begin() throws {
         _ = try valid()
         isRunning = true
         connect()
     }
 
     public func send(text: String, imageJPEG: Data?, priority: MessagePriority?) throws {
-        try start()
+        if isLost {
+            isLost = false
+            isRunning = true
+            outbox += Self.failure(CodexError.words(CodexError.ended), ms: 0)
+            return tellSoon()
+        }
+        try begin()
         isShortened = false
         if priority == .now, active != nil { interrupt() }
         queue.append(Waiting(text: text, image: imageJPEG))
@@ -393,7 +412,7 @@ public final class CodexSession: ClaudeSessioning {
         // In the middle of something, nobody knows when this Codex is free again.
         if active != nil || leaving != nil || opening != nil { replace() }
         if let thread, let client { Task { _ = try? await client.ask("thread/unsubscribe", ["threadId": thread.id]) } }
-        (active, thread, isShortened, isNearlyFull) = (nil, nil, false, false)
+        (active, thread, isShortened, isNearlyFull, isLost) = (nil, nil, false, false, false)
         queue.removeAll()
         outbox.removeAll()
     }
@@ -406,7 +425,8 @@ public final class CodexSession: ClaudeSessioning {
         opening = Task { [weak self] in
             do { try await self?.open() } catch {
                 guard let self, !Task.isCancelled else { return }
-                if error as? CodexError == .noAnswer { self.replace() }
+                // Asked again, this one would only say the same: also after an update or a new sign-in.
+                if [.noAnswer, .tooOld, .notSignedIn].contains(error as? CodexError) { self.replace() }
                 (self.opening, self.opened) = (nil, nil)
                 self.failAll(CodexError.words(error))
             }
@@ -416,7 +436,9 @@ public final class CodexSession: ClaudeSessioning {
     private func open() async throws {
         let config = try valid()
         if client?.isOpen != true {
-            let made = try await CodexClient.open(path: try await path(), launch: launch) { self.opened = $0 }
+            let place = try await path()
+            try Task.checkCancellation()
+            let made = try await CodexClient.open(path: place, launch: launch) { self.opened = $0 }
             guard !Task.isCancelled else { return made.stop() }
             made.heard = { [weak self] in self?.hear($0, $1) }
             made.ended = { [weak self] in self?.gone() }
@@ -443,8 +465,14 @@ public final class CodexSession: ClaudeSessioning {
     /// Codex ended by itself. The next message starts it again.
     private func gone() {
         codexLog.error("Codex ended by itself")
+        lose(CodexError.ended)
+    }
+
+    /// Codex is gone, and the conversation with it.
+    private func lose(_ problem: CodexError) {
+        isLost = thread?.isUsed == true && active == nil && queue.isEmpty
         replace()
-        failAll(CodexError.words(CodexError.ended))
+        failAll(CodexError.words(problem))
     }
 
     // MARK: Turns
@@ -504,8 +532,7 @@ public final class CodexSession: ClaudeSessioning {
             try? await Task.sleep(for: .seconds(patience))
             // It doesn't stop. What waits belongs to a conversation that is lost with it: that is said, not guessed at.
             guard let self, self.leaving === turn else { return }
-            self.replace()
-            self.failAll(CodexError.words(CodexError.noAnswer))
+            self.lose(.noAnswer)
         }
     }
 
@@ -566,6 +593,7 @@ public final class CodexSession: ClaudeSessioning {
     private func fail(_ turn: Turn, _ problem: CodexError) {
         guard active === turn else { return }
         active = nil
+        if problem == .notSignedIn { replace() }
         outbox += Self.failure(CodexError.words(problem), ms: turn.ms)
         tell()
         next()

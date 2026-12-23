@@ -224,6 +224,28 @@ final class CodexSessionTests: XCTestCase {
         await until("refused") { self.results.count == 1 }
         XCTAssertEqual(results[0].text, CodexError.tooOld.errorDescription)
         XCTAssertEqual(pipes[0].turns, 0)
+        // Updated meanwhile: the next task gets the new one.
+        prepare = { _ in }
+        try session.send(text: "two", imageJPEG: nil, priority: nil)
+        await until("asked") { self.pipes.count == 2 && self.pipes[1].texts() == ["two"] }
+    }
+
+    /// Codex ends while Chef carries commands out: what comes next is only a screen, and means nothing in an empty conversation.
+    func testAConversationThatWasLostBetweenTwoTurnsIsSaid() async throws {
+        let session = make()
+        try session.send(text: "the task", imageJPEG: nil, priority: nil)
+        await until("asked") { self.pipes.first?.turns == 1 }
+        pipes[0].writes("click #1\n")
+        pipes[0].completes()
+        await until("answered") { self.results.count == 1 }
+        pipes[0].onEnd?()
+        try session.send(text: "only a screen", imageJPEG: nil, priority: nil)
+        await until("said") { self.results.count == 2 }
+        XCTAssertEqual(results[1].text, CodexError.ended.errorDescription)
+        XCTAssertEqual(pipes.count, 1)
+        try session.restart(config: nil)
+        try session.send(text: "another task", imageJPEG: nil, priority: nil)
+        await until("works") { self.pipes.count == 2 && self.pipes[1].texts() == ["another task"] }
     }
 
     func testRestartForgetsTheConversationButKeepsAnIdleCodex() async throws {
@@ -266,8 +288,7 @@ final class CodexSessionTests: XCTestCase {
         func fails(_ error: [String: Any]) async throws -> String? {
             let before = results.count
             try session.send(text: "x", imageJPEG: nil, priority: nil)
-            let turn = (pipes.last?.turns ?? 0) + (before == 0 ? 1 : 1)
-            await until("asked") { self.pipes.last?.turns == turn }
+            await until("asked") { self.pipes.reduce(0) { $0 + $1.turns } == before + 1 }
             pipes.last!.completes("failed", error: error)
             await until("failed") { self.results.count == before + 1 }
             XCTAssertTrue(results.last!.isError)
@@ -283,12 +304,14 @@ final class CodexSessionTests: XCTestCase {
         XCTAssertEqual(said, CodexError.noModel("gpt-6.1-terra").errorDescription)
         // Codex itself ends in the middle: the turn fails, and the next one starts it again.
         try session.send(text: "x", imageJPEG: nil, priority: nil)
-        await until("asked") { self.pipes[0].turns == 5 }
-        pipes[0].onEnd?()
+        await until("asked") { self.pipes.reduce(0) { $0 + $1.turns } == 5 }
+        XCTAssertEqual(pipes.count, 2, "after a new sign-in only another one knows of it")
+        pipes.last!.onEnd?()
         await until("ended") { self.results.count == 5 }
         XCTAssertEqual(results.last?.text, CodexError.ended.errorDescription)
+        let used = pipes.count
         try session.send(text: "again", imageJPEG: nil, priority: nil)
-        await until("back") { self.pipes.count == 2 && self.pipes[1].texts() == ["again"] }
+        await until("back") { self.pipes.count == used + 1 && self.pipes.last!.texts() == ["again"] }
     }
 
     func testWithoutCodexItSaysWhatIsNeeded() async throws {
