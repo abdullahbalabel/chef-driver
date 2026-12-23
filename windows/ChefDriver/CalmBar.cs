@@ -488,8 +488,33 @@ internal sealed class CalmBar : Front
             View.Ask => Question(), View.Told or View.Agree => Told(view == View.Agree), View.Value => Value(), View.Interrupted => Broken(), View.Done => Over(), View.Trouble => Wrong(), _ => Rest(),
         };
         if (withField && next != View.Type) ((StackPanel)root).Children.Add(new Border { BorderBrush = tone.Line, BorderThickness = new(0, 1, 0, 0), Margin = new(0, 11, 0, 0), Padding = new(0, 9, 0, 0), Child = Field() });
+        (FrameworkElement line, Action refresh)? live = next is View.None or View.Idle ? null : LiveLine();
+        if (live is { } l) ((StackPanel)root).Children.Add(l.line);
         var page = new Border { Child = root, Padding = new(16, 10, 16, 11), FlowDirection = arabic ? FlowDirection.RightToLeft : FlowDirection.LeftToRight };
-        return new(page, width, () => { refresh(); micRefresh(); teamRefresh(); });
+        return new(page, width, () => { refresh(); micRefresh(); teamRefresh(); live?.refresh(); });
+    }
+
+    private static readonly Brush leaves = Look.Brush(Color.FromRgb(0xF2, 0x54, 0x49));
+    private Brush LiveColour => now.Live.Hears ? leaves : now.Live.State == LiveState.Opening ? tone.Soft : tone.Accent;
+
+    /// The last line of the bar while the live voice is open: a point that is red when the user's voice leaves this PC, and the time.
+    private (FrameworkElement line, Action refresh) LiveLine()
+    {
+        var dot = new Ellipse { Width = 7, Height = 7, VerticalAlignment = VerticalAlignment.Center, Margin = new(0, 1, 0, 0) };
+        TextBlock words = Words(11.5, tone.Soft), time = Words(11.5, tone.Soft);
+        var line = Row(dot, words, time);
+        (line.MinHeight, line.Margin, line.Background, line.Visibility) = (15, new(0, 9, 0, 0), Brushes.Transparent, Visibility.Collapsed);
+        dot.Margin = new(0, 1, 7, 0);
+        return (line, () =>
+        {
+            line.Visibility = now.Live.Shows ? Visibility.Visible : Visibility.Collapsed;
+            if (!now.Live.Shows) return;
+            dot.Fill = LiveColour;
+            words.Foreground = now.Live.Hears ? tone.Ink : tone.Soft;
+            Put(words, now.Live.Words(arabic));
+            time.Text = now.Live.Time(arabic);
+            line.ToolTip = now.Live.Meaning(arabic);
+        });
     }
 
     private static StackPanel Stack(params UIElement[] parts) { var stack = new StackPanel(); foreach (var part in parts) stack.Children.Add(part); return stack; }
@@ -500,11 +525,16 @@ internal sealed class CalmBar : Front
         var hint = Words(12.5, tone.Soft);
         hint.Margin = new(9, 1, 0, 0);
         var (mic, refresh) = Microphone();
-        var middle = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Children = { name, hint } };
+        var dot = new Ellipse { Width = 7, Height = 7, VerticalAlignment = VerticalAlignment.Center, Margin = new(10, 2, -3, 0) };
+        var middle = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Children = { name, dot, hint } };
         return (Stack(Row(new Orb(tone, tone.Accent, calm), middle, mic)), double.NaN, () =>
         {
             Put(name, T("Chef"));
-            Put(hint, now.Preparing.Length > 0 ? Waits : T(settings.AlwaysListen && now.Hearing != Hearing.Off ? "Say “Hey Chef”" : "Ask me anything"));
+            var live = now.Live.Shows;
+            dot.Visibility = live ? Visibility.Visible : Visibility.Collapsed;
+            dot.Fill = LiveColour;
+            middle.ToolTip = live ? now.Live.Meaning(arabic) : null;
+            Put(hint, now.Preparing.Length > 0 ? Waits : live ? now.Live.Words(arabic) + (now.Live.Time(arabic) is { Length: > 0 } time ? "  ·  " + time : "") : T(settings.AlwaysListen && now.Hearing != Hearing.Off ? "Say “Hey Chef”" : "Ask me anything"));
             refresh();
         });
     }

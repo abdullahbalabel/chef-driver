@@ -258,6 +258,8 @@ final class CommandPanelModel: ObservableObject {
     /// The microphone is on and waits for his name: a small sign on his face shows it.
     @Published var waitsForName = false
     @Published var voiceAnswer: VoiceAnswerHint?
+    /// The live voice, for as long as its line is open.
+    @Published var live: LiveSign?
     @Published var liveTranscript: String?
     @Published private(set) var messages: [Message] = [] { didSet { refreshSurface() } }
     @Published var activity: String?

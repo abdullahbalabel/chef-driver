@@ -40,6 +40,7 @@ internal abstract class Front
         public TaskCompletionSource<string?>? PendingValue;
         /// The task that just ended can be kept as a routine.
         public bool CanKeep;
+        public LiveSign Live;
     }
     protected readonly record struct Line(string Text, bool Mine);
 
@@ -305,6 +306,9 @@ internal abstract class Front
 
     /// Why he can't listen yet ("Downloading… 42%").
     public void Preparing(string text) { if (now.Preparing == text) return; now.Preparing = text; Lay(); }
+
+    /// The live voice: open or not, and whether the user's voice leaves this PC.
+    public void Live(LiveSign sign) { if (now.Live == sign) return; now.Live = sign; Lay(); }
 
     /// The words so far.
     public virtual void Heard(string text) { now.Words = text; Lay(); }

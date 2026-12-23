@@ -63,6 +63,10 @@ internal sealed class Panel : Front
     private readonly TextBlock questionText = new() { FontSize = 14, FontWeight = FontWeights.Medium, TextWrapping = TextWrapping.Wrap, LineHeight = 20, Margin = new(34, 2, 12, 2) };
     private readonly Border wordCard = new() { CornerRadius = new(10), Background = Look.Brush(orange, 0.16), Padding = new(12, 7, 12, 8), Margin = new(34, 6, 12, 2) };
     private readonly TextBlock wordHint = new() { FontSize = 12, Opacity = 0.7, TextWrapping = TextWrapping.Wrap }, wordText = new() { FontSize = 20, FontWeight = FontWeights.Bold };
+    private readonly Ellipse liveDot = new() { Width = 7, Height = 7, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+    private readonly TextBlock liveWords = new() { FontSize = 11.5, Opacity = 0.75, VerticalAlignment = VerticalAlignment.Center }, liveTime = new() { FontSize = 11.5, Opacity = 0.55, VerticalAlignment = VerticalAlignment.Center, Margin = new(8, 0, 12, 0) };
+    /// The last line of the bubble while the live voice is open.
+    private readonly Grid liveRow = new() { MinHeight = 22, Background = Brushes.Transparent, Visibility = Visibility.Collapsed };
     private readonly StackPanel answers = new() { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new(0, 8, 4, 4) };
     // Short names for what both looks share
     private List<Line> talkSoFar => now.Talk;
@@ -133,10 +137,15 @@ internal sealed class Panel : Front
         retry = Answering("Try Again", true, () => { if (now.LastAsked.Length > 0) { ReturnFocus(); Submit(now.LastAsked); } });
         foreach (var b in new[] { openSettings, cancel, retry, go, leave, goOn }) answers.Children.Add(b);
 
+        foreach (var wide in new GridLength[] { new(34), new(1, GridUnitType.Star), GridLength.Auto }) liveRow.ColumnDefinitions.Add(new() { Width = wide });
+        Put(liveRow, liveDot, 0);
+        Put(liveRow, liveWords, 1);
+        Put(liveRow, liveTime, 2);
+
         var content = new Grid { Width = BubbleWidth - 20 };
         wordCard.Child = new StackPanel { Children = { wordHint, wordText } };
-        for (var i = 0; i < 7; i++) content.RowDefinitions.Add(new() { Height = GridLength.Auto });
-        foreach (var (part, row) in new (UIElement, int)[] { (statusRow, 0), (body, 1), (questionText, 2), (wordCard, 3), (answers, 5), (steps, 4), (inputRow, 6) }) { Grid.SetRow(part, row); content.Children.Add(part); }
+        for (var i = 0; i < 8; i++) content.RowDefinitions.Add(new() { Height = GridLength.Auto });
+        foreach (var (part, row) in new (UIElement, int)[] { (statusRow, 0), (body, 1), (questionText, 2), (wordCard, 3), (answers, 5), (steps, 4), (inputRow, 6), (liveRow, 7) }) { Grid.SetRow(part, row); content.Children.Add(part); }
         content.Children.Add(lead);
         lead.HorizontalAlignment = HorizontalAlignment.Left;
         lead.VerticalAlignment = VerticalAlignment.Top;
@@ -400,6 +409,12 @@ internal sealed class Panel : Front
         See(statusRow, !idle);
         See(inputRow, asks);
         Grid.SetRow(inputRow, idle ? 0 : 6);
+        See(liveRow, now.Live.Shows);
+        (liveWords.Text, liveTime.Text, liveRow.ToolTip) = (now.Live.Words(false), now.Live.Time(false), now.Live.Meaning(false));
+        liveDot.Fill = Look.Brush(now.Live.Hears ? red : Look.Ink, now.Live.Hears ? 1 : 0.45);
+        // Also on Chef himself, while the bubble is closed.
+        ear.Background = now.Live.Hears ? Look.Brush(red) : listening ? Look.Brush(orange) : Look.Brush(Color.FromRgb(0x3A, 0x44, 0x34));
+        ear.ToolTip = now.Live.Hears ? now.Live.Words(false) : "The microphone is on";
         See(steps, HasSteps && (state is PanelState.Working or PanelState.Interrupted) && !idle);
         if (HasSteps) steps.Show(now.Steps!.Steps.Count, now.Steps.At, settings.CalmMotion);
         See(small, idle || state == PanelState.Working && status.Text == "Thinking…");
@@ -490,7 +505,6 @@ internal sealed class Panel : Front
     protected override void HearingChanged()
     {
         ear.Visibility = now.Hearing == Hearing.Off ? Visibility.Collapsed : Visibility.Visible;
-        ear.Background = listening ? Look.Brush(orange) : Look.Brush(Color.FromRgb(0x3A, 0x44, 0x34));
         var beat = listening && !settings.CalmMotion ? new DoubleAnimation(1, 1.16, TimeSpan.FromSeconds(0.55)) { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever } : null;
         foreach (var side in new[] { ScaleTransform.ScaleXProperty, ScaleTransform.ScaleYProperty }) ((ScaleTransform)ear.RenderTransform).BeginAnimation(side, beat);
         if (!listening) waves.Level(0);

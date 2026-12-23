@@ -512,6 +512,13 @@ final class CommandPanelController: PanelPresenting {
         if model.modelID != modelID { model.modelID = modelID }
     }
 
+    /// The live voice in the bar. While the user's voice leaves this Mac, the bar is there to say so.
+    func setLive(_ sign: LiveSign?) {
+        guard model.live != sign else { return }
+        model.live = sign
+        if sign?.hears == true, !isVisible { show() }
+    }
+
     func setSetupHint(_ text: String?) {
         let value = text.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
         if model.setupHint != value { model.setupHint = value }

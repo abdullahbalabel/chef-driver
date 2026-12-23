@@ -208,7 +208,12 @@ final class LiveTalkTests: XCTestCase {
 
     func testTheTextsAreThere() {
         for kind in LiveTrouble.allCases { for arabic in [true, false] { XCTAssertTrue(LiveTexts.why(kind, arabic: arabic, now: true).count > LiveTexts.why(kind, arabic: arabic, now: false).count) } }
-        XCTAssertTrue(LiveTexts.sign(.on, hears: true, used: 3, limit: 15, arabic: true).hasPrefix("صوتك رايح لـ OpenAI دلوقتي"))
+        let out = LiveSign(.on, hears: true, used: 3, limit: 15), stays = LiveSign(.on, hears: false, used: 3, limit: 0)
+        XCTAssertEqual(out?.words(true), "صوتك رايح لـ OpenAI دلوقتي")
+        XCTAssertEqual(out?.time(true), "3 من 15 دقيقة")
+        XCTAssertEqual(stays?.time(false), "")
+        XCTAssertEqual(stays?.meaning(false), "The live voice is open; your voice stays here")
+        XCTAssertNil(LiveSign(.off, hears: false, used: 3, limit: 15))
     }
 
     func testTheSettingsShowTheAccountsOwnVoicesArabicFirst() async {

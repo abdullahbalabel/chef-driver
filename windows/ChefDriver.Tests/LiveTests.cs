@@ -22,6 +22,8 @@ public sealed class LiveTests : IDisposable
         public Dictionary<string, Func<JsonObject, JsonObject>> Answers = [];
         public string Voice = "orbit";
         public bool Disposed;
+        /// Every line is a thread of its own.
+        private int threads;
         public Action<string, JsonObject> Heard { get; set; } = (_, _) => { };
         public Action Ended { get; set; } = () => { };
         public Task<JsonObject> Ask(string method, JsonObject fields, int seconds = 25)
@@ -33,7 +35,7 @@ public sealed class LiveTests : IDisposable
                 switch (method)
                 {
                     case "config/read": return Task.FromResult(new JsonObject { ["config"] = new JsonObject { ["mcp_servers"] = new JsonObject { ["files"] = new JsonObject() } } });
-                    case "thread/start": return Task.FromResult(new JsonObject { ["thread"] = new JsonObject { ["id"] = "t1" } });
+                    case "thread/start": return Task.FromResult(new JsonObject { ["thread"] = new JsonObject { ["id"] = $"t{++threads}" } });
                     case "account/voiceSettings/read": return Task.FromResult(new JsonObject { ["selected"] = Voice, ["voices"] = new JsonArray(new JsonObject { ["voice"] = "orbit", ["name"] = "Orbit", ["accent"] = "English" }, new JsonObject { ["voice"] = "noor", ["name"] = "Noor", ["accent"] = "Arabic (Egypt)" }) });
                     case "account/voiceSettings/write": Voice = (string)fields["voice"]!; break;
                     case "thread/realtime/start": Says("thread/realtime/sdp", new() { ["sdp"] = "answer" }); break;
@@ -42,7 +44,7 @@ public sealed class LiveTests : IDisposable
             }
             catch (LiveProblem p) { return Task.FromException<JsonObject>(p); }
         }
-        public void Says(string method, JsonObject? p = null) { p ??= []; p["threadId"] = "t1"; Heard(method, p); }
+        public void Says(string method, JsonObject? p = null) { p ??= []; p["threadId"] = $"t{threads}"; Heard(method, p); }
         public void Speaks(string text) { foreach (var part in text.Chunk(4)) Says("thread/realtime/transcript/delta", new() { ["role"] = "assistant", ["delta"] = new string(part) }); }
         public void SpeaksAll(string text) { Speaks(text); Says("thread/realtime/transcript/done", new() { ["role"] = "assistant", ["text"] = text }); }
         public void HandsOver(string text) => Says("thread/realtime/itemAdded", new() { ["item"] = new JsonObject { ["type"] = "handoff_request", ["input_transcript"] = text } });
@@ -156,6 +158,8 @@ public sealed class LiveTests : IDisposable
         Assert.InRange(live.Use.Seconds, 230, 241);
         Assert.InRange(new LiveUse(folder).Seconds, 230, 241);
         live.Say(Done);
+        codex.SpeaksAll(Done);
+        thread.Run(5);
         After(61000, live);
         Assert.Equal((LiveState.Off, LiveTrouble.DayLimit), (live.State, Assert.Single(broke)));
         _ = live.Open();
@@ -280,8 +284,20 @@ public sealed class LiveTests : IDisposable
         var live = Open();
         live.Say(Done);
         for (var i = 0; i < 2; i++) { codex.SpeaksAll(wrong); thread.Run(); Assert.False(sound.GateOn); }
+        // The same voice gets a new line first.
+        Assert.Empty(unsaid);
+        Assert.Equal((true, 2, 2), (live.IsOn, codex.Read.Count(), codex.Asks.Count(a => a.method == "thread/start")));
+        for (var i = 0; i < 2; i++) { codex.SpeaksAll(wrong); thread.Run(); Assert.False(sound.GateOn); }
         Assert.Equal(Done, Assert.Single(unsaid));
     }
+
+    /// As it happened: the voice came to an address, spelled it, and the rest was said by the voice of the computer.
+    [Theory]
+    [InlineData("أرشّح الواحة على Airbnb https://ar.airbnb.com/rooms/1753 لأنه أرخص، مقابل تاج على أجودا https://www.agoda.com/ar-ae/h9/mecca-sa.html.", "أرشّح الواحة على Airbnb لأنه أرخص، مقابل تاج على أجودا.")]
+    [InlineData("## النتيجة\n- **الأول:** [دار هالة](https://a.b/c) (https://a.b/c)، بـ2,006 ريال", "النتيجة\nالأول: دار هالة، بـ2,006 ريال")]
+    [InlineData("Saved as report_final.xlsx, 8.1/10.", "Saved as report_final.xlsx, 8.1/10.")]
+    [InlineData("https://example.com/a", "اللينك قدامك على الشاشة."), InlineData("...", "...")]
+    public void AddressesAreNotReadAloud(string text, string said) => Assert.Equal(said, LiveWords.Aloud(text, true));
 
     [Fact]
     public void AWordOfItsOwnBeforeTheTextDoesNoHarm()
@@ -319,7 +335,12 @@ public sealed class LiveTests : IDisposable
         codex.Speaks("ومسحت المكرر خلاص. ");
         thread.Run();
         Assert.False(sound.GateOn);
-        Assert.Contains("النتيجة", Assert.Single(unsaid));
+        Assert.Empty(unsaid);
+        Assert.Equal(3, codex.Read.Count()); // on a new line
+        codex.SpeaksAll(codex.Read.Last()["Read aloud: ".Length..]);
+        thread.Run();
+        Assert.True(sound.GateOn);
+        Assert.Empty(unsaid);
     }
 
     [Fact]
@@ -349,12 +370,15 @@ public sealed class LiveTests : IDisposable
         var live = Open();
         live.Say(Done);
         After(8000, live);
+        Assert.Empty(unsaid);
+        Assert.Equal((true, 2), (live.IsOn, codex.Read.Count()));
+        After(8000, live);
         Assert.Equal(Done, Assert.Single(unsaid));
         Assert.True(live.IsOn);
     }
 
     [Fact]
-    public void WhileItStillReadsToItselfTheAnswerIsSaidHere()
+    public void WhileItStillReadsToItselfTheAnswerIsSaidOnANewLine()
     {
         var live = Open();
         live.Say(Done);
@@ -363,16 +387,19 @@ public sealed class LiveTests : IDisposable
         sound.Speaks(true); // measured before the gate: also what nobody hears
         live.Quiet();
         live.Say("حاضر، مستنيك.");
-        foreach (var more in new[] { "اتنين ", "مكررين، ", "والشيت ", "على ", "سطح ", "المكتب، ", "وكمان ", "حاجة ", "تانية " }) { codex.Speaks(more); thread.Run(5); After(800, live); }
-        Assert.Equal("حاضر، مستنيك.", Assert.Single(unsaid));
-        Assert.Single(codex.Read); // it never got it: it would only come later still
+        foreach (var more in new[] { "اتنين ", "مكررين، ", "والشيت ", "على ", "سطح ", "المكتب، ", "وكمان ", "حاجة ", "تانية " }) { if (codex.Read.Count() > 1) break; codex.Speaks(more); thread.Run(5); After(800, live); }
+        Assert.Empty(unsaid);
+        Assert.Equal((2, "Read aloud: حاضر، مستنيك."), (codex.Read.Count(), codex.Read.Last()));
+        codex.SpeaksAll("حاضر، مستنيك.");
+        thread.Run();
+        Assert.True(sound.GateOn);
         // Once it is quiet, it reads the next thing.
         codex.Speaks("سطح المكتب.");
         thread.Run(5);
         sound.Speaks(false);
         After(1750, live);
         live.Say("خلاص، كملت.");
-        Assert.Equal(2, codex.Read.Count());
+        Assert.Equal(3, codex.Read.Count());
         codex.Speaks("خلاص، كملت.");
         thread.Run();
         Assert.True(sound.GateOn);
@@ -652,9 +679,12 @@ public sealed class LiveTests : IDisposable
         Assert.Equal(["Read aloud: I could not find the file on the desktop.", "Read aloud: I could not find the file on the desktop."], codex.Read);
         codex.SpeaksAll("I could find the file on the desktop.");
         thread.Run();
+        Assert.False(sound.GateOn);
+        Assert.Empty(unsaid);
+        Assert.Equal("Read aloud: I could not find the file on the desktop. Shall I look in Downloads?", codex.Read.Last());
+        for (var i = 0; i < 2; i++) { codex.SpeaksAll("I could find the file on the desktop. Shall I look in Downloads?"); thread.Run(); }
         Assert.False(sound.GateOn || live.Busy);
         Assert.Equal("I could not find the file on the desktop. Shall I look in Downloads?", Assert.Single(unsaid));
-        Assert.Equal(2, codex.Read.Count());
     }
 
     /// As it happened: the sentence was right to the last word, and the voice of this PC said it again and two more after it.
@@ -746,6 +776,7 @@ public sealed class LiveTests : IDisposable
     {
         var live = Open();
         live.Say(Done);
+        After(7500, live);
         After(7500, live);
         Assert.Equal(Done, Assert.Single(unsaid));
         live.Say("تمام يا باشا.");
@@ -995,8 +1026,10 @@ public sealed class LiveTests : IDisposable
     [Fact]
     public void TheSignAndTheLinesSayWhatIsGoingOn()
     {
-        Assert.Equal("صوتك رايح لـ OpenAI دلوقتي  ·  3 من 15 دقيقة النهارده", LiveSign.Words(LiveState.On, true, 3, 15, true));
-        Assert.Contains("stays here", LiveSign.Words(LiveState.On, false, 3, 15, false));
+        var sign = new LiveSign(LiveState.On, true, 3, 15);
+        Assert.Equal(("صوتك رايح لـ OpenAI دلوقتي", "3 من 15 دقيقة", "3 of 15 min", true), (sign.Words(true), sign.Time(true), sign.Time(false), sign.Shows));
+        Assert.Contains("stays here", (sign with { Hears = false }).Meaning(false));
+        Assert.Equal(("", false), ((sign with { Limit = 0 }).Time(false), default(LiveSign).Shows));
         foreach (var kind in Enum.GetValues<LiveTrouble>()) foreach (var arabic in new[] { true, false }) Assert.DoesNotContain("\n", LivePane.Why(kind, arabic, true));
         Assert.Equal(("local", 15, ""), (new SettingsStore().VoiceServer, new SettingsStore().LiveMinutes, new SettingsStore().LiveVoiceName));
     }
@@ -1022,9 +1055,6 @@ public sealed class LiveTests : IDisposable
                     Skin.SetNow(page, Skin.Shown);
                     System.Windows.Documents.TextElement.SetForeground(page, Skin.Shown.Ink());
                     foreach (var card in LivePane.Cards(settings, (title, rows) => { var all = new System.Windows.Controls.StackPanel { Margin = new(20) }; all.Children.Add(Glow.Text(title, 13)); foreach (var row in rows) if (row is not null) { row.Margin = new(0, 14, 0, 0); all.Children.Add(row); } return all; }, () => changes++, who)) page.Children.Add(card);
-                    var sign = new LiveSign();
-                    sign.Fill(LiveState.On, name == "live", 3, 15, true);
-                    page.Children.Add(sign.Face);
                     thread.Run();
                     static IEnumerable<string> Texts(System.Windows.DependencyObject o) => System.Windows.LogicalTreeHelper.GetChildren(o).OfType<System.Windows.DependencyObject>().SelectMany(Texts).Concat(o is System.Windows.Controls.TextBlock t ? [t.Text] : []);
                     var all = string.Join("\n", Texts(page));

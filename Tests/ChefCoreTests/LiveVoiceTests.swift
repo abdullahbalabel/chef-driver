@@ -10,6 +10,8 @@ final class LiveVoiceTests: XCTestCase {
         var answers: [String: ([String: Any]) throws -> [String: Any]] = [:]
         var voice = "orbit"
         var isStopped = false
+        /// Every line is a thread of its own.
+        private var threads = 0
         var heard: ((String, [String: Any]) -> Void)?
         var ended: (() -> Void)?
 
@@ -18,7 +20,9 @@ final class LiveVoiceTests: XCTestCase {
             if let own = answers[method] { return try own(fields) }
             switch method {
             case "config/read": return ["config": ["mcp_servers": ["files": [String: Any]()]]]
-            case "thread/start": return ["thread": ["id": "t1"]]
+            case "thread/start":
+                threads += 1
+                return ["thread": ["id": "t\(threads)"]]
             case "account/voiceSettings/read": return ["selected": voice, "voices": [["voice": "orbit", "name": "Orbit", "accent": "English"], ["voice": "noor", "name": "Noor", "accent": "Arabic (Egypt)"]]]
             case "account/voiceSettings/write": voice = fields["voice"] as! String
             case "thread/realtime/start": says("thread/realtime/sdp", ["sdp": "answer"])
@@ -27,7 +31,7 @@ final class LiveVoiceTests: XCTestCase {
             return [:]
         }
 
-        func says(_ method: String, _ p: [String: Any] = [:]) { heard?(method, p.merging(["threadId": "t1"]) { $1 }) }
+        func says(_ method: String, _ p: [String: Any] = [:]) { heard?(method, p.merging(["threadId": "t\(threads)"]) { $1 }) }
         func speaks(_ text: String) {
             let all = Array(text.unicodeScalars)
             for from in stride(from: 0, to: all.count, by: 4) {
@@ -206,7 +210,8 @@ final class LiveVoiceTests: XCTestCase {
         XCTAssertEqual(asked.count, 8)
         XCTAssertTrue((230...241).contains(live.use.seconds))
         XCTAssertTrue((230...241).contains(use.seconds))
-        _ = live.say(done)
+        await say(done, live)
+        codex.speaksAll(done)
         await after(61000, live)
         XCTAssertEqual(live.state, .off)
         XCTAssertEqual(broke, [.dayLimit])
@@ -320,7 +325,19 @@ final class LiveVoiceTests: XCTestCase {
             let live = await opened()
             await say(done, live)
             for _ in 0..<2 { codex.speaksAll(wrong); await settle(); XCTAssertFalse(sound.gateOn) }
+            // The same voice gets a new line first.
+            XCTAssertTrue(unsaid.isEmpty && live.isOn)
+            for _ in 0..<2 { codex.speaksAll(wrong); await settle(); XCTAssertFalse(sound.gateOn) }
             XCTAssertEqual(unsaid, [done])
+        }
+    }
+
+    /// As it happened: the voice came to an address, spelled it, and the rest was said by the voice of the Mac.
+    func testAddressesAreNotReadAloud() {
+        for (text, said) in [("أرشّح الواحة على Airbnb https://ar.airbnb.com/rooms/1753 لأنه أرخص، مقابل تاج على أجودا https://www.agoda.com/ar-ae/h9/mecca-sa.html.", "أرشّح الواحة على Airbnb لأنه أرخص، مقابل تاج على أجودا."),
+                             ("## النتيجة\n- **الأول:** [دار هالة](https://a.b/c) (https://a.b/c)، بـ2,006 ريال", "النتيجة\nالأول: دار هالة، بـ2,006 ريال"),
+                             ("Saved as report_final.xlsx, 8.1/10.", "Saved as report_final.xlsx, 8.1/10."), ("https://example.com/a", "اللينك قدامك على الشاشة.")] {
+            XCTAssertEqual(LiveWords.aloud(text, arabic: true), said)
         }
     }
 
@@ -350,7 +367,11 @@ final class LiveVoiceTests: XCTestCase {
         XCTAssertTrue(sound.gateOn)
         codex.speaks("ومسحت المكرر خلاص. ")
         XCTAssertFalse(sound.gateOn)
-        XCTAssertEqual(unsaid.count, 1)
+        await settle()
+        XCTAssertEqual(codex.read.count, 3) // on a new line
+        codex.speaksAll(String(codex.read.last?.dropFirst("Read aloud: ".count) ?? ""))
+        XCTAssertTrue(sound.gateOn)
+        XCTAssertTrue(unsaid.isEmpty)
     }
 
     func testQuietIsQuietAtOnceAndForGood() async {
@@ -373,6 +394,9 @@ final class LiveVoiceTests: XCTestCase {
         let live = await opened()
         await say(done, live)
         await after(8000, live)
+        XCTAssertTrue(unsaid.isEmpty)
+        XCTAssertEqual(codex.read.count, 2)
+        await after(8000, live)
         XCTAssertEqual(unsaid, [done])
         XCTAssertTrue(live.isOn)
     }
@@ -388,22 +412,25 @@ final class LiveVoiceTests: XCTestCase {
         XCTAssertEqual(codex.read.count, 1)
     }
 
-    func testWhileItStillReadsToItselfTheAnswerIsSaidHere() async {
+    func testWhileItStillReadsToItselfTheAnswerIsSaidOnANewLine() async {
         let live = await opened()
         await say(done, live)
         codex.speaks("خلصت. لقيت ")
         sound.speaks?(true) // measured before the gate: also what nobody hears
         live.quiet()
         await say("حاضر، مستنيك.", live)
-        for more in ["اتنين ", "مكررين، ", "والشيت ", "على ", "سطح ", "المكتب، ", "وكمان ", "حاجة ", "تانية "] { codex.speaks(more); await after(800, live) }
-        XCTAssertEqual(unsaid, ["حاضر، مستنيك."])
-        XCTAssertEqual(codex.read.count, 1) // it never got it: it would only come later still
+        for more in ["اتنين ", "مكررين، ", "والشيت ", "على ", "سطح ", "المكتب، ", "وكمان ", "حاجة ", "تانية "] where codex.read.count == 1 { codex.speaks(more); await after(800, live) }
+        XCTAssertTrue(unsaid.isEmpty)
+        XCTAssertEqual(codex.read.count, 2)
+        XCTAssertEqual(codex.read.last, "Read aloud: حاضر، مستنيك.")
+        codex.speaksAll("حاضر، مستنيك.")
+        XCTAssertTrue(sound.gateOn)
         // Once it is quiet, it reads the next thing.
         codex.speaks("سطح المكتب.")
         sound.speaks?(false)
         await after(1750, live)
         await say("خلاص، كملت.", live)
-        XCTAssertEqual(codex.read.count, 2)
+        XCTAssertEqual(codex.read.count, 3)
         codex.speaks("خلاص، كملت.")
         XCTAssertTrue(sound.gateOn)
     }
@@ -604,9 +631,11 @@ final class LiveVoiceTests: XCTestCase {
         XCTAssertEqual(codex.read, Array(repeating: "Read aloud: I could not find the file on the desktop.", count: 2))
         codex.speaksAll("I could find the file on the desktop.")
         await settle()
-        XCTAssertFalse(sound.gateOn || live.isBusy)
+        XCTAssertFalse(sound.gateOn)
+        XCTAssertTrue(unsaid.isEmpty)
+        XCTAssertEqual(codex.read.last, "Read aloud: I could not find the file on the desktop. Shall I look in Downloads?")
+        for _ in 0..<2 { codex.speaksAll("I could find the file on the desktop. Shall I look in Downloads?"); await settle() }
         XCTAssertEqual(unsaid, ["I could not find the file on the desktop. Shall I look in Downloads?"])
-        XCTAssertEqual(codex.read.count, 2)
     }
 
     /// As it happened: the sentence was right to the last word, and the voice of this computer said it again and two more after it.
@@ -666,6 +695,7 @@ final class LiveVoiceTests: XCTestCase {
     func testASentenceThatItNeverSaidTakesNoOtherWithIt() async {
         let live = await opened()
         await say(done, live)
+        await after(7500, live)
         await after(7500, live)
         XCTAssertEqual(unsaid, [done])
         await say("تمام يا باشا.", live)

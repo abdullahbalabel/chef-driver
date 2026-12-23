@@ -82,7 +82,7 @@ internal static class LivePane
                 privacy, arabic, state, Glow.Row("Voice", voice),
                 Glow.Row("At most, a day", Glow.Choice("At most, a day", [(5, "5 min"), (15, "15 min"), (30, "30 min"), (60, "60 min")], settings.LiveMinutes, v => { settings.LiveMinutes = v; Keep(); today.Text = Today(settings); })),
                 today,
-                Small("It opens after “Hey Chef” or a click on the microphone, and closes after a silence. A sign at the top of the screen shows when your voice leaves this PC. “Stop”, “wait”, “no” and “go on” are always heard here, and so is the word for paying and deleting."),
+                Small("It opens after “Hey Chef” or a click on the microphone, and closes after a silence. A line in Chef's bar shows when your voice leaves this PC. “Stop”, “wait”, “no” and “go on” are always heard here, and so is the word for paying and deleting."),
             }) { row.Margin = new(0, more.Children.Count == 0 ? 0 : 13, 0, 0); more.Children.Add(row); }
             var account = await Look(connect ?? (async () => await CodexLink.Open()));
             if (mine != asked) return;

@@ -6,6 +6,9 @@ All notable changes to Chef Driver are listed here. The format follows [Keep a C
 
 ### Added
 
+- The live voice is a line in Chef's own bar, in both looks: a red point while your voice leaves the computer, and the time used today. It was a window of its own that covered the bar.
+- The live voice reads a little slower, without getting deeper.
+- Addresses are not read aloud: they stay on the screen. The live voice spelled one, and the voice of the computer said the rest. When it does say something else than it was given, it gets a new line and says it again; the other voice comes only when that goes wrong as well.
 - One voice from the first word to the last while ChatGPT's live voice is on. A sentence with a time in words ("عشرة ونص") was taken for a mistake, and the voice of the computer said it again and the next ones too. When something does go wrong in the middle, the live voice itself says the rest once more; the other one speaks only when it can't. The line opens again for an answer after a long task or a written one, without hearing anybody.
 - Mac: the live voice speaks. Its page has to be in a window for macOS to let it make any sound, and it was in none, so the line never opened. `ChefDriver --live-check "<line>"` tries it from a terminal.
 - ChatGPT's models answer sooner: the first answer of every conversation took 4 to 20 seconds, so it is asked for before you want anything (one short message of your plan for each new conversation). What you say is weighed by the quickest of them, whichever does the work. How long the model thinks is in Settings for ChatGPT too.

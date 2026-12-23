@@ -2,7 +2,8 @@
 // may be heard outside (`mic`) and when the answer may be heard in the room (`gate`); both start closed.
 const tell = (what, more = {}) => chrome.webview.postMessage({ what, turn, ...more });
 const rate = 48000, held = 0.25;
-let context, peer, events, outgoing, micGate, speakerGate, fed, stream, isLoud = false, quietSince = 0;
+const pace = 0.92; // how fast the answer is read: as it comes, it is a little hurried
+let context, peer, events, outgoing, micGate, speakerGate, fed, stream, isLoud = false, quietSince = 0, slow, waits = false;
 let turn = 0; // which opening it is: one that was shut while it began ends without a sound
 
 const bytes = floats => { const n = new Int16Array(floats.length); for (let i = 0; i < n.length; i++) n[i] = Math.max(-1, Math.min(1, floats[i])) * 32767; return new Uint8Array(n.buffer); };
@@ -50,7 +51,9 @@ async function open({ microphone, turn: mine }) {
     speakerGate.gain.value = 0;
     const tap = new AudioWorkletNode(context, 'chef-tap', { numberOfOutputs: 0 });
     tap.port.onmessage = m => loud(m.data);
-    context.createMediaStreamSource(answer).connect(later).connect(speakerGate).connect(context.destination);
+    const mine = slow = new AudioWorkletNode(context, 'chef-slow', { outputChannelCount: [1], channelCount: 1, channelCountMode: 'explicit', processorOptions: { pace } });
+    slow.port.onmessage = m => { if (slow === mine) waits = m.data; };
+    context.createMediaStreamSource(answer).connect(slow).connect(later).connect(speakerGate).connect(context.destination);
     later.connect(tap); // before the gate: also what nobody may hear has to be over before the next thing is said
   };
   peer.onconnectionstatechange = () => { if (['failed', 'closed'].includes(peer?.connectionState)) tell('lost', { why: peer.connectionState }); };
@@ -69,7 +72,8 @@ function loud(piece) {
   let sum = 0;
   for (const s of piece) sum += s * s;
   const now = performance.now();
-  if (Math.sqrt(sum / piece.length) > 0.006) { quietSince = 0; if (!isLoud) { isLoud = true; tell('speaks', { on: true }); } }
+  // A pause in what is read isn't the end of it: the rest still waits here.
+  if (waits || Math.sqrt(sum / piece.length) > 0.006) { quietSince = 0; if (!isLoud) { isLoud = true; tell('speaks', { on: true }); } }
   else if (isLoud) { quietSince ||= now; if (now - quietSince > 400) { isLoud = false; tell('speaks', { on: false }); } }
 }
 
@@ -78,8 +82,8 @@ function shut() {
   for (const t of stream?.getTracks() ?? []) t.stop();
   context?.close().catch(() => { });
   document.getElementById('kept').srcObject = null;
-  context = peer = events = outgoing = micGate = speakerGate = fed = stream = undefined;
-  isLoud = false;
+  context = peer = events = outgoing = micGate = speakerGate = fed = stream = slow = undefined;
+  isLoud = waits = false;
 }
 
 const set = (gate, on) => { if (!gate) return; gate.gain.cancelScheduledValues(0); gate.gain.value = on ? 1 : 0; };
@@ -93,7 +97,7 @@ chrome.webview.addEventListener('message', async ({ data }) => {
       case 'answer': await peer?.setRemoteDescription({ type: 'answer', sdp: data.sdp }); break;
       // What still waits to be said was said before: it is for nobody.
       case 'mic': fed?.port.postMessage('forget'); set(micGate, data.on); if (outgoing) outgoing.enabled = data.on; break;
-      case 'gate': set(speakerGate, data.on); break;
+      case 'gate': set(speakerGate, data.on); if (!data.on) slow?.port.postMessage('forget'); break;
       case 'feed': {
         if (!outgoing?.enabled) break;
         const b = Uint8Array.from(atob(data.sound), c => c.charCodeAt(0)), n = new Int16Array(b.buffer), more = new Float32Array(n.length * 3);

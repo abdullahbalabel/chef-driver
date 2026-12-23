@@ -160,6 +160,19 @@ internal static partial class LiveWords
     }
 
     /// Long texts in parts of a few sentences, so that each can be checked and nothing long hangs on one answer.
+    [GeneratedRegex(@"\[([^\]\n]+)\]\((?:https?:|mailto:)[^)\s]*\)", RegexOptions.IgnoreCase)] private static partial Regex NamedLink();
+    [GeneratedRegex(@"[(<]?\b(?:https?://|www\.)[^\s<>""«»،؛)]*[^\s<>""«»،؛).,:;!?؟][)>]?", RegexOptions.IgnoreCase)] private static partial Regex Link();
+    [GeneratedRegex(@"\*\*|`+|^[ \t]*(?:#{1,6}|[-*•])[ \t]+", RegexOptions.Multiline)] private static partial Regex Marks();
+    [GeneratedRegex(@"[ \t]+(?=[،,؛;:!؟?]|\.(?:\s|$)|[ \t]|$)", RegexOptions.Multiline)] private static partial Regex Gaps();
+
+    /// What is said of a text that was written to be read: no addresses and no signs of its form. They stay on the screen.
+    public static string Aloud(string text, bool arabic)
+    {
+        var plain = Link().Replace(NamedLink().Replace(text, "$1"), "");
+        plain = Gaps().Replace(Marks().Replace(plain, ""), "").Trim();
+        return plain.Any(char.IsLetterOrDigit) || !text.Any(char.IsLetterOrDigit) ? plain : arabic ? "اللينك قدامك على الشاشة." : "The link is on your screen.";
+    }
+
     public static List<string> Parts(string text, int most = 320)
     {
         var parts = new List<string>();

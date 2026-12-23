@@ -350,13 +350,23 @@ public final class LiveVoice {
 
     private func end(_ why: LiveTrouble?, _ details: String) {
         guard state != .off else { return }
+        var left: [String] = []
+        if let open = saying, !open.isOver { left.append(open.wasHeard ? open.check.rest : open.text) }
+        left += waiting.map(\.text)
+        hangUp()
+        isRenewed = false
+        log?("closed")
+        changed?()
+        if let why { broke?(why, details) }
+        let rest = left.filter { !$0.isEmpty }.joined(separator: " ")
+        if !rest.isEmpty { unsaid?(rest) }
+    }
+
+    private func hangUp() {
         count()
         session += 1
         answer?.end(.failure(CancellationError()))
         connected?.end(.failure(CancellationError()))
-        var left: [String] = []
-        if let open = saying, !open.isOver { left.append(open.wasHeard ? open.check.rest : open.text) }
-        left += waiting.map(\.text)
         saying = nil
         waiting.removeAll()
         sound?.gate(false)
@@ -365,11 +375,7 @@ public final class LiveVoice {
         if let codex, !thread.isEmpty { Task { [thread] in _ = try? await codex.ask("thread/realtime/stop", ["threadId": thread], seconds: 5) } }
         (state, thread, closedAt) = (.off, "", now())
         (micOpen, gateOpen, sounds, owes) = (false, false, false, false)
-        log?("closed")
-        changed?()
-        if let why { broke?(why, details) }
-        let rest = left.filter { !$0.isEmpty }.joined(separator: " ")
-        if !rest.isEmpty { unsaid?(rest) }
+        (heldFrom, leftAt) = (nil, nil)
     }
 
     private func tell(_ kind: LiveTrouble) {
@@ -510,6 +516,7 @@ public final class LiveVoice {
     /// Quiet at once, here on this computer: the live voice itself needs seconds to stop.
     public func quiet() {
         waiting.removeAll()
+        isRenewed = false
         leave()
         gate(false)
     }
@@ -558,8 +565,26 @@ public final class LiveVoice {
         gate(false)
         let all = ([rest] + waiting.map(\.text)).filter { !$0.isEmpty }.joined(separator: " ")
         waiting.removeAll()
-        if !all.isEmpty { unsaid?(all) }
+        guard !all.isEmpty else { return }
+        guard !isRenewed, isOn else {
+            isRenewed = false
+            unsaid?(all)
+            return
+        }
+        // Another voice sounds like another person: this one gets a new line first, where nothing of before is still being read.
+        log?("once more on a new line")
+        hangUp()
+        isRenewed = true
+        waiting = LiveWords.parts(all, most: Self.most).map { ($0, 0) }
+        open(toSpeak: onlySpeaks)
+        guard state == .off else { return }
+        waiting.removeAll()
+        isRenewed = false
+        changed?()
+        unsaid?(all)
     }
+    /// It is a new line already, because the one before said something else than it was given.
+    private var isRenewed = false
 
     /// It went wrong in the middle. The same voice says it once more: another one in the middle of a sentence sounds like another person.
     private func again(_ mine: Sentence) {
@@ -624,8 +649,8 @@ public final class LiveVoice {
         gate(false)
         // Somebody spoke in between, and it stopped too early.
         if !isWhole, mine.check.share < 0.8, !rest.isEmpty {
-            if mine.tries == 0 { waiting.insert((rest, 1), at: 0) } else { handOver(rest) }
-        }
+            if mine.tries == 0 { waiting.insert((rest, 1), at: 0) } else { return handOver(rest) }
+        } else { isRenewed = false }
         next()
     }
 

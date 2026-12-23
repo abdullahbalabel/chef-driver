@@ -17,7 +17,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private(set) var panel: CommandPanelController!
     /// The voice of this Mac, and the live voice of ChatGPT beside it.
     private var speaker: LiveTalk!
-    private var liveSign = LiveSign(), liveWatch: Timer?
+    private var liveWatch: Timer?
     static let liveFolder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("ChefDriver", isDirectory: true)
     private(set) var uiFanout: AgentUIFanout!
     private var session: ModelSessionRouter!
@@ -862,7 +862,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         speaker.onChange = { [weak self] in
             guard let self, let live = self.speaker?.live else { return }
             taker.isOn = live.hears
-            if live.state == .off { self.liveSign.hide() } else { self.liveSign.show(live.state, hears: live.hears, used: live.use.minutes, limit: self.settings.liveMinutes) }
+            self.panel.setLive(LiveSign(live.state, hears: live.hears, used: live.use.minutes, limit: self.settings.liveMinutes))
         }
         conversation.onCalled = { [weak self] in if $0 { self?.speaker.called() } else { self?.speaker.calledByNobody() } }
         conversation.onNoWish = { [weak self] in self?.speaker.wasNoWish($0, everything: $1) }
@@ -1320,16 +1320,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             panel.show()
             panel.setWaitingForName(arabic)
             await shot("rest")
+            panel.setLive(LiveSign(.on, hears: false, used: 3, limit: 60))
+            await shot("live-rest")
+            panel.setLive(nil)
             speak(nil)
             await shot("listening")
             speak(arabic ? "هات فواتير ديسمبر من الإيميل، اجمعها في جدول" : "get the December invoices from my mail and put them in a table")
             await shot("words")
+            panel.setLive(LiveSign(.on, hears: true, used: 3, limit: 60))
+            await shot("live-words")
+            panel.setLive(nil)
             panel.setListening(false)
             panel.setLiveTranscript(nil)
             panel.agentTaskStarted(arabic ? "هات فواتير ديسمبر" : "Get the December invoices")
             panel.agentPhaseChanged(.acting)
             panel.agentActivity("Click #12 “Attachments”")
             await shot("working")
+            panel.setLive(LiveSign(.on, hears: false, used: 3, limit: 60))
+            await shot("live-working")
+            panel.setLive(nil)
             speak(arabic ? "رتّبهم من الكبير للصغير" : "largest first")
             await shot("interrupted")
             panel.setListening(false)

@@ -255,7 +255,10 @@ struct CalmBarView: View {
         let shape = UnevenRoundedRectangle(topLeadingRadius: 0, bottomLeadingRadius: moment == .rest ? 16 : 22, bottomTrailingRadius: moment == .rest ? 16 : 22, topTrailingRadius: 0, style: .continuous)
         VStack(spacing: 0) {
             ZStack(alignment: .top) {
-                content(moment, palette)
+                VStack(spacing: 0) {
+                    content(moment, palette)
+                    if let live = model.live, moment != .rest { LiveLine(sign: live, isArabic: ar, ink: palette.ink, soft: palette.soft, on: palette.accent).padding(.top, 9) }
+                }
                     .padding(.horizontal, 16)
                     .padding(.top, moment == .rest ? 0 : model.notch.height + 10)
                     .padding(.bottom, moment == .rest ? 0 : 13)
@@ -374,7 +377,10 @@ struct CalmBarView: View {
         HStack(spacing: 9) {
             CalmOrb(colour: p.accent, track: p.track, size: 18)
             Text(t("Chef")).font(.system(size: 13, weight: .semibold)).allowsHitTesting(false)
-            if model.notch.width == 0 {
+            if let live = model.live { LiveDot(sign: live, on: p.accent, soft: p.soft).help(live.meaning(ar)) }
+            if model.notch.width == 0, let live = model.live {
+                Text([live.words(ar), live.time(ar)].filter { !$0.isEmpty }.joined(separator: "  ·  ")).font(.system(size: 11.5)).foregroundStyle(p.soft).lineLimit(1).minimumScaleFactor(0.8).allowsHitTesting(false)
+            } else if model.notch.width == 0 {
                 Text(t(model.waitsForName ? "Say “Hey Chef”" : "Ask me anything")).font(.system(size: 12)).foregroundStyle(p.soft).lineLimit(1).allowsHitTesting(false)
             }
             Spacer(minLength: 0)
@@ -578,6 +584,33 @@ struct CalmBarView: View {
 }
 
 // MARK: - Small parts
+
+/// Red while the user's voice leaves this Mac.
+struct LiveDot: View {
+    let sign: LiveSign
+    let on, soft: Color
+    var body: some View { Circle().fill(sign.hears ? Color(red: 0.95, green: 0.33, blue: 0.29) : sign.isOpening ? soft : on).frame(width: 7, height: 7) }
+}
+
+/// The last line of the bar, in both looks, while the live voice is open.
+struct LiveLine: View {
+    let sign: LiveSign
+    let isArabic: Bool
+    let ink, soft, on: Color
+    var body: some View {
+        HStack(spacing: 7) {
+            LiveDot(sign: sign, on: on, soft: soft)
+            Text(sign.words(isArabic)).foregroundStyle(sign.hears ? ink : soft)
+            Spacer(minLength: 8)
+            Text(sign.time(isArabic)).monospacedDigit().foregroundStyle(soft)
+        }
+        .font(.system(size: 11.5))
+        .lineLimit(1)
+        .contentShape(Rectangle())
+        .help(sign.meaning(isArabic))
+        .accessibilityElement(children: .combine)
+    }
+}
 
 private struct CalmSwap: ViewModifier {
     let y: CGFloat

@@ -7,7 +7,6 @@ namespace ChefDriver;
 internal sealed partial class ChefApp
 {
     private LiveVoice? live;
-    private LiveSign? sign;
     private readonly LiveTurns turns = new();
     private readonly DispatcherTimer liveWatch = new() { Interval = TimeSpan.FromMilliseconds(250) };
     /// The words now being spoken began while the live voice heard them, too.
@@ -112,10 +111,10 @@ internal sealed partial class ChefApp
 
     private void ShowLive()
     {
-        if (live is null || live.State == LiveState.Off) { (usesClean, wasOpen) = (false, false); sign?.Hide(); LiveMayHear(); return; }
+        if (live is null || live.State == LiveState.Off) { (usesClean, wasOpen) = (false, false); panel.Live(default); LiveMayHear(); return; }
         if (live.IsOn && !wasOpen && invited && awake) awakeTo = Math.Max(awakeTo, Environment.TickCount64 + 8000);
         wasOpen = live.IsOn;
-        (sign ??= new()).Show(live.State, live.Hears, live.Use.Minutes, settings.LiveMinutes, BarWords.Arabic(settings));
+        panel.Live(new(live.State, live.Hears, live.Use.Minutes, settings.LiveMinutes));
     }
 
     /// The live voice handed a wish over.

@@ -4,7 +4,7 @@ import Foundation
 public enum LiveTexts {
     public static let privacy = "Experimental. While it is on, the voice of everybody in the room and the text of what Chef says go to OpenAI, and it draws on the Codex limit of your ChatGPT plan."
     public static let privacyArabic = "تجريبي. طول ما هو شغال، صوت كل اللي في الأوضة ونص كلام شيف بيروحوا لـ OpenAI، وبيسحب من حد Codex بتاع اشتراك ChatGPT بتاعك."
-    public static let use = "It opens after “Hey Chef” or a click on the microphone, and closes after a silence. A sign at the top of the screen shows when your voice leaves this Mac. “Stop”, “wait”, “no” and “go on” are always heard here, and so is the word for paying and deleting."
+    public static let use = "It opens after “Hey Chef” or a click on the microphone, and closes after a silence. A line in Chef's bar shows when your voice leaves this Mac. “Stop”, “wait”, “no” and “go on” are always heard here, and so is the word for paying and deleting."
 
     /// What is needed, in one line. `now`: it was in use, and Chef goes on without it.
     public static func why(_ kind: LiveTrouble, arabic: Bool, now: Bool) -> String {
@@ -21,13 +21,32 @@ public enum LiveTexts {
         }
         return !now ? line : line + (arabic ? " كمّلت بصوت الجهاز." : " I'm going on with the voice of this Mac.")
     }
+}
 
-    /// The sign at the top of the screen.
-    public static func sign(_ state: LiveState, hears: Bool, used: Int, limit: Int, arabic: Bool) -> String {
-        let time = limit <= 0 ? "" : arabic ? "  ·  \(used) من \(limit) دقيقة النهارده" : "  ·  \(used) of \(limit) min today"
-        return (state == .opening ? (arabic ? "بفتح الصوت الحي، ولسه بسمعك من الجهاز" : "Opening the live voice; this Mac still listens")
+/// What the bar shows about the live voice for as long as its line is open: whether the user's voice leaves this Mac right now,
+/// and how much of today's time is used. It is a part of the bar, never a window of its own.
+public struct LiveSign: Sendable, Equatable {
+    public let isOpening, hears: Bool
+    public let used, limit: Int
+
+    /// nil while the line is closed: there is nothing to show.
+    public init?(_ state: LiveState, hears: Bool, used: Int, limit: Int) {
+        guard state != .off else { return nil }
+        (isOpening, self.hears, self.used, self.limit) = (state == .opening, hears && state == .on, used, limit)
+    }
+
+    public func words(_ arabic: Bool) -> String {
+        isOpening ? (arabic ? "بفتح الصوت الحي" : "Opening the live voice")
             : hears ? (arabic ? "صوتك رايح لـ OpenAI دلوقتي" : "Your voice is going to OpenAI now")
-            : arabic ? "الصوت الحي مفتوح، وصوتك مش خارج" : "The live voice is open; your voice stays here") + time
+            : arabic ? "الصوت الحي شغال" : "Live voice on"
+    }
+
+    public func time(_ arabic: Bool) -> String { limit <= 0 ? "" : arabic ? "\(used) من \(limit) دقيقة" : "\(used) of \(limit) min" }
+
+    /// In full, for who points at it.
+    public func meaning(_ arabic: Bool) -> String {
+        isOpening ? (arabic ? "بفتح الصوت الحي، ولسه بسمعك من الجهاز" : "Opening the live voice; this Mac still listens")
+            : hears ? words(arabic) : arabic ? "الصوت الحي مفتوح، وصوتك مش خارج" : "The live voice is open; your voice stays here"
     }
 }
 

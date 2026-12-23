@@ -85,6 +85,7 @@ struct CommandPanelView: View {
                         CommandBarSheet(model: model, meter: meter)
                             .transition(.opacity.animation(reduceMotion ? .linear(duration: 0.1) : .easeOut(duration: 0.16)))
                     }
+                    if let live = model.live { LiveLine(sign: live, isArabic: false, ink: .primary, soft: .secondary, on: .secondary).padding(.horizontal, 20).padding(.bottom, 11) }
                 }
                 .padding(.top, Self.tailHeight)
                 .frame(width: model.width)

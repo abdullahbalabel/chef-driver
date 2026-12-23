@@ -248,6 +248,50 @@ public class LookTests
         });
     }
 
+    /// The live voice is a line in the bar itself, in both looks: no window of its own that covers something.
+    [Fact]
+    public void TheLiveVoiceIsALineInTheBar()
+    {
+        Environment.SetEnvironmentVariable("CHEF_SETTINGS_DIR", Path.Combine(Path.GetTempPath(), "chef-look-tests"));
+        OnScreenThread(() =>
+        {
+            foreach (var (style, tone, arabic) in new[] { ("calm", "light", false), ("calm", "dark", true), ("classic", "system", false) })
+            {
+                var before = Application.Current.Windows.Count;
+                var bar = Front.Make(new SettingsStore { Style = style, Tone = tone, BarLanguage = arabic ? "ar" : "en" });
+                (bar.Talk, bar.Team, bar.ModelTitle) = (() => { }, _ => { }, "Fastest");
+                var count = Application.Current.Windows.Count;
+                Window Holder() => Application.Current.Windows.Cast<Window>().Skip(before).MaxBy(w => Says(w).Count())!;
+                static IEnumerable<string> Says(DependencyObject o) => o is UIElement { Visibility: not Visibility.Visible } and not Window ? [] : Enumerable.Range(0, VisualTreeHelper.GetChildrenCount(o)).SelectMany(i => Says(VisualTreeHelper.GetChild(o, i))).Concat(o is System.Windows.Controls.TextBlock { Text.Length: > 0 } t ? [t.Text] : []);
+                void Check(string name, LiveSign sign)
+                {
+                    bar.Live(sign);
+                    Pump(700);
+                    var all = string.Join("\n", Says(Holder()));
+                    var words = sign.Words(style == "calm" && arabic);
+                    if (sign.Shows) Assert.Contains(words, all); else Assert.DoesNotContain(new LiveSign(LiveState.On, false, 3, 60).Words(arabic), all);
+                    Assert.Equal(count, Application.Current.Windows.Count);
+                    Save(Holder(), $"live-{style}-{tone}-{name}");
+                }
+                LiveSign quiet = new(LiveState.On, false, 3, 60), hears = quiet with { Hears = true }, opening = quiet with { State = LiveState.Opening };
+                if (style == "calm") Check("rest", quiet); // the other look has only Chef then
+                bar.Ears(Hearing.Listening);
+                Check("opening", opening);
+                Check("hears", hears);
+                bar.Ears(Hearing.Off);
+                bar.Asked(arabic ? "هات فواتير ديسمبر" : "Get the December invoices");
+                bar.Busy(true);
+                bar.Status("Read “costs.xlsx” in Excel", "بقرا “costs.xlsx” في الإكسيل");
+                bar.Steps(new([("a", true), ("b", true), (arabic ? "أراجع الإجمالي" : "Check the total", false)], 2, "", false, ""));
+                bar.Open(focus: false);
+                Check("working", quiet);
+                Check("closed", default);
+                bar.Leave();
+                Pump(200);
+            }
+        });
+    }
+
     /// Every state of the calm bar, dark and light, in Arabic and in English; and one look taking over from the other.
     [Fact]
     public void TheCalmBarShowsEveryMoment()

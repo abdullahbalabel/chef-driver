@@ -209,7 +209,7 @@ public final class LiveTalk {
     }
 
     public func speak(_ text: String, afterwards: Bool) {
-        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = LiveWords.aloud(text, arabic: state.isArabic())
         guard !text.isEmpty, state.speaksReplies() || isChosen && spokenTask else { return }
         remember(text)
         // The line may have been closed meanwhile (a long task), or he was asked in writing: it opens again for the answer. The user's

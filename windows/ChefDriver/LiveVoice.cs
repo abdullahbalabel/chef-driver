@@ -258,13 +258,23 @@ internal sealed class LiveVoice(SettingsStore settings, LiveUse use, Func<Task<I
     private void End(LiveTrouble? why, string details)
     {
         if (State == LiveState.Off) return;
+        var left = new List<string>();
+        if (saying is { IsOver: false } open) left.Add(open.WasHeard ? open.Check.Rest : open.Text);
+        left.AddRange(waiting.Select(w => w.text));
+        HangUp();
+        renewed = false;
+        Log("closed");
+        Changed();
+        if (why is { } kind) Broke(kind, details);
+        if (string.Join(" ", left.Where(l => l.Length > 0)) is { Length: > 0 } rest) Unsaid(rest);
+    }
+
+    private void HangUp()
+    {
         Count();
         session++;
         answer?.TrySetCanceled();
         connected?.TrySetCanceled();
-        var left = new List<string>();
-        if (saying is { IsOver: false } open) left.Add(open.WasHeard ? open.Check.Rest : open.Text);
-        left.AddRange(waiting.Select(w => w.text));
         saying = null;
         waiting.Clear();
         sound?.Gate(false);
@@ -272,10 +282,7 @@ internal sealed class LiveVoice(SettingsStore settings, LiveUse use, Func<Task<I
         sound?.Shut();
         if (codex is { } link && thread.Length > 0) _ = Stop(link, thread);
         (State, thread, micOpen, gateOpen, sounds, owes, closedAt) = (LiveState.Off, "", false, false, false, false, now());
-        Log("closed");
-        Changed();
-        if (why is { } kind) Broke(kind, details);
-        if (string.Join(" ", left.Where(l => l.Length > 0)) is { Length: > 0 } rest) Unsaid(rest);
+        (heldFrom, leftAt) = (0, 0);
     }
 
     private static async Task Stop(ICodex link, string thread) { try { await link.Ask("thread/realtime/stop", new() { ["threadId"] = thread }, 5); } catch (LiveProblem) { } }
@@ -400,6 +407,7 @@ internal sealed class LiveVoice(SettingsStore settings, LiveUse use, Func<Task<I
     public void Quiet()
     {
         waiting.Clear();
+        renewed = false;
         Leave();
         Gate(false);
     }
@@ -441,8 +449,22 @@ internal sealed class LiveVoice(SettingsStore settings, LiveUse use, Func<Task<I
         Gate(false);
         var all = string.Join(" ", waiting.Select(w => w.text).Prepend(rest).Where(t => t.Length > 0));
         waiting.Clear();
-        if (all.Length > 0) Unsaid(all);
+        if (all.Length == 0) return;
+        if (renewed || !IsOn) { renewed = false; Unsaid(all); return; }
+        // Another voice sounds like another person: this one gets a new line first, where nothing of before is still being read.
+        Log("once more on a new line");
+        HangUp();
+        renewed = true;
+        foreach (var part in LiveWords.Parts(all, Most)) waiting.AddLast((part, 0));
+        _ = Open(onlySpeaks);
+        if (State != LiveState.Off) return;
+        waiting.Clear();
+        renewed = false;
+        Changed();
+        Unsaid(all);
     }
+    /// It is a new line already, because the one before said something else than it was given.
+    private bool renewed;
 
     /// It went wrong in the middle. The same voice says it once more: another one in the middle of a sentence sounds like another person.
     private void Again(Sentence mine)
@@ -509,7 +531,8 @@ internal sealed class LiveVoice(SettingsStore settings, LiveUse use, Func<Task<I
         saying = null;
         Gate(false);
         // Somebody spoke in between, and it stopped too early.
-        if (!isWhole && mine.Check.Share < 0.8 && mine.Check.Rest is { Length: > 0 } rest) { if (mine.Tries == 0) waiting.AddFirst((rest, 1)); else HandOver(rest); }
+        if (!isWhole && mine.Check.Share < 0.8 && mine.Check.Rest is { Length: > 0 } rest) { if (mine.Tries == 0) waiting.AddFirst((rest, 1)); else { HandOver(rest); return; } }
+        else renewed = false;
         Next();
     }
 

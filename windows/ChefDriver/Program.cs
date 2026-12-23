@@ -843,6 +843,8 @@ internal sealed partial class ChefApp : Application
     private void Speak(string text)
     {
         if (!settings.SpeakReplies && !(LiveChosen && spokenTask)) return;
+        text = LiveWords.Aloud(text, BarWords.Arabic(settings));
+        if (text.Length == 0) return;
         Remember(text);
         // The line may have been closed meanwhile (a long task), or he was asked in writing: it opens again for the answer. The user's
         // voice still goes nowhere before he is called.
@@ -1078,7 +1080,6 @@ internal sealed partial class ChefApp : Application
         watcher.Active = false;
         microphone?.Dispose();
         live?.Dispose();
-        sign?.Hide();
         if (tray is not null) tray.Visible = false;
         Microsoft.Win32.SystemEvents.PowerModeChanged -= OnPower;
         Microsoft.Win32.SystemEvents.SessionSwitch -= OnSession;

@@ -237,6 +237,19 @@ public enum LiveWords {
     private static let sentenceEnd = LivePattern(#"(?<=[.!?؟…\n])\s+"#)
     private static let pieceEnd = LivePattern(#"(?<=[،,;:])\s+"#)
 
+    private static let namedLink = LivePattern(#"\[([^\]\n]+)\]\((?:https?:|mailto:)[^)\s]*\)"#)
+    private static let link = LivePattern(#"[(<]?\b(?:https?://|www\.)[^\s<>"«»،؛)]*[^\s<>"«»،؛).,:;!?؟][)>]?"#)
+    private static let marks = LivePattern(#"(?m)\*\*|`+|^[ \t]*(?:#{1,6}|[-*•])[ \t]+"#)
+    private static let gaps = LivePattern(#"(?m)[ \t]+(?=[،,؛;:!؟?]|\.(?:\s|$)|[ \t]|$)"#)
+
+    /// What is said of a text that was written to be read: no addresses and no signs of its form. They stay on the screen.
+    public static func aloud(_ text: String, arabic: Bool) -> String {
+        let plain = link.replace(namedLink.replace(text) { $0 }) { _ in "" }
+        let said = trimmed(gaps.replace(marks.replace(plain) { _ in "" }) { _ in "" })
+        if said.unicodeScalars.contains(where: isLetterOrDigit) || !text.unicodeScalars.contains(where: isLetterOrDigit) { return said }
+        return arabic ? "اللينك قدامك على الشاشة." : "The link is on your screen."
+    }
+
     /// Long texts in parts of a few sentences, so that each can be checked and nothing long hangs on one answer.
     public static func parts(_ text: String, most: Int = 320) -> [String] {
         func length(_ text: String) -> Int { text.unicodeScalars.count }

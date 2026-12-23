@@ -50,7 +50,7 @@ like on the Mac.
   downloaded once to `%LOCALAPPDATA%\Chef Driver\voice` and checked. No audio leaves the PC, unless you choose the live voice below. Replies can be read out with the voices of
   Windows. `ChefDriver.exe --hear <file.wav>` (16 kHz, one channel) tests it without a microphone.
 - **Live voice (experimental).** Settings > Voice > "ChatGPT live voice". Off until you choose it, and then the one case in which audio
-  leaves the PC: while its sign is at the top of the screen, the voice of everybody in the room and the text of what Chef says go to OpenAI,
+  leaves the PC: while the red line in his bar says so, the voice of everybody in the room and the text of what Chef says go to OpenAI,
   through your own Codex and ChatGPT plan. It opens after his name or a click, and to say an answer; for an answer alone nobody in the room is
   heard through it. `live-log.txt` beside the settings says when it opened and why it ended, without any words. The ears on the PC go on beside it: his name, the short
   orders and every approval are heard there only. Files: `Live*.cs`, `SpokenCheck.cs`, `SpokenNumbers.cs`, `CodexLink.cs`, `Live\`.

@@ -100,7 +100,7 @@ public sealed class LiveRealTests(ITestOutputHelper output)
                 Assert.True(live.IsOn);
                 foreach (var text in texts)
                 {
-                    live.Say(text);
+                    live.Say(LiveWords.Aloud(text, true)); // as the app does
                     Note("text: " + text);
                     for (var from = clock.ElapsedMilliseconds; live.Busy && clock.ElapsedMilliseconds - from < 15000;) await Task.Delay(50);
                 }
@@ -140,7 +140,7 @@ public sealed class LiveRealTests(ITestOutputHelper output)
                 Assert.True(live.IsOn);
                 foreach (var text in texts)
                 {
-                    live.Say(text);
+                    live.Say(LiveWords.Aloud(text, true)); // as the app does
                     Note("text: " + text);
                     for (var from = clock.ElapsedMilliseconds; live.Busy && clock.ElapsedMilliseconds - from < 40000;) await Task.Delay(50);
                 }
