@@ -8,7 +8,7 @@ using Forms = System.Windows.Forms;
 namespace ChefDriver;
 
 /// Wires the engine, the desktop and the windows together.
-internal sealed class ChefApp : Application
+internal sealed partial class ChefApp : Application
 {
     private readonly string? task;
     private readonly TextWriter? log;
@@ -27,8 +27,8 @@ internal sealed class ChefApp : Application
     /// `--ears <folder>` (tests): the sound of next.wav in it, instead of a microphone.
     private string? tape { get; init; }
     private readonly Lazy<Speaker> speaker = new();
-    private bool Talking => speaker.IsValueCreated && speaker.Value.Speaking;
-    private bool Speaking => speaker.IsValueCreated && speaker.Value.Busy;
+    private bool Talking => speaker.IsValueCreated && speaker.Value.Speaking || LiveSpeaks;
+    private bool Speaking => speaker.IsValueCreated && speaker.Value.Busy || live?.Busy == true;
     private SettingsWindow? settingsWindow;
     private SetupWindow? setup;
     private readonly string? page, hear, bench;
@@ -231,6 +231,7 @@ internal sealed class ChefApp : Application
     {
         Log("engine", "ended: " + tail);
         chefWorked = false;
+        fromLive.Clear();
         if (team is not null) { team.Stop(); team = null; } // nobody would hear about them any more
         SetBusy(false);
         held = 0;
@@ -409,7 +410,7 @@ internal sealed class ChefApp : Application
         if (task is not null) _ = FinishTask(outcome == ChefDriver.Team.Outcome.Finished ? 0 : 1);
     }
 
-    private void Submit(string text) => Submit(text, false);
+    private void Submit(string text) { spokenTask = false; Submit(text, false); }
 
     private async void Submit(string text, bool spoken)
     {
@@ -496,6 +497,7 @@ internal sealed class ChefApp : Application
     {
         Feel(Mood.Asking);
         var given = panel.AskValue(question, guess);
+        LiveMayHear();
         if (listener is not null) { Tell("called"); OnCalled(); awakeTo = Environment.TickCount64 + 30000; }
         Tell("value", new() { ["asks"] = true });
         Speak(guess.Length > 0 ? $"{question} {guess}؟" : question);
@@ -551,7 +553,8 @@ internal sealed class ChefApp : Application
 
     private void StopWork()
     {
-        if (speaker.IsValueCreated) speaker.Value.Stop();
+        Hush();
+        turns.Drop(Environment.TickCount64, everything: true);
         stopped = true;
         sending = false;
         team?.Stop();
@@ -570,7 +573,7 @@ internal sealed class ChefApp : Application
     /// The microphone button. When he always listens for his name, a click calls him, or lets him go again.
     private void ToggleTalk()
     {
-        if (listener is null) { StartTalk(); if (listener is not null && busy && !panel.IsAsking) Hold(8); return; }
+        if (listener is null) { StartTalk(); if (listener is not null) OpenLive(); if (listener is not null && busy && !panel.IsAsking) Hold(8); return; }
         if (!settings.AlwaysListen) { EndTalk(); return; }
         if (awake) { Tell("sleep"); LetGo(); Wake(false); } else { Tell("called"); OnCalled(); }
     }
@@ -587,6 +590,8 @@ internal sealed class ChefApp : Application
     /// Another language, model or pause was chosen: it counts at once, also while the microphone is on.
     private void UseVoice()
     {
+        live?.TryAgain();
+        if (!LiveChosen) live?.Close();
         if (listener is null) return;
         EndTalk();
         StartTalk();
@@ -603,6 +608,7 @@ internal sealed class ChefApp : Application
             {
                 if (listener != ears) return;
                 lastWords = Environment.TickCount64;
+                if (!wasInWords) (wasInWords, heardLive) = (true, live?.Hears == true);
                 panel.Heard(text);
                 // Somebody speaks up while he works, or goes on with the task he has just begun: nothing happens until they are done.
                 // With "start while I'm still talking" the rest of the same wish doesn't stop him: it is added while he works.
@@ -614,7 +620,10 @@ internal sealed class ChefApp : Application
                 panel.Heard("");
                 if (tape is not null) Log("tape", text);
                 lastHeard = text;
-                Tell("heard", new() { ["text"] = text, ["called"] = byName, ["open"] = awake, ["chefSays"] = over ? speaker.Value.Words : null, ["gap"] = gap });
+                (askedLive, wasInWords, heardLive) = (wasInWords ? heardLive : live?.Hears == true, false, false);
+                if (over && !byName && !panel.AsksAboutPlan && ObeyOver(text)) return;
+                fromLive.Enqueue(false);
+                Tell("heard", new() { ["text"] = text, ["called"] = byName, ["open"] = awake, ["chefSays"] = over ? ChefWords : null, ["gap"] = gap });
             }),
             Loudness = level => Do(() => panel.Loudness(level)),
             Failed = text => Do(() => { if (listener != ears) return; EndTalk(); earsAgain = Environment.TickCount64 + 20000; panel.Finish(PanelState.Trouble, "I can't hear you", text); }),
@@ -641,7 +650,7 @@ internal sealed class ChefApp : Application
     private bool OpenMicrophone()
     {
         var ears = listener!;
-        try { microphone = tape is null ? new MicrophoneInput(piece => ears.Feed(piece)) : new TapeInput(tape, piece => ears.Feed(piece)); earsFailed = 0; return true; }
+        try { microphone = tape is null ? new MicrophoneInput(piece => { if (listener == ears) TakeIn(piece); }) : new TapeInput(tape, piece => { if (listener == ears) TakeIn(piece); }); earsFailed = 0; return true; }
         catch (InvalidOperationException e)
         {
             EndTalk();
@@ -664,7 +673,8 @@ internal sealed class ChefApp : Application
     private Task<(bool called, bool near, string? answer)> IsName(string words, bool own)
     {
         var question = new JsonObject { ["text"] = words };
-        if (own && speaker.IsValueCreated) question["chefSays"] = speaker.Value.Words;
+        if (own && LiveSpeaks && !panel.AsksAboutPlan && LiveWords.Order(words, ChefWords) is not null) return Task.FromResult((false, false, (string?)"order"));
+        if (own && ChefWords is { Length: > 0 } says) question["chefSays"] = says;
         return Named("head", question);
     }
 
@@ -686,6 +696,7 @@ internal sealed class ChefApp : Application
     {
         awake = on;
         panel.Ears(listener is null ? Hearing.Off : on ? Hearing.Listening : Hearing.Waiting);
+        LiveMayHear();
         if (tray is not null) tray.Text = listener is null ? Title : on ? Title + ": listening to you" : Title + ": the microphone waits for “Hey Chef”";
     }
 
@@ -693,9 +704,10 @@ internal sealed class ChefApp : Application
     {
         Log("called", "");
         lastWords = Environment.TickCount64;
-        if (speaker.IsValueCreated) speaker.Value.Stop();
+        Hush();
         awakeTo = lastWords + 8000;
         Wake(true);
+        OpenLive();
         if (busy && !panel.IsAsking) Hold(8);
         else if (!busy) Feel(Mood.Asking);
     }
@@ -722,6 +734,9 @@ internal sealed class ChefApp : Application
         if (name == "approval") { if (tape is not null) Log("approval", p.ToJsonString()); if ((int?)p["id"] == askings) panel.Word((string?)p["arabic"], (string?)p["english"]); return; }
         var order = (string?)p["order"];
         var text = (string?)p["text"] ?? "";
+        // From the live voice only a wish counts: orders and approvals are heard here.
+        if (fromLive.TryDequeue(out var isLive) && isLive) { if (order == "ask" && !panel.IsAsking && !panel.AsksValue) Wish(text); return; }
+        if (order is not "ask") turns.Drop(Environment.TickCount64);
         // What isn't for him is not kept, not even in a log.
         if (order is not ("ignore" or "unclear")) Log("heard", $"{order} {text}");
         if (order is not ("ignore" or "listen" or "tryAgain" or "unclear")) held = order == "goOn" ? held : 0;
@@ -729,8 +744,7 @@ internal sealed class ChefApp : Application
         {
             case "listen": if (busy && (!panel.IsAsking || team is not null)) Hold((bool?)p["wait"] == true ? 30 : 8); break;
             case "ask":
-                if (!busy) begunTo = Environment.TickCount64 + 15000;
-                Submit(text, spoken: true);
+                OnWish(text);
                 break;
             case "stop": StopWork(); break;
             case "goOn": LetGo(); break;
@@ -747,19 +761,22 @@ internal sealed class ChefApp : Application
     /// The only way he says anything aloud: with spoken replies off he is silent, also when he was spoken to.
     private void Speak(string text)
     {
+        if (LiveChosen && live?.Say(text) == true) return;
+        if (LiveChosen && spokenTask) { SayHere(text); return; }
         if (!settings.SpeakReplies) return;
         speaker.Value.Allowed = () => settings.SpeakReplies;
         speaker.Value.Say(text);
     }
 
     /// He was answered while he still spoke.
-    private void Hush() { if (speaker.IsValueCreated) speaker.Value.Stop(); }
+    private void Hush() { if (speaker.IsValueCreated) speaker.Value.Stop(); live?.Quiet(); }
 
     /// His question, on the screen and for the conversation. Deleting and paying get a word that has to be said.
     private async Task<bool> AskUser(string text, string? arabic = null)
     {
         var mine = ++askings;
         var answer = panel.Ask(text, arabic);
+        LiveMayHear(); // cut before the word is on the screen
         Tell("asks", new() { ["id"] = mine, ["text"] = text });
         if (listener is not null) Wake(true);
         // The plan was in Arabic: so is the question. As he says it, it has no word in it that could be taken for an answer.
@@ -820,6 +837,7 @@ internal sealed class ChefApp : Application
         microphone?.Dispose();
         listener?.Dispose();
         (microphone, listener) = (null, null);
+        if (turns.Alone() is { } wish) Wish(wish);
         LetGo();
         VoiceModel.ReleaseLater();
         panel.Preparing("");
@@ -963,6 +981,8 @@ internal sealed class ChefApp : Application
     {
         watcher.Active = false;
         microphone?.Dispose();
+        live?.Dispose();
+        sign?.Hide();
         if (tray is not null) tray.Visible = false;
         Microsoft.Win32.SystemEvents.PowerModeChanged -= OnPower;
         connector?.Dispose();

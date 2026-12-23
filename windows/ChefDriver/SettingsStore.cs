@@ -81,6 +81,12 @@ internal sealed class SettingsStore
     /// Begins at the first short breath, and adds the rest while it works.
     public bool StartEarly { get; set; } = true;
     public bool SpeakReplies { get; set; }
+    /// Who talks with the user: local is this PC alone, live is ChatGPT's live voice through the user's own Codex (experimental).
+    public string VoiceServer { get; set; } = "local";
+    /// The live voice's name for its voice; empty is the one the user has in ChatGPT.
+    public string LiveVoiceName { get; set; } = "";
+    /// Minutes a day that the live voice may be open.
+    public int LiveMinutes { get; set; } = 15;
     /// The microphone always waits for his name; otherwise it is on only after a click.
     public bool AlwaysListen { get; set; }
     /// Files and Excel directly, without the mouse.

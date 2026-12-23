@@ -392,13 +392,14 @@ internal sealed class SettingsWindow
             way,
             Small("Say “Hey Chef”, then what you want. While he works: “Hey Chef, wait”, “make it March”, “go on” or “stop”. A plain yes is enough to send something; for paying and deleting, say the word that he shows on the screen."),
             arabic);
+        foreach (var card in LivePane.Cards(settings, Card, host.UseVoice)) yield return card;
         yield return Card("Listening",
             Glow.Row("Language", new Glow.Menu("Language", languages, settings.VoiceLanguage, v => { settings.VoiceLanguage = v; Keep(); host.UseVoice(); })),
             Glow.Row("Listens with", Glow.Choice("Listens with", ChefDriver.VoiceModel.Choices, ChefDriver.VoiceModel.Chosen(settings.VoiceModel), v => { settings.VoiceModel = v; Keep(); Show(); host.UseVoice(); })),
             Glow.Row("Speech model", new StackPanel { Orientation = Orientation.Horizontal, Children = { state, get } }),
             Glow.Row("Send after a pause of", Glow.Choice("Pause", [(0.5, "0.5 s"), (0.8, "0.8 s"), (1.2, "1.2 s"), (1.8, "1.8 s")], settings.VoicePause, v => { settings.VoicePause = v; Keep(); host.UseVoice(); })),
             Glow.Switch("Start while I'm still talking", "Chef begins at your first short breath, and adds the rest of what you say while he already works.", settings.StartEarly, v => { settings.StartEarly = v; Keep(); host.UseVoice(); }),
-            Small("Your voice is turned into text on this PC and is never sent anywhere." + (ChefDriver.VoiceModel.Choices.Any(c => c.title.Contains("English only")) ? " What comes with Windows knows only English on this PC; the recommended one knows Arabic and English." : "")));
+            Small("With “This PC”, your voice is turned into text here and is never sent anywhere." + (ChefDriver.VoiceModel.Choices.Any(c => c.title.Contains("English only")) ? " What comes with Windows knows only English on this PC; the recommended one knows Arabic and English." : "")));
         yield return Card("Answering",
             Glow.Switch("Speak replies", "Chef reads his answers out loud, with the voices of Windows." + (Speaker.HasVoice("ar") ? "" : " For Arabic, add an Arabic voice in Windows Settings > Time & language > Speech."), settings.SpeakReplies, v => { settings.SpeakReplies = v; Keep(); }));
     }
