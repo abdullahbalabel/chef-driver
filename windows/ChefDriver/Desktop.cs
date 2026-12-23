@@ -329,7 +329,9 @@ internal sealed class Desktop : IDisposable
             if (answer.ContainsKey("secure")) return answer;
             if (look == 8)
             {
-                if (!await reader.AsksForPassword(Target())) answer["secure"] = false;
+                // The window in front too: a sign-in box that just came up gets the keys before it counts as the task's window.
+                var front = Native.GetForegroundWindow();
+                if (!await reader.AsksForPassword(Target()) && (Native.Pid(front) == Environment.ProcessId || !await reader.AsksForPassword(front))) answer["secure"] = false;
                 return answer;
             }
             await Task.Delay(50, cancel);
