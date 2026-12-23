@@ -27,6 +27,7 @@ enum AgentOptions {
         static let memory = "keepsMemory"
         static let startEarly = "voiceStartEarly"
         static let alwaysListen = "voiceAlwaysListen"
+        static let understands = "voiceUnderstands"
         static let shortWay = "takesShortWay"
         static let showSteps = "barShowsSteps"
         static let goesOnAlone = "goesOnAlone"
@@ -95,6 +96,9 @@ enum AgentOptions {
 
     /// The microphone always waits for his name; otherwise it is on only after a click.
     static var alwaysListen: Bool { flag(Key.alwaysListen, default: false) }
+
+    /// What is said while he listens goes to the model, which decides what it is for; otherwise fixed rules on this Mac do.
+    static var understands: Bool { flag(Key.understands) }
 
     /// Files directly, without the mouse. An agent of a team stays in its own app.
     @MainActor static var shortWay: Bool {

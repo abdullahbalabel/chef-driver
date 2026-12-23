@@ -199,8 +199,9 @@ public class EngineTests
         rig.Talk("head", new() { ["id"] = 2, ["text"] = "يشيف افتح" });
         Assert.False((bool)(await rig.Next("named"))["called"]!);
         Assert.True((bool)(await rig.Next("named", 1))["called"]!);
-        rig.Talk("heard", new() { ["text"] = "يشيف افتح الإكسل", ["called"] = true });
+        rig.Talk("heard", new() { ["id"] = 5, ["text"] = "يشيف افتح الإكسل", ["called"] = true });
         var order = await rig.Next("order");
+        Assert.Equal(5, (int)order["id"]!); // the app knows by it which of the things that were heard this answers
         Assert.Equal(("ask", "افتح الإكسل"), ((string?)order["order"], (string?)order["text"]));
         rig.Talk("asks", new() { ["id"] = 7, ["text"] = "Delete “a.txt”?" });
         var word = (string)(await rig.Next("approval"))["arabic"]!;

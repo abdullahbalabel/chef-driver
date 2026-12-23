@@ -87,6 +87,7 @@ enum CalmWords {
         "Paused while you use the mouse": "مستني لحد ما تخلّص", "Putting a team together": "بجمّع الفريق", "Getting the team back together": "برجّع الفريق يكمّل", "Continue": "كمّل", "Cancel": "لأ، استنى", "Try Again": "جرّب تاني", "Settings…": "الإعدادات",
         "Done": "خلصت", "Stopped": "وقفت", "is done": "خلّص", "didn't finish": "ما خلّصش", "Couldn't finish": "ما عرفتش أكمّل", "Something needs attention": "فيه حاجة محتاجاك",
         "Or say “yes”": "أو قول «أيوه»", "To approve by voice, say this word:": "عشان توافق بصوتك، قول الكلمة دي:", "That wasn't the word. Click Continue or Cancel.": "مش هي الكلمة. دوس على الزرار بنفسك.",
+        "I heard you, but that isn't what I asked for. Say just that, or “yes” or “no”.": "سمعتك، بس مش ده اللي سألتك عنه. قوله لوحده، أو قول أيوه أو لا.",
         "I heard you, but that wasn't the word. Say:": "سمعتك، بس مش هي الكلمة. قول:", "I heard you, but I'm not sure what you mean. Say “start”, or what to change.": "سمعتك، بس مش متأكد قصدك إيه. قول «ابدأ»، أو قول لي أغيّر إيه.", "I heard you, but I'm not sure what you mean. Say yes or no.": "سمعتك، بس مش متأكد قصدك إيه. قول أيوه أو لا.",
         "That wasn't the word. Say:": "مش هي الكلمة. قول:", "Add to the task…": "زوّد على المهمة", "What should I do?": "أعمل لك إيه؟", "Stop": "وقّف", "Stop listening": "بطّل تسمع", "Talk to Chef": "كلّم شيف",
         "The microphone waits for “Hey Chef”": "الميكروفون مستني «يا شيف»", "Work as a team": "اشتغلوا فريق",
@@ -450,11 +451,11 @@ struct CalmBarView: View {
             if !guess.isEmpty {
                 VStack(alignment: .leading, spacing: 2) {
                     line(guess, 19, p.ink, bold: true)
-                    if model.isListening || model.waitsForName { line(t("Say “yes”, or something else"), 12.5, p.soft) }
+                    if model.isListening || model.waitsForName { line(t(model.voiceAnswer?.text ?? "Say “yes”, or something else"), 12.5, model.voiceAnswer == nil ? p.soft : p.amber) }
                 }
                 .padding(.horizontal, 13).padding(.vertical, 8)
                 .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(p.fill))
-            } else { line(t("Say it, or write it"), 12.5, p.soft) }
+            } else { line(t(model.voiceAnswer?.text ?? "Say it, or write it"), 12.5, model.voiceAnswer == nil ? p.soft : p.amber) }
             HStack(spacing: 8) {
                 if !guess.isEmpty { CalmAnswer(title: t("That's right"), text: p.bar, fill: p.ink) { model.onConfirm(true) } }
                 CalmAnswer(title: t("Cancel"), text: p.ink, fill: p.fill) { model.onConfirm(false) }

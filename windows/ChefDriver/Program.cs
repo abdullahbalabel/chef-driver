@@ -224,6 +224,7 @@ internal sealed partial class ChefApp : Application
         engine.Send("configure", settings.ForEngine());
         engine.Send("providers");
         Tell("mode", new() { ["always"] = settings.AlwaysListen });
+        if (listener is not null) Tell("ears", new() { ["on"] = true });
     }
 
     private static string Brief(string method, JsonObject answer) => method == "observe"
@@ -233,7 +234,7 @@ internal sealed partial class ChefApp : Application
     {
         Log("engine", "ended: " + tail);
         chefWorked = false;
-        fromLive.Clear();
+        weighed.Clear();
         if (team is not null) { team.Stop(); team = null; } // nobody would hear about them any more
         SetBusy(false);
         held = 0;
@@ -572,6 +573,7 @@ internal sealed partial class ChefApp : Application
     {
         Hush();
         turns.Drop(Environment.TickCount64, everything: true);
+        stoppedAt = Environment.TickCount64;
         stopped = true;
         sending = false;
         team?.Stop();
@@ -635,13 +637,14 @@ internal sealed partial class ChefApp : Application
             Finished = (text, byName, over, gap) => Do(() =>
             {
                 if (listener != ears) return;
-                panel.Heard("");
+                // While it is decided what they are for, the words stay on the screen and he stands still (`OnTalk`).
+                if (!awake) panel.Heard("");
                 if (tape is not null) Log("tape", text);
                 lastHeard = text;
-                (askedLive, wasInWords, heardLive) = (wasInWords ? heardLive : live?.Hears == true, false, false);
+                var whileLive = wasInWords ? heardLive : live?.Hears == true;
+                (wasInWords, heardLive) = (false, false);
                 if (over && !byName && !panel.AsksAboutPlan && ObeyOver(text)) return;
-                fromLive.Enqueue((false, text));
-                Tell("heard", new() { ["text"] = text, ["called"] = byName, ["open"] = awake, ["chefSays"] = over ? ChefWords : null, ["gap"] = gap });
+                Tell("heard", new() { ["id"] = Weigh(text, whileLive), ["text"] = text, ["called"] = byName, ["open"] = awake, ["chefSays"] = over ? ChefWords : null, ["gap"] = gap });
             }),
             Loudness = level => Do(() => panel.Loudness(level)),
             Failed = text => Do(() => { if (listener != ears) return; EndTalk(); earsAgain = Environment.TickCount64 + 20000; panel.Finish(PanelState.Trouble, "I can't hear you", text); }),
@@ -659,6 +662,7 @@ internal sealed partial class ChefApp : Application
         speaker.Value.Wait = () => listener?.InSpeech == true && awake;
         Wake(!settings.AlwaysListen);
         if (!OpenMicrophone()) return;
+        Tell("ears", new() { ["on"] = true });
         lastWords = Environment.TickCount64;
         ShowVoiceState();
         VoiceModel.Changed += ShowVoiceState;
@@ -687,6 +691,14 @@ internal sealed partial class ChefApp : Application
     private readonly System.Collections.Concurrent.ConcurrentDictionary<int, TaskCompletionSource<(bool called, bool near, string? answer)>> names = new();
     /// Until when he stands still for somebody who spoke up; 0 when he doesn't.
     private long held;
+    /// What was said and waits for the brain to know what it is for. A clear order is answered before what was said earlier, so each
+    /// has a number. `live`: only the live voice heard it; `whileLive`: the live voice heard it, too.
+    private readonly Dictionary<int, (bool live, string text, bool whileLive, long at)> weighed = [];
+    private int weighedLast;
+    /// When he was stopped, and when he was last told something over his own words.
+    private long stoppedAt, obeyedAt;
+
+    private int Weigh(string text, bool whileLive = false, bool live = false) { weighed[++weighedLast] = (live, text, whileLive, Environment.TickCount64); return weighedLast; }
 
     private Task<(bool called, bool near, string? answer)> IsName(string words, bool own)
     {
@@ -754,26 +766,28 @@ internal sealed partial class ChefApp : Application
         if (name == "approval") { if (tape is not null) Log("approval", p.ToJsonString()); if ((int?)p["id"] == askings) panel.Word((string?)p["arabic"], (string?)p["english"]); return; }
         var order = (string?)p["order"];
         var text = (string?)p["text"] ?? "";
+        if ((int?)p["id"] is not { } id || !weighed.Remove(id, out var heard)) return;
+        if (listener?.InSpeech != true) panel.Heard("");
+        // The answer may have taken a moment. What was said before he was stopped counts no more, and what was for somebody else
+        // doesn't end a "wait" that came after it.
+        if (heard.at < stoppedAt || heard.at < obeyedAt && order is "ignore") return;
         // From the live voice only a wish counts: orders and approvals are heard here.
-        fromLive.TryDequeue(out var asked);
-        if (asked.live) { if (order == "ask" && !IsQuestionOpen) Wish(text); return; }
+        if (heard.live) { if (order == "ask" && !IsQuestionOpen) Wish(text); return; }
         // Only his name: the live voice may have what came with it.
-        if (order is not "ask" && !(order is "listen" && (bool?)p["wait"] != true)) turns.Drop(Environment.TickCount64, asked.text ?? "");
+        if (order is not "ask" && !(order is "listen" && (bool?)p["wait"] != true)) turns.Drop(Environment.TickCount64, heard.text);
         // What isn't for him is not kept, not even in a log.
         if (order is not ("ignore" or "unclear")) Log("heard", $"{order} {text}");
         if (order is not ("ignore" or "listen" or "tryAgain" or "unclear")) held = order == "goOn" ? held : 0;
         switch (order)
         {
-            case "listen": if (busy && (!panel.IsAsking || team is not null)) Hold((bool?)p["wait"] == true ? 30 : 8); break;
-            case "ask":
-                OnWish(text);
-                break;
+            case "listen": if (busy && (!panel.IsAsking || team is not null)) Hold((bool?)p["wait"] == true ? (int)((double?)p["waitFor"] ?? 30) : 8); break;
+            case "ask": OnWish(text, heard.whileLive); break;
             case "stop": StopWork(); break;
             case "goOn": LetGo(); break;
             case "approve": Hush(); panel.Answer(true); team?.Release(); break;
             case "decline": Hush(); panel.Answer(false); team?.Release(); break;
             case "unclear": panel.Unclear(); break;
-            case "tryAgain": panel.WrongWord((bool?)p["clickOnly"] == true, lastHeard); break;
+            case "tryAgain": panel.WrongWord((bool?)p["clickOnly"] == true, heard.text); break;
             default: LetGo(); break;
         }
         awakeTo = Environment.TickCount64 + (long)((double?)p["awakeFor"] * 1000 ?? 0);
@@ -843,13 +857,13 @@ internal sealed partial class ChefApp : Application
             await Task.Delay(300);
             if (listener != mine) return;
             var now = Environment.TickCount64;
-            if (held != 0 && now > held && !mine.InSpeech) LetGo();
+            if (held != 0 && now > held && !mine.InSpeech && weighed.Count == 0) LetGo();
             var locked = Desktop.Locked();
             if (locked && microphone is not null) { microphone.Dispose(); microphone = null; Wake(false); panel.Ears(Hearing.Off); }
             else if (!locked && microphone is null) { if (!OpenMicrophone()) return; Wake(!settings.AlwaysListen); }
             if (settings.AlwaysListen)
             {
-                if (awake && !panel.IsAsking && !mine.InSpeech && !Speaking && held == 0 && now > awakeTo) Wake(false);
+                if (awake && !panel.IsAsking && !mine.InSpeech && !Speaking && held == 0 && weighed.Count == 0 && now > awakeTo) Wake(false);
                 continue;
             }
             if (busy || Speaking || VoiceModel.Busy) lastWords = now;
@@ -864,6 +878,7 @@ internal sealed partial class ChefApp : Application
         listener?.Dispose();
         (microphone, listener) = (null, null);
         WishFirst();
+        Tell("ears", new() { ["on"] = false });
         LetGo();
         VoiceModel.ReleaseLater();
         panel.Preparing("");

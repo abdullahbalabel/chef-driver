@@ -12,6 +12,9 @@ public final class Engine: AgentUI {
     private(set) var settings = EngineSettings()
     var controller: AgentController!
     private let openTalk = OpenTalk()
+    /// Decides what heard words are for, unless the user turned that off.
+    let understanding = Understanding()
+    private var microphoneIsOn = false
     let desk = RoutineDesk()
     private var pickedUp = false
     private var clock: Task<Void, Never>?
@@ -39,7 +42,12 @@ public final class Engine: AgentUI {
             self.desk.ended(ending, place, said, waits: self.controller.place?.interrupted != nil && self.controller.place?.interrupted != .stopped)
         }
         controller.goOnWithTeam = { [weak self] place in self?.host.notify("teamGoesOn", ["text": place.task]) }
+        understanding.makeSession = { [weak self] in self?.quickSession(system: $0) }
+        understanding.moment = { [weak self] in self.map { $0.controller.heardMoment(routines: $0.desk.book?.routines ?? []) } ?? HeardMoment() }
+        understanding.onRequest = { [weak self] in self?.controller.understood = ($0, $1) }
         desk.askValue = { [weak self] question, suggestion in
+            self?.openTalk.valueQuestion = question
+            self?.openTalk.suggestion = suggestion
             let answer = try? await self?.host.call("askValue", ["question": question, "suggestion": suggestion])
             return RoutineDesk.answer(answer?["text"] as? String ?? "", suggestion: suggestion)
         }
@@ -60,7 +68,10 @@ public final class Engine: AgentUI {
     public func receive(_ message: [String: Any]) async {
         switch message["type"] as? String {
         case "configure":
+            let before = settings
             settings = EngineSettings(json: message)
+            if [before.provider, before.model, before.claudePath, before.apiKey] != [settings.provider, settings.model, settings.claudePath, settings.apiKey] || before.baseURL != settings.baseURL { understanding.renew() }
+            understanding.use(microphoneIsOn && settings.understands)
             executor.shortWay = settings.usesShortWay
             perception.canvasLongEdge = settings.screenshotWidth
             controller.settingsChanged()
@@ -88,7 +99,7 @@ public final class Engine: AgentUI {
                 return
             }
             controller.submit(message["text"] as? String ?? "", source: message["voice"] as? Bool == true ? .voice : .typed)
-        case "stop": controller.stop()
+        case "stop": understanding.stopped(); controller.stop()
         case "newConversation": controller.newConversation()
         case "prewarm": controller.prewarm()
         case "talk": talk(message)
@@ -112,7 +123,7 @@ public final class Engine: AgentUI {
             settings.memory?.finished(message["text"] as? String ?? "", result: message["result"] as? String ?? "")
         case "stopPlanning": planner?.shutdown(); planner = nil
         case "told": executor.told(by: message["from"] as? String ?? "", message["text"] as? String ?? "")
-        case "shutdown": controller.quit()
+        case "shutdown": understanding.use(false); controller.quit()
         default: host.notify("log", ["text": "unknown message \(message["type"] as? String ?? "?")"])
         }
     }
@@ -176,6 +187,10 @@ public final class Engine: AgentUI {
             openTalk.always = message["always"] as? Bool ?? false
             host.notify("hints", ["name": [ChefName.hint(arabic: true), ChefName.hint(arabic: false)], "orders": [SpokenOrder.hint(arabic: true), SpokenOrder.hint(arabic: false)], "break": [SpokenOrder.breakHint(arabic: true), SpokenOrder.breakHint(arabic: false)], "start": [SpokenOrder.startHint(arabic: true), SpokenOrder.startHint(arabic: false)],
                                   "words": [VoiceApproval.hint(arabic: true), VoiceApproval.hint(arabic: false)]])
+        // The microphone was turned on or off.
+        case "ears":
+            microphoneIsOn = message["on"] as? Bool ?? false
+            understanding.use(microphoneIsOn && settings.understands)
         case "busy": openTalk.busy = message["busy"] as? Bool ?? false
         // The first second of something said while he sleeps: is it his name?
         case "head":
@@ -199,25 +214,30 @@ public final class Engine: AgentUI {
         case "hold": controller.hold()
         case "goOn": controller.release()
         case "heard":
-            let order = openTalk.heard(text, called: message["called"] as? Bool ?? false, open: message["open"] as? Bool ?? false, chefSays: message["chefSays"] as? String, gap: JSON.double(message["gap"]))
-            var params: [String: Any] = [:]
-            switch order {
-            case .ignore: params["order"] = "ignore"
-            case .listen: params["order"] = "listen"
-            case .ask(let words): (params["order"], params["text"]) = ("ask", words)
-            case .stop: params["order"] = "stop"
-            case .goOn: params["order"] = "goOn"
-            case .approve: params["order"] = "approve"
-            case .decline: params["order"] = "decline"
-            case .unclear: params["order"] = "unclear"
-            case .tryAgain(let clickOnly): (params["order"], params["clickOnly"]) = ("tryAgain", clickOnly)
-            }
-            params["awake"] = openTalk.isAwake()
-            params["awakeFor"] = openTalk.awakeFor()
-            if openTalk.waits { params["wait"] = true }
-            host.notify("order", params)
+            understanding.hear(.init(text, called: message["called"] as? Bool ?? false, open: message["open"] as? Bool ?? false, chefSays: message["chefSays"] as? String, gap: JSON.double(message["gap"])), talk: openTalk) { [weak self] in self?.tell($0, id: JSON.int(message["id"])) }
         default: break
         }
+    }
+
+    /// `id`: which of the things that were heard. A clear one is answered before one that is still being weighed.
+    private func tell(_ order: OpenTalk.Order, id: Int?) {
+        var params: [String: Any] = [:]
+        if let id { params["id"] = id }
+        switch order {
+        case .ignore: params["order"] = "ignore"
+        case .listen: params["order"] = "listen"
+        case .ask(let words): (params["order"], params["text"]) = ("ask", words)
+        case .stop: params["order"] = "stop"
+        case .goOn: params["order"] = "goOn"
+        case .approve: params["order"] = "approve"
+        case .decline: params["order"] = "decline"
+        case .unclear: params["order"] = "unclear"
+        case .tryAgain(let clickOnly): (params["order"], params["clickOnly"]) = ("tryAgain", clickOnly)
+        }
+        params["awake"] = openTalk.isAwake()
+        params["awakeFor"] = openTalk.awakeFor()
+        if openTalk.waits { (params["wait"], params["waitFor"]) = (true, openTalk.waitsFor) }
+        host.notify("order", params)
     }
 
     /// Claude Code's own list. The host gets the providers again when it says something new.
@@ -309,7 +329,7 @@ public final class Engine: AgentUI {
     }
 
     public func agentActivity(_ text: String?) { host.notify("activity", Self.both(text ?? "")) }
-    public func agentSaid(_ text: String) { host.notify("said", ["text": text]) }
+    public func agentSaid(_ text: String) { understanding.said(text); host.notify("said", ["text": text]) }
     public func agentError(_ text: String) { host.notify("error", ["text": text]) }
     public func agentTaskStarted(_ instruction: String) { executor.taskStarted(); host.notify("taskStarted", ["text": instruction]) }
 

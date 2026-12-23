@@ -380,6 +380,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Every stop (the bar's Stop, Esc twice anywhere, the menu's Stop Task) goes through here. The bar stays open.
     private func stopTask() {
         ChefFeelings.stopped()
+        conversation.understanding.stopped()
         panel.noteStopRequested()
         panel.dropQuestion()
         if let team {
@@ -824,6 +825,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         conversation.isBusy = { [weak self] in self?.agent.phase.isBusy == true || self?.team != nil }
         conversation.isTeam = { [weak self] in self?.team != nil }
         conversation.planIsArabic = { [weak self] in (self?.agent.place?.steps.first?.text).map(CalmWords.isArabic) ?? false }
+        // With Claude always the model that is quick and good at it, whatever does the work.
+        conversation.understanding.makeSession = { [weak self] system in
+            guard let self else { return nil }
+            return TeamRun.bareSession(system: system, modelID: ModelChoice.apiPreset(for: self.settings.model) == nil ? Understanding.claudeModel : self.settings.model, settings: self.settings, effort: "low")
+        }
+        conversation.understanding.moment = { [weak self] in self.map { $0.agent.heardMoment(routines: $0.desk.book?.routines ?? []) } ?? HeardMoment() }
+        uiFanout.onSaid = { [weak self] in self?.conversation.understanding.said($0) }
+        conversation.understanding.onRequest = { [weak self] in self?.agent.understood = ($0, $1) }
         conversation.onLiveWords = { [weak self] in self?.panel.setLiveTranscript($0) }
         conversation.onAsk = { [weak self] text in
             CalmLook.wrote(text)
@@ -844,7 +853,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                       : VoiceAnswerHint.heardInstead(heard, word: "\(word.arabic)  ·  \(word.english)"))
         }
         conversation.onUnclear = { [weak self] in
-            guard let self, let approval = self.conversation.talk.approval else { return }
+            guard let self else { return }
+            if self.panel.asksValue { return self.panel.setVoiceAnswer(.unclear(word: nil, plan: false, value: true)) }
+            guard let approval = self.conversation.talk.approval else { return }
             self.panel.setVoiceAnswer(VoiceAnswerHint.unclear(word: approval.word.map { "\($0.arabic)  ·  \($0.english)" }, plan: self.conversation.talk.asksAboutPlan))
         }
         conversation.onExpect = { [weak self] in self?.speech.expect($0, answer: $1) }
@@ -885,6 +896,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Settings or the menu turned listening for his name on or off.
     private func applyListening() {
+        conversation.understanding.use(conversation.microphoneIsOn && AgentOptions.understands)
         guard listensAlways != AgentOptions.alwaysListen else { return }
         (earsAgain, earsFailed) = (.distantPast, 0)
         listensAlways = AgentOptions.alwaysListen
@@ -993,6 +1005,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let self else { return }
             self.panel.setModel(self.settings.model)
             self.agent.settingsChanged()
+            self.conversation.understanding.renew()
             Task { await self.refreshClaudeStatus() }
         }
         .store(in: &cancellables)
@@ -1535,6 +1548,7 @@ final class AgentUIFanout: AgentUI {
     var onTaskStarted: (() -> Void)?
     /// The connector reads the agent's newest reply and error through these.
     var onReply: ((String) -> Void)?
+    var onSaid: (String) -> Void = { _ in }
     var onError: ((String) -> Void)?
     /// A routine's limits, set before, cover this; and what was approved, for its record.
     var allows: (String) async -> Bool = { _ in false }
@@ -1553,6 +1567,7 @@ final class AgentUIFanout: AgentUI {
 
     func agentSaid(_ text: String) {
         onReply?(text)
+        onSaid(text)
         // With speech bubbles on, the reply is shown in the bubble on the agent's picture, not in the bar.
         panel.agentSaid(text, inBubble: AgentOptions.speechBubbles && overlay != nil)
         overlay?.showAgentReply(text)

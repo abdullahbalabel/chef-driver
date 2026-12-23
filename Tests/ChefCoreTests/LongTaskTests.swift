@@ -407,12 +407,13 @@ final class LongTaskTests: XCTestCase {
     // MARK: Words while he works
 
     /// He is at step 2 of 3 and the user says something.
-    private func atStepTwo(_ words: String, source: InputSource = .voice) async {
+    private func atStepTwo(_ words: String, source: InputSource = .voice, understood: Bool? = nil) async {
         await begin()
         session.reply(Self.plan, "click #1\n", "finished 1 \"6 invoices\"\n", "look\n")
         await waitUntil { session.sent.count == 2 }
         controller.hold()
         session.push(.result(.interrupted))
+        controller.understood = understood.map { (words, $0) }
         controller.submit(words, source: source)
         await waitUntil("his words go out") { session.sent.count == 3 }
     }
@@ -445,6 +446,23 @@ final class LongTaskTests: XCTestCase {
         XCTAssertTrue(executor.performed.contains { $0.shortDescription == "Click #2" })
         XCTAssertEqual(file.load()?.task, "collect the invoices and write the mail")
         XCTAssertEqual(ui.places.last?.place?.steps.count, 3)
+    }
+
+    /// The model that listens found it to be only a question: a new plan for it is none.
+    func testNoNewPlanForAQuestion() async {
+        await atStepTwo("الساعة كام دلوقتي؟", understood: true)
+        session.reply("say \"8.\"\n", "plan \"Begin again\" \"Do it all\"\n")
+        await waitUntil { session.sent.count == 4 }
+        XCTAssertEqual(controller.place?.steps.map(\.text), ["Get the invoices", "Put them in a table", "Write the mail"])
+    }
+
+    /// It looks like a question, and is a wish: it belongs to the task.
+    func testAWishThatLooksLikeAQuestion() async {
+        await atStepTwo("ممكن تخليها بالإنجليزي؟", understood: false)
+        session.reply("plan \"Put them in a table in English\" \"Write the mail\"\n", "click #2\n")
+        await waitUntil { session.sent.count == 4 }
+        XCTAssertEqual(file.load()?.task, "collect the invoices and write the mail; ممكن تخليها بالإنجليزي؟")
+        XCTAssertEqual(controller.place?.steps[1].text, "Put them in a table in English")
     }
 
     /// He takes a wish for a question, and changes the plan all the same: then it was a wish.

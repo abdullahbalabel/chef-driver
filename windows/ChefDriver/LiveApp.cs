@@ -11,11 +11,9 @@ internal sealed partial class ChefApp
     private readonly LiveTurns turns = new();
     private readonly DispatcherTimer liveWatch = new() { Interval = TimeSpan.FromMilliseconds(250) };
     /// The words now being spoken began while the live voice heard them, too.
-    private bool heardLive, wasInWords, askedLive;
+    private bool heardLive, wasInWords;
     /// The last task was spoken, so the answer is, too.
     private bool spokenTask;
-    /// Each thing the brain is asked about, in order, and whether it came from the live voice.
-    private readonly Queue<(bool live, string text)> fromLive = new();
     /// He was called by his name or with a click, not only told to wait. And until when the live voice may go on hearing without another word.
     private bool invited, orderOnly;
     private long hearsTo;
@@ -80,13 +78,12 @@ internal sealed partial class ChefApp
         LiveMayHear();
         live.Tick();
         // What only the live voice heard waits until the question is answered.
-        if (IsQuestionOpen || turns.Due(Environment.TickCount64, listener?.InSpeech == true || fromLive.Count > 0) is not { } due) return;
+        if (IsQuestionOpen || turns.Due(Environment.TickCount64, listener?.InSpeech == true || weighed.Count > 0) is not { } due) return;
         if (!due.orphan) { Wish(due.text); return; }
         // The ears here heard nothing of it. Whether it is for him is still for the brain to say, and only a wish can come of it.
         chefSaid.RemoveAll(s => Environment.TickCount64 - s.at > 60000);
         if (chefSaid.Any(s => LiveWords.Share(due.text, s.text) >= 0.6)) { Log("live", "his own words came back"); return; }
-        fromLive.Enqueue((true, due.text));
-        Tell("heard", new() { ["text"] = due.text, ["called"] = false, ["open"] = true });
+        Tell("heard", new() { ["id"] = Weigh(due.text, live: true), ["text"] = due.text, ["called"] = false, ["open"] = true });
     }
 
     /// Sound for the ears here: from the microphone, or from the web engine, which has taken Chef's own voice out of it. They change
@@ -125,10 +122,10 @@ internal sealed partial class ChefApp
     }
 
     /// A wish as the ears here heard it. With the live voice listening too, its reading is waited for a moment.
-    private void OnWish(string text)
+    private void OnWish(string text, bool whileLive)
     {
         if (live is not { IsOn: true } || IsQuestionOpen) { Wish(text); return; }
-        if (turns.Local(text, Environment.TickCount64, askedLive) is { } ready) Wish(ready);
+        if (turns.Local(text, Environment.TickCount64, whileLive) is { } ready) Wish(ready);
     }
 
     /// A question is about to open. What still waits for better words was said before it, and is no answer to it.
@@ -170,7 +167,7 @@ internal sealed partial class ChefApp
         Log("heard", $"over his words: {order}");
         Hush();
         turns.Drop(Environment.TickCount64, text, everything: order == LiveOrder.Stop);
-        lastWords = Environment.TickCount64;
+        obeyedAt = lastWords = Environment.TickCount64;
         awakeTo = lastWords + 8000;
         // "Stop" is for the work, also while he asks something in the middle of it.
         if (order == LiveOrder.Stop && (busy || team is not null)) StopWork();

@@ -159,8 +159,10 @@ public final class AgentController: ActionExecutorDelegate {
     private var askedIfLeft = false
     /// The change came by voice while he worked: the plan changes, what is done stays done.
     private var steerInterrupts = false
-    /// It only asks something: the task stays as it is.
-    private var steerAsks = false
+    /// It only asks something: the task stays as it is. `steerIsUnderstood`: the model said so, not a list of words.
+    private var steerAsks = false, steerIsUnderstood = false
+    /// What the model found the words to be that come next: only a question, or more than that (see `Understanding`).
+    public var understood: (text: String, asks: Bool)?
     /// The task as it was before the last words that came while he worked: they are taken out again when he finds that they are no
     /// part of it. nil when they never went in, or can't be told apart from others.
     private var beforeWords: (task: String?, words: String?, said: String)?
@@ -250,7 +252,10 @@ public final class AgentController: ActionExecutorDelegate {
         guard !text.isEmpty else { return }
         if !phase.isBusy, canGoOn, SpokenOrder.of(SpokenWords.of(text), asked: false) == .goOn, goOn() { return }
         if phase.isBusy {
-            let asks = SideQuestion.isQuestion(text)
+            let known = understood.flatMap { $0.text == text ? $0.asks : nil }
+            let asks = known ?? SideQuestion.isQuestion(text)
+            steerIsUnderstood = known == true && (pendingSteer == nil || steerIsUnderstood)
+            understood = nil
             askedIfLeft = false
             steerAsks = asks && (pendingSteer == nil || steerAsks)
             beforeWords = pendingSteer == nil && !asks ? (place?.task, taskInWords, text) : nil
@@ -559,6 +564,17 @@ public final class AgentController: ActionExecutorDelegate {
         return arabic ? "لسه شغال عليها." + (doing.map { " دلوقتي: \($0)." } ?? "") : "Still at it." + (doing.map { " Now: \($0)." } ?? "")
     }
     private var doingNow: String?
+
+    /// What he is doing, for whoever has to find out what words are meant for.
+    public func heardMoment(routines: [Routine]) -> HeardMoment {
+        var now = HeardMoment()
+        now.task = phase.isBusy || place?.team != nil ? taskInWords ?? place?.task ?? "" : ""
+        now.plan = place?.steps.map(\.text) ?? []
+        now.step = place.flatMap { $0.steps.indices.contains($0.current) ? $0.steps[$0.current].text : nil } ?? doingNow ?? ""
+        now.hasWaitingTask = canGoOn
+        now.routines = routines.filter(\.isOn).map(\.name)
+        return now
+    }
 
     // MARK: Going on after a break
 
@@ -1226,7 +1242,7 @@ public final class AgentController: ActionExecutorDelegate {
         }
         parser.reset()
         turn = TurnState(sentAt: ContinuousClock.now, perceptionMs: perceptionMs, settleMs: settleMs)
-        if case .steer = outgoing { (turn.answersUser, turn.answersQuestion, turn.words) = (true, steerAsks, words) }
+        if case .steer = outgoing { (turn.answersUser, turn.answersQuestion, turn.onlyAsked, turn.words) = (true, steerAsks, steerAsks && steerIsUnderstood, words) }
         batchFailure = nil // `takeFeedback()` above also ended the executor's dropping.
         outstandingTurns += 1
         conversationTurns += 1
@@ -1288,6 +1304,8 @@ public final class AgentController: ActionExecutorDelegate {
         var ignoredAfterEnd = 0
         /// It answers something the user said while he worked; and that was only a question.
         var answersUser = false, answersQuestion = false, said = false
+        /// There is no doubt that it was only a question.
+        var onlyAsked = false
         /// What the user said; and what of it he found to be no part of the task.
         var words = "", tookOut: String?
         /// He told the plan, and the user is to agree first.
@@ -1442,6 +1460,11 @@ public final class AgentController: ActionExecutorDelegate {
             if memory()?.forget(text) == true { ui.agentActivity(action.shortDescription) }
             return
         case let .plan(steps):
+            // "How far are you?" is no reason for another plan.
+            if turn.onlyAsked, turn.tookOut == nil, place?.steps.isEmpty == false {
+                if planIsOpen { (turn.asksAboutPlan, turn.closedBy) = (true, "the plan") } else { turn.sawLook = turn.sawLook || !turn.sawUIAction }
+                return
+            }
             // A new plan after all: then the words were more than a question.
             if let said = turn.tookOut { addToTask(said); (turn.tookOut, turn.answersQuestion) = (nil, false) }
             let isFirst = place?.finished == 0 || planIsOpen

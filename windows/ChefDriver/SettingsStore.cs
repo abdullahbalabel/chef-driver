@@ -89,6 +89,8 @@ internal sealed class SettingsStore
     public int LiveMinutes { get; set; } = 15;
     /// The microphone always waits for his name; otherwise it is on only after a click.
     public bool AlwaysListen { get; set; }
+    /// While he listens, what is said goes to the model, which decides what it is for; otherwise fixed rules on this PC do.
+    public bool Understands { get; set; } = true;
     /// Files and Excel directly, without the mouse.
     public bool ShortWay { get; set; } = true;
     /// The bubble says what he does at each moment.
@@ -156,7 +158,7 @@ internal sealed class SettingsStore
     {
         ["provider"] = provider, ["model"] = model, ["baseURL"] = baseUrl, ["apiKey"] = key, ["screenshots"] = Screenshots, ["customInstructions"] = CustomInstructions,
         ["effort"] = Effort, ["maxSteps"] = MaxSteps, ["instantCommands"] = InstantCommands, ["claudePath"] = ClaudePath, ["screenshotWidth"] = ScreenshotWidth,
-        ["shortWay"] = ShortWay, ["memoryFile"] = Memory ? MemoryFile.FilePath : "",
+        ["shortWay"] = ShortWay, ["understands"] = Understands, ["memoryFile"] = Memory ? MemoryFile.FilePath : "",
         ["goesOnAlone"] = GoesOnAlone, ["visualAnswers"] = VisualAnswers, ["placeFile"] = Path.Combine(Folder, "task.json"), ["routinesFolder"] = Folder,
     };
 }
