@@ -122,6 +122,7 @@ struct SpokenNumbers {
         }
     }
 
+    static func isNumber(_ word: String) -> Bool { value(word) != nil }
     static func isUnit(_ word: String) -> Bool { units.contains(word) }
     static func isOne(_ word: String) -> Bool { value(word) != nil || share(word) != nil || word == "الا" || units.contains(word) }
 

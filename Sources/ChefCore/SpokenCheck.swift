@@ -137,6 +137,8 @@ struct SpokenCheck {
         return less.count > 2 && more.hasSuffix(less) && ["و", "ف", "ب", "ل", "ال", "وال", "بال", "لل", "عبد"].contains(String(more.dropLast(less.count))) || more == less + "الله"
     }
 
+    private func goesOnAfterANumber(_ word: String) -> Bool { zip(words, words.dropFirst()).contains { SpokenNumbers.isNumber($0) && ($1 == word || Self.isNear($1, word)) } }
+
     /// "وتقييمه" and "تقييمات" are about the same thing.
     private static func stem(_ word: String) -> String {
         var word = word
@@ -242,6 +244,8 @@ struct SpokenCheck {
                 isOtherWay = hasArabic && figures < 4 || isSign && hasSigns
             }
             if isOtherWay { inOtherWays += word.count; continue }
+            // "من 93، ووضاح" is read as "من 93 مراجعة، ووضاح": what is counted was put in, and the text goes on. The next word tells.
+            if at > 0, SpokenNumbers.isNumber(heard[at - 1]), at == heard.count - 1 ? !isOver || words.last.map(SpokenNumbers.isNumber) == true : goesOnAfterANumber(heard[at + 1]) { inOtherWays += word.count; continue }
             if word.count > 3 { return true }
             strange += 1
             if strange > 1 + heard.count / 15 { return true }

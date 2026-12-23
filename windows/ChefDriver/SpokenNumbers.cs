@@ -89,6 +89,7 @@ internal sealed partial class SpokenNumbers
     /// "1.5" was said, and the text has no such number: "15" in it is another one.
     public bool HasOtherDecimals(string saidText) => Written().Matches(saidText).Where(m => char.IsDigit(m.Value[0]) && IsDecimal(m.Value)).Any(m => { var said = Thousands().Replace(m.Value, "").Split('.', '٫').Select(p => Short(Digits(p))).ToList(); return !written.Any(w => w.parts.SequenceEqual(said)); });
 
+    public static bool IsNumber(string word) => Value(word) is not null;
     public static bool IsUnit(string word) => units.Contains(word);
     public static bool Is(string word) => Value(word) is not null || Part(word) is not null || word is "الا" || units.Contains(word);
 
