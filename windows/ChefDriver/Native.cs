@@ -71,6 +71,11 @@ internal static partial class Native
     [DllImport("user32.dll")] public static extern bool GetWindowPlacement(nint h, ref WINDOWPLACEMENT p);
     [DllImport("user32.dll")] public static extern bool SetWindowPlacement(nint h, ref WINDOWPLACEMENT p);
     [DllImport("user32.dll")] public static extern short GetAsyncKeyState(int key);
+    [DllImport("user32.dll")] private static extern bool RedrawWindow(nint h, ref RECT part, nint region, uint flags);
+    [DllImport("user32.dll")] private static extern bool GetUpdateRect(nint h, out RECT part, bool erase);
+    /// Asks for one dot of the window to be painted. A window paints only when it has read all the keys and clicks sent before.
+    public static void AskToPaint(nint h) { var dot = new RECT { Right = 1, Bottom = 1 }; RedrawWindow(h, ref dot, 0, 0x41); }
+    public static bool HasPainted(nint h) => !GetUpdateRect(h, out _, false);
     public delegate void WinEventProc(nint hook, uint ev, nint h, int obj, int child, uint thread, uint time);
     [DllImport("user32.dll")] public static extern bool UnhookWinEvent(nint hook);
     [DllImport("user32.dll")] public static extern nint SetWinEventHook(uint min, uint max, nint mod, WinEventProc cb, uint pid, uint tid, uint flags);

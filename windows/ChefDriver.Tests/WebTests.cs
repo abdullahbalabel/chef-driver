@@ -34,6 +34,8 @@ internal sealed class Browsers : IDisposable
     private readonly Action<ProcessStartInfo> real = Apps.Start;
     public readonly string Url;
     public readonly List<string> Started = [];
+    /// The pages that were asked for.
+    public readonly List<string> Asked = [];
 
     public Browsers(int port)
     {
@@ -46,6 +48,7 @@ internal sealed class Browsers : IDisposable
             {
                 HttpListenerContext c;
                 try { c = await pages.GetContextAsync(); } catch (Exception e) when (e is HttpListenerException or ObjectDisposedException) { return; }
+                lock (Asked) Asked.Add(c.Request.Url!.PathAndQuery);
                 var body = Encoding.UTF8.GetBytes($"<title>Page {c.Request.Url!.AbsolutePath.Trim('/')}</title><h1>test</h1>");
                 c.Response.ContentType = "text/html";
                 c.Response.OutputStream.Write(body);
@@ -176,6 +179,39 @@ public class WebTests(ITestOutputHelper output)
         Assert.Equal(users, next.Mine);
         next.End();
         next.Dispose();
+    });
+
+    /// All windows of a browser share one queue: what an agent typed must be in his window before a teammate's comes to the front.
+    [Fact]
+    public Task Real_NobodysTypingEndsUpAtATeammate() => With(18476, async browsers =>
+    {
+        JsonObject Key(string key, params string[] modifiers) => new() { ["keys"] = new JsonArray(new JsonObject { ["key"] = key, ["modifiers"] = new JsonArray([.. modifiers.Select(m => (JsonNode)m)]) }) };
+        var team = Enumerable.Range(0, 3).Select(_ => new Desktop { App = "Microsoft Edge", Background = true, Skip = h => !browsers.New.Contains(h) }).ToList();
+        foreach (var d in team) d.Begin();
+        foreach (var d in team) await Open(d, "app", "Microsoft Edge");
+        await Task.Delay(1500);
+        var clock = Stopwatch.StartNew();
+        async Task Work(Desktop d, string name)
+        {
+            for (var round = 0; round < 4; round++)
+            {
+                await d.Handle("press", Key("l", "control"));
+                await d.Handle("type", new() { ["text"] = browsers.Url + name + round + "?" + string.Join("&", Enumerable.Range(0, 14).Select(i => name + "=" + i)) });
+                await d.Handle("press", Key("return"));
+                await Task.Delay(250);
+            }
+        }
+        await Task.WhenAll(team.Select((d, i) => Work(d, new[] { "basil", "pepper", "mango" }[i])));
+        output.WriteLine($"took {clock.ElapsedMilliseconds} ms");
+        clock.Restart();
+        await Desktop.HasRead(team[0].Mine);
+        output.WriteLine($"an idle window answers in {clock.ElapsedMilliseconds} ms");
+        await Task.Delay(800);
+        output.WriteLine(string.Join(" ; ", browsers.Asked));
+        foreach (var name in new[] { "basil", "pepper", "mango" })
+            for (var round = 0; round < 4; round++)
+                Assert.Contains($"/{name}{round}?" + string.Join("&", Enumerable.Range(0, 14).Select(i => name + "=" + i)), browsers.Asked);
+        foreach (var d in team) { d.End(); d.Dispose(); }
     });
 
     /// In a workbook the user has open: a new one is made for the agent's work, and what is typed next goes in there.
