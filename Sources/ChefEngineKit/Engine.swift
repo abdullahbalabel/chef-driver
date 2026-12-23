@@ -99,7 +99,9 @@ public final class Engine: AgentUI {
                 return
             }
             controller.submit(message["text"] as? String ?? "", source: message["voice"] as? Bool == true ? .voice : .typed)
-        case "stop": understanding.stopped(); controller.stop()
+        case "stop":
+            if message["said"] as? Bool != true { understanding.stopped() } // said aloud, it has seen to that itself
+            controller.stop()
         case "newConversation": controller.newConversation()
         case "prewarm": controller.prewarm()
         case "talk": talk(message)

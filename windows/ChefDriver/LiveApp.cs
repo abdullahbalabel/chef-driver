@@ -167,7 +167,9 @@ internal sealed partial class ChefApp
         Log("heard", $"over his words: {order}");
         Hush();
         Tell("obeyed", new() { ["text"] = order == LiveOrder.Stop || order == LiveOrder.No && panel.IsAsking ? "stop" : order == LiveOrder.GoOn ? "goOn" : "wait" });
-        turns.Drop(Environment.TickCount64, text, everything: order == LiveOrder.Stop);
+        // A wish that still waits for its better words: he doesn't begin with it, or waits again once he has it.
+        turns.Drop(Environment.TickCount64, text, everything: order == LiveOrder.Stop || order != LiveOrder.GoOn && !busy && team is null);
+        thenWaits = turns.Waits && order != LiveOrder.GoOn;
         obeyedAt = lastWords = Environment.TickCount64;
         awakeTo = lastWords + 8000;
         // "Stop" is for the work, also while he asks something in the middle of it.

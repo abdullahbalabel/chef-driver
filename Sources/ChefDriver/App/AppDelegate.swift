@@ -378,9 +378,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// Every stop (the bar's Stop, Esc twice anywhere, the menu's Stop Task) goes through here. The bar stays open.
-    private func stopTask() {
+    /// `said`: aloud. Then what was said after it, and is still being weighed, is a new wish.
+    private func stopTask(said: Bool = false) {
         ChefFeelings.stopped()
-        conversation.understanding.stopped()
+        if !said { conversation.understanding.stopped() }
         panel.noteStopRequested()
         panel.dropQuestion()
         if let team {
@@ -839,7 +840,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.panel.voiceCommitted(text)
             self?.submitToAgent(text, source: .voice)
         }
-        conversation.onStop = { [weak self] in self?.speaker.stop(); self?.stopTask() }
+        conversation.onStop = { [weak self] in self?.speaker.stop(); self?.stopTask(said: true) }
         conversation.onHold = { [weak self] in
             guard let self else { return }
             if let team = self.team { team.hold() } else { self.agent.hold() }

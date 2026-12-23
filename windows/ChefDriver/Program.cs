@@ -90,7 +90,7 @@ internal sealed partial class ChefApp : Application
         overlay = new Overlay(settings.CalmMotion) { Pace = Overlay.PaceOf(settings.MouseSpeed) };
         overlay.Dress(settings);
         panel = Front.Make(settings);
-        (panel.Submit, panel.Stop, panel.NewConversation, panel.ClearScreen, panel.OpenSettings, panel.Quit, panel.ModelChoices) = (Submit, StopWork, () => engine.Send("newConversation"), ClearScreen, () => OpenSettings(), () => Quit(0), ModelChoices);
+        (panel.Submit, panel.Stop, panel.NewConversation, panel.ClearScreen, panel.OpenSettings, panel.Quit, panel.ModelChoices) = (Submit, () => StopWork(), () => engine.Send("newConversation"), ClearScreen, () => OpenSettings(), () => Quit(0), ModelChoices);
         (panel.Talk, panel.Team, panel.ReturnFocus, panel.Typing) = (ToggleTalk, _ => { }, () => desktop.FocusTarget(), () => { if (!prewarmed) { prewarmed = true; engine.Send("prewarm"); } if (busy && (!panel.IsAsking || team is not null) && !panel.AsksValue) Hold(20); });
         (panel.GoOn, panel.LeaveIt) = (GoOn, () => { engine.Send("forgetPlace"); panel.Steps(null); });
         desktop.AskValue = (question, guess) => { Log("value", question); return Dispatcher.InvokeAsync(() => AskValue(question, guess)).Task.Unwrap(); };
@@ -572,15 +572,17 @@ internal sealed partial class ChefApp : Application
         if (team is not null && held == 0 && !panel.IsAsking) panel.Status(on ? "Paused while you use the PC" : "Working…");
     }
 
-    private void StopWork()
+    /// `saidAt`: when it was said aloud. What was said after that is a new wish.
+    private void StopWork(long? saidAt = null)
     {
         Hush();
         turns.Drop(Environment.TickCount64, everything: true);
-        stoppedAt = Environment.TickCount64;
+        stoppedAt = saidAt ?? Environment.TickCount64;
+        thenWaits = false;
         stopped = true;
         sending = false;
         team?.Stop();
-        engine.Send("stop");
+        engine.Send("stop", new() { ["said"] = saidAt is not null });
         desktop.CancelInput();
         panel.Answer(false);
         panel.GiveValue(null);
@@ -778,19 +780,25 @@ internal sealed partial class ChefApp : Application
         // doesn't end a "wait" that came after it.
         if (heard.at < stoppedAt || heard.at < obeyedAt && order is not ("ask" or "decline" or "stop")) return;
         // From the live voice only a wish counts: orders and approvals are heard here.
-        if (heard.live) { if (order == "ask" && !panel.AsksValue) Wish(text); return; }
+        var waits = (bool?)p["wait"] == true;
+        if (heard.live) { if (order == "ask" && !panel.AsksValue) { thenWaits = waits; Wish(text); } return; }
         // Only his name: the live voice may have what came with it.
         if (order is not "ask" && !(order is "listen" && (bool?)p["wait"] != true)) turns.Drop(Environment.TickCount64, heard.text);
         // What isn't for him is not kept, not even in a log.
         if (order is not ("ignore" or "unclear")) Log("heard", $"{order} {text}");
         if (order is not ("ignore" or "listen" or "tryAgain" or "unclear")) held = order == "goOn" ? held : 0;
-        var waits = (bool?)p["wait"] == true;
+        // A clear wish may still wait for its better words.
+        if (turns.Waits && order is "ignore" or "listen" && LiveWords.Order(heard.text, "") is { } told and not LiveOrder.GoOn)
+        {
+            if (busy || team is not null) thenWaits = waits; else turns.Drop(Environment.TickCount64, heard.text, everything: true);
+        }
+        else if (order is "goOn" or "approve") thenWaits = false;
         switch (order)
         {
             case "listen": if (listener is not null && busy && (!panel.IsAsking || team is not null)) Hold(waits ? (int)((double?)p["waitFor"] ?? 30) : 8); break;
             // He was told to wait after these words, while they were still being weighed: they count, and he waits.
             case "ask": if (waits) { thenWaits = true; Wish(text); } else OnWish(text, heard.whileLive); break;
-            case "stop": StopWork(); break;
+            case "stop": StopWork(heard.at); break;
             case "goOn": LetGo(); break;
             case "approve": Hush(); panel.Answer(true); team?.Release(); break;
             case "decline": Hush(); panel.Answer(false); team?.Release(); if (waits) HoldOn(); break;

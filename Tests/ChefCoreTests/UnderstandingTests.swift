@@ -265,6 +265,7 @@ final class UnderstandingTests: XCTestCase {
 
     func testStoppedBeforeHeBegan() async {
         for (text, last) in [("وقف", OpenTalk.Order.ignore), ("لا", .ignore), ("استنى", .listen)] {
+            try? await Task.sleep(for: .milliseconds(150)) // later than the order before
             let (count, sent) = (orders.count, asked)
             hear("يا شيف افتح الفولدر", at: Date(timeIntervalSinceNow: -0.1))
             await waitUntil { asked == sent + 1 }
@@ -289,6 +290,41 @@ final class UnderstandingTests: XCTestCase {
             await waitUntil { orders.count == count + 2 }
             XCTAssertEqual(orders.last, order)
         }
+    }
+
+    func testAWishAfterAStopIsANewOne() async {
+        talk.busy = true
+        talk.answered()
+        hear("سيبك من الموضوع ده كله", at: Date(timeIntervalSinceNow: -0.2))
+        hear("افتح الإيميل", at: Date(timeIntervalSinceNow: -0.1))
+        await waitUntil { asked == 1 }
+        session.reply(#"{"do":"stop"}"#)
+        await waitUntil { asked == 2 }
+        session.reply(#"{"do":"request"}"#)
+        await waitUntil { orders.count == 2 }
+        XCTAssertEqual(orders, [.stop, .ask("افتح الإيميل")])
+    }
+
+    func testTalkBeforeTheYesIsNoTaskWhenTheModelIsLate() async {
+        talk.busy = true
+        talk.asks(OpenTalk.planQuestion)
+        hear("هنتعشى إيه", at: Date(timeIntervalSinceNow: -0.1))
+        await waitUntil { asked == 1 }
+        hear("ابدأ")
+        await waitUntil { orders.count == 2 }
+        XCTAssertEqual(orders, [.approve, .ignore])
+    }
+
+    func testStopToAValueEndsWhatWasSaidBeforeIt() async {
+        (talk.valueQuestion, talk.suggestion, talk.wantsValue) = ("فواتير أنهي شهر؟", "سبتمبر", true)
+        _ = talk.hears("يا شيف")
+        hear("افتح فولدر الفواتير", at: Date(timeIntervalSinceNow: -0.1))
+        await waitUntil { asked == 1 }
+        hear("وقف")
+        talk.wantsValue = false
+        session.reply(#"{"do":"request"}"#)
+        await waitUntil { orders.count == 2 }
+        XCTAssertEqual(orders.last, .ignore)
     }
 
     func testAnAnswerIsNotForTheNextValue() async {
