@@ -11,6 +11,7 @@ internal readonly record struct LiveSign(LiveState State, bool Hears, int Used, 
         {
             LiveTrouble.PlanLimit => arabic ? "حد ChatGPT خلص، فالرد مكتوب بس" : "ChatGPT's limit is used up: only written",
             LiveTrouble.DayLimit => arabic ? "وقت الصوت الحي خلص، فالرد مكتوب بس" : "The live voice's time is up: only written",
+            null => arabic ? "الرد ده مكتوب بس" : "This answer is only written",
             _ => arabic ? "الصوت الحي مش متاح، فالرد مكتوب بس" : "No live voice right now: only written",
         }
         : State == LiveState.Opening ? (arabic ? "بفتح الصوت الحي" : "Opening the live voice")
@@ -21,7 +22,8 @@ internal readonly record struct LiveSign(LiveState State, bool Hears, int Used, 
         : Limit <= 0 ? "" : arabic ? $"{Used} من {Limit} دقيقة" : $"{Used} of {Limit} min";
 
     /// In full, for who points at it.
-    public string Meaning(bool arabic) => Silence is { } silence ? (silence.Why is { } why ? LivePane.Why(why, arabic, false) + " " : "") + (arabic ? "الردود هتفضل مكتوبة لحد ما يرجع." : "Answers are only written until it is back.")
+    public string Meaning(bool arabic) => Silence is { } silence ? silence.Why is { } why ? LivePane.Why(why, arabic, false) + " " + (arabic ? "الردود هتفضل مكتوبة لحد ما يرجع." : "Answers are only written until it is back.")
+            : arabic ? "الصوت الحي ما عرفش يقرا الرد ده زي ما هو مكتوب." : "The live voice couldn't read this answer the way it is written."
         : State == LiveState.Opening ? (arabic ? "بفتح الصوت الحي، ولسه بسمعك من الجهاز" : "Opening the live voice; this PC still listens")
         : Hears ? Words(arabic) : arabic ? "الصوت الحي مفتوح، وصوتك مش خارج" : "The live voice is open; your voice stays here";
 

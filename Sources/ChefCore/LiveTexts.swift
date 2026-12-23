@@ -62,6 +62,7 @@ public struct LiveSign: Sendable, Equatable {
             return switch silence.why {
             case .planLimit: arabic ? "حد ChatGPT خلص، فالرد مكتوب بس" : "ChatGPT's limit is used up: only written"
             case .dayLimit: arabic ? "وقت الصوت الحي خلص، فالرد مكتوب بس" : "The live voice's time is up: only written"
+            case nil: arabic ? "الرد ده مكتوب بس" : "This answer is only written"
             default: arabic ? "الصوت الحي مش متاح، فالرد مكتوب بس" : "No live voice right now: only written"
             }
         }
@@ -77,7 +78,10 @@ public struct LiveSign: Sendable, Equatable {
 
     /// In full, for who points at it.
     public func meaning(_ arabic: Bool) -> String {
-        if let silence { return (silence.why.map { LiveTexts.why($0, arabic: arabic, now: false) + " " } ?? "") + (arabic ? "الردود هتفضل مكتوبة لحد ما يرجع." : "Answers are only written until it is back.") }
+        if let silence {
+            guard let why = silence.why else { return arabic ? "الصوت الحي ما عرفش يقرا الرد ده زي ما هو مكتوب." : "The live voice couldn't read this answer the way it is written." }
+            return LiveTexts.why(why, arabic: arabic, now: false) + " " + (arabic ? "الردود هتفضل مكتوبة لحد ما يرجع." : "Answers are only written until it is back.")
+        }
         return isOpening ? (arabic ? "بفتح الصوت الحي، ولسه بسمعك من الجهاز" : "Opening the live voice; this Mac still listens")
             : hears ? words(arabic) : arabic ? "الصوت الحي مفتوح، وصوتك مش خارج" : "The live voice is open; your voice stays here"
     }

@@ -282,8 +282,15 @@ public enum RoutineWords {
     public static func leavesIt(_ text: String) -> Bool { SpokenOrder.letsGo(SpokenWords.of(text)) }
 
     public enum PanelOrder: Equatable, Sendable { case close, save }
-    public static func panelOrder(_ text: String) -> PanelOrder? {
+    /// `byName`: it has to be named. The result of a task comes by itself, and "save it" after that means what he worked on.
+    public static func panelOrder(_ text: String, byName: Bool = false) -> PanelOrder? {
         let words = SpokenWords.of(text)
+        if let last = words.last, ["الكارت", "اللوحه", "النتيجه", "card", "panel", "result"].contains(last) {
+            let rest = words.dropLast().filter { $0 != "the" }
+            if [["اقفل"], ["شيل"], ["close"], ["hide"]].contains(rest) { return .close }
+            if [["احفظ"], ["save"], ["keep"]].contains(rest) { return .save }
+        }
+        guard !byName else { return nil }
         if [["اقفلها"], ["اقفله"], ["اقفل"], ["شيله"], ["اقفل", "اللوحه"], ["شيلها"], ["شيل", "اللوحه"], ["خلاص", "اقفلها"], ["close", "it"], ["close", "the", "panel"], ["hide", "it"]].contains(words) { return .close }
         if [["احفظها"], ["احفظه"], ["احفظ", "اللوحه"], ["سيبها", "قدامي"], ["save", "it"], ["save", "the", "panel"], ["keep", "it"]].contains(words) { return .save }
         return nil

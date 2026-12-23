@@ -95,7 +95,8 @@ public final class LiveTalk {
         (invited, calledAt) = (true, clock())
         hearsOn(20)
         live.open()
-        if live.state == .off, !state.localHelps() { isSilent() } // it was tried a moment ago: he sees why nobody answers aloud
+        // It was tried a moment ago: he sees why nobody answers aloud.
+        if live.state != .off { endSilence() } else if !state.localHelps() { isSilent() }
     }
 
     /// He was woken by a "wait" or a question of his own: that opens no line to anywhere.
@@ -142,8 +143,10 @@ public final class LiveTalk {
 
     private func changed() {
         if live.isOn, !wasOpen, invited, clock() < calledAt + 25000 { onOpened() } // a new line for an answer wakes nobody
+        if live.isOn, !wasOpen { (lastTrouble, silence) = (nil, nil) }
         wasOpen = live.isOn
-        if live.isOn { (lastTrouble, silence) = (nil, nil) }
+        if lastTrouble?.why == .planLimit { lastTrouble?.backAt = live.backAt }
+        if silence?.why == .planLimit { silence?.backAt = live.backAt }
         onChange()
     }
 
@@ -231,7 +234,7 @@ public final class LiveTalk {
             live.open(toSpeak: true)
         }
         guard isChosen else { return sayHere(text, afterwards: afterwards) }
-        if !live.say(text) { unsaid(text, afterwards: afterwards) }
+        if live.say(text) { endSilence() } else { unsaid(text, afterwards: afterwards) }
     }
 
     /// The live voice was chosen and can't say this. The words are on the screen already; another voice comes in only when the user
@@ -249,6 +252,7 @@ public final class LiveTalk {
     }
 
     private func endSilence() {
+        guard silence != nil else { return }
         silence = nil
         onChange()
     }

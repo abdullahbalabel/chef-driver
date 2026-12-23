@@ -181,16 +181,21 @@ internal static partial class LiveWords
         return plain.Any(char.IsLetterOrDigit) || !text.Any(char.IsLetterOrDigit) ? plain : arabic ? "اللينك" : "the link";
     }
 
-    /// The point of a long answer: its first sentences, and a question at its end, which waits for the user. The rest is read.
+    /// Line by line, and each ends like a sentence.
+    internal static List<string> Sentences(string text) => [.. text.Split('\n').SelectMany(l => Regex.Split(l.Trim(), @"(?<=[.!?؟…])\s+")).Where(s => s.Any(char.IsLetterOrDigit)).Select(s => ".!?؟…:،,".Contains(s[^1]) ? s : s + ".")];
+    [GeneratedRegex(@"[?؟][\s""'»”*)\]]*(?:\([^)]*\))?[\s.""'»”*)\]]*$")] private static partial Regex Asks();
+
+    /// The point of a long answer that is said (`Aloud`): its first sentences, and a question at its end, which waits for the user.
+    /// The rest is read.
     public static string Short(string text, bool arabic, int most = 170)
     {
         if (text.Length <= most * 5 / 4) return text;
-        var all = Regex.Split(text.Trim(), @"(?<=[.!?؟…\n])\s+");
-        var said = all[0];
+        var all = Sentences(text);
+        var said = all.Count > 0 ? all[0] : "";
         var i = 1;
-        for (; i < all.Length && said.Length + all[i].Length < most; i++) said += " " + all[i];
-        if (i >= all.Length) return text;
-        return said + " " + (all[^1].EndsWith('?') || all[^1].EndsWith('؟') ? all[^1] : arabic ? "والباقي مكتوب قدامك." : "The rest is on the screen.");
+        for (; i < all.Count && said.Length + all[i].Length < most; i++) said += " " + all[i];
+        if (i >= all.Count) return text;
+        return said + " " + (all.Skip(i).TakeLast(2).LastOrDefault(s => Asks().IsMatch(s)) ?? (arabic ? "والباقي مكتوب قدامك." : "The rest is on the screen."));
     }
 
     /// Only the names of his agents: "Not sent: …" is no name.

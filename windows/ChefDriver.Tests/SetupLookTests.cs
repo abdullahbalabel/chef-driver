@@ -205,6 +205,46 @@ public class SetupLookTests
         });
     }
 
+    /// One choice for when he speaks, and the card with the result, as the user sets them.
+    [Fact]
+    public void WhatHeSaysAloudAndTheResultCardAreSetInOnePlaceEach()
+    {
+        Prepare();
+        LookTests.OnScreenThread(() =>
+        {
+            var host = Host("calm", "dark");
+            var settings = new SettingsWindow(host, "Voice");
+            settings.Window.Height = 1000;
+            Show(settings.Window);
+            LookTests.Pump(300);
+            void To(string text, string picture)
+            {
+                All(settings.Window).OfType<TextBlock>().First(t => t.Text == text).BringIntoView(new Rect(0, 0, 10, 640));
+                LookTests.Pump(300);
+                Save(settings.Window, picture);
+            }
+            bool Sees(string text) => All(settings.Window).OfType<TextBlock>().Any(t => t.Text == text && t.IsVisible);
+            Assert.True(Find<RadioButton>(settings.Window, "He answers aloud: Never").IsChecked);
+            Assert.False(Sees("Tell me how far he is"));
+            Find<RadioButton>(settings.Window, "He answers aloud: When I talk to him").IsChecked = true;
+            LookTests.Pump(100);
+            Assert.Equal(("spoken", true), (host.Settings.SpeaksWhen, Sees("Tell me how far he is")));
+            Find<RadioButton>(settings.Window, "Of a long answer: Only the point").IsChecked = true;
+            Assert.True(host.Settings.SaysShort);
+            To("What he says aloud", "settings-voice-aloud");
+            settings.Show("Behavior");
+            LookTests.Pump(300);
+            Assert.True(host.Settings.ShowsResults && Sees("Also after small tasks"));
+            To("Cards and drawings on the screen", "settings-behavior-cards");
+            host.Settings.ShowsResults = false;
+            settings.Show("Voice");
+            settings.Show("Behavior");
+            LookTests.Pump(300);
+            Assert.False(Sees("Also after small tasks"));
+            settings.Window.Close();
+        });
+    }
+
     [Theory]
     [InlineData("General", true)]
     [InlineData("Look", true)]

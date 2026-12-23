@@ -16,7 +16,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var executor: ActionExecutor!
     private(set) var panel: CommandPanelController!
     /// The voice of this Mac, and the live voice of ChatGPT beside it.
-    private var speaker: LiveTalk!
+    private(set) var speaker: LiveTalk!
     private var liveWatch: Timer?
     static let liveFolder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("ChefDriver", isDirectory: true)
     private(set) var uiFanout: AgentUIFanout!
@@ -829,7 +829,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func makeSpeaker() -> LiveTalk {
         let settings = self.settings, here = ReplySpeaker(settings: settings)
-        let live = LiveVoice(settings: LiveSettings(isChosen: { settings.liveVoice }, voiceName: { settings.liveVoiceName }, minutes: { settings.liveMinutes }, usesCredits: { AgentOptions.liveCredits }),
+        let live = LiveVoice(settings: LiveSettings(isChosen: { settings.liveVoice }, voiceName: { settings.liveVoiceName }, minutes: { settings.liveMinutes }, usesCredits: { settings.liveCredits }),
                              use: LiveUse(folder: Self.liveFolder), makeSound: { WebLiveSound() })
         return LiveTalk(live: live, here: .init(say: { here.speak($0, afterwards: $1) }, saying: { here.saying }, stop: { here.stop() }))
     }
@@ -865,7 +865,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         speaker.onChange = { [weak self] in
             guard let self, let live = self.speaker?.live else { return }
             taker.isOn = live.hears
-            self.panel.setLive(LiveSign(live.state, hears: live.hears, used: live.use.minutes, limit: self.settings.liveMinutes) ?? self.speaker.silence.map { LiveSign($0) })
+            // That his voice leaves this Mac comes before everything else.
+            let silence = live.hears ? nil : self.speaker.silence.map { LiveSign($0) }
+            self.panel.setLive(silence ?? LiveSign(live.state, hears: live.hears, used: live.use.minutes, limit: self.settings.liveMinutes))
         }
         conversation.onCalled = { [weak self] in if $0 { self?.speaker.called() } else { self?.speaker.calledByNobody() } }
         conversation.onNoWish = { [weak self] in self?.speaker.wasNoWish($0, everything: $1) }
@@ -879,7 +881,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             MainActor.assumeIsolated { self?.speaker?.tick() }
         }
         // What went wrong before may be right now.
-        settings.$liveVoice.dropFirst().sink { [weak self] _ in self?.speaker?.live.tryAgain() }.store(in: &cancellables)
+        for changed in [settings.$liveVoice.map { _ in }.eraseToAnyPublisher(), settings.$liveMinutes.map { _ in }.eraseToAnyPublisher(), settings.$liveCredits.map { _ in }.eraseToAnyPublisher(), settings.$liveVoiceName.map { _ in }.eraseToAnyPublisher()] {
+            changed.dropFirst().sink { [weak self] in self?.speaker?.live.tryAgain() }.store(in: &cancellables)
+        }
         // Chef ended, last time, while ChatGPT had another voice than its own.
         if speaker.live.use.voiceBefore != nil { speaker.live.repair() }
     }
@@ -1668,7 +1672,7 @@ final class AgentUIFanout: AgentUI {
         // With speech bubbles on, the reply is shown in the bubble on the agent's picture, not in the bar.
         panel.agentSaid(text, inBubble: AgentOptions.speechBubbles && overlay != nil)
         overlay?.showAgentReply(text)
-        speaker.speak(AgentOptions.saysShort ? LiveWords.short(text, arabic: InArabic.isArabic(text)) : text) // `Conversation` knows his own voice when the microphone hears it
+        speaker.speak(AgentOptions.saysShort ? LiveWords.short(LiveWords.aloud(text, arabic: InArabic.isArabic(text)), arabic: InArabic.isArabic(text)) : text) // `Conversation` knows his own voice when the microphone hears it
     }
 
     func agentError(_ text: String) {

@@ -34,7 +34,6 @@ enum AgentOptions {
         static let tellsSteps = "tellsSteps"
         static let saysShort = "saysShort"
         static let localHelps = "localVoiceHelps"
-        static let liveCredits = "liveCredits"
         static let visualAnswers = "visualAnswers"
         // The card with an answer, and what he draws on the screen. The same names as on Windows.
         static let cardStays = "cardStays"
@@ -123,8 +122,6 @@ enum AgentOptions {
     static var saysShort: Bool { flag(Key.saysShort, default: false) }
     /// The voice of this Mac speaks when the live one can't.
     static var localHelps: Bool { flag(Key.localHelps, default: false) }
-    /// The live voice goes on with ChatGPT credits after the plan's limit.
-    static var liveCredits: Bool { flag(Key.liveCredits, default: false) }
     /// Answers that are easier to see come as a panel.
     static var visualAnswers: Bool { flag(Key.visualAnswers) }
     /// Whatever a task came to is shown in a card when it is over; also when that is only "I opened it".

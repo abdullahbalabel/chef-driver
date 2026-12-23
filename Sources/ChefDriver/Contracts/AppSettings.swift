@@ -209,6 +209,8 @@ final class AppSettings: ObservableObject {
     @Published var liveVoice: Bool { didSet { defaults.set(liveVoice, forKey: Keys.liveVoice) } }
     @Published var liveVoiceName: String { didSet { defaults.set(liveVoiceName, forKey: Keys.liveVoiceName) } }
     @Published var liveMinutes: Int { didSet { defaults.set(liveMinutes, forKey: Keys.liveMinutes) } }
+    /// After the plan's limit the live voice goes on with the ChatGPT credits the user bought.
+    @Published var liveCredits: Bool { didSet { defaults.set(liveCredits, forKey: Keys.liveCredits) } }
     /// When he says his answers aloud, with whichever voice. One setting for both: what was never touched follows the older switch, and
     /// with the live voice he answers aloud when he was spoken to.
     var speaks: Speaks {
@@ -257,6 +259,7 @@ final class AppSettings: ObservableObject {
         liveVoiceName = defaults.string(forKey: Keys.liveVoiceName) ?? ""
         let minutes = defaults.integer(forKey: Keys.liveMinutes)
         liveMinutes = minutes > 0 ? minutes : 15
+        liveCredits = defaults.bool(forKey: Keys.liveCredits)
         chosenSpeaks = defaults.string(forKey: Keys.speaks).flatMap(Speaks.init(rawValue:))
         hotKey = HotKeyPreset(rawValue: defaults.string(forKey: Keys.hotKey) ?? "") ?? .controlOptionSpace
         pauseOnUserInput = defaults.object(forKey: Keys.pauseOnInput) as? Bool ?? true
@@ -454,6 +457,7 @@ final class AppSettings: ObservableObject {
         /// Older versions' switch.
         static let speak = "speakReplies"
         static let speaks = "speaks"
+        static let liveCredits = "liveCredits"
         static let liveVoice = "liveVoice"
         static let liveVoiceName = "liveVoiceName"
         static let liveMinutes = "liveMinutes"

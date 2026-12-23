@@ -80,7 +80,7 @@ extension AppDelegate {
 
     func runRoutine(_ routine: Routine, rest: String = "", bySchedule: Bool = false) {
         guard !agent.phase.isBusy, team == nil else { return panel.agentError("I'm still busy with another task.") }
-        if !bySchedule { _ = AgentOptions.takeTeamNext() }
+        if bySchedule { speaker.wrote() } else { _ = AgentOptions.takeTeamNext() } // nobody talked to him: that is no spoken task
         Task { [weak self] in _ = await self?.desk.start(routine, rest: rest, bySchedule: bySchedule) }
     }
 

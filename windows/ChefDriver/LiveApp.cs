@@ -38,7 +38,8 @@ internal sealed partial class ChefApp
         HearsOn(20);
         LiveMayHear();
         _ = Live().Open();
-        if (live!.State == LiveState.Off && !settings.LocalVoiceHelps) OnlyWritten(); // it was tried a moment ago: he sees why nobody answers aloud
+        // It was tried a moment ago: he sees why nobody answers aloud.
+        if (live!.State != LiveState.Off) EndSilence(); else if (!settings.LocalVoiceHelps) OnlyWritten();
     }
 
     private LiveVoice Live()
@@ -81,7 +82,7 @@ internal sealed partial class ChefApp
         if (!LiveChosen || live.State != LiveState.Off && (sessionLocked || Desktop.Locked())) live.Close();
         LiveMayHear();
         live.Tick();
-        if (silence is not null && (Environment.TickCount64 >= silentTo || !LiveChosen)) { silence = null; ShowLive(); }
+        if (silence is not null && (Environment.TickCount64 >= silentTo || !LiveChosen)) EndSilence();
         // What only the live voice heard waits until the question is answered.
         if (IsQuestionOpen || turns.Due(Environment.TickCount64, listener?.InSpeech == true || weighed.Count > 0) is not { } due) return;
         if (!due.orphan) { Wish(due.text); return; }
@@ -113,12 +114,15 @@ internal sealed partial class ChefApp
 
     private void ShowLive()
     {
+        if (lastTrouble?.Why == LiveTrouble.PlanLimit) lastTrouble = lastTrouble.Value with { BackAt = live?.BackAt };
+        if (silence?.Why == LiveTrouble.PlanLimit) silence = silence.Value with { BackAt = live?.BackAt };
         if (live is null || live.State == LiveState.Off) { (usesClean, wasOpen) = (false, false); panel.Live(silence is null ? default : new(LiveState.Off, false, 0, 0, silence)); LiveMayHear(); return; }
-        if (live.IsOn) (silence, lastTrouble) = (null, null);
+        if (live.IsOn && !wasOpen) (silence, lastTrouble) = (null, null);
         if (live.IsOn && !wasOpen && invited && awake) awakeTo = Math.Max(awakeTo, Environment.TickCount64 + 8000);
         wasOpen = live.IsOn;
         if (!wasOpen) usesClean = false;
-        panel.Live(new(live.State, live.Hears, live.Use.Minutes, settings.LiveMinutes));
+        // That his voice leaves this PC comes before everything else.
+        panel.Live(silence is not null && !live.Hears ? new(LiveState.Off, false, 0, 0, silence) : new(live.State, live.Hears, live.Use.Minutes, settings.LiveMinutes));
     }
 
     /// The live voice handed a wish over.
@@ -166,8 +170,16 @@ internal sealed partial class ChefApp
     private LiveSilence? silence, lastTrouble;
     private long silentTo;
 
+    private void EndSilence()
+    {
+        if (silence is null) return;
+        silence = null;
+        ShowLive();
+    }
+
     private void OnlyWritten()
     {
+        Live(); // its clock takes the line away again
         (silence, silentTo) = (lastTrouble ?? new(), Environment.TickCount64 + 20000);
         ShowLive();
     }

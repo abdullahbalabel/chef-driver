@@ -124,6 +124,7 @@ internal sealed class AnswerWindow
         foreach (var o in old) page.Children.Remove(o);
         if (!calm) { scroll.Opacity = 0; Glow.Fade(scroll, 1, 260); }
         quiet = 0;
+        if (isResult) kept = false; // what was kept is a picture already
         if (IsOpen) return;
         IsOpen = true;
         (moved, kept) = (false, false);

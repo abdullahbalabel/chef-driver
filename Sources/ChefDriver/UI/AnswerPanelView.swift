@@ -59,6 +59,7 @@ final class AnswerPanelController {
         model.isArabic = panel.title.contains(where: \.isLetter) ? CalmWords.isArabic(panel.title) : arabic
         model.saved = nil
         model.panel = panel
+        if panel.isResult { model.isKept = false } // what was kept is a picture already
         quiet = 0
         let window = self.window ?? make()
         self.window = window

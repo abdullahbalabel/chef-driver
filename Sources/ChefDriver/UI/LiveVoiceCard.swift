@@ -6,7 +6,6 @@ struct LiveVoiceCard: View {
     @ObservedObject var settings: AppSettings
     @State private var account: LiveAccount?
     @AppStorage(AgentOptions.Key.localHelps, store: AgentOptions.store) private var localHelps = false
-    @AppStorage(AgentOptions.Key.liveCredits, store: AgentOptions.store) private var credits = false
 
     private var voices: [(value: String, name: String)] {
         let own = account?.voices.first { $0.id == account?.chosen }?.name
@@ -32,8 +31,8 @@ struct LiveVoiceCard: View {
                 small("Used today: \(LiveUse(folder: AppDelegate.liveFolder).minutes) of \(settings.liveMinutes) minutes.")
                 GlowChoice(title: "When it can't speak", selection: $localHelps, options: [(false, "Only write"), (true, "This Mac's voice")])
                 small("For example when the limit of your ChatGPT plan is used up. The bar then says why, and when it is back.")
-                if account?.hasCredits == true || credits {
-                    SettingsToggleRow(title: "Go on with my ChatGPT credits", detail: "After the plan's limit the live voice spends the credits you bought from ChatGPT. Off: it waits until the limit is back.", isOn: $credits)
+                if account?.hasCredits == true || settings.liveCredits {
+                    SettingsToggleRow(title: "Go on with my ChatGPT credits", detail: "After the plan's limit the live voice spends the credits you bought from ChatGPT. Off: it waits until the limit is back.", isOn: $settings.liveCredits)
                 }
                 small(LiveTexts.use)
             } else {

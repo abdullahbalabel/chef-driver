@@ -224,6 +224,26 @@ public sealed class LiveTests : IDisposable
         Assert.Equal(opens ? null : DateTimeOffset.FromUnixTimeSeconds(1798046064), live.BackAt);
     }
 
+    [Theory]
+    [InlineData(false), InlineData(true)]
+    public void CreditsStayUntouchedWhenTheLimitIsNotKnown(bool wants)
+    {
+        settings.LiveCredits = wants;
+        codex.Answers["account/rateLimits/read"] = _ => throw new LiveProblem(LiveTrouble.Network);
+        Assert.Equal(wants, Open().IsOn);
+    }
+
+    /// He finishes what he says, and then the line closes: nothing goes on beyond the plan.
+    [Fact]
+    public void TheLimitCanBeReachedWhileTheLineIsOpen()
+    {
+        var live = Open();
+        codex.Answers["account/rateLimits/read"] = _ => new() { ["ordinaryUsageAllowed"] = false, ["rateLimits"] = new JsonObject { ["primary"] = new JsonObject { ["usedPercent"] = 100, ["resetsAt"] = 1798046064 } } };
+        working = true;
+        for (var i = 0; i < 250 && live.IsOn; i++) { now += 250; live.Tick(); thread.Run(); }
+        Assert.Equal((LiveState.Off, LiveTrouble.PlanLimit, DateTimeOffset.FromUnixTimeSeconds(1798046064)), (live.State, Assert.Single(broke), live.BackAt));
+    }
+
     [Fact]
     public void TheFullestLimitCounts()
     {
@@ -253,6 +273,8 @@ public sealed class LiveTests : IDisposable
         Assert.EndsWith("والباقي مكتوب قدامك.", said);
         Assert.EndsWith("أحجز الأولى؟", LiveWords.Short(text + " أحجز الأولى؟", true));
         Assert.Equal("خلصت الشيت.", LiveWords.Short("خلصت الشيت.", true));
+        foreach (var end in new[] { "أحجز الأولى؟»", "أحجز الأولى؟ (أيوه/لا)", "أحجز الأولى؟ مستنيك." }) Assert.Contains("أحجز الأولى؟", LiveWords.Short(text + " " + end, true));
+        Assert.True(LiveWords.Short(string.Join("\n", Enumerable.Range(1, 12).Select(i => $"الشقة رقم {i} في حي القبلتين")), true).Length < 210);
     }
 
     [Fact]

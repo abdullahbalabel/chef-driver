@@ -208,6 +208,11 @@ public final class AgentController: ActionExecutorDelegate {
     private var panelForModel: String? { panel?.isResult == true ? nil : panel?.forModel }
     /// The task that runs has shown a panel itself.
     private var panelIsNew = false
+    /// It touched something, and didn't only answer.
+    private var didWork = false
+    /// All that he said since the model last thought: an answer can be several sentences in a row. What he answered to a question in
+    /// between is no part of it.
+    private var answer: [String] = [], asides: [String] = [], answerIsOld = false
     public func panelClosed() { panel = nil }
 
     static let takeoverFeedback = "The user took over the mouse and keyboard: your commands that hadn't run yet were dropped, "
@@ -502,6 +507,10 @@ public final class AgentController: ActionExecutorDelegate {
 
     public func executorDidSay(_ text: String) {
         lastSaid = text
+        if let i = asides.firstIndex(of: text) { asides.remove(at: i) } else {
+            if answerIsOld { (answer, answerIsOld) = ([], false) }
+            answer.append(text)
+        }
         ui.agentSaid(text)
     }
 
@@ -813,7 +822,7 @@ public final class AgentController: ActionExecutorDelegate {
         if left == nil { executor.beginTask() }
         unsentTaskInstruction = instruction
         (taskInWords, lastSaid, doingNow, planIsOpen, askedIfLeft) = (instruction, "", nil, false, false)
-        panelIsNew = false
+        (panelIsNew, didWork, answer, asides, answerIsOld) = (false, false, [], [], false)
         ui.agentTaskStarted(instruction)
         if let left, !left.steps.isEmpty { var shown = left; shown.interrupted = nil; ui.agentPlace(shown, aloud: "", goesOn: false) }
 
@@ -1246,6 +1255,7 @@ public final class AgentController: ActionExecutorDelegate {
         case .continuation, .formatReminder: break
         }
         parser.reset()
+        answerIsOld = true
         turn = TurnState(sentAt: ContinuousClock.now, perceptionMs: perceptionMs, settleMs: settleMs)
         if case .steer = outgoing { (turn.answersUser, turn.answersQuestion, turn.onlyAsked, turn.words) = (true, steerAsks, steerAsks && steerIsUnderstood, words) }
         batchFailure = nil // `takeFeedback()` above also ended the executor's dropping.
@@ -1425,7 +1435,7 @@ public final class AgentController: ActionExecutorDelegate {
                 guard let answer = TurnMessage.aside(in: text) else { continue }
                 turn.answersQuestion = true
                 takeOutOfTask()
-                if turn.halted { turn.notRun.append(answer.truncatedForDisplay(40)) } else { enqueue(.say(answer)) }
+                if turn.halted { turn.notRun.append(answer.truncatedForDisplay(40)) } else { asides.append(answer); enqueue(.say(answer)) }
             case let .prose(text):
                 if turn.halted {
                     turn.notRun.append(text.truncatedForDisplay(40))
@@ -1517,10 +1527,12 @@ public final class AgentController: ActionExecutorDelegate {
         }
         if case .direct(let job) = action {
             turn.sawLook = true // the model sees what came of it
+            didWork = true
             if job.asksForContent { turn.awaitsContent = true }
         }
         if action.touchesUI {
             turn.sawUIAction = true
+            didWork = true
             turn.uiActions.append(action)
         }
         if case .say = action { turn.said = true }
@@ -1776,7 +1788,7 @@ public final class AgentController: ActionExecutorDelegate {
             }
             guard self.doneRefusals == 0 else {
                 self.ui.agentSaid("I'm not certain the last step worked.")
-                self.finishTask() // also drops the batch's feedback, so it can't reach the next task
+                self.finishTask(showsResult: false) // also drops the batch's feedback, so it can't reach the next task
                 return
             }
             self.doneRefusals += 1
@@ -1815,11 +1827,13 @@ public final class AgentController: ActionExecutorDelegate {
     /// Ends the task. The executor's leftover feedback (results, failures, skip notes) is dropped so it can't
     /// reach an unrelated next task's first screen, unless `keepFeedback` (the step-limit pause, where
     /// "keep going" continues the same work).
-    private func finishTask(_ ending: Ending = .done, keepFeedback: Bool = false) {
+    /// `showsResult`: he is sure enough of it for a card.
+    private func finishTask(_ ending: Ending = .done, keepFeedback: Bool = false, showsResult: Bool = true) {
         let ended = taskInWords == nil ? nil : place
         defer { if let ended { onEnded?(ending, ended, lastSaid) } }
         if place?.interrupted == nil { leavePlace(nil) }
-        if ending == .done, !settings().isInTeam, let task = taskInWords, !panelIsNew { showResult(lastSaid, of: task) }
+        // A chart that he was only asked about stays: he answered, and changed nothing.
+        if ending == .done, showsResult, !settings().isInTeam, let task = taskInWords, !panelIsNew, didWork || panel?.isResult != false { showResult(answer.joined(separator: "\n"), of: task) }
         keepTask()
         if !keepFeedback { _ = executor.takeFeedback() }
         executor.isPaused = false

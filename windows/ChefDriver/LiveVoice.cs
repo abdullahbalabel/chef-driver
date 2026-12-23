@@ -163,13 +163,14 @@ internal sealed class LiveVoice(SettingsStore settings, LiveUse use, Func<Task<I
             if (mine != session) return;
             State = LiveState.On;
             (micOpen, gateOpen, sounds, owes) = (false, false, false, false);
-            lastUse = lastWords = counted = now();
+            lastUse = lastWords = counted = limitsAt = now();
+            overNow = null;
             Log("open");
             Mic();
             Changed();
             Next();
         }
-        catch (LiveProblem p) { if (mine == session) { BackAt = p.BackAt; Fail(p.Kind, p.Message); } }
+        catch (LiveProblem p) { if (mine == session) Fail(p.Kind, p.Message, p.BackAt); }
         catch (TimeoutException) { if (mine == session) Fail(LiveTrouble.Network, "it took too long"); }
         catch (OperationCanceledException) { } // hung up while it opened
         // Whatever else it is: he must never wait for a line that doesn't open.
@@ -190,13 +191,41 @@ internal sealed class LiveVoice(SettingsStore settings, LiveUse use, Func<Task<I
 
     private static async Task Limits(ICodex link, bool credits)
     {
-        JsonObject known;
-        try { known = await link.Ask("account/rateLimits/read", []); }
-        catch (LiveProblem) { return; } // then the call itself will say so
-        if ((bool?)known["ordinaryUsageAllowed"] != false) return;
+        LiveLimits? over;
+        try { over = await OverLimit(link, credits); }
+        catch (LiveProblem)
+        {
+            if (credits) return; // then the call itself will say so
+            over = await OverLimit(link, credits); // not known: with nobody's word for it the credits aren't touched
+        }
+        if (over is { } used) throw new LiveProblem(LiveTrouble.PlanLimit, used.BackAt is { } back ? $"back at {back:u}" : "", used.BackAt);
+    }
+
+    /// The plan's limits when they are used up, and null as long as the voice may be used.
+    private static async Task<LiveLimits?> OverLimit(ICodex link, bool credits)
+    {
+        var known = await link.Ask("account/rateLimits/read", []);
+        if ((bool?)known["ordinaryUsageAllowed"] != false) return null;
         var limits = LiveLimits.Of(known);
-        if (credits && limits.HasCredits) return;
-        throw new LiveProblem(LiveTrouble.PlanLimit, limits.BackAt is { } back ? $"back at {back:u}" : "", limits.BackAt);
+        return credits && limits.HasCredits ? null : limits;
+    }
+
+    private LiveLimits? overNow;
+    private long limitsAt;
+
+    /// The limit can be reached while the line is open. He finishes what he is saying, and then it closes.
+    private bool WatchLimits()
+    {
+        if (overNow is { } over && !Busy) { Fail(LiveTrouble.PlanLimit, "while it was open", over.BackAt); return true; }
+        if (now() - limitsAt > 60000 && codex is { } link) { limitsAt = now(); _ = Look(link, session); }
+        return false;
+        async Task Look(ICodex link, int mine) { try { var over = await OverLimit(link, settings.LiveCredits); if (mine == session) overNow = over; } catch (LiveProblem) { } }
+    }
+
+    /// It was told in the middle of a call: until when, is asked for afterwards.
+    private async Task AskBackAt(ICodex link)
+    {
+        try { if (await OverLimit(link, false) is { } over) { BackAt = over.BackAt; Changed(); } } catch (LiveProblem) { }
     }
 
     /// The voice belongs to the user's ChatGPT, not to one call. Another one is lent for the moment in which the call begins,
@@ -255,8 +284,10 @@ internal sealed class LiveVoice(SettingsStore settings, LiveUse use, Func<Task<I
     /// Hangs up. What it had still to say goes to the voice of this PC.
     public void Close() => End(null, "");
 
-    private void Fail(LiveTrouble kind, string details)
+    private void Fail(LiveTrouble kind, string details, DateTimeOffset? backAt = null)
     {
+        BackAt = backAt;
+        if (kind == LiveTrouble.PlanLimit && backAt is null && codex is { } link) _ = AskBackAt(link);
         Log($"{kind}: {details}");
         if (kind != LiveTrouble.DayLimit) blockedTo = now() + (kind is LiveTrouble.Network or LiveTrouble.Sound ? 30000 : 120000);
         End(kind, details);
@@ -318,6 +349,7 @@ internal sealed class LiveVoice(SettingsStore settings, LiveUse use, Func<Task<I
         if (!IsOn) { if (now() - began > OpensFor) Fail(LiveTrouble.Network, "it didn't open"); return; }
         if (now() - counted > 5000) { Count(); Changed(); }
         if (use.Seconds + Math.Min(now() - counted, 15000) / 1000.0 >= settings.LiveMinutes * 60 && settings.LiveMinutes > 0) { Fail(LiveTrouble.DayLimit, ""); return; }
+        if (WatchLimits()) return;
         if (saying is { } mine)
         {
             var quiet = now() - Math.Max(mine.Sent, mine.Last);

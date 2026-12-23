@@ -261,18 +261,26 @@ public enum LiveWords {
     /// The text as it is, without the signs of its form ("**", "- ", "# "), for a card.
     static func withoutForm(_ text: String) -> String { trimmed(marks.replace(bold.replace(text) { $0 }) { _ in "" }) }
 
-    /// The point of a long answer: its first sentences, and a question at its end, which waits for the user. The rest is read.
+    /// Line by line, and each ends like a sentence.
+    static func sentences(_ text: String) -> [String] {
+        text.split(separator: "\n").flatMap { sentenceEnd.split(trimmed(String($0))) }.filter { $0.unicodeScalars.contains(where: isLetterOrDigit) }
+            .map { $0.last.map { ".!?؟…:،,".contains($0) } == true ? $0 : $0 + "." }
+    }
+    private static let asks = LivePattern(#"[?؟][\s"'»”*)\]]*(?:\([^)]*\))?[\s."'»”*)\]]*$"#)
+
+    /// The point of a long answer that is said (`aloud`): its first sentences, and a question at its end, which waits for the user.
+    /// The rest is read.
     public static func short(_ text: String, arabic: Bool, most: Int = 170) -> String {
         guard text.unicodeScalars.count > most * 5 / 4 else { return text }
-        let all = sentenceEnd.split(trimmed(text))
+        let all = sentences(text)
         var said: [String] = []
         for sentence in all {
             if !said.isEmpty, (said + [sentence]).joined(separator: " ").unicodeScalars.count > most { break }
             said.append(sentence)
         }
         guard said.count < all.count else { return text }
-        if let last = all.last, last.hasSuffix("?") || last.hasSuffix("؟") { return (said + [last]).joined(separator: " ") }
-        return (said + [arabic ? "والباقي مكتوب قدامك." : "The rest is on the screen."]).joined(separator: " ")
+        let question = all.dropFirst(said.count).suffix(2).last { !asks.matches($0).isEmpty }
+        return (said + [question ?? (arabic ? "والباقي مكتوب قدامك." : "The rest is on the screen.")]).joined(separator: " ")
     }
 
     /// Only the names of his agents: "Not sent: …" is no name.

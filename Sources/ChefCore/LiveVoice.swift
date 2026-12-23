@@ -201,10 +201,7 @@ public final class LiveVoice {
             do { try await begin(mine, lent: &before) }
             catch is CancellationError {} // hung up while it opened
             catch let problem as LiveProblem {
-                if mine == session {
-                    backAt = problem.backAt
-                    fail(problem.kind, problem.details)
-                }
+                if mine == session { fail(problem.kind, problem.details, backAt: problem.backAt) }
             }
             // Whatever else it is: he must never wait for a line that doesn't open.
             catch { if mine == session { fail(.changed, "\(error)") } }
@@ -256,7 +253,7 @@ public final class LiveVoice {
         state = .on
         (micOpen, gateOpen, sounds, owes) = (false, false, false, false)
         lastUse = now()
-        (lastWords, counted) = (lastUse, lastUse)
+        (lastWords, counted, limitsAt, overNow) = (lastUse, lastUse, lastUse, nil)
         log?("open")
         mic()
         changed?()
@@ -282,12 +279,37 @@ public final class LiveVoice {
     }
 
     private static func checkLimits(_ link: any LiveCodex, credits: Bool) async throws {
-        // Without an answer the call itself will say so.
-        guard let known = try? await link.ask("account/rateLimits/read", [:]), known["ordinaryUsageAllowed"] as? Bool == false else { return }
-        let limits = LiveLimits(known)
-        if credits, limits.hasCredits { return }
-        throw LiveProblem(.planLimit, limits.backAt.map { "back at \($0.formatted(.iso8601))" } ?? "", backAt: limits.backAt)
+        var over: LiveLimits?
+        do { over = try await overLimit(link, credits: credits) } catch {
+            if credits { return } // then the call itself will say so
+            // Not known: with nobody's word for it the credits aren't touched.
+            over = try await overLimit(link, credits: credits)
+        }
+        if let over { throw LiveProblem(.planLimit, over.backAt.map { "back at \($0.formatted(.iso8601))" } ?? "", backAt: over.backAt) }
     }
+
+    /// The plan's limits when they are used up, and nil as long as the voice may be used.
+    private static func overLimit(_ link: any LiveCodex, credits: Bool) async throws -> LiveLimits? {
+        let known = try await link.ask("account/rateLimits/read", [:])
+        guard known["ordinaryUsageAllowed"] as? Bool == false else { return nil }
+        let limits = LiveLimits(known)
+        return credits && limits.hasCredits ? nil : limits
+    }
+
+    /// The limit can be reached while the line is open. He finishes what he is saying, and then it closes.
+    private func watchLimits() -> Bool {
+        if let over = overNow, !isBusy {
+            fail(.planLimit, "while it was open", backAt: over.backAt)
+            return true
+        }
+        guard now() - limitsAt > 60000, let codex else { return false }
+        limitsAt = now()
+        let mine = session, credits = settings.usesCredits()
+        Task { if let over = try? await Self.overLimit(codex, credits: credits), mine == self.session { self.overNow = over } }
+        return false
+    }
+    private var overNow: LiveLimits?
+    private var limitsAt = 0
 
     /// The voice to give back, and the one that was lent for it.
     private var lentVoice: (old: String, lent: String)? {
@@ -356,7 +378,16 @@ public final class LiveVoice {
     /// Hangs up. What it had still to say goes to the voice of this computer.
     public func close() { end(nil, "") }
 
-    private func fail(_ kind: LiveTrouble, _ details: String) {
+    private func fail(_ kind: LiveTrouble, _ details: String, backAt: Date? = nil) {
+        self.backAt = backAt
+        if kind == .planLimit, backAt == nil, let codex {
+            // It was told in the middle of a call: until when, is asked for afterwards.
+            Task {
+                guard let over = try? await Self.overLimit(codex, credits: false) else { return }
+                self.backAt = over.backAt
+                self.changed?()
+            }
+        }
         log?("\(kind): \(details)")
         if kind != .dayLimit { blockedTo = now() + (kind == .network || kind == .sound ? 30000 : 120000) }
         end(kind, details)
@@ -423,6 +454,7 @@ public final class LiveVoice {
         if now() - counted > 5000 { count(); changed?() }
         let limit = settings.minutes()
         if limit > 0, use.seconds + uncounted >= Double(limit * 60) { return fail(.dayLimit, "") }
+        if watchLimits() { return }
         if let mine = saying {
             let quiet = now() - max(mine.sent, mine.last)
             if let paused = mine.pausedAt, !mine.isOver, now() - paused > 1200 {

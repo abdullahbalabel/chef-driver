@@ -138,7 +138,7 @@ public struct AnswerPanel: Codable, Equatable, Sendable {
                 if !links.contains(url), URL(string: url)?.host != nil { links.append(url); panel.sources.append(Source(text: name, url: url)) }
                 return name
             }.replacing(linkInText) { match in
-                let raw = String(match.output), url = raw.trimmingCharacters(in: CharacterSet(charactersIn: ".,;:!?؟،؛)]}»”\"'*"))
+                let raw = String(match.output), url = address(raw)
                 guard let host = URL(string: url)?.host?.replacingOccurrences(of: "www.", with: "") else { return raw }
                 if !links.contains(url) {
                     links.append(url)
@@ -163,9 +163,15 @@ public struct AnswerPanel: Codable, Equatable, Sendable {
     }
 
     /// He only asks something back: that is no result.
-    static func isQuestion(_ text: String) -> Bool { text.count <= 200 && !text.contains("\n") && (text.hasSuffix("?") || text.hasSuffix("؟")) }
+    static func isQuestion(_ text: String) -> Bool { text.count <= 200 && !text.contains("\n") && !text.contains("http") && (text.hasSuffix("?") || text.hasSuffix("؟")) && LiveWords.sentences(text).count == 1 }
     nonisolated(unsafe) private static let namedLink = #/!?\[([^\]\n]+)\]\((https?://(?:[^()\s]|\([^()\s]*\))+)\)/#
-    nonisolated(unsafe) private static let linkInText = #/https?://[^\s<>«»“”]+/#
+    nonisolated(unsafe) private static let linkInText = #/https?://[^\s<>«»“”"،؛|]+/#
+    /// Without what belongs to the sentence around it. A bracket that was opened inside the address is a part of it.
+    private static func address(_ raw: String) -> String {
+        var url = Substring(raw)
+        while let last = url.last, ".,;:!?؟]}'*".contains(last) || last == ")" && url.filter({ $0 == ")" }).count > url.filter({ $0 == "(" }).count { url.removeLast() }
+        return String(url)
+    }
 
     /// "I opened a new tab.": done, and nothing to look at.
     static func isSmall(_ text: String) -> Bool { text.count <= 90 && !text.contains("\n") && !text.contains(where: \.isNumber) && !text.contains("http") }

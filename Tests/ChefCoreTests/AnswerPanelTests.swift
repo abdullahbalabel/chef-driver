@@ -17,6 +17,39 @@ final class AnswerPanelTests: XCTestCase {
         XCTAssertTrue(panel.isResult)
     }
 
+    func testALinkKeepsItsOwnBracketsAndNothingElse() throws {
+        let panel = try XCTUnwrap(AnswerPanel.result("شوف https://en.wikipedia.org/wiki/Chef_(film)، والتاني (https://a.com/x)، والتالت https://b.com/y،وخلاص. أحجز؟", of: ""))
+        XCTAssertEqual(panel.sources.map(\.url), ["https://en.wikipedia.org/wiki/Chef_(film)", "https://a.com/x", "https://b.com/y"])
+    }
+
+    @MainActor func testTheResultOfATaskIsAllThatHeSaidAtTheEnd() async {
+        let (session, ui) = (MockSession(), MockUI())
+        var settings = AgentSettings(settleDelayMs: 0, instantCommands: false)
+        settings.showsResults = true
+        let controller = AgentController(session: session, perception: MockPerception(), executor: MockExecutor(), ui: ui, settings: { settings })
+        func task(_ words: String, _ reply: String) async {
+            let sent = session.sent.count
+            controller.submit(words, source: .typed)
+            await waitUntil { session.sent.count == sent + 1 }
+            session.reply(reply)
+            await waitUntil { controller.phase == .idle }
+        }
+        await task("find flats", "say \"Three flats: https://a.com/1\"\nsay \"Shall I book one?\"\ndone")
+        XCTAssertEqual(ui.panels.compactMap { $0 }.last?.parts.first?.lines, ["Three flats: a.com", "Shall I book one?"])
+        // "Save it" means the document now, not the card that came by itself.
+        XCTAssertNil(RoutineWords.panelOrder("save it", byName: true))
+        XCTAssertNil(RoutineWords.panelOrder("اقفلها", byName: true))
+        XCTAssertEqual(RoutineWords.panelOrder("اقفل الكارت", byName: true), .close)
+        XCTAssertEqual(RoutineWords.panelOrder("save the card", byName: true), .save)
+        // His own chart stays when he is only asked about it, and its data goes on to the model.
+        await task("compare 120 and 150", #"show {"title":"T","parts":[{"kind":"cards","cards":[{"label":"a","value":150}]}],"sources":["compare"]}"# + "\nsay \"There.\"\ndone")
+        XCTAssertEqual(controller.panel?.title, "T")
+        let shown = ui.panels.count
+        await task("which is more?", "say \"150.\"\ndone")
+        XCTAssertEqual(ui.panels.count, shown)
+        XCTAssertEqual(controller.panel?.title, "T")
+    }
+
     func testWhatIsNoResultGetsNoCard() {
         XCTAssertNil(AnswerPanel.result("  ", of: "x"))
         XCTAssertNil(AnswerPanel.result("تحب أحجزها؟", of: "x"))

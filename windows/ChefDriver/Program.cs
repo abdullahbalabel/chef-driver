@@ -855,10 +855,11 @@ internal sealed partial class ChefApp : Application
         }
         if (!LiveChosen) SayHere(text);
         else if (live?.Say(text) != true) Unsaid(text);
+        else EndSilence();
     }
 
     /// Of a long answer only its point, when the user wants that. All of it is on the screen.
-    private void SpeakAnswer(string text) => Speak(settings.SaysShort ? LiveWords.Short(text, Speaker.LanguageOf(text) == "ar") : text);
+    private void SpeakAnswer(string text) => Speak(settings.SaysShort ? LiveWords.Short(LiveWords.Aloud(text, Speaker.LanguageOf(text) == "ar"), Speaker.LanguageOf(text) == "ar") : text);
 
     /// He was answered while he still spoke.
     private void Hush() { if (speaker.IsValueCreated) speaker.Value.Stop(); live?.Quiet(); }

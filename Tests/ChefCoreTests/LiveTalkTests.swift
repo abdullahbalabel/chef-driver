@@ -251,6 +251,31 @@ final class LiveTalkTests: XCTestCase {
         XCTAssertNil(talk.silence)
     }
 
+    /// He finishes what he says, and then the line closes: nothing goes on beyond the plan.
+    func testTheLimitCanBeReachedWhileTheLineIsOpen() async {
+        let talk = await called()
+        let back = Date(timeIntervalSince1970: 1_798_046_064)
+        codex.answers["account/rateLimits/read"] = { _ in ["ordinaryUsageAllowed": false, "rateLimits": ["primary": ["usedPercent": 100, "resetsAt": 1_798_046_064]]] }
+        isBusy = true
+        await after(61000, talk)
+        await after(500, talk)
+        XCTAssertEqual(talk.live.state, .off)
+        XCTAssertEqual(talk.silence, LiveSilence(why: .planLimit, backAt: back))
+        XCTAssertEqual(here, [])
+    }
+
+    func testCreditsStayUntouchedWhenTheLimitIsNotKnown() async {
+        for wants in [false, true] {
+            codex.answers["account/rateLimits/read"] = { _ in throw LiveProblem(.network) }
+            usesCredits = wants
+            let talk = make()
+            talk.called()
+            await settle()
+            XCTAssertEqual(talk.live.isOn, wants)
+            talk.live.close()
+        }
+    }
+
     func testCreditsAreOnlySpentWhenTheUserSaysSo() async {
         for (wants, has) in [(false, true), (true, false), (true, true)] {
             codex.answers["account/rateLimits/read"] = { _ in ["ordinaryUsageAllowed": false, "rateLimits": ["primary": ["usedPercent": 100], "credits": ["hasCredits": has]]] }
@@ -305,6 +330,9 @@ final class LiveTalkTests: XCTestCase {
         XCTAssertLessThan(short.count, long.count)
         XCTAssertTrue(LiveWords.short(long + " أحجز الأولى؟", arabic: true).hasSuffix("أحجز الأولى؟"))
         XCTAssertEqual(LiveWords.short("خلصت الشيت.", arabic: true), "خلصت الشيت.")
+        for end in ["أحجز الأولى؟»", "أحجز الأولى؟ (أيوه/لا)", "أحجز الأولى؟ مستنيك."] { XCTAssertTrue(LiveWords.short(long + " " + end, arabic: true).contains("أحجز الأولى؟"), end) }
+        let list = (1...12).map { "الشقة رقم \($0) في حي القبلتين" }.joined(separator: "\n")
+        XCTAssertLessThan(LiveWords.short(list, arabic: true).count, 210)
     }
 
     func testTheTextsAreThere() {
