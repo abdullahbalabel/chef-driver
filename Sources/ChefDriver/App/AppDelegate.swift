@@ -379,6 +379,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func stopTask() {
         ChefFeelings.stopped()
         panel.noteStopRequested()
+        panel.dropQuestion()
         if let team {
             team.stop()
             self.team = nil

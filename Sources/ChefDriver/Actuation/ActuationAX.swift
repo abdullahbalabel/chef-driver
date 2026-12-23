@@ -246,12 +246,15 @@ enum ActuationAX {
         let ownPID: pid_t
         /// True when `frontmostPID` is the pinned app rather than the app in front.
         let pinned: Bool
+        /// The app that gets the keys is behind others: macOS protects typing only for the app in front.
+        let isBehind: Bool
 
         @MainActor
         static func current() -> FocusContext {
             let pinnedPID = TargetApp.resolve()?.processIdentifier
-            return FocusContext(frontmostPID: pinnedPID ?? NSWorkspace.shared.frontmostApplication?.processIdentifier,
-                                ownPID: ProcessInfo.processInfo.processIdentifier, pinned: pinnedPID != nil)
+            let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
+            return FocusContext(frontmostPID: pinnedPID ?? front, ownPID: ProcessInfo.processInfo.processIdentifier,
+                                pinned: pinnedPID != nil, isBehind: pinnedPID != nil && pinnedPID != front)
         }
     }
 
@@ -294,7 +297,7 @@ enum ActuationAX {
             let started = ProcessInfo.processInfo.systemUptime
             switch lookUpFocus(context, timeout: timeout) {
             case .element(let element):
-                if let field = describe(element, timeout: timeout) { return field }
+                if let field = describe(element, timeout: timeout, context) { return field }
             case .ownProcess, .nothing:
                 return FocusedField(element: nil, role: nil, security: .notSecure)
             case .timedOut, .failed:
@@ -307,16 +310,19 @@ enum ActuationAX {
                 timeout = retryTimeout
             }
         } while ProcessInfo.processInfo.systemUptime < deadline
-        return FocusedField(element: nil, role: nil, security: unreadable)
+        return FocusedField(element: nil, role: nil, security: unreadable(context))
     }
 
     /// What a field that can't be read counts as. A password field that has the keyboard turns on macOS's
     /// protected typing, in native apps and in browsers alike, so without it this is an ordinary field.
-    private static var unreadable: FieldSecurity { IsSecureEventInputEnabled() ? .unknown : .notSecure }
+    /// An app behind others gets no such protection, so there it stays unknown.
+    private static func unreadable(_ context: FocusContext) -> FieldSecurity {
+        context.isBehind || IsSecureEventInputEnabled() ? .unknown : .notSecure
+    }
 
     /// Role and secure-ness of the focused element; nil when it didn't answer in time or went
     /// away mid-read (focus moved), so the caller tries again.
-    private static func describe(_ element: AXUIElement, timeout: Float) -> FocusedField? {
+    private static func describe(_ element: AXUIElement, timeout: Float, _ context: FocusContext) -> FocusedField? {
         AXUIElementSetMessagingTimeout(element, timeout)
         let attributes = [kAXRoleAttribute, kAXSubroleAttribute] as CFArray
         var values: CFArray?
@@ -326,10 +332,10 @@ enum ActuationAX {
         case .cannotComplete, .invalidUIElement:
             return nil
         default:
-            return FocusedField(element: element, role: nil, security: unreadable)
+            return FocusedField(element: element, role: nil, security: unreadable(context))
         }
         guard let list = values as? [AnyObject], list.count == 2 else {
-            return FocusedField(element: element, role: nil, security: unreadable)
+            return FocusedField(element: element, role: nil, security: unreadable(context))
         }
         let secure = kAXSecureTextFieldSubrole as String
         let isSecure = list.contains { ($0 as? String) == secure }
