@@ -16,6 +16,7 @@ enum LiveCheck {
         let live = LiveVoice(settings: LiveSettings(isChosen: { true }, voiceName: { settings.liveVoiceName }, minutes: { 5 }), use: LiveUse(folder: folder), makeSound: { WebLiveSound() })
         live.isFed = true
         live.log = { note($0) }
+        live.tellsWords = true
         var left = 0, isBroken = false
         live.unsaid = { left += 1; note("for the voice of this Mac: \($0)") }
         live.broke = { isBroken = true; note("broke: \($0) \($1)") }

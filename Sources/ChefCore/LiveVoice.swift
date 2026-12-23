@@ -88,6 +88,8 @@ public final class LiveVoice {
     /// The microphone without Chef's own voice, for the ears on this computer.
     public var heard: (([Float]) -> Void)?
     public var log: ((String) -> Void)?
+    /// Only for a check from a terminal: the diary never has words in it.
+    public var tellsWords = false
     /// Chef works on something: the line stays open longer.
     public var isWorking: () -> Bool = { false }
     /// Somebody is speaking: he doesn't talk over them.
@@ -615,7 +617,7 @@ public final class LiveVoice {
             gate(true)
         case .other:
             gate(false)
-            log?("not Chef's words")
+            log?("not Chef's words" + (tellsWords ? ": \(mine.check.said) | for: \(mine.text)" : ""))
             mine.strays += 1
             if mine.wasHeard { return again(mine) }
             if mine.strays > 1 { return handOver(mine.text) }
