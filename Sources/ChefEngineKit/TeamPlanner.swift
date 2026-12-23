@@ -27,10 +27,12 @@ extension Engine {
     private func tell(_ plan: TeamPlan, screen: CGRect, after left: TaskPlace? = nil, rules: (String) -> String) {
         let script = TeamScript(plan: plan, startsAt: 0, screen: screen)
         func place(_ index: Int) -> [Double] { [Double(script.seat(index).x), Double(script.seat(index).y)] }
+        /// Where each one's window belongs.
+        let parts = TeamGrid.places(plan.members.count, in: screen).map { [Double($0.minX), Double($0.minY), Double($0.width), Double($0.height)] }
         var params: [String: Any] = [
             "lead": place(-1), "length": script.endsAt,
             "members": plan.members.enumerated().map { index, member in
-                var one: [String: Any] = ["name": member.name, "app": member.app, "job": member.job, "seat": place(index),
+                var one: [String: Any] = ["name": member.name, "app": member.app, "job": member.job, "seat": place(index), "place": parts[index],
                                           "rules": rules(member.name).replacingOccurrences(of: "on this Mac", with: "on this PC")]
                 if let part = left?.team?.first(where: { $0.member.name == member.name }) {
                     one["told"] = part.told.map { ["from": $0.from, "text": $0.text] }

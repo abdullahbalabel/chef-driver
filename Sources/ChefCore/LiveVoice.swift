@@ -193,7 +193,7 @@ public final class LiveVoice {
         guard mine == session else { return }
         let sound = self.sound ?? wired(makeSound())
         self.sound = sound
-        let offering = Task { try await offer(sound, mine) }
+        let offering = Task { try await self.offer(sound, mine) }
         if codex == nil {
             let made = try await connect()
             guard mine == session, !isDisposed else { return made.stop() }
@@ -220,11 +220,11 @@ public final class LiveVoice {
         try await limits.value
         await repairing?.value
         if !settings.voiceName().isEmpty || use.voiceBefore != nil { lent = await lend(link, settings.voiceName()) }
-        let offer = try await offering.value
+        let ours = try await offering.value
         guard mine == session else { return }
         let answer = LiveReply<String>(), connected = LiveReply<Void>()
         (self.answer, self.connected) = (answer, connected)
-        _ = try await link.ask("thread/realtime/start", Self.callParams(thread: thread, offer: offer))
+        _ = try await link.ask("thread/realtime/start", Self.callParams(thread: thread, offer: ours))
         sound.answer(try await answer.value(seconds: 20))
         try await connected.value(seconds: 20)
         guard mine == session else { return }

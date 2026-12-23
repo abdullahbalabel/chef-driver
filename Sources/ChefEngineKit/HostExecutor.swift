@@ -40,6 +40,8 @@ public final class HostExecutor: ActionExecuting {
 
     /// Whether files and Excel may be worked on directly.
     public var shortWay = true
+    /// One of several agents: his window stays in its part of the screen.
+    public var inTeam = false
 
     private static let approvalWindow: TimeInterval = 15
     private static let maxFeedbackItems = 20
@@ -227,6 +229,7 @@ public final class HostExecutor: ActionExecuting {
 
         case .key(let combos):
             announce(action, "Press " + combos.map(\.displayName).joined(separator: " "))
+            if inTeam, combos.contains(where: { $0.rearrangesWindows(in: perception.last?.appName ?? "") }) { throw Failure.failed(KeyCombo.staysInPlace) }
             if let prompt = Self.guardedShortcut(combos, app: perception.last?.appName ?? "the app") {
                 try await requireExactApproval(prompt, gen)
             }

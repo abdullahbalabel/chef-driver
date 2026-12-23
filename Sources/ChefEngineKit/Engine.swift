@@ -73,6 +73,7 @@ public final class Engine: AgentUI {
             if [before.provider, before.model, before.claudePath, before.apiKey] != [settings.provider, settings.model, settings.claudePath, settings.apiKey] || before.baseURL != settings.baseURL { understanding.renew() }
             understanding.use(microphoneIsOn && settings.understands)
             executor.shortWay = settings.usesShortWay
+            executor.inTeam = !settings.worksAlone
             perception.canvasLongEdge = settings.screenshotWidth
             controller.settingsChanged()
             desk.use(folder: settings.routinesFolder)

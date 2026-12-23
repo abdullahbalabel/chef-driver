@@ -176,10 +176,18 @@ internal sealed class Team
         {
             Native.POINT Seat(JsonNode? p) => new() { X = (int)((double)p![0]! * scale), Y = (int)((double)p[1]! * scale) };
             var list = answer["members"]!.AsArray();
-            for (var i = 0; i < list.Count; i++) members.Add(Start((JsonObject)list[i]!, i, list.Count, area, Seat(list[i]!["seat"])));
+            // The engine divides the screen (`TeamGrid`), the same way as on the Mac.
+            Native.RECT Part(JsonNode? p)
+            {
+                double At(int i) => (double)p![i]! * scale;
+                return new() { Left = (int)Math.Round(At(0)), Top = (int)Math.Round(At(1)), Right = (int)Math.Round(At(0) + At(2)), Bottom = (int)Math.Round(At(1) + At(3)) };
+            }
+            if (settings.SplitScreen) Stage.Share([.. list.Select(m => Part(m!["place"]))]);
+            foreach (var one in list) members.Add(Start((JsonObject)one!, Part(one!["place"]), Seat(one["seat"])));
             foreach (var part in answer["finished"] as JsonArray ?? []) finished.Add(((string)part!["name"]!, (string)part["job"]!, (string?)part["said"] ?? ""));
             ShowRows();
             foreach (var m in members) m.Desktop.Begin();
+            _ = KeepPlaces();
             // Windows from before a break first, so that nobody else takes them.
             var back = members.Where(m => m.Desktop.TakeBack(m.Before)).ToHashSet();
             foreach (var m in back) log(m.Name, "goes on in its window");
@@ -220,6 +228,8 @@ internal sealed class Team
         finally
         {
             await Task.Delay(stop.IsCancellationRequested ? 0 : 1600); // long enough to see how they feel about it
+            over = true;
+            Stage.Share([]);
             foreach (var m in members)
             {
                 try { if (m.Desktop.CloseEmpty() is > 0 and var closed) log(m.Name, $"closed {closed} empty window(s) it had opened"); }
@@ -233,7 +243,7 @@ internal sealed class Team
         }
     }
 
-    private Member Start(JsonObject p, int index, int count, Native.RECT area, Native.POINT seat)
+    private Member Start(JsonObject p, Native.RECT area, Native.POINT seat)
     {
         string name = (string)p["name"]!, app = (string)p["app"]!;
         var hue = Chef3D.Palette[(int)(Hash(name) % (ulong)Chef3D.Palette.Length)];
@@ -241,9 +251,7 @@ internal sealed class Team
         while (members.Any(m => m.Overlay.Hue == hue)) hue = Chef3D.Palette[(Array.IndexOf(Chef3D.Palette, hue) + 1) % Chef3D.Palette.Length];
         var overlay = new Overlay(settings.CalmMotion, hue, name) { Pace = Overlay.PaceOf(settings.MouseSpeed) };
         overlay.Dress(settings);
-        var width = area.Width / count;
-        var place = new Native.RECT { Left = area.Left + width * index, Top = area.Top, Right = area.Left + width * (index + 1), Bottom = area.Bottom };
-        var desktop = new Desktop { App = app, Background = true, Place = settings.SplitScreen ? place : null };
+        var desktop = new Desktop { App = app, Background = true, Area = settings.SplitScreen ? area : null };
         Member me = null!;
         var engine = new EngineClient
         {
@@ -271,6 +279,14 @@ internal sealed class Team
         engine.Send("configure", configuration);
         engine.Send("prewarm");
         return me;
+    }
+
+    private bool over;
+    /// A window that opens maximized, or that a step maximized, would lie over all the others.
+    private async Task KeepPlaces()
+    {
+        for (; !over && !stop.IsCancellationRequested; await Task.Delay(250))
+            foreach (var m in members) m.Desktop.KeepPlace();
     }
 
     /// The agent's own window. When it can't be opened here, its first command tries again and hears why.

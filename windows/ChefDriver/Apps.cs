@@ -253,14 +253,32 @@ internal static class Apps
         catch (System.ComponentModel.Win32Exception) when (!Windows().Any(IsWebApp)) { return await OpenApp(wanted, cancel); }
     }
 
-    /// Puts a window into a part of the screen. Its invisible borders stick out, so that what is seen fills the part.
+    /// What is seen of a window, without its invisible borders.
+    public static Native.RECT Seen(nint window)
+    {
+        if (Native.DwmGetWindowAttribute(window, 9, out Native.RECT real, 16) == 0 && real.Width > 0) return real;
+        Native.GetWindowRect(window, out var full);
+        return full;
+    }
+
+    /// Puts a window into a part of the screen, whatever it was before: this is its normal position now, so it doesn't jump
+    /// back to an old one. Its invisible borders stick out, so that what is seen fills the part. Doesn't wait for the window.
     public static void Put(nint window, Native.RECT place)
     {
-        if (Native.IsIconic(window) || Native.IsZoomed(window)) Native.ShowWindow(window, 9);
-        Native.GetWindowRect(window, out var full);
-        var seen = full;
-        if (Native.DwmGetWindowAttribute(window, 9, out Native.RECT real, 16) == 0 && real.Width > 0) seen = real;
-        Native.SetWindowPos(window, 0, place.Left - (seen.Left - full.Left), place.Top - (seen.Top - full.Top), place.Width + full.Width - seen.Width, place.Height + full.Height - seen.Height, Native.SWP_NOACTIVATE | 4);
+        var (left, top, right, bottom) = (0, 0, 0, 0);
+        // Maximized or minimized it has other borders: those are counted in the next time (see `Place`).
+        if (!Native.IsIconic(window) && !Native.IsZoomed(window) && Native.GetWindowRect(window, out var full) && Seen(window) is var seen)
+            (left, top, right, bottom) = (seen.Left - full.Left, seen.Top - full.Top, full.Right - seen.Right, full.Bottom - seen.Bottom);
+        var monitor = Native.MonitorFromPoint(new() { X = (place.Left + place.Right) / 2, Y = (place.Top + place.Bottom) / 2 }, 2);
+        // A normal position is counted from the corner that the taskbar leaves free.
+        var (work, screen) = (Native.WorkArea(monitor), Native.MonitorRect(monitor));
+        var isTool = (Native.GetWindowLongPtr(window, Native.GWL_EXSTYLE) & Native.WS_EX_TOOLWINDOW) != 0;
+        var (dx, dy) = isTool ? (0, 0) : (work.Left - screen.Left, work.Top - screen.Top);
+        var to = new Native.WINDOWPLACEMENT { length = System.Runtime.InteropServices.Marshal.SizeOf<Native.WINDOWPLACEMENT>() };
+        if (!Native.GetWindowPlacement(window, ref to)) return;
+        (to.flags, to.showCmd) = (4, 4); // without waiting, without taking the keyboard
+        to.rcNormalPosition = new() { Left = place.Left - left - dx, Top = place.Top - top - dy, Right = place.Right + right - dx, Bottom = place.Bottom + bottom - dy };
+        Native.SetWindowPlacement(window, ref to);
     }
 
     /// The program behind a browser's window, or null when it isn't one.

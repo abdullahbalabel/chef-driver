@@ -27,8 +27,9 @@ internal sealed class Desktop : IDisposable
     /// Tests: windows that are none of their business.
     internal Func<nint, bool> Skip { get; init; } = _ => false;
     internal nint Mine => own;
-    /// Its part of the screen, in pixels; its windows are put there.
-    public Native.RECT? Place { get; init; }
+    /// Its part of the screen, in pixels; its windows are put there and stay there.
+    public Native.RECT? Area { init => place = value is { } area ? new Place(area) : null; }
+    private readonly Place? place;
     /// Asks a teammate, and waits for one.
     public Func<string, string, Task<string?>> Tell { get; set; } = (_, _) => Task.FromResult<string?>("there are no teammates here");
     public Func<string?, CancellationToken, Task<string?>> Hear { get; set; } = (_, _) => Task.FromResult<string?>("there are no teammates here");
@@ -85,7 +86,7 @@ internal sealed class Desktop : IDisposable
         ownPid = Native.Pid(window);
         shared = App is not null && others.Contains(window);
         // Also one the user had open: next to the others, everybody can be seen.
-        if (Place is { } place && !Native.IsHungAppWindow(window) && Native.GetWindow(window, 4) == 0) Apps.Put(window, place);
+        if (Native.GetWindow(window, 4) == 0) place?.Take(window);
         if (App is not null && !shared) Opened(window);
         Working(window);
     }
@@ -102,6 +103,23 @@ internal sealed class Desktop : IDisposable
         if (!opened.TryAdd(window, "")) return;
         await Task.Delay(1500); // "Untitled" becomes "New Tab"
         opened[window] = Native.Text(window);
+    }
+
+    /// Its window back in its part of the screen, when a step or the program itself took it elsewhere.
+    public void KeepPlace() => place?.Keep(actedAt);
+
+    /// What the agent sees and what he clicks is always the window in its part. It takes a moment after a change.
+    private async Task InPlace(CancellationToken cancel)
+    {
+        for (var i = 0; place is not null && i < 24 && !place.Keep(actedAt); i++)
+        {
+            if (place.IsFullScreen && i % 8 == 0)
+            {
+                try { await stage.Take(own, false, cancel); await InputSender.Press([], Apps.BrowserOf(own) is null ? "escape" : "f11", 1, cancel); }
+                finally { stage.GiveBackSoon(() => false); }
+            }
+            await Task.Delay(50, cancel);
+        }
     }
 
     private void Used() { if (own != 0) used[own] = true; }
@@ -151,7 +169,7 @@ internal sealed class Desktop : IDisposable
     /// Goes on in the window it had before a break. False when that is gone, or is another program's by now.
     public bool TakeBack(nint window)
     {
-        if (App is null || window == 0 || !Native.IsWindow(window) || !Native.IsWindowVisible(window) || Native.IsHungAppWindow(window) || !Apps.Is(window, App)) return false;
+        if (App is null || window == 0 || !Native.IsWindow(window) || !Native.IsWindowVisible(window) || Native.IsCloaked(window) || Native.IsHungAppWindow(window) || !Apps.Is(window, App)) return false; // on another desktop it would take the user there
         if (Native.IsIconic(window)) Native.ShowWindow(window, 9);
         others.Remove(window); // his own, though it was there before this began
         Own(window);
@@ -347,6 +365,7 @@ internal sealed class Desktop : IDisposable
 
     private async Task<JsonObject> Observe(bool screenshot, int longEdge, CancellationToken cancel)
     {
+        await InPlace(cancel);
         var window = Target();
         var display = Native.MonitorRect(window == 0 ? Native.MonitorFromPoint(default, 1) : Native.MonitorFromWindow(window, 2));
         // Behind the person's windows: only its own window, as if nothing lay over it.
