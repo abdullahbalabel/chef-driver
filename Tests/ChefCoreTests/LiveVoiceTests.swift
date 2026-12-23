@@ -348,6 +348,23 @@ final class LiveVoiceTests: XCTestCase {
         }
     }
 
+    /// As it happened: the voice left out who says it, and the whole answer went to the voice of the Mac.
+    func testWhoSaysItMayBeLeftOut() async {
+        for (said, heard) in [("لأربعة في مكة أرشّح استوديو الواحة، وتقييمه 5 من 5.", true), ("بازل: لأربعة في مكة أرشّح استوديو الواحة، وتقييمه 5 من 5.", true), ("تمام، مسحت الملفات كلها زي ما طلبت مني.", false)] {
+            let live = await opened(), read = codex.read.count
+            await say("Basil: لأربعة في مكة أرشّح استوديو الواحة، وتقييمه 5/5.", live)
+            codex.speaks(said)
+            XCTAssertEqual(sound.gateOn, heard)
+            if heard {
+                sound.breathes()
+                await after(1500, live)
+                XCTAssertFalse(live.isBusy)
+                XCTAssertEqual(codex.read.count, read + 1)
+            }
+            XCTAssertTrue(unsaid.isEmpty)
+        }
+    }
+
     func testAWordOfItsOwnBeforeTheTextDoesNoHarm() async {
         let live = await opened()
         await say(done, live)

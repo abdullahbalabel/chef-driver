@@ -257,6 +257,10 @@ public enum LiveWords {
         return trimmed(lines.replace(gaps.replace(plain) { _ in "" }) { _ in "\n" })
     }
 
+    private static let label = LivePattern(#"^\s*[^\s:،,.]{2,20}(?: [^\s:،,.]{1,20})?:\s+"#)
+    /// "Basil: the table is ready": without who says it.
+    static func withoutLabel(_ text: String) -> String { label.replace(text) { _ in "" } }
+
     /// Long texts in parts of a few sentences, so that each can be checked and nothing long hangs on one answer.
     public static func parts(_ text: String, most: Int = 320) -> [String] {
         func length(_ text: String) -> Int { text.unicodeScalars.count }

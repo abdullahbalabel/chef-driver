@@ -179,6 +179,10 @@ internal static partial class LiveWords
         return Lines().Replace(Gaps().Replace(plain, ""), "\n").Trim();
     }
 
+    [GeneratedRegex(@"^\s*[^\s:،,.]{2,20}(?: [^\s:،,.]{1,20})?:\s+")] private static partial Regex Label();
+    /// "Basil: the table is ready": without who says it.
+    public static string WithoutLabel(string text) => Label().Replace(text, "");
+
     public static List<string> Parts(string text, int most = 320)
     {
         var parts = new List<string>();

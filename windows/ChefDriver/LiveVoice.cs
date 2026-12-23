@@ -486,7 +486,14 @@ internal sealed class LiveVoice(SettingsStore settings, LiveUse use, Func<Task<I
         if (saying is { Later: true } next && pause > 700) next.Later = false;
         if (saying is not { IsOver: false, Later: false } mine) return;
         (mine.Last, mine.PausedAt) = (now(), 0);
-        switch (mine.Check.Hear(more))
+        var verdict = mine.Check.Hear(more);
+        // The name before what somebody says ("Basil: …") is often left out: then the rest is the text.
+        if (verdict == SpokenCheck.Verdict.Other && !mine.WasHeard && LiveWords.WithoutLabel(mine.Text) is { Length: > 0 } plain && plain != mine.Text)
+        {
+            var check = new SpokenCheck(plain);
+            if (check.Hear(mine.Check.Said) != SpokenCheck.Verdict.Other) (mine.Check, verdict) = (check, check.Now);
+        }
+        switch (verdict)
         {
             case SpokenCheck.Verdict.Same when !mine.WasHeard:
                 mine.WasHeard = true;

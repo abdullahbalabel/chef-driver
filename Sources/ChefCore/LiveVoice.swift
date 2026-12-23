@@ -610,7 +610,14 @@ public final class LiveVoice {
         if mine.isLater, pause > 700 { mine.isLater = false }
         if mine.isLater { return }
         (mine.last, mine.pausedAt) = (now(), nil)
-        switch mine.check.hear(more) {
+        var verdict = mine.check.hear(more)
+        // The name before what somebody says ("Basil: …") is often left out: then the rest is the text.
+        if verdict == .other, !mine.wasHeard {
+            let plain = LiveWords.withoutLabel(mine.text)
+            var check = SpokenCheck(plain)
+            if !plain.isEmpty, plain != mine.text, check.hear(mine.check.said) != .other { (mine.check, verdict) = (check, check.now) }
+        }
+        switch verdict {
         case .same where !mine.wasHeard:
             mine.wasHeard = true
             words = mine.text

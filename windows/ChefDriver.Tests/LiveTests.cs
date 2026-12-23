@@ -303,6 +303,23 @@ public sealed class LiveTests : IDisposable
     [InlineData("الرابط: https://a.b/c", "الرابط:")]
     public void AddressesAreNotReadAloud(string text, string said) => Assert.Equal(said, LiveWords.Aloud(text, true));
 
+    /// As it happened: the voice left out who says it, and the whole answer went to the voice of the computer.
+    [Theory]
+    [InlineData("لأربعة في مكة أرشّح استوديو الواحة، وتقييمه 5 من 5.", true), InlineData("بازل: لأربعة في مكة أرشّح استوديو الواحة، وتقييمه 5 من 5.", true), InlineData("تمام، مسحت الملفات كلها زي ما طلبت مني.", false)]
+    public void WhoSaysItMayBeLeftOut(string said, bool heard)
+    {
+        var live = Open();
+        live.Say("Basil: لأربعة في مكة أرشّح استوديو الواحة، وتقييمه 5/5.");
+        codex.Speaks(said);
+        thread.Run();
+        Assert.Equal(heard, sound.GateOn);
+        if (!heard) return;
+        sound.Speaks(true);
+        sound.Speaks(false);
+        After(1500, live);
+        Assert.Equal((false, 0, 1), (live.Busy, unsaid.Count, codex.Read.Count()));
+    }
+
     [Fact]
     public void AWordOfItsOwnBeforeTheTextDoesNoHarm()
     {
