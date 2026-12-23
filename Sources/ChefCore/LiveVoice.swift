@@ -305,7 +305,12 @@ public final class LiveVoice {
         guard now() - limitsAt > 60000, let codex else { return false }
         limitsAt = now()
         let mine = session, credits = settings.usesCredits()
-        Task { if let over = try? await Self.overLimit(codex, credits: credits), mine == self.session { self.overNow = over } }
+        Task {
+            do {
+                let over = try await Self.overLimit(codex, credits: credits)
+                if mine == self.session { self.overNow = over }
+            } catch {} // it is asked again in a minute
+        }
         return false
     }
     private var overNow: LiveLimits?
@@ -430,7 +435,7 @@ public final class LiveVoice {
     }
 
     /// The user changed something in the settings: what went wrong before may be right now.
-    public func tryAgain() { blockedTo = 0 }
+    public func tryAgain() { (blockedTo, limitsAt, overNow) = (0, 0, nil) }
 
     /// It is counted every few seconds: a longer step is a computer that slept.
     private var uncounted: Double { Double(min(now() - counted, 15000)) / 1000 }

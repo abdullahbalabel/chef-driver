@@ -1372,6 +1372,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             await shot("typing")
             panel.resignKeyFocus()
             panel.agentTaskStarted("x")
+            panel.setLive(LiveSign(LiveSilence(why: .planLimit, backAt: Date().addingTimeInterval(3600))))
+            await shot("live-silent")
+            panel.setLive(nil)
             panel.agentError("The free usage limit is reached for now. Try again later, or pick another provider in Settings.")
             panel.agentPhaseChanged(.error("limit"))
             await shot("trouble")
@@ -1575,6 +1578,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             #"{"title":"The new office","parts":[{"kind":"drawing","shapes":[{"kind":"box","x":5,"y":8,"w":30,"h":20,"text":"Meeting","color":0},{"kind":"circle","x":62,"y":8,"w":26,"h":20,"text":"Kitchen","color":2},{"kind":"arrow","x":36,"y":18,"w":60,"h":18},{"kind":"text","x":40,"y":45,"text":"Door"}]},{"kind":"cards","cards":[{"label":"Rooms","value":"12"},{"label":"Desks","value":"26","note":"6 free"},{"label":"Rent","value":"4050"}]}],"sources":[{"text":"costs.xlsx"}]}"#,
         ]
         return texts.compactMap { text in do { return try AnswerPanel.read(text, known: known) } catch { print("demo answer: \(error)"); return nil } }
+            + [AnswerPanel.result(arabic ? "Basil: لقيت شقتين: الأولى بـ 1,580 ريال للعشر ليالي وتقييمها 5 من 5 (https://example.com/rooms/1)، والتانية بـ 1,740 ريال https://example.com/rooms/2\nPepper: الاتنين في حي هادي، والأولى أقرب."
+                                                : "Two flats: 1,580 SAR for ten nights, rated 5 of 5 (https://example.com/rooms/1), and 1,740 SAR https://example.com/rooms/2. Both are in a quiet street.",
+                                  of: arabic ? "دوّر لي على شقة لأربع أفراد في مكان هادي" : "Find a flat for four in a quiet place")].compactMap { $0 }
     }
 
     private static func demoRoutines() {

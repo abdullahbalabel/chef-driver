@@ -509,7 +509,7 @@ public final class AgentController: ActionExecutorDelegate {
         lastSaid = text
         if let i = asides.firstIndex(of: text) { asides.remove(at: i) } else {
             if answerIsOld { (answer, answerIsOld) = ([], false) }
-            answer.append(text)
+            if !Self.announcesWork(text) || LiveWords.sentences(text).count > 1 { answer.append(text) } // "I'll open the sheet." is no result
         }
         ui.agentSaid(text)
     }
@@ -1535,7 +1535,11 @@ public final class AgentController: ActionExecutorDelegate {
             didWork = true
             turn.uiActions.append(action)
         }
-        if case .say = action { turn.said = true }
+        if case .say(let text) = action {
+            // The first thing he says to a question in between answers that, and is no part of the result.
+            if turn.answersQuestion, !turn.said, asides.last != text { asides.append(text) }
+            turn.said = true
+        }
         if turn.firstActionMs == nil { turn.firstActionMs = Self.elapsedMilliseconds(since: turn.sentAt) }
         // The prompt asks for `confirm` right before anything outward-facing or destructive; when the
         // model left it out, or its confirm names something else, ask the user anyway.
@@ -1833,7 +1837,11 @@ public final class AgentController: ActionExecutorDelegate {
         defer { if let ended { onEnded?(ending, ended, lastSaid) } }
         if place?.interrupted == nil { leavePlace(nil) }
         // A chart that he was only asked about stays: he answered, and changed nothing.
-        if ending == .done, showsResult, !settings().isInTeam, let task = taskInWords, !panelIsNew, didWork || panel?.isResult != false { showResult(answer.joined(separator: "\n"), of: task) }
+        if ending == .done, showsResult, !settings().isInTeam, let task = taskInWords, !panelIsNew, didWork || panel?.isResult != false {
+            let said = answer.joined(separator: "\n")
+            // He did nothing yet and asks which one is meant.
+            if didWork || said.contains("http") || LiveWords.sentences(said).last.map(LiveWords.isQuestion) != true { showResult(said, of: task) }
+        }
         keepTask()
         if !keepFeedback { _ = executor.takeFeedback() }
         executor.isPaused = false

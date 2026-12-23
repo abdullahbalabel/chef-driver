@@ -669,7 +669,7 @@ internal sealed partial class ChefApp : Application
             IsName = IsName,
             NameHint = () => Hint("name"),
             // A question is open, or he works: then a single word is likely.
-            ShortHint = () => panel.AsksAboutPlan ? Hint("start") : panel.AsksValue ? ($"كمل. أيوه. موافق. {panel.Guess}. لا.", $"Go on. Yes. {panel.Guess}. No.") : panel.IsAsking && panel.NeedsWord ? Hint("words") : panel.IsInterrupted ? Hint("break") : panel.IsAsking || busy ? Hint("orders") : answer?.IsOpen == true ? ("خليها جدول. اقفلها. يا شيف.", "Make it a table. Close it. Hey Chef.") : ("", ""),
+            ShortHint = () => panel.AsksAboutPlan ? Hint("start") : panel.AsksValue ? ($"كمل. أيوه. موافق. {panel.Guess}. لا.", $"Go on. Yes. {panel.Guess}. No.") : panel.IsAsking && panel.NeedsWord ? Hint("words") : panel.IsInterrupted ? Hint("break") : panel.IsAsking || busy ? Hint("orders") : answer is { IsOpen: true, IsResult: false } ? ("خليها جدول. اقفلها. يا شيف.", "Make it a table. Close it. Hey Chef.") : ("", ""),
             ShortFor = () => panel.AsksValue || panel.AsksAboutPlan || panel.IsInterrupted ? 4 : 2.5,
             WantsWord = () => panel.IsAsking && panel.NeedsWord,
             IsWhole = async text => (await Named("whole", new() { ["text"] = text })).called,

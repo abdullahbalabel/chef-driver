@@ -45,6 +45,9 @@ final class AnswerPanelTests: XCTestCase {
         await task("compare 120 and 150", #"show {"title":"T","parts":[{"kind":"cards","cards":[{"label":"a","value":150}]}],"sources":["compare"]}"# + "\nsay \"There.\"\ndone")
         XCTAssertEqual(controller.panel?.title, "T")
         let shown = ui.panels.count
+        // He asks which one is meant, and has done nothing yet.
+        await task("open the budget", "say \"I found two files called Budget.\"\nsay \"Which one do you mean?\"\ndone")
+        XCTAssertEqual(ui.panels.count, shown)
         await task("which is more?", "say \"150.\"\ndone")
         XCTAssertEqual(ui.panels.count, shown)
         XCTAssertEqual(controller.panel?.title, "T")

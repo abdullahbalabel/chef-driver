@@ -37,6 +37,8 @@ internal sealed class AnswerWindow
 
     public Action Closed { get; set; } = () => { };
     public bool IsOpen { get; private set; }
+    /// What a task came to: it comes by itself, and "close it" doesn't mean it.
+    public bool IsResult { get; private set; }
     internal nint Handle => handle;
 
     public AnswerWindow(SettingsStore settings)
@@ -104,7 +106,7 @@ internal sealed class AnswerWindow
         tools.Children.Add(Sign("\uE711", BarWords.Of("Close", arabic), Close));
         DockPanel.SetDock(tools, Dock.Right);
         next.Children.Add(new DockPanel { Children = { tools, head } });
-        var isResult = (bool?)panel["isResult"] == true;
+        var isResult = IsResult = (bool?)panel["isResult"] == true;
         if ((string?)panel["about"] is { Length: > 0 } about) { var asked = Text(about, 12, tone.Soft); asked.Margin = new(0, 3, 8, 0); next.Children.Add(asked); }
         foreach (var part in parts)
         {

@@ -328,7 +328,7 @@ internal sealed class LiveVoice(SettingsStore settings, LiveUse use, Func<Task<I
     private void Tell(LiveTrouble kind) { if (now() < blockedTo) return; blockedTo = now() + 600000; Broke(kind, ""); }
 
     /// The user changed something in the settings: what went wrong before may be right now.
-    public void TryAgain() => blockedTo = 0;
+    public void TryAgain() => (blockedTo, limitsAt, overNow) = (0, 0, null);
 
     /// It is counted every few seconds: a longer step is a PC that slept.
     private void Count()

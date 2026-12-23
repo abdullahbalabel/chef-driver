@@ -268,6 +268,8 @@ public enum LiveWords {
     }
     private static let asks = LivePattern(#"[?؟][\s"'»”*)\]]*(?:\([^)]*\))?[\s."'»”*)\]]*$"#)
 
+    static func isQuestion(_ sentence: String) -> Bool { !asks.matches(sentence).isEmpty }
+
     /// The point of a long answer that is said (`aloud`): its first sentences, and a question at its end, which waits for the user.
     /// The rest is read.
     public static func short(_ text: String, arabic: Bool, most: Int = 170) -> String {
@@ -279,7 +281,7 @@ public enum LiveWords {
             said.append(sentence)
         }
         guard said.count < all.count else { return text }
-        let question = all.dropFirst(said.count).suffix(2).last { !asks.matches($0).isEmpty }
+        let question = all.dropFirst(said.count).suffix(2).last(where: isQuestion)
         return (said + [question ?? (arabic ? "والباقي مكتوب قدامك." : "The rest is on the screen.")]).joined(separator: " ")
     }
 
