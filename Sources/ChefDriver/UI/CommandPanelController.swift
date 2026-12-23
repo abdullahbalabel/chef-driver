@@ -639,7 +639,7 @@ final class CommandPanelController: PanelPresenting {
     }
 
     func agentError(_ text: String) {
-        model.append(.error, text)
+        model.append(.error, CalmLook.speaksArabic && model.isCalm ? InArabic.problem(text) : text)
     }
 
     // MARK: - Longer tasks, routines and answers to look at

@@ -111,6 +111,7 @@ internal abstract class Front
     public void Asked(string text)
     {
         now.LastAsked = now.Busy ? now.LastAsked : text;
+        if (Sides.Speaks(text, settings.WroteArabic) is { } mine && settings.WroteArabic != mine) { settings.WroteArabic = mine; settings.Save(); }
         if (!now.Busy) now.TaskStart = now.Talk.Count;
         now.Talk.Add(new(text, true));
         if (now.Talk.Count > 60) { now.Talk.RemoveRange(0, 20); now.TaskStart = Math.Max(0, now.TaskStart - 20); }
@@ -269,7 +270,7 @@ internal abstract class Front
     /// How the question can be answered by voice: with this word, or with a plain yes. The word is only ever shown, never said.
     public void Word(string? arabic, string? english)
     {
-        now.Word = arabic is null ? null : $"{arabic}  ·  {english}";
+        now.Word = arabic is null ? null : BarWords.Speaks(settings) ? arabic : $"{arabic}  ·  {english}";
         now.WordHint = arabic is null ? "Say yes or no: “أيوه” أو “لا”" : "To approve by voice, say this word:";
         Lay();
     }
@@ -325,14 +326,16 @@ internal abstract class Front
         menu.Items.Add(item);
     }
 
+    private string Named(string title) => BarWords.Of(title, settings.Style == "calm" && BarWords.Arabic(settings));
+
     protected void ShowMenu(System.Windows.UIElement at)
     {
         var menu = MakeMenu(at, System.Windows.Controls.Primitives.PlacementMode.MousePoint);
-        Item(menu, "New conversation", () => { Forget(); NewConversation(); });
-        Item(menu, "Clear the card and drawings", () => ClearScreen());
-        Item(menu, "Settings…", () => OpenSettings());
+        Item(menu, Named("New conversation"), () => { Forget(); NewConversation(); });
+        Item(menu, Named("Clear the card and drawings"), () => ClearScreen());
+        Item(menu, Named("Settings…"), () => OpenSettings());
         menu.Items.Add(new Separator());
-        Item(menu, "Quit Chef Driver", () => Quit());
+        Item(menu, Named("Quit Chef Driver"), () => Quit());
         menu.IsOpen = true;
     }
 
@@ -341,7 +344,7 @@ internal abstract class Front
         var menu = MakeMenu(at, place);
         foreach (var (title, current, pick) in ModelChoices()) Item(menu, title, pick, current);
         menu.Items.Add(new Separator());
-        Item(menu, "Other models…", () => OpenSettings());
+        Item(menu, Named("Other models…"), () => OpenSettings());
         menu.IsOpen = true;
     }
 }

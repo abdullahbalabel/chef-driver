@@ -4,19 +4,117 @@ import Foundation
 /// Arabic with him. Names of files, apps and buttons stay as they are. What isn't known here has no Arabic: then the English
 /// sentence is shown, never half of each.
 public enum InArabic {
-    public static func isArabic(_ text: String) -> Bool { Routine.isArabic(text) }
+    private static func isRight(_ c: Unicode.Scalar) -> Bool { (0x0590...0x08FF).contains(c.value) || (0xFB1D...0xFEFC).contains(c.value) }
+
+    /// Whether a text is an Arabic one and reads from the right. Not its first letter decides but the whole of it: "Excel اتفتح"
+    /// is Arabic, "Saved as شقق المدينة on the Desktop" is not. What stands in quotes, names and files belong to neither side.
+    public static func isArabic(_ text: String) -> Bool {
+        guard text.unicodeScalars.contains(where: { isRight($0) && $0.properties.isAlphabetic }) else { return false }
+        let open = text.replacing(#/“[^”]*”|«[^»]*»|"[^"]*"/#, with: " ")
+        var (arabic, english, startsRight) = (0, 0, false)
+        for word in (open.contains(where: \.isLetter) ? open : text).split(whereSeparator: \.isWhitespace) where word.contains(where: \.isLetter) {
+            let isFirst = arabic + english == 0
+            if word.unicodeScalars.contains(where: isRight) { (arabic, startsRight) = (arabic + 1, isFirst || startsRight) } else {
+                // "the", "saved": the words of an English sentence. "Excel", "report.xlsx", "v2" are names in any.
+                let bare = word.trimmingCharacters(in: .punctuationCharacters)
+                if isFirst || bare.allSatisfy({ $0.isLowercase || $0 == "'" || $0 == "’" }) { english += 1 }
+            }
+        }
+        return arabic > 0 && (startsRight ? arabic * 2 : arabic) >= english
+    }
+
+    /// The side of its first letter; nil without letters.
+    private static func startsRight(_ text: some StringProtocol) -> Bool? { text.unicodeScalars.first { $0.properties.isAlphabetic }.map(isRight) }
+
+    /// The language the user speaks with him after these words. A single foreign word ("OK", "Excel") changes nothing.
+    public static func speaks(_ text: String, before: Bool?) -> Bool? {
+        guard text.contains(where: \.isLetter) else { return before }
+        if isArabic(text) { return true }
+        return before == true && text.split(whereSeparator: \.isWhitespace).count < 3 ? true : false
+    }
+
+    /// The text for the screen, each of its lines from its own side: with a mark that isn't seen, so that a line which starts with
+    /// an English word still reads from the right, and "… Desktop. Excel …" stays two sentences. `whole` also keeps "C++", "@Basil"
+    /// and "/Users" together inside Arabic; not for a text that can be copied. `otherwise` is the side of a text without letters.
+    public static func sided(_ text: String, otherwise: Bool = false, whole: Bool = true) -> String {
+        guard text.contains(where: \.isLetter) ? isArabic(text) : otherwise else {
+            guard text.unicodeScalars.contains(where: isRight) else { return text }
+            return text.split(separator: "\n", omittingEmptySubsequences: false).map { (whole || startsRight($0) == true && $0.contains(where: \.isWhitespace) ? "\u{200E}" : "") + $0 }.joined(separator: "\n")
+        }
+        return text.split(separator: "\n", omittingEmptySubsequences: false).map { line in
+            // What the user can copy gets the mark only where the line would run the wrong way: a path or a link alone stays clean.
+            let needsNone = !whole && (startsRight(line) != false || isPlace(line) || !line.contains(where: \.isWhitespace) || !line.unicodeScalars.contains(where: isRight))
+            return (needsNone ? "" : "\u{200F}") + apart(whole ? joined(String(line)) : String(line))
+        }.joined(separator: "\n")
+    }
+
+    /// A line that begins with a path: that can have spaces in it.
+    private static func isPlace(_ line: Substring) -> Bool { ["/", "~/"].contains(where: line.hasPrefix) || line.dropFirst().hasPrefix(":\\") }
+
+    /// Where a sentence or a part of one ends and the next begins with an English word, both would run together from the left.
+    private static func apart(_ line: String) -> String {
+        let all = Array(line)
+        var whole = ""
+        for (i, c) in all.enumerated() {
+            whole.append(c)
+            guard i + 1 < all.count, all[i + 1].isWhitespace, ".,:;!?…،؛؟·•|".contains(c) || ")\"”»".contains(c) && i > 0 && ".!?…".contains(all[i - 1]) else { continue }
+            if let next = all[(i + 1)...].first(where: { !$0.isWhitespace }), !next.unicodeScalars.contains(where: isRight) { whole += "\u{200F}" }
+        }
+        return whole
+    }
+
+    private static func joined(_ line: String) -> String {
+        var (whole, run) = ("", "")
+        for c in line {
+            if c.unicodeScalars.contains(where: isRight) { whole += kept(run) + String(c); run = "" } else { run.append(c) }
+        }
+        return whole + kept(run)
+    }
+
+    /// What stands between two Arabic words: its name, when that begins or ends with a sign that would jump to its other side.
+    private static func kept(_ run: String) -> String {
+        guard run.contains(where: \.isLetter) else { return run }
+        func isPart(_ c: Character) -> Bool { c.isLetter || c.isNumber }
+        var name = run[...]
+        // Signs that stand alone, and what ends the sentence around it, are not of the name.
+        while let last = name.last, !isPart(last) {
+            let word = name[(name.lastIndex(where: \.isWhitespace).map(name.index(after:)) ?? name.startIndex)...]
+            guard !word.contains(where: isPart) || ".,:;!?…\"'”»".contains(last) || last == ")" && !name.contains("(") else { break }
+            name.removeLast()
+        }
+        while let first = name.first, !isPart(first) {
+            let word = name[..<(name.firstIndex(where: \.isWhitespace) ?? name.endIndex)]
+            guard !word.contains(where: isPart) || "\"'“«".contains(first) || first == "(" && !name.contains(")") else { break }
+            name.removeFirst()
+        }
+        guard let first = name.first, let last = name.last, !isPart(first) || !isPart(last) else { return run }
+        return run[..<name.startIndex] + "\u{200E}" + name + "\u{200E}" + run[name.endIndex...]
+    }
+
+    /// One of his own sentences, in the language the user speaks.
+    public static func told(_ text: String, _ inArabic: Bool) -> String { inArabic ? of(text) ?? text : text }
+
+    /// What went wrong, for somebody who speaks Arabic. One that isn't known stays readable: that it failed, and then its own words.
+    public static func problem(_ text: String) -> String {
+        if text.isEmpty || startsRight(text) == true { return text } // it was said in Arabic already, maybe with English details
+        for (start, arabic) in [("I couldn't plan this: ", "ما عرفتش أحط خطة للشغل ده."), ("I couldn't start the team: ", "ما عرفتش أشغّل الفريق.")] where text.hasPrefix(start) { return "\(arabic) \(problem(String(text.dropFirst(start.count))))" }
+        for (pattern, arabic) in problems { if let whole = filled(pattern, arabic, text) { return whole } }
+        return (text.hasPrefix("Couldn't ") ? nil : of(text)) ?? "حصلت مشكلة. التفاصيل: \(text)"
+    }
+
+    private static func filled(_ pattern: Regex<AnyRegexOutput>, _ arabic: String, _ text: String) -> String? {
+        guard let match = text.wholeMatch(of: pattern) else { return nil }
+        var result = arabic
+        for i in 1..<max(match.output.count, 1) { result = result.replacingOccurrences(of: "$\(i)", with: String(match.output[i].substring ?? "")) }
+        return result
+    }
 
     public static func of(_ text: String) -> String? {
         // "Click #12 “Send”": the number is only for the model.
         let text = text.replacing(#/#\d+\s*(?=“)/#, with: "")
         // A question must never read as if he was doing it already.
         let asks = text.contains(#/\?(\s|$)/#)
-        for (pattern, arabic) in asks ? questions : steps {
-            guard let match = text.wholeMatch(of: pattern) else { continue }
-            var result = arabic
-            for i in 1..<max(match.output.count, 1) { result = result.replacingOccurrences(of: "$\(i)", with: String(match.output[i].substring ?? "")) }
-            return result
-        }
+        for (pattern, arabic) in asks ? questions : replies + steps { if let whole = filled(pattern, arabic, text) { return whole } }
         // "Pepper: Delete …?" from a teammate, "Couldn't click “Save”: …"
         if let match = text.wholeMatch(of: teammate), let rest = of(String(match.output.2)) { return "\(match.output.1): \(rest)" }
         if text.hasPrefix("Couldn't ") { return "ما نفعتش، بجرّب طريقة تانية" }
@@ -26,6 +124,62 @@ public enum InArabic {
     private static let teammate = #/(\p{Lu}\w+): (.+)/#
 
     private static func compiled(_ list: [(String, String)]) -> [(Regex<AnyRegexOutput>, String)] { list.compactMap { source, arabic in (try? Regex(source)).map { ($0, arabic) } } }
+
+    /// What he says himself, not the model.
+    private static let replies = compiled([
+        (#"Okay, I stopped there\."#, "تمام، وقفت هنا."),
+        (#"I stopped: commands kept failing\. The last one, (“[\s\S]*”), failed: [\s\S]*"#, "وقفت، عشان الخطوات فضلت ما تنفعش. آخر واحدة جربتها: $1."),
+        (#"I stopped: the same steps kept repeating without changing anything\."#, "وقفت، عشان بكرر نفس الخطوات ومفيش حاجة بتتغير."),
+        (#"I don't keep passwords, codes or card numbers\."#, "ما بحفظش كلمات سر ولا أكواد ولا أرقام كروت."),
+        (#"I couldn't turn .+ reply into commands, so I stopped\."#, "رد الموديل ما كانش مفهوم ليا، فوقفت."),
+        (#"I paused after (\d+) steps\. Say "keep going" to continue\."#, "وقفت بعد $1 خطوة. قول «كمّل» وأنا أكمّل."),
+        (#"The AI model lost track of the real screen, so I stopped\. .+"#, "الموديل تاه عن اللي على الشاشة، فوقفت. راجع اللي اتعمل، أو جرّب موديل أقوى."),
+        (#"I'm not certain the last step worked\."#, "مش متأكد إن آخر خطوة نفعت."),
+        (#"I'm still busy with another task\."#, "لسه شغال على مهمة تانية."),
+        (#"Listening to you…"#, "بسمعك"),
+        (#"(?:stopped, because you didn't approve that step)"#, "وقفت، عشان ما وافقتش على الخطوة دي"),
+        (#"(?:This|The) (?:PC|Mac) is locked\. Unlock it, then ask me again\."#, "الجهاز مقفول. افتحه واطلب مني تاني."),
+    ])
+
+    /// Errors, from the most exact to the most general. The names of the provider and the model stay.
+    private static let problems = compiled([
+        (#"Claude (?:Code )?isn't signed in[\s\S]*|Claude Code rejected its sign-in[\s\S]*"#, "Claude مش مسجل دخول. افتح إعدادات Chef وسجّل الدخول، وبعدها جرّب تاني."),
+        (#"Claude Code CLI not found\.[\s\S]*"#, "برنامج Claude Code مش موجود على الجهاز. نزّله وسجّل الدخول، وبعدها جرّب تاني."),
+        (#"Claude Code (?:stopped unexpectedly|isn't running)\.[\s\S]*"#, "Claude Code وقف فجأة. جرّب تاني."), (#"Couldn't start Claude Code: ([\s\S]*)"#, "ما عرفتش أشغّل Claude Code. التفاصيل: $1"),
+        (#"(?:Claude|The model) returned an error"#, "الموديل رجّع خطأ. جرّب تاني."),
+        (#"Codex isn't signed in with ChatGPT\.[\s\S]*"#, "Codex مش مسجل دخول بحساب ChatGPT. افتح برنامج ChatGPT أو Codex وسجّل الدخول، وبعدها جرّب تاني."),
+        (#"Codex isn't on this computer\.[\s\S]*"#, "Codex مش موجود على الجهاز. نزّل برنامج ChatGPT أو Codex من OpenAI وسجّل الدخول، وبعدها جرّب تاني."),
+        (#"This Codex is too old\.[\s\S]*"#, "نسخة Codex قديمة. حدّث برنامج ChatGPT أو Codex، وبعدها جرّب تاني."),
+        (#"The Codex usage limit [\s\S]*"#, "حد استخدام Codex في اشتراك ChatGPT خلص دلوقتي. جرّب بعد شوية، أو اختار Claude من إعدادات Chef."),
+        (#"Codex can't reach OpenAI\.[\s\S]*"#, "Codex مش عارف يوصل لـ OpenAI. راجع النت وجرّب تاني."), (#"Codex (?:didn't respond|stopped unexpectedly)\. Try again\."#, "Codex ما ردش. جرّب تاني."),
+        (#"Your ChatGPT plan has no (.+) in Codex\.[\s\S]*"#, "اشتراك ChatGPT بتاعك مفيهوش $1 في Codex. اختار موديل تاني من إعدادات Chef."),
+        (#"The task got too long for this model\.[\s\S]*"#, "المهمة طولت على الموديل ده. اطلبها تاني على أجزاء أصغر."),
+        (#"OpenCode's free usage limit [\s\S]*|The free usage limit [\s\S]*"#, "حد الاستخدام المجاني خلص دلوقتي. جرّب بعد شوية، أو اختار موديل تاني من إعدادات Chef."),
+        (#"OpenCode isn't installed\.[\s\S]*"#, "OpenCode مش موجود على الجهاز. نزّله من opencode.ai، وبعدها جرّب تاني."),
+        (#"OpenCode (?:didn't start|stopped unexpectedly|didn't create a session)[\s\S]*|Lost the connection to OpenCode\."#, "OpenCode وقف أو ما اشتغلش. جرّب تاني."),
+        (#"OpenCode (?:returned an empty reply from (?:.+?)|didn't answer)\.[\s\S]*|(?:.+) returned an empty reply\. Try again\."#, "الموديل رجّع رد فاضي. جرّب تاني، أو اختار موديل تاني من إعدادات Chef."),
+        (#"(.+?) rejected the API key [\s\S]*"#, "$1 رفض مفتاح الـ API. راجعه في إعدادات Chef."), (#"[\s\S]*(?:[Aa]dd|needs|missing)[\s\S]*API key[\s\S]*"#, "مفتاح الـ API ناقص. ضيفه من إعدادات Chef."),
+        (#"(.+?) says the account can't pay for (.+?) \(402\)\.[\s\S]*"#, "رصيدك عند $1 ما يكفيش لموديل $2. اشحن الرصيد أو راجع الاشتراك، وبعدها جرّب تاني."),
+        (#"(.+?) couldn't find the model "(.+?)" \(404\)\.[\s\S]*"#, "$1 ما لقاش موديل $2. راجع اسم الموديل في إعدادات Chef."), (#"Ollama doesn't have (.+)\. Run: .+"#, "موديل $1 مش موجود في Ollama. نزّله الأول."),
+        (#"The request was too large for (.+?) \(413\)\.[\s\S]*"#, "الطلب أكبر من اللي $1 بيقبله. ابدأ محادثة جديدة وجرّب تاني."),
+        (#"(.+?) is rate limiting requests \(429\)\.[\s\S]*"#, "الطلبات عند $1 كتيرة دلوقتي. استنى شوية وجرّب تاني."),
+        (#"(.+?) (?:is overloaded right now|is temporarily unavailable|had a server error|took too long to answer)[\s\S]*"#, "$1 عليه ضغط أو واقف دلوقتي. جرّب بعد شوية."),
+        (#"(.+?) didn't respond within (\d+) s\.[\s\S]*"#, "$1 ما ردش خلال $2 ثانية. راجع النت وجرّب تاني."),
+        (#"You're offline\.[\s\S]*|The Internet connection appears to be offline\."#, "النت مقطوع. راجعه وجرّب تاني."),
+        (#"Ollama isn't running\.[\s\S]*"#, "Ollama مش شغال. افتحه وجرّب تاني."),
+        (#"Couldn't (?:connect to|find|make a secure connection to|reach) (.+?)(?:[.:] [\s\S]*|\.)"#, "ما عرفتش أوصل لـ $1. راجع النت والعنوان في إعدادات Chef."),
+        (#"The connection to (.+?) was lost\.[\s\S]*|(.+?) closed the connection before the reply finished\.[\s\S]*"#, "الاتصال بـ $1$2 قطع. جرّب تاني."),
+        (#"The connection was lost\."#, "النت قطع."), (#"(.+?) declined to answer this request\."#, "$1 رفض يرد على الطلب ده."),
+        (#"(.+) can't read screenshots\.[\s\S]*"#, "موديل $1 ما بيشوفش صور الشاشة. اختار موديل بيشوف الصور من إعدادات Chef."),
+        (#"The shortcut (.+) is used by another app\. Pick another one in Settings\."#, "الاختصار $1 مستخدم في برنامج تاني. اختار غيره من الإعدادات."),
+        (#"Chef Driver isn't allowed to use (?:the microphone|Speech Recognition)\.[\s\S]*|The microphone is turned off for desktop apps\.[\s\S]*"#, "Chef مش مسموح له يستخدم الميكروفون. اسمح له من إعدادات الجهاز، في الخصوصية والأمان."),
+        (#"No microphone was found\.[\s\S]*"#, "مفيش ميكروفون. وصّل واحد، أو اختاره من إعدادات الصوت في الجهاز."), (#"Couldn't start the microphone: ([\s\S]*)"#, "الميكروفون ما اشتغلش. التفاصيل: $1"),
+        (#"Speech recognition for .+ isn't available right now\.[\s\S]*|Couldn't download Apple's speech model [\s\S]*"#, "تحويل الكلام لنص مش متاح دلوقتي. راجع النت وجرّب تاني."),
+        (#"(?:Speech recognition|Microphone access) is restricted on this Mac[\s\S]*"#, "استخدام الميكروفون مقفول على الجهاز ده من إعداداته."), (#"To listen all the time, [\s\S]*"#, "عشان أفضل أسمعك طول الوقت، لازم لغة الكلام تكون متنزلة على الجهاز. نزّلها من إعدادات الإملاء في الـ Mac."),
+        (#"Chef's engine \(.+\) is missing\.[\s\S]*"#, "فيه ملف ناقص من برنامج Chef. نزّل البرنامج تاني."), (#"Chef's engine keeps stopping\.[\s\S]*"#, "Chef بيقف كل شوية. اقفله وافتحه تاني."),
+        (#"Chef's engine stopped and was started again\.[\s\S]*"#, "Chef وقف واشتغل تاني. اطلب مني مرة كمان."),
+        (#"(?:Codex|OpenCode): ([\s\S]+)"#, "الموديل رجّع خطأ. التفاصيل: $1"),
+    ])
 
     private static let steps = compiled([
         (#"(?:Double-|Right-|Triple-)?[Cc]lick (?:#\d+|-?\d+,-?\d+).*"#, "بدوس على الشاشة"), (#"(?:Move to|Drag|Set) (?:#\d+|-?\d+,-?\d+)[^“]*"#, "بشتغل على الشاشة"), (#"Set (?:#\d+) to (“.*”)"#, "بكتب $1"),
@@ -54,7 +208,7 @@ public enum InArabic {
         (#"Press Return in (.+)\? It sends the message\."#, "أبعت الرسالة في $1؟"), (#"Send the message \(.+\)\?"#, "أبعت الرسالة؟"),
         (#"Press Return in (.+)\? It clicks (“.+”), the default button\."#, "أدوس على $2 في $1؟"), (#"Press Return in (.+)\? It clicks (“.+”), and the dialog says (“.+”)\."#, "أدوس على $2 في $1؟ مكتوب قدامي: $3"),
         (#"Delete permanently in (.+) \(Shift\+Delete\)\? It skips the Recycle Bin\."#, "أحذفه نهائي في $1؟ مش هيروح سلة المهملات."),
-        (#"Type into a password field\?"#, "أكتب في خانة باسورد؟"), (#"Type into a field that may be a password field\?"#, "مش قادر أقرا الخانة دي، ممكن تكون باسورد. أكتب فيها؟"), (#"Close (.+) \(Alt\+F4\)\?"#, "أقفل $1؟"), (#"Lock the PC \(Win\+L\)\?"#, "أقفل شاشة الجهاز؟"),
+        (#"Type into a password field\?"#, "أكتب في خانة باسورد؟"), (#"Type into a field that may be a password field\?"#, "مش قادر أقرا الخانة دي، ممكن تكون باسورد. أكتب فيها؟"), (#"Close (.+) \(Alt\+F4\)\?"#, "أقفل $1؟"), (#"Lock the PC \(Win\+L\)\?"#, "أقفل شاشة الجهاز؟"), (#"Open the power user menu \(Win\+X\)\?"#, "أفتح قايمة Win+X؟"),
         (#"Open Task Manager .*\?"#, "أفتح Task Manager؟"), (#"Run (“.+”)\?"#, "أشغّل $1؟"), (#"Open (“.+”)\? .+"#, "أفتح $1؟"),
     ])
 }

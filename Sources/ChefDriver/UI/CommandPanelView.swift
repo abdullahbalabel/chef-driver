@@ -416,7 +416,7 @@ private struct CommandBarHeadline: View {
     let quietStyle: Bool
 
     var body: some View {
-        Text(text)
+        Text(InArabic.sided(text))
             .font(.system(size: quietStyle ? 13 : 13.5, weight: emphasized && !quietStyle ? .medium : .regular))
             .foregroundStyle(emphasized && !quietStyle ? HierarchicalShapeStyle.primary : .secondary)
             .lineLimit(1)
@@ -975,7 +975,7 @@ private struct CommandBarReply: View {
 
     var body: some View {
         CommandBarFadingScroll(maxHeight: CommandPanelView.replyMaxHeight, fade: 16, pinnedID: nil) {
-            Text(message.text)
+            Text(InArabic.sided(message.text, whole: false))
                 .font(.system(size: 14))
                 .foregroundStyle(.primary)
                 .lineSpacing(3)
@@ -1073,16 +1073,16 @@ private struct CommandBarHistoryItem: View {
     @ViewBuilder private var text: some View {
         switch message.role {
         case .user:
-            Text(message.text)
+            Text(InArabic.sided(message.text, whole: false))
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(.secondary)
         case .agent:
-            Text(message.text)
+            Text(InArabic.sided(message.text, whole: false))
                 .font(.system(size: 14))
                 .foregroundStyle(.primary)
                 .lineSpacing(3)
         case .error:
-            Text(CommandPanelCommandText.attributed(message.text, baseSize: 13))
+            Text(CommandPanelCommandText.attributed(InArabic.sided(message.text, whole: false), baseSize: 13))
                 .font(.system(size: 13))
                 .foregroundStyle(.primary)
                 .lineSpacing(2)
@@ -1116,7 +1116,7 @@ private struct CommandBarErrorBody: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(CommandPanelCommandText.attributed(message.text, baseSize: 13))
+            Text(CommandPanelCommandText.attributed(InArabic.sided(message.text, whole: false), baseSize: 13))
                 .font(.system(size: 13))
                 .foregroundStyle(.primary)
                 .lineSpacing(2)
@@ -1142,7 +1142,7 @@ private struct CommandBarConfirm: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(question)
+            Text(InArabic.sided(question))
                 .font(.system(size: 15))
                 .foregroundStyle(.primary)
                 .lineSpacing(2)
@@ -1413,6 +1413,10 @@ struct CommandPanelTextField: NSViewRepresentable {
         applyPlaceholder(to: field, coordinator: context.coordinator)
         let side: NSTextAlignment = rightToLeft ? .right : .natural
         if field.alignment != side { field.alignment = side }
+        // What is being written runs from its own side, also when it starts with an English word.
+        let way: NSWritingDirection = (text.contains(where: \.isLetter) ? InArabic.isArabic(text) : rightToLeft) ? .rightToLeft : .leftToRight
+        if field.baseWritingDirection != way { field.baseWritingDirection = way }
+        if let editor = field.currentEditor(), editor.baseWritingDirection != way { editor.baseWritingDirection = way }
     }
 
     private func applyPlaceholder(to field: NSTextField, coordinator: Coordinator) {

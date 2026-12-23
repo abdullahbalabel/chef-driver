@@ -152,8 +152,9 @@ internal sealed partial class Listener : IDisposable
     /// A certain word is on the screen and has to be said: anything heard may be it, however unsure, and no list of words is
     /// told to a model that would then hear one of them in anything.
     public Func<bool> WantsWord { get; init; } = () => false;
-    /// Whether words are a short order or answer that needs nothing more ("ابدأ"): then he doesn't wait for the rest.
-    public Func<string, Task<bool>> IsWhole { get; init; } = _ => Task.FromResult(false);
+    /// How many seconds of silence are the end of these words, which have been going on for so many seconds: a breath after something to
+    /// start with, longer in the middle of a thought. Null: nobody knows, and `pause` counts.
+    public Func<string, double, Task<double?>> Enough { get; init; } = (_, _) => Task.FromResult((double?)null);
     /// He was called.
     public Action Called { get; init; } = () => { };
     public Action<double> Loudness { get; init; } = _ => { };
@@ -167,7 +168,6 @@ internal sealed partial class Listener : IDisposable
 
     private readonly string model, language;
     private readonly double pause;
-    private readonly bool early;
     private readonly object gate = new();
     private readonly List<float> sound = [];
     private readonly CancellationTokenSource stop = new();
@@ -194,11 +194,10 @@ internal sealed partial class Listener : IDisposable
     private volatile bool waiting;
     private readonly SemaphoreSlim more = new(0);
 
-    /// `language`: "auto" or a code like "ar". `pause`: seconds of silence that end an instruction. `early`: a short
-    /// breath is enough once something can be done; the rest is added while Chef already works.
-    public Listener(string model, string language, double pause, bool early)
+    /// `language`: "auto" or a code like "ar". `pause`: seconds of silence that end an instruction when nobody knows better (`Enough`).
+    public Listener(string model, string language, double pause)
     {
-        (this.model, this.language, this.pause, this.early) = (model, language, pause, early);
+        (this.model, this.language, this.pause) = (model, language, pause);
         _ = Task.Run(Work);
     }
 
@@ -352,7 +351,7 @@ internal sealed partial class Listener : IDisposable
                 return isSure ? words : await Read(looks.For(tongue ?? "ar", "", slow ? 640 : 0, once: true), piece);
             }
             var text = "";
-            var isWhole = false;
+            double? enough = null;
             var heardTo = 0;
             // The last look was only Whisper's, while somebody was still speaking.
             var rough = false;
@@ -439,14 +438,12 @@ internal sealed partial class Listener : IDisposable
                     var now = await Words(piece, paused);
                     // His name, a long silence, and then the wish: read in one go, sometimes only the name comes back.
                     if (called && !over && nameTo > 0 && end > nameTo + Rate * 6 / 10 && now.Count(c => c == ' ') < 2) now = await Words(piece[Math.Min(nameTo, piece.Length - 1)..], paused) is { Length: > 0 } rest ? rest : now;
-                    if (now != text) { text = now; Heard(text); isWhole = text.Length > 0 && text.Count(c => c == ' ') < 6 && await IsWhole(text); }
+                    if (now != text) { text = now; Heard(text); enough = text.Length > 0 ? await Enough(text, piece.Length / (double)Rate) : null; }
                     continue;
                 }
                 if (end < 0) continue;
                 // Breath, or the end? A sound that is no word is forgotten sooner.
-                // More than a few words is something longer: a breath in it takes a little more time. What comes after is added while he works.
-                var enough = isWhole ? Math.Min(pause, 0.42) : early && text.Split(' ').Length is >= 3 and var many && !Unfinished().IsMatch(text) ? Math.Min(pause, many <= 9 ? 0.42 : 0.9) : pause;
-                if (silence < enough * Rate && length < Rate * 28) continue;
+                if (silence < (enough ?? pause) * Rate && length < Rate * 28) continue;
                 double? gap = null;
                 lock (gate)
                 {
@@ -465,7 +462,7 @@ internal sealed partial class Listener : IDisposable
                 if (text.Length == 0 && !byName) continue;
                 var whole = byName && !wasOver && text.Count(c => c == ' ') < 3 && end <= nameTo ? nameIn : text;
                 (nameIn, nameTo) = ("", 0);
-                (text, isWhole) = ("", false);
+                (text, enough) = ("", null);
                 if (language == "auto" && whole.Count(c => c == ' ') >= 2) tongue = Speaker.LanguageOf(whole) == "ar" ? "ar" : whole.Any(char.IsAsciiLetter) ? "en" : tongue;
                 Finished(whole, byName, wasOver, gap);
             }
@@ -505,8 +502,6 @@ internal sealed partial class Listener : IDisposable
         return Tidy(string.Join(' ', parts), piece.Length / (double)Rate);
     }
 
-    /// Ends in the middle of a thought.
-    [GeneratedRegex(@"(\b(and|then|the|a|an|to|of|in|on|with|for|or|my|from|at)|\sو|ثم|وبعدين|في|على|من|عشان|بتاع|يعني|اللي|مع|قصدي|أقصد|ا?أ?م{2,}|ه?م{2,}|[uU]h+|[uU]m+|[hH]m+|\.{2,}|…|[,،:-])[\s.]*$", RegexOptions.IgnoreCase)] private static partial Regex Unfinished();
     [GeneratedRegex(@"\[[^\]]*\]|\([^)]*\)|\*[^*]*\*|♪")] private static partial Regex Noise();
 
     /// Drops what the model makes up when there is no speech: stage directions, thank-you lines and loops.
@@ -643,6 +638,8 @@ internal sealed class Speaker : IDisposable
 
     public bool Speaking => sounding || Environment.TickCount64 < quietFrom;
     private volatile bool sounding;
+    /// Since when he is quiet, in thousandths of a second.
+    public long QuietFor => Speaking ? 0 : Words.Length == 0 ? long.MaxValue : Environment.TickCount64 - quietFrom;
     /// What he says now, or said a moment ago.
     public string Words { get; private set; } = "";
     /// He doesn't talk over somebody.

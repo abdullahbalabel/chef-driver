@@ -302,6 +302,7 @@ internal sealed class SettingsWindow
             Glow.Row("The card stays", Glow.Choice("The card stays", [(30, "30 s"), (60, "1 min"), (180, "3 min"), (0, "Until I close it")], settings.CardStays, v => { settings.CardStays = v; UseCard(); })),
             Glow.Row("Size", Glow.Choice("Card size", [("small", "Small"), ("medium", "Medium"), ("large", "Large")], settings.CardSize, v => { settings.CardSize = v; UseCard(); })),
             Glow.Row("Place", Glow.Choice("Card place", [("left", "Left"), ("middle", "Middle"), ("right", "Right")], settings.CardPlace, v => { settings.CardPlace = v; UseCard(); })),
+            Glow.Row("Kept cards are saved in", CardFolder()),
             Small("The time starts again when you point at the card or ask about it. “Keep” also saves it as a picture. How see-through it is follows the calm bar."),
             Glow.Switch("Draw on the screen", "Chef may circle something or point at it with an arrow.", settings.ShowDrawings, v => { settings.ShowDrawings = v; UseCard(); }),
             Glow.Row("Drawings stay", Glow.Choice("Drawings stay", [(10, "10 s"), (30, "30 s"), (0, "Until I clear them")], settings.DrawingsStay, v => { settings.DrawingsStay = v; Keep(); })),
@@ -310,6 +311,31 @@ internal sealed class SettingsWindow
         yield return Card("On this PC",
             Glow.Switch("Start with Windows", "Chef is there when you sign in.", Startup.Enabled, v => { if (!SettingsStore.Trial) Startup.Enabled = v; }), // a trial copy leaves the installed app's start alone
             Glow.Switch("Calmer movements", "Chef moves in simple lines, and nothing sways or bounces. Applies after a restart of Chef Driver.", settings.ReduceMotion, v => { settings.ReduceMotion = v; Keep(); }));
+    }
+
+    /// Where kept cards go, with a way to another folder and back.
+    private StackPanel CardFolder()
+    {
+        var where = Small("");
+        (where.TextTrimming, where.MaxWidth, where.VerticalAlignment, where.Margin) = (TextTrimming.CharacterEllipsis, 210, VerticalAlignment.Center, new(0, 0, 10, 0));
+        string Now() => settings.CardFolder.Length > 0 ? settings.CardFolder : SettingsStore.UsualCardFolder;
+        Button reset = null!;
+        void Say() { (where.Text, where.ToolTip, reset.Visibility) = (settings.CardFolder.Length > 0 ? settings.CardFolder : "Pictures › Chef", Now(), settings.CardFolder.Length > 0 ? Visibility.Visible : Visibility.Collapsed); }
+        void Use(string folder) { settings.CardFolder = folder; Keep(); Say(); }
+        var choose = Glow.Button("Choose…", () =>
+        {
+            var ask = new Microsoft.Win32.OpenFolderDialog { Title = "Where kept cards are saved", InitialDirectory = System.IO.Directory.Exists(Now()) ? Now() : "" };
+            if (ask.ShowDialog(Window) == true) Use(ask.FolderName);
+        });
+        reset = Glow.Button("Reset", () => Use(""));
+        var show = Glow.Button("Show", () =>
+        {
+            // The folder only exists once something was kept.
+            try { System.IO.Directory.CreateDirectory(Now()); System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Now()) { UseShellExecute = true }); }
+            catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception) { where.Text = e.Message; }
+        });
+        Say();
+        return new StackPanel { Orientation = Orientation.Horizontal, Children = { where, choose, reset, show } };
     }
 
     /// The switch, and what is kept now: every note can be removed, or everything at once.
@@ -366,7 +392,7 @@ internal sealed class SettingsWindow
             Glow.Row("Agents on the screen", Glow.Choice("Agents on the screen", [("ring", "Ring"), ("arrow", "Pointer"), ("chef", "Chef")], settings.AgentForm, v => { settings.AgentForm = v; Keep(); UseLook(); })),
             Glow.Row("Light", Glow.Choice("Light", [("system", "Like Windows"), ("dark", "Dark"), ("light", "Light")], settings.Tone, v => { settings.Tone = v; Keep(); UseLook(); })),
             Glow.Row("See-through bar", Glow.Choice("See-through bar", [("none", "Off"), ("little", "A little"), ("more", "More")], settings.SeeThrough, v => { settings.SeeThrough = v; Keep(); host.UseLook(); })),
-            Glow.Row("Words in the bar", Glow.Choice("Words in the bar", [("auto", "As I write"), ("ar", "العربية"), ("en", "English")], settings.BarLanguage, v => { settings.BarLanguage = v; Keep(); host.UseLook(); })),
+            Glow.Row("Words in the bar", Glow.Choice("Words in the bar", [("auto", "As I speak or write"), ("ar", "العربية"), ("en", "English")], settings.BarLanguage, v => { settings.BarLanguage = v; Keep(); host.UseLook(); })),
             Small("Drag the bar to move it along the lower edge of any screen.")));
         yield return more.Wear(s => more.Visibility = s.IsCalm ? Visibility.Visible : Visibility.Collapsed);
     }

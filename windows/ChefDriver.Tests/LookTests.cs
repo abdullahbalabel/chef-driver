@@ -105,6 +105,26 @@ public class LookTests
                     if (Directory.Exists(folder)) Directory.Delete(folder, true);
                     answer.Keep();
                     Assert.Single(Directory.GetFiles(folder, "*.png"));
+                    // The user's own folder, made when it isn't there; and the usual one when it can't be.
+                    var chosen = (SettingsStore)typeof(AnswerWindow).GetField("settings", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(answer)!;
+                    chosen.CardFolder = Path.Combine(SettingsStore.Folder, "My cards");
+                    if (Directory.Exists(chosen.CardFolder)) Directory.Delete(chosen.CardFolder, true);
+                    answer.Keep();
+                    Assert.Single(Directory.GetFiles(chosen.CardFolder, "*.png"));
+                    Pump(1100);
+                    chosen.CardFolder = @"?:\nowhere";
+                    answer.Keep();
+                    Assert.Equal(2, Directory.GetFiles(folder, "*.png").Length);
+                    // It is there, but he may not write into it.
+                    Pump(1100);
+                    var closedFolder = Directory.CreateDirectory(Path.Combine(SettingsStore.Folder, "Closed"));
+                    var rule = new System.Security.AccessControl.FileSystemAccessRule(Environment.UserName, System.Security.AccessControl.FileSystemRights.CreateFiles, System.Security.AccessControl.AccessControlType.Deny);
+                    void Lock(Action<System.Security.AccessControl.DirectorySecurity> change) { var rules = closedFolder.GetAccessControl(); change(rules); closedFolder.SetAccessControl(rules); }
+                    Lock(r => r.AddAccessRule(rule));
+                    try { chosen.CardFolder = closedFolder.FullName; answer.Keep(); }
+                    finally { Lock(r => r.RemoveAccessRule(rule)); }
+                    Assert.Empty(closedFolder.GetFiles());
+                    Assert.Equal(3, Directory.GetFiles(folder, "*.png").Length);
                 }
                 answer.Close();
                 Assert.False(answer.IsOpen);
@@ -293,6 +313,62 @@ public class LookTests
                 bar.Leave();
                 Pump(200);
             }
+        });
+    }
+
+    /// Arabic lines with English names in them, also at their beginning: each runs from the right, on the bar and in the bubbles.
+    [Fact]
+    public void MixedLinesRunFromTheRight()
+    {
+        Environment.SetEnvironmentVariable("CHEF_SETTINGS_DIR", Path.Combine(Path.GetTempPath(), "chef-look-tests"));
+        OnScreenThread(() =>
+        {
+            var app = Application.Current;
+            var settings = new SettingsStore { Style = "calm", Tone = "light", BarLanguage = "auto", AgentForm = "arrow" };
+            var bar = Front.Make(settings);
+            Window Holder() => app.Windows.Cast<Window>().First(w => w.Height == 620);
+            static IEnumerable<FrameworkElement> Texts(DependencyObject o) => o is UIElement { Visibility: not Visibility.Visible } and not Window ? [] : Enumerable.Range(0, VisualTreeHelper.GetChildrenCount(o)).SelectMany(i => Texts(VisualTreeHelper.GetChild(o, i))).Concat(o is System.Windows.Controls.TextBlock { Text.Length: > 0 } or System.Windows.Controls.TextBox { Text.Length: > 0 } ? [(FrameworkElement)o] : []);
+            static string Of(FrameworkElement e) => e is System.Windows.Controls.TextBlock b ? b.Text : ((System.Windows.Controls.TextBox)e).Text;
+            void Look(string name, string words)
+            {
+                Pump(780);
+                Save(Holder(), "mixed-" + name);
+                var line = Texts(Holder()).First(t => Of(t).Contains(words));
+                Assert.Equal(FlowDirection.RightToLeft, line.FlowDirection);
+            }
+            bar.Asked("Excel افتحه وحط فيه فواتير ديسمبر");
+            Assert.True(settings.WroteArabic);
+            bar.Busy(true);
+            bar.Steps(new([("Excel أفتحه وأعمل ملف invoices.xlsx", false), ("Gmail أجيب منه الفواتير من accounts@company.com", false), ("C++ مش محتاجينه في الخطوة دي", false)], 0, "", false, ""), isNew: true);
+            Look("steps", "أفتحه");
+            var asked = bar.Ask("Click “Send” in Microsoft Outlook?", "أدوس على “Send” في Microsoft Outlook؟");
+            bar.Ears(Hearing.Listening);
+            bar.Word("برتقال", "orange");
+            Look("question", "أدوس");
+            Assert.DoesNotContain(Texts(Holder()), t => Of(t).Contains("orange"));
+            bar.Answer(false);
+            bar.Ears(Hearing.Off);
+            bar.Say("Excel اتفتح وحطيت فيه 6 فواتير، والملف اسمه invoices.xlsx على الـ Desktop. Microsoft Edge لسه مفتوح لو عايز تراجع الأسعار (SAR).");
+            bar.Steps(null);
+            bar.Busy(false);
+            bar.Finish(PanelState.Done, "Done");
+            Look("answer", "اتفتح");
+            bar.Finish(PanelState.Trouble, "Couldn't finish", "This PC is locked. Unlock it, then ask me again.");
+            Look("trouble", "الجهاز مقفول");
+            bar.Leave();
+
+            var overlay = new Overlay(hue: 212, name: "Basil");
+            overlay.Dress(settings);
+            _ = overlay.MoveTo(500, 300);
+            Pump(500);
+            var before = app.Windows.Count;
+            overlay.Speak("@Pepper  Google Sheets جاهزة، ابعت الرسالة من Outlook بعد ما تراجع C++ والملف report (final).xlsx", 4);
+            Pump(900);
+            var bubble = app.Windows.Cast<Window>().First(w => w != Holder0() && Texts(w).Any(t => Of(t).Contains("جاهزة")));
+            Save(bubble, "mixed-bubble");
+            Assert.Equal(FlowDirection.RightToLeft, Texts(bubble).First(t => Of(t).Contains("جاهزة")).FlowDirection);
+            overlay.Close();
+            Window? Holder0() => app.Windows.Cast<Window>().FirstOrDefault(w => w.Height == 620);
         });
     }
 

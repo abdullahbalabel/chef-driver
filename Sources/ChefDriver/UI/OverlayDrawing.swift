@@ -427,12 +427,14 @@ enum OverlayDrawing {
                           paragraph: NSParagraphStyle? = nil) -> CATextLayer {
         let layer = CATextLayer()
         var attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: color]
-        if let paragraph { attributes[.paragraphStyle] = paragraph }
-        layer.string = NSAttributedString(string: text, attributes: attributes)
+        let isArabic = InArabic.isArabic(text), side = (paragraph?.mutableCopy() as? NSMutableParagraphStyle) ?? NSMutableParagraphStyle()
+        (side.baseWritingDirection, side.alignment) = isArabic ? (.rightToLeft, .right) : (.leftToRight, .left)
+        attributes[.paragraphStyle] = side
+        layer.string = NSAttributedString(string: InArabic.sided(text), attributes: attributes)
         layer.isWrapped = wrapped
         layer.truncationMode = .end
         layer.contentsScale = scale
-        layer.alignmentMode = .left
+        layer.alignmentMode = isArabic ? .right : .left
         return layer
     }
 

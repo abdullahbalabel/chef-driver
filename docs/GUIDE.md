@@ -91,7 +91,7 @@ Settings > Routines has a card for each one: its name and steps, an on/off switc
 
 ### Answers to look at
 
-When an answer is easier to see than to hear, Chef shows a panel next to his words: a chart, a table, cards, steps or a simple drawing. Ask him to change it ("make it a table") and the same panel changes. "Close it" (اقفلها) or three minutes without a word take it away; "save it" (احفظها) keeps it there and as a picture in Pictures > Chef.
+When an answer is easier to see than to hear, Chef shows a panel next to his words: a chart, a table, cards, steps or a simple drawing. Ask him to change it ("make it a table") and the same panel changes. "Close it" (اقفلها) or three minutes without a word take it away; "save it" (احفظها) keeps it there and as a picture in Pictures > Chef, or in the folder you choose in Settings under "Cards and drawings on the screen".
 
 The model only sends data; the app draws it. Each number has to be in something Chef has read in this conversation, or the app works it out itself, and the panel names the source. A number read from a screenshot can't be checked, so the panel says so. Turn panels off in Settings > Behavior.
 
@@ -253,7 +253,7 @@ Settings has eight pages: General, Look, Behavior, Routines, Agents, Voice, Conn
 - **Take the short way**, **Say what he is doing**: see [The short way](#the-short-way).
 - **Longer tasks**, **Tell me by voice how far he is**: see [Longer tasks](#longer-tasks) and [Answers to look at](#answers-to-look-at).
 - **Routines**: see [Routines](#routines).
-- **Start while I'm still talking**: a short breath is enough for Chef to begin; what you say next is added to the task. On by default.
+- **Start while I'm still talking**: a short breath is enough for Chef to begin, also in a long wish; what you say next is added to the task, and he doesn't stop for it. He waits a little longer when you stop in the middle of a thought. On by default.
 - **He answers aloud**: always, only when you talked to him, or never. It counts for the live voice and for the voice of the computer. A long answer can be cut to its point; all of it is on the screen.
 - **When it can't speak** (live voice): only write, or let the voice of the computer or your own voice server help out. Only one voice speaks unless you allow the second. With ChatGPT credits on your account, it can go on with them after the plan's limit.
 - **My voice server** (Mac and Windows): Chef speaks with a voice server of your own, on this computer or another one in your network. Any server that reads aloud the way OpenAI's does (`/v1/audio/speech`) will do. Under **Settings > Voice > Who talks with you**, enter its address (such as `http://127.0.0.1:8000/v1`), choose the model and the voice from its lists, and press **Try it**. Only the text of what Chef says goes to that address, and you are still heard on your own computer. If the server doesn't answer, no other voice comes in: the answer stays written, and the bar says why.

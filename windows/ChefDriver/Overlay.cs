@@ -213,7 +213,7 @@ internal sealed class Overlay
             Native.MakeOverlay(speechHandle, clickThrough: true);
         }
         var line = (TextBlock)words!.Child;
-        line.Text = text.Length > 160 ? text[..159] + "…" : text;
+        line.Text = Sides.Shown(text.Length > 160 ? text[..159] + "…" : text);
         line.FlowDirection = Look.Direction(text);
         speech.UpdateLayout();
         PlaceSpeech();
@@ -455,7 +455,7 @@ internal sealed class Overlay
         if (!string.IsNullOrWhiteSpace(label))
         {
             if (shape is null) (labelX, labelY) = (X(anchor.X), Y(anchor.Y));
-            var tag = new Border { Background = stroke, CornerRadius = new(8), Padding = new(9, 3, 9, 4), Child = new TextBlock { Text = label, FontWeight = FontWeights.SemiBold, FontSize = 14, Foreground = Look.Brush(Look.Ink), FlowDirection = Look.Direction(label) } };
+            var tag = new Border { Background = stroke, CornerRadius = new(8), Padding = new(9, 3, 9, 4), Child = new TextBlock { Text = Sides.Shown(label), FontWeight = FontWeights.SemiBold, FontSize = 14, Foreground = Look.Brush(Look.Ink), FlowDirection = Look.Direction(label) } };
             Canvas.SetLeft(tag, Math.Max(4, labelX));
             Canvas.SetTop(tag, Math.Min(Math.Max(4, labelY), display.Height / scale - 40));
             sheet!.Children.Add(tag);

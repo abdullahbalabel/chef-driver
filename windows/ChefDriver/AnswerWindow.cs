@@ -153,7 +153,7 @@ internal sealed class AnswerWindow
         Closed();
     }
 
-    /// Stays until it is closed, and is a picture in Pictures › Chef from now on.
+    /// Stays until it is closed, and is a picture in the folder for them from now on.
     public void Keep()
     {
         if (!IsOpen) return;
@@ -161,15 +161,21 @@ internal sealed class AnswerWindow
         Kept();
         try
         {
-            var folder = System.IO.Path.Combine(Environment.GetEnvironmentVariable("CHEF_SETTINGS_DIR") is { Length: > 0 } test ? test : Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "Chef");
-            Directory.CreateDirectory(folder);
             var name = string.Concat(title.Select(c => System.IO.Path.GetInvalidFileNameChars().Contains(c) ? ' ' : c)).Trim().TrimEnd('.');
-            var file = System.IO.Path.Combine(folder, $"{(name.Length == 0 ? "Chef" : name.Length > 60 ? name[..60] : name)} {DateTime.Now:yyyy-MM-dd HH-mm-ss}.png");
             tools.Visibility = saved.Visibility = Visibility.Collapsed;
             window.UpdateLayout();
             var picture = Picture(card, tone);
-            using (var stream = File.Create(file)) new PngBitmapEncoder { Frames = { BitmapFrame.Create(picture) } }.Save(stream);
-            saved.Text = BarWords.Of("Saved in Pictures › Chef", arabic);
+            void Save(string to)
+            {
+                Directory.CreateDirectory(to);
+                using var stream = File.Create(System.IO.Path.Combine(to, $"{(name.Length == 0 ? "Chef" : name.Length > 60 ? name[..60] : name)} {DateTime.Now:yyyy-MM-dd HH-mm-ss}.png"));
+                new PngBitmapEncoder { Frames = { BitmapFrame.Create(picture) } }.Save(stream);
+            }
+            var folder = settings.CardFolder.Length > 0 ? settings.CardFolder : SettingsStore.UsualCardFolder;
+            // The chosen folder may be on a disk that isn't there, or closed to him: the card is kept all the same.
+            try { Save(folder); }
+            catch (Exception e) when (folder != SettingsStore.UsualCardFolder && e is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException) { Save(folder = SettingsStore.UsualCardFolder); }
+            saved.Text = folder == SettingsStore.UsualCardFolder ? BarWords.Of("Saved in Pictures › Chef", arabic) : (arabic ? "اتحفظت في" : "Saved in") + $" “{new DirectoryInfo(folder).Name}”";
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or NotSupportedException) { saved.Text = e.Message; }
         (tools.Visibility, saved.Visibility) = (Visibility.Visible, Visibility.Visible);
@@ -188,7 +194,7 @@ internal sealed class AnswerWindow
     // Pieces
 
     private TextBlock Text(string text, double size, Brush brush, bool bold = false) => new()
-    { Text = text, FontSize = size, Foreground = brush, FontWeight = bold ? FontWeights.SemiBold : FontWeights.Normal, TextWrapping = TextWrapping.Wrap, FlowDirection = Side(text), TextAlignment = Side(text) == FlowDirection.RightToLeft == arabic ? TextAlignment.Left : TextAlignment.Right };
+    { Text = Sides.Shown(text), FontSize = size, Foreground = brush, FontWeight = bold ? FontWeights.SemiBold : FontWeights.Normal, TextWrapping = TextWrapping.Wrap, FlowDirection = Side(text), TextAlignment = Side(text) == FlowDirection.RightToLeft == arabic ? TextAlignment.Left : TextAlignment.Right };
 
     private FlowDirection Side(string text) => text.Any(char.IsLetter) ? Look.Direction(text) : arabic ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
 

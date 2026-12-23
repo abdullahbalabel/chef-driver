@@ -56,8 +56,30 @@ final class ReplySpeaker: Voice {
         let spoken = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !spoken.isEmpty else { return }
 
-        let waits = afterwards && synthesizer.isSpeaking
-        if !waits { stop() }
+        let after = afterwards && (synthesizer.isSpeaking || isWaiting)
+        if !after { stop() }
+        // He doesn't talk over somebody.
+        if isWaiting || !synthesizer.isSpeaking && waits() {
+            later.append(spoken)
+            guard !isWaiting else { return }
+            waiting = Task { [weak self] in
+                for _ in 0..<60 where self?.waits() == true { try? await Task.sleep(for: .milliseconds(100)) }
+                guard !Task.isCancelled, let self else { return }
+                let texts = self.later
+                (self.waiting, self.later) = (nil, [])
+                for text in texts { self.say(text, after: self.synthesizer.isSpeaking) }
+            }
+            return
+        }
+        say(spoken, after: after)
+    }
+
+    /// Somebody is speaking to him.
+    var waits: () -> Bool = { false }
+    private var waiting: Task<Void, Never>?, later: [String] = []
+    var isWaiting: Bool { waiting != nil }
+
+    private func say(_ spoken: String, after waits: Bool) {
         let utterance = AVSpeechUtterance(string: spoken)
         utterance.voice = voice(for: speechLanguage)
         // A touch quicker than the default: replies are short status lines.
@@ -68,6 +90,8 @@ final class ReplySpeaker: Voice {
     }
 
     func stop() {
+        waiting?.cancel()
+        (waiting, later) = (nil, [])
         if synthesizer.isSpeaking || synthesizer.isPaused {
             synthesizer.stopSpeaking(at: .immediate)
         }

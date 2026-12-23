@@ -90,11 +90,16 @@ final class OpenTalkTests: XCTestCase {
         for sound in ["اممم", "أمم", "ممم.", "Hmm.", "um, uh", "يعني"] { XCTAssertEqual(talk.heard(sound, at: now + 5), .ignore, sound) }
         XCTAssertEqual(talk.heard("اعمل ملخص لفواتير أكتوبر", at: now + 12), .ask("اعمل ملخص لفواتير أكتوبر"), "a sound keeps him listening")
         XCTAssertEqual(self.talk().heard("يا شيف، اممم", at: now), .listen)
-        for half in ["يا شيف اعمل ملخص يعني", "يا شيف اممم", "اعمل ملخص لـ...", "راجع فواتير أكتوبر قصدي", "هات اللي", "make a summary of, um"] { XCTAssertEqual(SpeechPause.enough(after: half, setting: 0.9, early: true), 0.9, half) }
+        for half in ["يا شيف اعمل ملخص يعني", "يا شيف اممم", "اعمل ملخص لـ...", "راجع فواتير أكتوبر قصدي", "هات اللي"] { XCTAssertEqual(SpeechPause.enough(after: half, setting: 0.9, early: true), 1.5, half) }
         for whole in ["ابدأ", "يا شيف استنى", "لا لا استنى", "أيوه", "يشيف خلاص سيبك منها", "وصلت لفين؟", "Stop."] { XCTAssertEqual(SpeechPause.enough(after: whole, setting: 0.9, early: false), SpeechPause.breath, whole) }
-        XCTAssertEqual(SpeechPause.enough(after: "راجع فواتير شهر أكتوبر كلها واحدة واحدة وشوف المكرر والغلط", setting: 0.9, early: true), 0.9, "somebody who tells something longer is not cut at a breath")
+        XCTAssertEqual(SpeechPause.enough(after: "راجع فواتير شهر أكتوبر كلها واحدة واحدة وشوف المكرر والغلط", setting: 0.9, early: true), 0.55, "something longer needs a real breath, and begins as well")
+        XCTAssertEqual(SpeechPause.enough(after: "راجع فواتير شهر أكتوبر كلها واحدة واحدة وشوف المكرر والغلط", setting: 1.5, early: true, spokenFor: 8), 0.35, "without a pause for long: a shorter one")
+        XCTAssertEqual(SpeechPause.enough(after: "وبعدها ابعت الملخص لأحمد", setting: 1.5, early: true, goesOn: true), 0.9, "the rest isn't cut into pieces")
         XCTAssertEqual(SpeechPause.enough(after: "راجع فواتير شهر أكتوبر كلها واحدة واحدة وشوف المكرر والغلط", setting: 0.9, early: true, spokenFor: 26), 0.25)
-        for more in ["افتح", "يا شيف", "الإكسل"] { XCTAssertEqual(SpeechPause.enough(after: more, setting: 0.9, early: true), 0.9, more) }
+        for start in ["افتح", "اعمل", "يا شيف اعمل", "طيب أنا عايز أسألك على حاجة", "أنا قابلت مشكلة تانية دلوقتي", "الملفات اللي زي", "عايزك تدور على"] { XCTAssertEqual(SpeechPause.enough(after: start, setting: 1.5, early: true), 2.1, start) }
+        for end in ["turn the light on", "tell me what this is", "log me in"] { XCTAssertEqual(SpeechPause.enough(after: end, setting: 0.9, early: true), 0.9, end) }
+        for start in ["اعمل", "الملفات اللي زي"] { XCTAssertEqual(SpeechPause.enough(after: start, setting: 0.9, early: false), 0.9, start) }
+        for more in ["يا شيف", "الإكسل"] { XCTAssertEqual(SpeechPause.enough(after: more, setting: 0.9, early: true), 0.9, more) }
         XCTAssertEqual(SpeechPause.enough(after: "اعمل ملخص لفواتير أكتوبر", setting: 0.9, early: true), SpeechPause.breath)
     }
 
@@ -611,5 +616,34 @@ final class OpenTalkTests: XCTestCase {
         talk.always = true
         XCTAssertEqual(talk.heard("Yes, chief."), .ignore)
         XCTAssertFalse(talk.hears("Yes, chief."))
+    }
+
+    /// 23 Dec 2026: what the microphone made of the end of his own answer became the next task, twice.
+    func testTheEndOfHisOwnWordsIsNoTask() {
+        let said = "ده غالباً طبيعي، لأن بعض البرامج بتطلب من الماك إن الـoverlay بتاعها ما يظهرش في التصوير، والفيديوهات المحمية زي Netflix ممكن تطلع سودا. والباقي مكتوب قدامك."
+        let asked = "تقصد الـoverlay والفيديوهات المحمية زي Netflix؟"
+        for (heard, words) in [("ممكن تطلع سوده والباقي مكتوب قدامك", said), ("والباقي مكتوب قدامك", said), ("ال overlay والفيديوهات المحمية زي", asked)] {
+            let talk = OpenTalk()
+            talk.always = true
+            let now = Date()
+            XCTAssertEqual(talk.heard(heard, open: true, justSaid: words, at: now), .ignore, heard)
+            XCTAssertEqual(talk.heard(heard, open: true, at: now), .ask(heard), "said by the user: \(heard)")
+        }
+        // An answer to his question is made of its words too, but it never comes that soon.
+        XCTAssertEqual(OpenTalk.echoLasts(after: asked + " "), 0.4)
+        XCTAssertEqual(OpenTalk.echoLasts(after: "ليه؟ " + said), 2)
+        // "تمام" or his name is never an echo.
+        let talk = OpenTalk()
+        for (heard, words) in [("افتح أول شقة", said), ("أيوه مكتوب قدامك", said), ("مكتوب", said), ("يا شيف والباقي مكتوب قدامك", said), ("افتح لي صفحة الشقة على بوكينج", said)] { XCTAssertFalse(talk.isTail(heard, of: words), heard) }
+        let waiting = OpenTalk()
+        waiting.wantsValue = true
+        XCTAssertFalse(waiting.isTail("والباقي مكتوب قدامك", of: said), "he waits for a value")
+    }
+
+    /// He begins to speak while somebody's words are still coming in: the newest are kept when they are not his.
+    func testTheNewestWordsAreTheUsersWhenHeBegins() {
+        XCTAssertEqual(OpenTalk.withoutHis("افتح الإكسيل وابعت الملف", knownBefore: "افتح الإكسيل وابعت", says: "خلصت، والنتيجة قدامك"), "افتح الإكسيل وابعت الملف")
+        XCTAssertEqual(OpenTalk.withoutHis("افتح الإكسيل وابعت خلصت والنتيجة", knownBefore: "افتح الإكسيل وابعت", says: "خلصت، والنتيجة قدامك"), "افتح الإكسيل وابعت")
+        XCTAssertEqual(OpenTalk.withoutHis("افتح", knownBefore: "افتح الإكسيل", says: "خلصت"), "افتح الإكسيل")
     }
 }

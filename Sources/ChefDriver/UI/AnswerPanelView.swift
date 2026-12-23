@@ -95,20 +95,24 @@ final class AnswerPanelController {
         onClosed()
     }
 
-    /// Stays until it is closed, and is a picture in Pictures › Chef from now on.
+    /// Stays until it is closed, and is a picture in the folder for them from now on.
     func keep() {
         guard isOpen, let panel = model.panel else { return }
         model.isKept = true
         onKept()
         do {
-            let folder = (ProcessInfo.processInfo.environment["CHEF_DATA_DIR"].map { URL(fileURLWithPath: $0, isDirectory: true) } ?? FileManager.default.urls(for: .picturesDirectory, in: .userDomainMask)[0]).appendingPathComponent("Chef", isDirectory: true)
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            var folder = AgentOptions.cardFolder
+            // The chosen folder may be on a disk that isn't there: the card is kept all the same.
+            do { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true); if !FileManager.default.isWritableFile(atPath: folder.path) { throw CocoaError(.fileWriteNoPermission) } } catch {
+                folder = AgentOptions.usualCardFolder
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            }
             let name = String(String(panel.title.map { "/:\\\n".contains($0) ? " " : $0 }).trimmingCharacters(in: CharacterSet(charactersIn: " .")).prefix(60))
             let format = DateFormatter()
             format.locale = Locale(identifier: "en_US_POSIX")
             format.dateFormat = "yyyy-MM-dd HH-mm-ss"
             try write(to: folder.appendingPathComponent("\(name.isEmpty ? "Chef" : name) \(format.string(from: Date())).png"))
-            model.saved = CalmWords.of("Saved in Pictures › Chef", model.isArabic)
+            model.saved = folder == AgentOptions.usualCardFolder ? CalmWords.of("Saved in Pictures › Chef", model.isArabic) : (model.isArabic ? "اتحفظت في " : "Saved in ") + "“\(folder.lastPathComponent)”"
         } catch { model.saved = error.localizedDescription }
     }
 
@@ -214,7 +218,7 @@ struct AnswerPanelCard: View {
 
     /// A text on its own side: Arabic from the right, English from the left, whatever the panel's language.
     private func text(_ text: String, _ size: CGFloat, _ colour: Color, bold: Bool = false) -> some View {
-        Text((text.contains(where: \.isLetter) ? CalmWords.isArabic(text) : ar) ? "\u{200F}" + text : text)
+        Text(InArabic.sided(text, otherwise: ar))
             .font(.system(size: size * k, weight: bold ? .semibold : .regular)).foregroundStyle(colour).lineSpacing(3 * k)
             .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -254,7 +258,7 @@ struct AnswerPanelCard: View {
                         }
                     }
                     if let tag = item.tag, !tag.isEmpty {
-                        Text(tag).font(.system(size: 12.5 * k, weight: .semibold)).foregroundStyle(p.ink).lineLimit(1)
+                        Text(InArabic.sided(tag, otherwise: ar)).font(.system(size: 12.5 * k, weight: .semibold)).foregroundStyle(p.ink).lineLimit(1)
                             .padding(.horizontal, 9 * k).padding(.vertical, 3 * k).background(RoundedRectangle(cornerRadius: 9 * k, style: .continuous).fill(colour(i).opacity(0.2)))
                             .fixedSize() // at most 24 letters
                     }
@@ -287,7 +291,7 @@ struct AnswerPanelCard: View {
             if !names.isEmpty {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 120 * k), alignment: .leading)], alignment: .leading, spacing: 4 * k) {
                     ForEach(Array(names.enumerated()), id: \.offset) { i, name in
-                        HStack(spacing: 6 * k) { Circle().fill(colour(i)).frame(width: 8 * k, height: 8 * k); Text(name).font(.system(size: 12.5 * k)).foregroundStyle(p.soft).lineLimit(1) }
+                        HStack(spacing: 6 * k) { Circle().fill(colour(i)).frame(width: 8 * k, height: 8 * k); Text(InArabic.sided(name, otherwise: ar)).font(.system(size: 12.5 * k)).foregroundStyle(p.soft).lineLimit(1) }
                     }
                 }
             }
@@ -354,7 +358,7 @@ struct AnswerPanelCard: View {
                     c.stroke(path, with: .color(line), style: StrokeStyle(lineWidth: 0.6 * k, lineCap: .round))
                 }
                 guard let words = s.text, !words.isEmpty else { continue }
-                let label = c.resolve(Text(words).font(.system(size: 3.3 * k)).foregroundStyle(p.ink))
+                let label = c.resolve(Text(InArabic.sided(words)).font(.system(size: 3.3 * k)).foregroundStyle(p.ink))
                 let room = label.measure(in: CGSize(width: isBox ? max(8 * k, box.width - 2 * k) : 40 * k, height: .infinity))
                 let middle = isBox ? CGPoint(x: box.midX, y: box.midY) : s.kind == .text ? CGPoint(x: from.x + room.width / 2, y: from.y + room.height / 2) : CGPoint(x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 - 3 * k)
                 c.draw(label, in: CGRect(x: middle.x - room.width / 2, y: middle.y - room.height / 2, width: room.width, height: room.height))
@@ -367,7 +371,7 @@ struct AnswerPanelCard: View {
 
     /// Where the numbers are from, always.
     private func sources(_ panel: AnswerPanel) -> some View {
-        var words = AttributedString()
+        var words = AttributedString(ar ? "\u{200F}" : "")
         if !panel.sources.isEmpty { words += AttributedString(CalmWords.of(panel.isResult ? "Links" : "Source", ar) + ": ") }
         for (i, source) in panel.sources.enumerated() {
             if i > 0 { words += AttributedString(ar ? "، " : ", ") }
@@ -377,7 +381,7 @@ struct AnswerPanelCard: View {
         }
         if panel.computed { words += AttributedString((panel.sources.isEmpty ? "" : "  ·  ") + CalmWords.of("Worked out here", ar)) }
         return VStack(alignment: .leading, spacing: 2) {
-            if !words.characters.isEmpty { Text(words).font(.system(size: 12 * k)).foregroundStyle(p.soft).tint(p.accent).fixedSize(horizontal: false, vertical: true) }
+            if words.characters.contains(where: \.isLetter) { Text(words).font(.system(size: 12 * k)).foregroundStyle(p.soft).tint(p.accent).fixedSize(horizontal: false, vertical: true) }
             if panel.fromPicture { text(CalmWords.of("Read from a picture of the screen, so please check", ar), 12, p.amber) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -440,7 +444,7 @@ private struct AnswerChartShape: View, Animatable {
 
     private func words(_ c: GraphicsContext, _ text: String, _ size: CGFloat, _ colour: Color, at point: CGPoint, room: CGFloat = 0, anchor: UnitPoint = .top) {
         var text = text
-        func made() -> GraphicsContext.ResolvedText { c.resolve(Text(text).font(.system(size: size)).foregroundStyle(colour)) }
+        func made() -> GraphicsContext.ResolvedText { c.resolve(Text(InArabic.sided(text)).font(.system(size: size)).foregroundStyle(colour)) }
         var label = made()
         while room > 0, text.count > 2, label.measure(in: CGSize(width: 1000, height: 100)).width > room { text = String(text.dropLast(text.hasSuffix("…") ? 2 : 1)) + "…"; label = made() }
         c.draw(label, at: point, anchor: anchor)

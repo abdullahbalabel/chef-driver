@@ -122,10 +122,20 @@ final class SpeechListener: SpeechListening {
     /// When the first and the latest word of the current utterance came, and the latest of the one before.
     private var wordsBegan: TimeInterval?, wordsChanged: TimeInterval = 0, lastWordsEnded: TimeInterval?
     private(set) var gap: TimeInterval?
+    var own: () -> OwnWords = { OwnWords() }
+    var goesOn: () -> Bool = { false }
+    private(set) var meanwhile = OwnWords(), during = OwnWords()
+    /// How an utterance was said. It goes along with it, because the next one has begun long before this one is handed over.
+    private struct How { var gap: TimeInterval?, own: OwnWords }
     private var expected: [String] = []
     private var expectsAnswer = false
     /// Something is being said, or not handed over yet.
     var isHearing: Bool { !uncommittedText.isEmpty || deliveryTail != nil }
+
+    /// Somebody speaks who isn't Chef himself.
+    var hearsSomebody: Bool { !uncommittedText.isEmpty && meanwhile.now == nil || othersWait > 0 }
+    /// Handed over, but not read yet, and not his own.
+    private var othersWait = 0
 
     /// The newest committed utterance still waiting for the on-device model; later ones wait for it.
     private var deliveryTail: Task<Void, Never>?
@@ -228,9 +238,9 @@ final class SpeechListener: SpeechListening {
     func stopAndCommit() {
         let pending = isListening ? uncommittedText : ""
         let audio = isListening && !pending.isEmpty ? recorder?.takeUtterance() : nil
-        let language = modelLanguage, gap = takeGap()
+        let language = modelLanguage, how = takeHow()
         stop()
-        if !pending.isEmpty { deliver(appleText: pending, audio: audio, language: language, gap: gap) }
+        if !pending.isEmpty { deliver(appleText: pending, audio: audio, language: language, how: how) }
     }
 
     func expect(_ words: [String], answer: Bool) {
@@ -366,6 +376,16 @@ final class SpeechListener: SpeechListening {
     private func recognized(_ text: String) {
         guard isListening else { return }
         let full = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Only new words can be his; the recognizer also comes back with the same ones.
+        if !full.isEmpty, full.lowercased().filter({ $0.isLetter || $0.isNumber }) != lastNormalizedText {
+            let his = own()
+            if uncommittedText.isEmpty { meanwhile = his } else if meanwhile.now == nil, his.now != nil {
+                // He begins to speak while the user's words wait to be handed over: those are the user's, and what comes from now on
+                // isn't. The words are heard a little late, so the newest ones are still the user's when he doesn't say them himself.
+                uncommittedText = OpenTalk.withoutHis(full, knownBefore: uncommittedText, says: his.now ?? "")
+                return commitUncommittedText()
+            }
+        }
         uncommittedText = full
         if full != lastDeliveredPartial {
             lastDeliveredPartial = full
@@ -395,7 +415,7 @@ final class SpeechListener: SpeechListening {
     private func scheduleCommit() {
         commitTimer?.cancel()
         let pause = max(Tuning.minimumCommitPause, SpeechPause.enough(after: uncommittedText, setting: settings.voiceCommitPause, early: AgentOptions.startEarly,
-                                                                       spokenFor: wordsBegan.map { ProcessInfo.processInfo.systemUptime - $0 } ?? 0))
+                                                                       spokenFor: wordsBegan.map { ProcessInfo.processInfo.systemUptime - $0 } ?? 0, goesOn: goesOn()))
         commitTimer = Task { [weak self] in
             try? await Task.sleep(for: .seconds(pause))
             // Live results lag the audio. If the microphone still hears speech, the user has
@@ -421,34 +441,34 @@ final class SpeechListener: SpeechListening {
         let text = uncommittedText
         guard !text.isEmpty else { return }
         let audio = recorder?.takeUtterance()
-        let gap = takeGap()
+        let how = takeHow()
         resetTranscript()
         recognizer?.startNextUtterance()
-        deliver(appleText: text, audio: audio, language: modelLanguage, gap: gap)
+        deliver(appleText: text, audio: audio, language: modelLanguage, how: how)
     }
 
     /// The silence before this utterance; the next one's is counted from here.
-    private func takeGap() -> TimeInterval? {
-        defer { (wordsBegan, lastWordsEnded) = (nil, wordsChanged) }
-        guard let wordsBegan, let lastWordsEnded else { return nil }
-        return max(0, wordsBegan - lastWordsEnded)
+    private func takeHow() -> How {
+        defer { (wordsBegan, lastWordsEnded, meanwhile) = (nil, wordsChanged, OwnWords()) }
+        guard let wordsBegan, let lastWordsEnded else { return How(gap: nil, own: meanwhile) }
+        return How(gap: max(0, wordsBegan - lastWordsEnded), own: meanwhile)
     }
 
     /// Sends a committed utterance: with Apple's text at once, or after asking the on-device model
     /// (at most `FinalTranscriptDecision.wait`). Keeps the order utterances were spoken in.
-    private func deliver(appleText: String, audio: [Float]?, language: String?, gap: TimeInterval?) {
+    private func deliver(appleText: String, audio: [Float]?, language: String?, how: How) {
         guard language != nil else {
             if deliveryTail == nil {
-                emitUtterance(appleText, gap: gap) // Nothing pending: send synchronously, as before.
+                emitUtterance(appleText, how: how) // Nothing pending: send synchronously, as before.
             } else {
-                enqueueDelivery(gap: gap) { appleText }
+                enqueueDelivery(how: how) { appleText }
             }
             return
         }
         let seconds = Double(audio?.count ?? 0) / Double(UtteranceRecorder.sampleRate)
         let voiceModel = self.voiceModel
         let log = self.log, expectsAnswer = self.expectsAnswer, forWord = wantsWord()
-        enqueueDelivery(gap: gap) {
+        enqueueDelivery(how: how) {
             let outcome: ModelTranscriptOutcome
             if let audio {
                 outcome = await voiceModel.transcribe(audio, forWord: forWord)
@@ -464,12 +484,14 @@ final class SpeechListener: SpeechListening {
     }
 
     /// Works out an utterance's text (which may wait for the model) and sends it after every earlier one.
-    private func enqueueDelivery(gap: TimeInterval?, _ text: @escaping @MainActor () async -> String) {
-        let previous = deliveryTail
+    private func enqueueDelivery(how: How, _ text: @escaping @MainActor () async -> String) {
+        let previous = deliveryTail, isHis = how.own.now != nil
+        if !isHis { othersWait += 1 }
         let task = Task { @MainActor [weak self] in
             let final = await text()
             await previous?.value
-            self?.emitUtterance(final, gap: gap)
+            if !isHis { self?.othersWait -= 1 }
+            self?.emitUtterance(final, how: how)
         }
         deliveryTail = task
         Task { @MainActor [weak self] in
@@ -478,9 +500,9 @@ final class SpeechListener: SpeechListening {
         }
     }
 
-    private func emitUtterance(_ text: String, gap: TimeInterval?) {
+    private func emitUtterance(_ text: String, how: How) {
         guard !text.isEmpty else { return }
-        self.gap = gap
+        (gap, during) = (how.gap, how.own)
         onUtterance?(text)
         // The panel clears the live words when an utterance arrives: show what's been said since.
         onPartial?(isListening ? lastDeliveredPartial : "")

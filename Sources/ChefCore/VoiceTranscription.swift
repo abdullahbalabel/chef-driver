@@ -404,15 +404,41 @@ public enum SpeechPause {
     /// The shortest breath after which work may begin.
     public static let breath = 0.42
     static let quickWords = 9
+    /// How much longer than usual he waits for the rest of a thought that isn't whole.
+    static let forTheRest = 0.6
 
-    /// The user's own setting, or just a breath when what was said so far is something to start with and doesn't stop
-    /// in the middle of a thought. The rest of what the user says then reaches the agent while it works.
-    /// Whoever says more than `quickWords` is telling something longer: then only a real pause is the end.
+    /// How long a silence ends what is being said: the user's own setting, or just a breath when there is something to start with.
+    /// The rest of what the user says then reaches the agent while it works. Whoever has spoken for a while without a pause takes
+    /// shorter breaths, so a shorter one is enough: a long wish begins as surely as a short one.
+    /// `goesOn`: he works on the first part already, and this is more of the same. That isn't cut into small pieces.
     /// `spokenFor`: how long these words have been going on. Near the end of what the speech model can take, any breath will do.
-    public static func enough(after text: String, setting: Double, early: Bool, spokenFor: TimeInterval = 0) -> Double {
+    public static func enough(after text: String, setting: Double, early: Bool, spokenFor: TimeInterval = 0, goesOn: Bool = false) -> Double {
         if spokenFor > 25 { return min(setting, 0.25) }
-        guard isWhole(text) || early && (3...quickWords).contains(text.split(whereSeparator: \.isWhitespace).count) && !isUnfinished(text) else { return setting }
-        return min(setting, breath)
+        // "اعمل" alone may be a yes, but far more often the rest of it is still to come.
+        if isOnlyBeginning(text) { return early ? setting + forTheRest : setting }
+        if isWhole(text) { return min(setting, breath) }
+        if isUnfinished(text) { return early && !mayEnd(text) ? setting + forTheRest : setting }
+        let count = text.split(whereSeparator: \.isWhitespace).count
+        guard early, count >= 3 else { return setting }
+        if goesOn { return min(setting, 0.9) }
+        return min(setting, count <= quickWords ? breath : spokenFor > 6 ? 0.35 : 0.55)
+    }
+
+    /// "turn it on", "tell me what this is": the last word looks like the middle of something and often isn't.
+    private static func mayEnd(_ text: String) -> Bool { SpokenWords.of(text).last.map { ["on", "in", "at", "is", "want", "with", "about", "to", "for"].contains($0) } ?? false }
+
+    private static let verbs: Set<String> = ["افتح", "اقفل", "اعمل", "اعملي", "هات", "هاتلي", "دور", "دورلي", "ابحث", "اكتب", "ابعت", "شوف", "شوفلي", "لخص", "احفظ", "انقل", "امسح", "احذف", "رتب", "اجمع", "احسب", "نزل", "ترجم", "راجع", "قارن", "اطبع", "انسخ", "ضيف", "غير", "عدل", "وريني", "قولي", "جهز", "open", "close", "make", "find", "write", "send", "show", "create", "search"]
+    private static let topics: Set<String> = ["حاجه", "سؤال", "سوال", "مشكله", "موضوع", "طلب", "فكره", "ملاحظه", "something", "question", "problem"]
+    private static let announces: Set<String> = ["عايز", "عايزه", "عاوز", "عندي", "فيه", "في", "قابلت", "قابلتني", "محتاج", "اسالك", "اقولك", "لاحظت", "لقيت", "have", "want", "ask", "found"]
+    private static let around: Set<String> = ["تاني", "تانيه", "كمان", "برضه", "برضو", "دلوقتي", "مهمه", "بسيطه", "صغيره", "كده", "واحده", "واحد", "now", "else"]
+
+    /// "اعمل", or "عايز أسألك على حاجة": the thing itself is still to come.
+    static func isOnlyBeginning(_ text: String) -> Bool {
+        let all = SpokenWords.of(text), words = Array(all.dropFirst(ChefName.length(in: all)))
+        if words.count == 1 { return verbs.contains(words[0]) }
+        var left = words[...]
+        while let last = left.last, around.contains(last) { left.removeLast() }
+        return words.count <= 9 && left.last.map(topics.contains) == true && left.contains(where: announces.contains) && !left.contains(where: verbs.contains)
     }
 
     /// A short order or answer that needs nothing more: "ابدأ", "لا لا استنى", "وصلت لفين؟". Waiting for more would only feel slow.
@@ -426,6 +452,7 @@ public enum SpeechPause {
         if let last = line.last, ",،:-…".contains(last) || line.hasSuffix("..") { return true }
         guard let word = line.split(whereSeparator: \.isWhitespace).last?.lowercased().trimmingCharacters(in: .punctuationCharacters) else { return true }
         return ["and", "then", "the", "a", "an", "to", "of", "in", "on", "with", "for", "or", "my", "from", "at",
-                "و", "ثم", "وبعدين", "في", "على", "من", "عشان", "بتاع", "يعني", "اللي", "مع", "قصدي", "أقصد"].contains(word) || SpokenOrder.isOnlySound(SpokenWords.of(word))
+                "و", "ثم", "وبعدين", "في", "على", "من", "عشان", "بتاع", "يعني", "اللي", "مع", "قصدي", "أقصد", "إن", "إنه", "عن", "إلى", "لو", "لما", "علشان", "زي", "أو", "بس", "بتاعة", "بتاعت", "أي", "كل", "عند", "بين", "هل", "عايز", "عاوز", "عايزك", "ممكن", "لحد",
+                "that", "because", "if", "when", "like", "but", "about", "want", "is"].contains { SpokenWords.of($0) == SpokenWords.of(word) } || SpokenOrder.isOnlySound(SpokenWords.of(word))
     }
 }

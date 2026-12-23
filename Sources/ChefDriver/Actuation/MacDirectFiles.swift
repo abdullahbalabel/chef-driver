@@ -58,7 +58,7 @@ final class MacDirectFiles: DirectHost {
     }
 
     private func stopped(_ why: (user: (ar: String, en: String), model: String)) -> DirectFailure {
-        if !isTold { tellUser(CalmLook.isArabic ? why.user.ar : why.user.en) }
+        if !isTold { tellUser(CalmLook.speaksArabic ? why.user.ar : why.user.en) }
         isTold = true
         return DirectFailure(why.model)
     }

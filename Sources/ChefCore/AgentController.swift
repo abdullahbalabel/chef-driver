@@ -270,10 +270,15 @@ public final class AgentController: ActionExecutorDelegate {
         needsRestart = false
     }
 
+    /// Whether the user speaks Arabic with him: what he says of himself, and what went wrong, is then in Arabic too.
+    private var speaksArabic: Bool?
+    private func mine(_ text: String) -> String { speaksArabic == true ? InArabic.of(text) ?? text : text }
+
     /// A new task when idle; otherwise steers the running task toward the new instruction.
     public func submit(_ instruction: String, source: InputSource) {
         let text = instruction.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
+        speaksArabic = InArabic.speaks(text, before: speaksArabic)
         if !phase.isBusy, canGoOn, SpokenOrder.of(SpokenWords.of(text), asked: false) == .goOn, goOn() { return }
         if phase.isBusy {
             let known = understood.flatMap { $0.text == text ? $0.asks : nil }
@@ -504,7 +509,7 @@ public final class AgentController: ActionExecutorDelegate {
         guard approved else {
             // Ends the task now, even if the model is still streaming more commands.
             stop()
-            ui.agentSaid("Okay, I stopped there.")
+            ui.agentSaid(mine("Okay, I stopped there."))
             return false
         }
         phase = restored
@@ -797,12 +802,13 @@ public final class AgentController: ActionExecutorDelegate {
     private func leavePlan(said: Bool) {
         leavePlace(nil)
         stop()
-        if !said { ui.agentSaid("Okay, I stopped there.") }
+        if !said { ui.agentSaid(mine("Okay, I stopped there.")) }
     }
 
     /// Starts a task whose steps are known already (a routine).
     public func start(_ instruction: String, place: TaskPlace) {
         guard !phase.isBusy else { return }
+        speaksArabic = InArabic.speaks(instruction, before: speaksArabic)
         startTask(instruction, allowInstant: false, from: place)
     }
 
@@ -1229,14 +1235,14 @@ public final class AgentController: ActionExecutorDelegate {
             let stepFailed = drainedFailure != nil
             if let failure = drainedFailure, failedTurnsExhausted(failure, observation: observation) {
                 pendingBatch = []
-                ui.agentSaid("I stopped: commands kept failing. The last one, “\(failure.command)”, failed: \(failure.error)")
+                ui.agentSaid(mine("I stopped: commands kept failing. The last one, “\(failure.command)”, failed: \(failure.error)"))
                 finishTask(.gaveUp)
                 return
             }
             let progress = progressNotes(for: observation, afterBatch: pendingBatch)
             pendingBatch = []
             if progress.stop {
-                ui.agentSaid("I stopped: the same steps kept repeating without changing anything.")
+                ui.agentSaid(mine("I stopped: the same steps kept repeating without changing anything."))
                 finishTask(.gaveUp)
                 return
             }
@@ -1487,7 +1493,7 @@ public final class AgentController: ActionExecutorDelegate {
         switch action {
         case let .remember(text):
             guard let memory = memory() else { return }
-            if memory.remember(text) { ui.agentActivity(action.shortDescription) } else { ui.agentSaid("I don't keep passwords, codes or card numbers.") }
+            if memory.remember(text) { ui.agentActivity(action.shortDescription) } else { ui.agentSaid(mine("I don't keep passwords, codes or card numbers.")) }
             return
         case let .forget(text):
             if memory()?.forget(text) == true { ui.agentActivity(action.shortDescription) }
@@ -1706,14 +1712,14 @@ public final class AgentController: ActionExecutorDelegate {
         let onlyInvalid = !finished.invalid.isEmpty && !finished.hadValidOutput || onlyAnnounced
         guard (failure != nil && !onlyInvalid) || finished.sawUIAction || finished.sawLook
                 || (onlyInvalid && formatRetries < 1) else {
-            if onlyInvalid { ui.agentSaid("I couldn't turn Claude's reply into commands, so I stopped.") }
+            if onlyInvalid { ui.agentSaid(mine("I couldn't turn Claude's reply into commands, so I stopped.")) }
             // Only say/annotations/prose: the model answered.
             finishTask(onlyInvalid ? .gaveUp : .done)
             return
         }
         let current = settings()
         guard stepCount < current.maxStepsPerTask else {
-            ui.agentSaid("I paused after \(stepCount) steps. Say \"keep going\" to continue.")
+            ui.agentSaid(mine("I paused after \(stepCount) steps. Say \"keep going\" to continue."))
             // "keep going" should still hear what the last batch did.
             leavePlace(place?.steps.isEmpty == false || settings().isInTeam ? .limit : nil)
             finishTask(.gaveUp, keepFeedback: true)
@@ -1721,7 +1727,7 @@ public final class AgentController: ActionExecutorDelegate {
             return
         }
         guard inventedScreens < 3 else {
-            ui.agentSaid("The AI model lost track of the real screen, so I stopped. Please check what was done, or try a smarter model.")
+            ui.agentSaid(mine("The AI model lost track of the real screen, so I stopped. Please check what was done, or try a smarter model."))
             finishTask(.gaveUp)
             return
         }
@@ -1812,7 +1818,7 @@ public final class AgentController: ActionExecutorDelegate {
                 return
             }
             guard self.doneRefusals == 0 else {
-                self.ui.agentSaid("I'm not certain the last step worked.")
+                self.ui.agentSaid(mine("I'm not certain the last step worked."))
                 self.finishTask(showsResult: false) // also drops the batch's feedback, so it can't reach the next task
                 return
             }
@@ -1964,8 +1970,9 @@ public final class AgentController: ActionExecutorDelegate {
         taskAwaitsCLI = false
         phaseBeforeConfirm = nil
         (heldByVoice, handsAreOn) = (false, false)
-        ui.agentError(message)
-        phase = .error(message)
+        let shown = speaksArabic == true ? InArabic.problem(message) : message
+        ui.agentError(shown)
+        phase = .error(shown)
         ui.agentActivity(nil)
         leavePlace(left)
     }

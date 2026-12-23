@@ -178,7 +178,7 @@ final class TeamRun {
         let missing = plan.members.filter { (results[$0.name] ?? "").isEmpty || left[$0.name] != nil }.map(\.name)
         guard missing.isEmpty else {
             mood = .sorry
-            return .broken((lines + ["\(missing.joined(separator: " and ")) didn't finish."]).joined(separator: "\n"), left.values.first { $0 != .failed } ?? left.values.first)
+            return .broken((lines + [CalmLook.speaksArabic ? missing.joined(separator: " و") + (missing.count > 1 ? " ما خلصوش." : " ما خلّصش.") : "\(missing.joined(separator: " and ")) didn't finish."]).joined(separator: "\n"), left.values.first { $0 != .failed } ?? left.values.first)
         }
         if refused.isEmpty { mood = .proud }
         return .finished(lines.joined(separator: "\n"))

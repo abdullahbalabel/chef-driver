@@ -220,11 +220,13 @@ internal sealed class Team
                 foreach (var m in members.Where(m => !m.Over)) { m.Problem = "ran out of time"; m.Left = "limit"; m.Engine.Send("sleep", new() { ["why"] = "limit" }); End(m); }
             }
             if (stop.IsCancellationRequested) return (broken.Length > 0 ? Outcome.Broken : Outcome.Stopped, "");
+            var inArabic = BarWords.Speaks(settings);
+            string Own(string words) => inArabic ? own.GetValueOrDefault(words, words) : words;
             var lines = finished.Where(f => f.Said.Length > 0).Select(f => $"{f.Name}: {f.Said}").ToList();
-            lines.AddRange(members.Where(m => m.Said.Length > 0 || m.Refused).Select(m => $"{m.Name}: {(m.Refused ? "stopped, because you didn't approve that step" : m.Said)}"));
+            lines.AddRange(members.Where(m => m.Said.Length > 0 || m.Refused).Select(m => $"{m.Name}: {(m.Refused ? Own("stopped, because you didn't approve that step") : m.Said)}"));
             var missing = members.Where(m => m.Problem.Length > 0).ToList();
             if (missing.Count == 0) return (Outcome.Finished, string.Join("\n", lines));
-            lines.AddRange(missing.Select(m => $"{m.Name} didn't finish: {m.Problem}"));
+            lines.AddRange(missing.Select(m => inArabic ? $"{m.Name}: ما خلّصش. {Own(m.Problem)}" : $"{m.Name} didn't finish: {m.Problem}"));
             return (Outcome.Broken, string.Join("\n", lines));
         }
         finally
@@ -463,12 +465,18 @@ internal sealed class Team
         }
     }
 
+    private static readonly Dictionary<string, string> own = new()
+    {
+        ["stopped, because you didn't approve that step"] = "وقفت، عشان ما وافقتش على الخطوة دي", ["ran out of time"] = "الوقت خلص.", ["it isn't finished yet"] = "لسه ما كملش.",
+        ["it stopped"] = "وقف.", ["it ended without a result"] = "وقف من غير نتيجة.",
+    };
+
     private void End(Member me)
     {
         if (me.Over) return;
         me.Over = true;
         ShowRows();
-        if (me.Said.Length == 0 && me.Problem.Length == 0 && !me.Refused) { if (me.Acted) me.Said = $"finished in {me.App}"; else me.Problem = "it ended without a result"; }
+        if (me.Said.Length == 0 && me.Problem.Length == 0 && !me.Refused) { if (me.Acted) me.Said = BarWords.Speaks(settings) ? $"خلصت في {me.App}" : $"finished in {me.App}"; else me.Problem = "it ended without a result"; }
         if (me.Problem.Length == 0) lead.Send("teamDone", new() { ["name"] = me.Name, ["said"] = me.Refused ? "stopped, because you didn't approve that step" : me.Said });
         me.Desktop.End();
         me.Overlay.Frame(0);

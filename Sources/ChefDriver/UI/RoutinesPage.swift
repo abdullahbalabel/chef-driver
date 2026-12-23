@@ -54,7 +54,7 @@ private func note(_ text: String) -> some View { Text(text).font(.system(size: 1
 /// The user's own words, on their own side.
 private func own(_ text: String, _ size: CGFloat) -> some View {
     let isArabic = CalmWords.isArabic(text)
-    return Text((isArabic ? "\u{200F}" : "") + text).font(.system(size: size)).fixedSize(horizontal: false, vertical: true).multilineTextAlignment(isArabic ? .trailing : .leading).frame(maxWidth: .infinity, alignment: isArabic ? .trailing : .leading).textSelection(.enabled)
+    return Text(InArabic.sided(text, whole: false)).font(.system(size: size)).fixedSize(horizontal: false, vertical: true).multilineTextAlignment(isArabic ? .trailing : .leading).frame(maxWidth: .infinity, alignment: isArabic ? .trailing : .leading).textSelection(.enabled)
 }
 
 private struct RoutineCard: View {

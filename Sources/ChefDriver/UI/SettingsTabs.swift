@@ -1,4 +1,5 @@
 import AppKit
+import ChefCore
 import SwiftUI
 
 // The Settings window is split into tabs, each with plain explanations, so it is clear what a switch does before it is
@@ -102,7 +103,7 @@ struct SettingsMemorySection: View {
                 isOn: $isOn)
             ForEach(Array(content.notes.enumerated()), id: \.offset) { _, note in
                 HStack(spacing: 10) {
-                    Text(note.text).font(.system(size: 12.5)).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
+                    Text(InArabic.sided(note.text)).font(.system(size: 12.5)).multilineTextAlignment(InArabic.isArabic(note.text) ? .trailing : .leading).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: InArabic.isArabic(note.text) ? .trailing : .leading)
                     Button {
                         AgentOptions.memoryFile.remove(note)
                         content = AgentOptions.memoryFile.load()
@@ -138,10 +139,23 @@ struct SettingsMemorySection: View {
 // MARK: - The card with an answer, and the drawings
 
 struct SettingsCardSection: View {
+    private func chooseFolder() {
+        let ask = NSOpenPanel()
+        (ask.canChooseFiles, ask.canChooseDirectories, ask.canCreateDirectories, ask.directoryURL) = (false, true, true, AgentOptions.cardFolder)
+        if ask.runModal() == .OK, let folder = ask.url { cardFolder = folder.path }
+    }
+    /// The folder only exists once something was kept.
+    private func showFolder() {
+        let folder = AgentOptions.cardFolder
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        NSWorkspace.shared.open(folder)
+    }
+
     @AppStorage(AgentOptions.Key.visualAnswers, store: AgentOptions.store) private var showsCard = true
     @AppStorage(AgentOptions.Key.cardStays, store: AgentOptions.store) private var cardStays = 180
     @AppStorage(AgentOptions.Key.cardSize, store: AgentOptions.store) private var cardSize = "medium"
     @AppStorage(AgentOptions.Key.cardPlace, store: AgentOptions.store) private var cardPlace = "right"
+    @AppStorage(AgentOptions.Key.cardFolder, store: AgentOptions.store) private var cardFolder = ""
     @AppStorage(AgentOptions.Key.showsResults, store: AgentOptions.store) private var showsResults = true
     @AppStorage(AgentOptions.Key.showsSmallResults, store: AgentOptions.store) private var showsSmallResults = true
     @AppStorage(AgentOptions.Key.resultsInBubble, store: AgentOptions.store) private var resultsInBubble = false
@@ -168,6 +182,14 @@ struct SettingsCardSection: View {
                 GlowChoice(title: "The card stays", selection: $cardStays, options: [(30, "30 s"), (60, "1 min"), (180, "3 min"), (0, "Until I close it")])
                 GlowChoice(title: "Size", selection: $cardSize, options: [("small", "Small"), ("medium", "Medium"), ("large", "Large")])
                 GlowChoice(title: "Place", selection: $cardPlace, options: [("left", "Left"), ("middle", "Middle"), ("right", "Right")])
+                LabeledContent("Kept cards are saved in") {
+                    HStack(spacing: 8) {
+                        Text(cardFolder.isEmpty ? "Pictures › Chef" : (cardFolder as NSString).abbreviatingWithTildeInPath).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle).help(AgentOptions.cardFolder.path)
+                        Button("Choose…", action: chooseFolder)
+                        if !cardFolder.isEmpty { Button("Reset") { cardFolder = "" } }
+                        Button("Show") { showFolder() }
+                    }
+                }
                 small("The time starts again when you point at the card or ask about it. “Keep” also saves it as a picture. It is as see-through as the calm bar.")
             }
             SettingsToggleRow(title: "Draw on the screen",

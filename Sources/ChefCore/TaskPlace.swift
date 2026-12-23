@@ -224,7 +224,7 @@ public struct TaskPlace: Codable, Equatable, Sendable {
 
     // MARK: For the user
 
-    static func isArabic(_ text: String) -> Bool { text.unicodeScalars.first { $0.properties.isAlphabetic }.map { (0x0590...0x08FF).contains($0.value) } ?? false }
+    static func isArabic(_ text: String) -> Bool { InArabic.isArabic(text) }
 
     /// The plan in one breath, to be read out.
     public var planAloud: String {

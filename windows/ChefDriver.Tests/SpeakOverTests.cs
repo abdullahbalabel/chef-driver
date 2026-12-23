@@ -79,7 +79,7 @@ public class SpeakOverTests(ITestOutputHelper output)
             throw new TimeoutException(name);
         }
         var turn = new SemaphoreSlim(1, 1);
-        using var ears = new Listener("", "auto", 0.9, true)
+        using var ears = new Listener("", "auto", 0.9)
         {
             Asleep = () => !plan && now > awakeTo, Speaking = Talking, NameHint = () => Hint("name"), ShortHint = () => plan ? Hint("start") : busy ? Hint("orders") : ("", ""), ShortFor = () => plan ? 4 : 2.5,
             Called = () => { output.WriteLine($"  {now / 16000.0:0.0} called"); awakeTo = now + 8 * Listener.Rate; Hush(); },
@@ -91,11 +91,11 @@ public class SpeakOverTests(ITestOutputHelper output)
                 output.WriteLine($"  {now / 16000.0:0.0} {(own ? "over" : "head")}: {text} {(string?)p["answer"]}");
                 return ((bool)p["called"]!, (bool)p["near"]!, (bool?)p["last"] == true ? "last" : (string?)p["answer"]);
             },
-            IsWhole = async text =>
+            Enough = async (text, spokenFor) =>
             {
                 var id = Interlocked.Increment(ref asked);
-                rig.Talk("whole", new() { ["id"] = id, ["text"] = text });
-                return (bool)(await Event("named", e => (int)e["id"]! == id))["called"]!;
+                rig.Talk("pause", new() { ["id"] = id, ["text"] = text, ["spokenFor"] = spokenFor, ["setting"] = 0.9, ["early"] = true, ["goesOn"] = busy });
+                return (double)(await Event("named", e => (int)e["id"]! == id))["pause"]!;
             },
             Finished = (text, byName, over, gap) =>
             {
@@ -279,7 +279,7 @@ public class NameBench
         foreach (var file in folders.Split(';').SelectMany(f => Directory.GetFiles(f, "*.wav").Order().Where((_, i) => i % each == 0)))
         {
             var (calls, plain, first) = (0, false, "");
-            using var ears = new Listener("", "auto", 0.9, false)
+            using var ears = new Listener("", "auto", 0.9)
             {
                 Asleep = () => true, NameHint = () => ((string)hint[0]!, (string)hint[1]!), Called = () => calls++,
                 IsName = async (words, own) =>

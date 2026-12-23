@@ -606,6 +606,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// and is needed to start, waits for that first so the task doesn't fail with "not found".
     private func submitToAgent(_ text: String, source: InputSource) {
         if source == .typed { speaker.wrote() }
+        CalmLook.wrote(text)
         // Written while he, or his team, works: the same orders as said aloud.
         if source == .typed, team != nil || agent.phase.isBusy, let order = SpokenOrder.written(text) {
             switch order {
@@ -829,6 +830,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // MARK: Voice
 
     private var serverVoice: ServerVoice?
+    private weak var macVoice: ReplySpeaker?
 
     private func makeSpeaker() -> LiveTalk {
         let settings = self.settings, here = ReplySpeaker(settings: settings)
@@ -837,13 +839,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let server = ServerVoice(server: { settings.speechServer }, sound: ServerSound().sound)
         let talk = LiveTalk(live: live, here: .init(say: { SpeechServerRows.trial?.stop(); if !settings.saysWithServer { here.speak($0, afterwards: $1) } else if settings.speaks != .never { server.speak($0, afterwards: $1) } },
                                                     saying: { server.saying ?? SpeechServerRows.trial?.saying ?? here.saying }, stop: { server.stop(); SpeechServerRows.trial?.stop(); here.stop() },
-                                                    isBusy: { server.isBusy || SpeechServerRows.trial?.isBusy == true || here.saying != nil }))
+                                                    isBusy: { server.isBusy || SpeechServerRows.trial?.isBusy == true || here.saying != nil || here.isWaiting }))
         SpeechServerRows.quiet = { [weak talk] in talk?.stop() }
         server.sounds = { [weak talk] in talk?.serverSounds() }
-        server.waits = { [weak talk] in talk?.isSpokenTo == true }
+        // His own words in the microphone are no reason to be quiet.
+        let isSpokenTo = { [weak talk, weak self] in talk?.isSpokenTo == true && self?.speech.hearsSomebody == true }
+        (server.waits, here.waits) = (isSpokenTo, isSpokenTo)
         server.failed = { [weak talk] in talk?.serverFailed($0) }
         talk.state.usesServer = { settings.saysWithServer }
-        serverVoice = server
+        (serverVoice, macVoice) = (server, here)
         // Turning the voice off, or choosing another one, silences what is already playing.
         let who = { [settings.liveVoice, settings.usesSpeechServer, settings.speechServerHelps] }
         var before = who()
@@ -864,7 +868,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         speaker.state.asksSomething = { [weak self] in self?.conversation.talk.approval != nil || self?.conversation.talk.wantsValue == true }
         speaker.state.isBusy = { [weak self] in self?.agent.phase.isBusy == true || self?.team != nil }
         speaker.state.isLocked = { [weak self] in self?.isLocked == true }
-        speaker.state.isArabic = { CalmLook.isArabic }
+        speaker.state.isArabic = { CalmLook.speaksArabic }
         // An agent of a team works beside others: only the one who leads tells the user about it.
         speaker.state.speaks = { [settings] in TeamLink.shared == nil ? settings.speaks : .never }
         speaker.state.localHelps = { AgentOptions.localHelps }
@@ -897,7 +901,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         conversation.orderOver = { [weak self] in self?.speaker.order($0, over: $1) }
         conversation.onQuestion = { [weak self] in if $0 { self?.speaker.questionIsOpen() } else { self?.speaker.beforeQuestion() } }
         conversation.onQuiet = { [weak self] in self?.speaker.answerIsNext() }
-        conversation.saysMore = { [weak self] in self?.speaker?.live.isBusy == true || self?.serverVoice?.isBusy == true }
+        conversation.saysMore = { [weak self] in self?.speaker?.live.isBusy == true || self?.serverVoice?.isBusy == true || self?.macVoice?.isWaiting == true }
         conversation.staysAwake = { [weak self] in self?.speaker?.isOpening == true }
         liveWatch = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.speaker?.tick() }
@@ -920,13 +924,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         wireLiveVoice()
         speech.onPartial = { [weak self] text in
             if !text.isEmpty { self?.speaker.words() }
-            self?.conversation.partial(text)
+            guard let self else { return }
+            self.conversation.partial(text, own: self.speech.meanwhile)
         }
+        speech.goesOn = { [weak self] in self?.conversation.isTellingMore == true }
+        speech.own = { [weak self] in self?.conversation.ownWords() ?? OwnWords() }
         speech.onUtterance = { [weak self] text in
             guard let self else { return }
             let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !trimmed.isEmpty else { return }
-            self.conversation.finished(trimmed, gap: self.speech.gap, whileLive: self.speaker.wordsOver())
+            self.conversation.finished(trimmed, gap: self.speech.gap, whileLive: self.speaker.wordsOver(), own: self.speech.during)
         }
         speech.onLevel = { [weak self] level in self?.panel.setVoiceLevel(level) }
         speech.onError = { [weak self] message in
@@ -967,13 +974,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         conversation.onWrongWord = { [weak self] clickOnly, heard in
             guard let self, let word = self.conversation.talk.approval?.word else { return }
             self.panel.setVoiceAnswer(clickOnly ? VoiceAnswerHint(text: "That wasn't the word. Click Continue or Cancel.")
-                                      : VoiceAnswerHint.heardInstead(heard, word: "\(word.arabic)  ·  \(word.english)"))
+                                      : VoiceAnswerHint.heardInstead(heard, word: VoiceAnswerHint.shown(word)))
         }
         conversation.onUnclear = { [weak self] in
             guard let self else { return }
             if self.panel.asksValue { return self.panel.setVoiceAnswer(.unclear(word: nil, plan: false, value: true)) }
             guard let approval = self.conversation.talk.approval else { return }
-            self.panel.setVoiceAnswer(VoiceAnswerHint.unclear(word: approval.word.map { "\($0.arabic)  ·  \($0.english)" }, plan: self.conversation.talk.asksAboutPlan))
+            self.panel.setVoiceAnswer(VoiceAnswerHint.unclear(word: approval.word.map(VoiceAnswerHint.shown), plan: self.conversation.talk.asksAboutPlan))
         }
         conversation.onExpect = { [weak self] in self?.speech.expect($0, answer: $1) }
         speech.wantsWord = { [weak self] in self?.conversation.wantsWord ?? false }
@@ -1751,7 +1758,7 @@ final class AgentUIFanout: AgentUI {
         async let answer = panel.agentConfirm(question)
         if let voice {
             await Task.yield() // the card is up now
-            panel.setVoiceAnswer(voice.word.map { VoiceAnswerHint(text: "To approve by voice, say this word:", word: "\($0.arabic)  ·  \($0.english)") }
+            panel.setVoiceAnswer(voice.word.map { VoiceAnswerHint(text: "To approve by voice, say this word:", word: VoiceAnswerHint.shown($0)) }
                                  ?? VoiceAnswerHint(text: "Say yes or no: “أيوه” أو “لا”"))
         }
         let approved = await answer

@@ -55,9 +55,13 @@ enum CalmLook {
         }
     }
 
+    /// The language he speaks in: the user's, whatever the words of the bar are set to.
+    static var speaksArabic: Bool { preview == nil ? AgentOptions.store.object(forKey: Key.wroteArabic) as? Bool ?? isArabic : isArabic }
+
     static func wrote(_ text: String) {
         guard preview == nil, text.contains(where: \.isLetter) else { return }
-        let arabic = CalmWords.isArabic(text)
+        let before = AgentOptions.store.object(forKey: Key.wroteArabic) as? Bool
+        guard let arabic = InArabic.speaks(text, before: before) else { return }
         if AgentOptions.store.object(forKey: Key.wroteArabic) == nil || AgentOptions.store.bool(forKey: Key.wroteArabic) != arabic { AgentOptions.store.set(arabic, forKey: Key.wroteArabic) }
     }
 
@@ -96,6 +100,8 @@ enum CalmWords {
         "I'll go on by myself in a moment.": "هكمّل لوحدي بعد شوية.", "I'll look at the screen first, so nothing is done twice.": "هبص على الشاشة الأول عشان ما أعملش حاجة مرتين.",
         "Keep": "احتفظ بها", "Open": "افتح", "Best choice": "الأفضل", "Close": "اقفل", "Links": "اللينكات", "Saved in Pictures › Chef": "اتحفظت في الصور › Chef", "Worked out here": "محسوبة هنا",
         "Read from a picture of the screen, so please check": "مقرية من صورة الشاشة، راجعها", "Source": "المصدر",
+        "New Conversation": "محادثة جديدة", "Clear the Card and Drawings": "امسح الكارت والرسم", "Say yes or no: “أيوه” أو “لا”": "قول أيوه أو لا",
+        "Open Chef Driver": "افتح شيف", "Stop Task": "وقّف المهمة", "Listen for “Hey Chef”": "اسمع «يا شيف»", "Setup & Permissions…": "التجهيز والأذونات", "Quit Chef Driver": "اقفل شيف",
     ]
     static func why(_ why: TaskPlace.Interruption, _ isArabic: Bool) -> String {
         switch why {
@@ -116,7 +122,7 @@ enum CalmWords {
         if isArabic, text.hasPrefix(VoiceAnswerHint.heardStart), text.hasSuffix(VoiceAnswerHint.heardEnd) { return "سمعت «\(text.dropFirst(VoiceAnswerHint.heardStart.count).dropLast(VoiceAnswerHint.heardEnd.count))». الكلمة هي:" }
         return isArabic ? arabic[text] ?? InArabic.of(text) ?? text : text
     }
-    static func isArabic(_ text: String) -> Bool { text.unicodeScalars.first { $0.properties.isAlphabetic }.map { (0x0590...0x08FF).contains($0.value) } ?? false }
+    static func isArabic(_ text: String) -> Bool { InArabic.isArabic(text) }
     static func atWork(_ count: Int, _ isArabic: Bool) -> String { !isArabic ? "\(count) agents at work" : count == 2 ? "وكيلين شغالين" : "\(count) وكلاء شغالين" }
     static func plan(_ count: Int, _ isArabic: Bool) -> String { !isArabic ? "\(count) parts, and I ask before anything is sent" : count == 2 ? "جزئين، وهسألك قبل أي إرسال" : "\(count) أجزاء، وهسألك قبل أي إرسال" }
 }
@@ -289,9 +295,9 @@ struct CalmBarView: View {
         .animation(reduceMotion ? nil : .spring(response: 0.42, dampingFraction: 0.78), value: moment)
         .frame(maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .top)
         .contextMenu {
-            Button("New Conversation") { model.onNewConversation() }
-            Button("Clear the Card and Drawings") { model.onClearScreen() }
-            Button("Settings…") { model.onSettings() }
+            Button(t("New Conversation")) { model.onNewConversation() }
+            Button(t("Clear the Card and Drawings")) { model.onClearScreen() }
+            Button(t("Settings…")) { model.onSettings() }
         }
     }
 
@@ -302,7 +308,7 @@ struct CalmBarView: View {
         case .type:
             VStack(spacing: 0) {
                 if model.showsHistory { talk(p).padding(.bottom, 10) }
-                if let hint = model.setupHint { line(hint, 12.5, p.soft).padding(.bottom, 8) }
+                if let hint = model.setupHint { line(ar ? InArabic.problem(hint) : hint, 12.5, p.soft).padding(.bottom, 8) }
                 HStack(spacing: 11) { CalmOrb(colour: p.accent, track: p.track); field; tools(p); mic(p) }.frame(minHeight: 26)
             }
         case .listen, .steer: listen(moment == .steer, p)
@@ -320,8 +326,8 @@ struct CalmBarView: View {
 
     // MARK: Pieces
 
-    private func line(_ text: String, _ size: CGFloat, _ colour: Color, bold: Bool = false, lines: Int? = nil) -> some View {
-        Text(text).font(.system(size: size, weight: bold ? .semibold : .regular)).foregroundStyle(colour).lineLimit(lines).lineSpacing(3)
+    private func line(_ text: String, _ size: CGFloat, _ colour: Color, bold: Bool = false, lines: Int? = nil, copied: Bool = false) -> some View {
+        Text(InArabic.sided(text, otherwise: ar, whole: !copied)).font(.system(size: size, weight: bold ? .semibold : .regular)).foregroundStyle(colour).lineLimit(lines).lineSpacing(3)
             .contentTransition(.opacity).animation(.easeOut(duration: 0.2), value: text)
             .frame(maxWidth: .infinity, alignment: .leading).fixedSize(horizontal: false, vertical: lines != 1).allowsHitTesting(false)
     }
@@ -496,7 +502,7 @@ struct CalmBarView: View {
             ForEach(Array(model.crew.enumerated()), id: \.element.id) { i, one in
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     Text("\(i + 1)").font(.system(size: 13).monospacedDigit()).foregroundStyle(p.soft)
-                    line((CalmWords.isArabic(one.job) ? "\u{200F}" : "") + "\(one.name): \(one.job)", 13.5, p.ink, lines: 2)
+                    line("\(one.name): \(one.job)", 13.5, p.ink, lines: 2)
                 }
                 .modifier(CalmArrives(delay: 0.16 + Double(i) * 0.11))
             }
@@ -555,7 +561,7 @@ struct CalmBarView: View {
         HStack(alignment: .top, spacing: 10) {
             if model.outcome == .stopped { CalmOrb(colour: p.soft, track: p.track) } else { CalmTick(colour: p.accent) }
             if model.outcome != .stopped, let reply = model.latestReply {
-                ScrollView { line(reply.text, 14, p.ink, bold: reply.text.count < 90).textSelection(.enabled).padding(.top, 2) }
+                ScrollView { line(reply.text, 14, p.ink, bold: reply.text.count < 90, copied: true).textSelection(.enabled).padding(.top, 2) }
                     .scrollIndicators(.never).scrollBounceBehavior(.basedOnSize).frame(maxHeight: 300).fixedSize(horizontal: false, vertical: true)
             } else { line(t(model.outcome == .stopped ? "Stopped" : "Done"), 14.5, p.ink, bold: true, lines: 1).padding(.top, 2) }
             mic(p)
@@ -817,7 +823,7 @@ struct SettingsLookTab: View {
                 GlowChoice(title: "Agents on the screen", selection: Binding(get: { shownForm }, set: { CalmLook.choose(CalmLook.Key.form, $0) }), options: [("ring", "Ring"), ("arrow", "Pointer"), ("chef", "Chef")])
                 GlowChoice(title: "Light", selection: Binding(get: { shownTone }, set: { CalmLook.choose(CalmLook.Key.tone, $0) }), options: [("system", "Like macOS"), ("dark", "Dark"), ("light", "Light")])
                 GlowChoice(title: "See-through bar", selection: $seeThrough, options: [("none", "Off"), ("little", "A little"), ("more", "More")])
-                GlowChoice(title: "Words in the bar", selection: $language, options: [("auto", "As I write"), ("ar", "العربية"), ("en", "English")])
+                GlowChoice(title: "Words in the bar", selection: $language, options: [("auto", "As I speak or write"), ("ar", "العربية"), ("en", "English")])
             }
         }
     }

@@ -211,7 +211,10 @@ public final class Engine: AgentUI {
             // Or a yes or no to the plan he is still reading out?
             if let says = message["chefSays"] as? String, let yes = openTalk.answers(text, chefSays: says) { params["answer"] = yes ? "yes" : "no" }
             host.notify("named", params)
-        case "whole": host.notify("named", ["id": JSON.int(message["id"]) ?? 0, "called": SpeechPause.isWhole(text) || openTalk.isTheWord(text)])
+        // How long a silence is the end of these words.
+        case "pause":
+            let pause = SpeechPause.enough(after: text, setting: JSON.double(message["setting"]) ?? 0.9, early: message["early"] as? Bool ?? false, spokenFor: JSON.double(message["spokenFor"]) ?? 0, goesOn: message["goesOn"] as? Bool ?? false)
+            host.notify("named", ["id": JSON.int(message["id"]) ?? 0, "called": false, "pause": openTalk.isTheWord(text) ? min(pause, SpeechPause.breath) : pause])
         case "asks":
             var params: [String: Any] = ["id": JSON.int(message["id"]) ?? 0]
             if let word = openTalk.asks(text).word { (params["arabic"], params["english"]) = (word.arabic, word.english) }
@@ -226,7 +229,7 @@ public final class Engine: AgentUI {
         case "obeyed": understanding.obey(text == "stop" ? .stop : text == "goOn" ? .goOn : .wait)
         case "goOn": controller.release()
         case "heard":
-            let heard = OpenTalk.Heard(text, called: message["called"] as? Bool ?? false, open: message["open"] as? Bool ?? false, chefSays: message["chefSays"] as? String, gap: JSON.double(message["gap"]))
+            let heard = OpenTalk.Heard(text, called: message["called"] as? Bool ?? false, open: message["open"] as? Bool ?? false, chefSays: message["chefSays"] as? String, justSaid: message["justSaid"] as? String, gap: JSON.double(message["gap"]))
             let told = openTalk.clearOrder(in: heard)
             understanding.hear(heard, talk: openTalk) { [weak self] in self?.tell($0, id: JSON.int(message["id"]), told: told) }
         default: break

@@ -69,7 +69,7 @@ public enum SystemPrompt {
     - When the task is complete, end with `done`. If the outcome is uncertain, `look` first and finish next turn.
     - Questions and "show me / where is / how do I" requests: answer with `say` and point with `circle`/`arrow`/`note` instead of doing it, then `done`. Keep `say` text short — one or two sentences.
     - If the user changes their mind mid-task, follow the newest instruction.
-    - Commands are always in English; text you type and `say` follows the user's language.
+    - Commands are always in English; text you type and `say` follows the user's language. So does everything else the user hears or reads: `confirm`, `plan`, `finished`, `show`, `tell`, `note` and the labels of drawings. The user spoke Arabic: all of it is Arabic, also when the screen is in English; only names of apps, files and buttons stay as they are.
     - If a command fails, the rest of that reply, `done` included, is skipped, and the next <screen> says what failed. If the screen is not what you expected, `look` (with a screenshot if the element list doesn't show it) and adapt. Never repeat the same failing command more than twice — say what's blocking you and `done`.
     - If the element list is empty or doesn't contain what you need (games, canvases, some web apps), use `look screenshot` and click by coordinates.
 

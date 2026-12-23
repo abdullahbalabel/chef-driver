@@ -249,7 +249,6 @@ internal sealed class CalmBar : Front
     protected override void Lay()
     {
         if (handle == 0) return; // still being built
-        if (now.Talk.Count > 0 && now.Talk[^1].Mine && now.Talk[^1].Text.Any(char.IsLetter) && (Look.Direction(now.Talk[^1].Text) == FlowDirection.RightToLeft) is var mine && settings.WroteArabic != mine) { settings.WroteArabic = mine; settings.Save(); }
         var (next, language) = (Now(), BarWords.Arabic(settings));
         var needsField = next is View.Type or View.Value || next is View.Work or View.Team or View.Ask or View.Agree or View.Told or View.Trouble && typing;
         if (next != view || language != arabic || needsField != withField || next is View.Team or View.Plan && now.Crew.Count != crewSize || next is View.Told or View.Agree or View.Work && now.Steps?.Steps.Count != stepCount || tools != (talk is not null, team is not null) || layer is null)
@@ -349,6 +348,7 @@ internal sealed class CalmBar : Front
     /// Another text in the same place: a short fade instead of a jump.
     private void Put(TextBlock block, string text)
     {
+        text = Sides.Shown(text);
         if (block.Text == text) return;
         var first = block.Text.Length == 0;
         block.Text = text;
@@ -441,11 +441,11 @@ internal sealed class CalmBar : Front
     private void Fill(ScrollViewer reading, IReadOnlyList<Line> lines, bool strong = false)
     {
         var list = (StackPanel)reading.Content;
-        if (list.Children.Count == lines.Count && list.Children.OfType<TextBox>().Select(t => t.Text).SequenceEqual(lines.Select(l => l.Text))) return;
+        if (list.Children.Count == lines.Count && list.Children.OfType<TextBox>().Select(t => t.Text).SequenceEqual(lines.Select(l => Sides.Shown(l.Text, copied: true)))) return;
         list.Children.Clear();
         foreach (var line in lines)
         {
-            var text = new TextBox { Text = line.Text, FontSize = 14, FontWeight = strong && line.Text.Length < 90 ? FontWeights.SemiBold : FontWeights.Normal, TextWrapping = TextWrapping.Wrap, IsReadOnly = true, IsTabStop = false, Background = Brushes.Transparent, BorderThickness = new(0), Padding = new(-2, 0, 0, 0), Foreground = line.Mine ? tone.Soft : tone.Ink,
+            var text = new TextBox { Text = Sides.Shown(line.Text, copied: true), FontSize = 14, FontWeight = strong && line.Text.Length < 90 ? FontWeights.SemiBold : FontWeights.Normal, TextWrapping = TextWrapping.Wrap, IsReadOnly = true, IsTabStop = false, Background = Brushes.Transparent, BorderThickness = new(0), Padding = new(-2, 0, 0, 0), Foreground = line.Mine ? tone.Soft : tone.Ink,
                 SelectionBrush = tone.Accent, Margin = new(0, list.Children.Count == 0 ? 0 : line.Mine ? 10 : 4, 0, 0), FocusVisualStyle = null, Cursor = Cursors.Arrow };
             Block.SetLineHeight(text, 21);
             Turn(text, line.Text);
@@ -697,7 +697,7 @@ internal sealed class CalmBar : Front
             count.Width = 14;
             var job = Words(13.5, tone.Ink, wraps: true);
             (job.MaxHeight, job.TextTrimming) = (38, TextTrimming.CharacterEllipsis);
-            job.Text = text;
+            job.Text = Sides.Shown(text);
             Turn(job, direction);
             count.VerticalAlignment = job.VerticalAlignment = VerticalAlignment.Top;
             var row = Row(count, job);
@@ -820,7 +820,7 @@ internal sealed class CalmBar : Front
         return (Stack(Row(new Orb(tone, tone.Amber, calm), title), details, buttons), 370, () =>
         {
             Put(title, T(now.Status));
-            Put(details, now.Trouble);
+            Put(details, BarWords.Problem(now.Trouble, arabic));
             details.Visibility = now.Trouble.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         });
     }

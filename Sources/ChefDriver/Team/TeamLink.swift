@@ -157,7 +157,7 @@ final class TeamLink {
         if !board.wasUsed(name) { OwnWindow.closeUnused() }
         if let left, !refused { return board.post(TeamNote(kind: .done, from: name, to: TeamBoard.everyone, text: result, left: left.rawValue)) }
         board.post(TeamNote(kind: .done, from: name, to: TeamBoard.everyone,
-                            text: refused ? "stopped, because you didn't approve that step" : result, approved: refused ? false : nil))
+                            text: refused ? InArabic.told("stopped, because you didn't approve that step", CalmLook.speaksArabic) : result, approved: refused ? false : nil))
     }
 
     // MARK: On screen

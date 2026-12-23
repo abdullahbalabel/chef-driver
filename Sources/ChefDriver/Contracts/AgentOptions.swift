@@ -42,6 +42,7 @@ enum AgentOptions {
         static let resultsInBubble = "resultsInBubble"
         static let cardSize = "cardSize"
         static let cardPlace = "cardPlace"
+        static let cardFolder = "cardFolder"
         static let showDrawings = "showDrawings"
         static let drawingsStay = "drawingsStay"
         /// Older versions' switch; `drawingsStay` took its place.
@@ -136,6 +137,9 @@ enum AgentOptions {
     static var cardScale: Double { ["small": 0.85, "large": 1.3][cardSize] ?? 1 }
     /// right, middle or left of the screen.
     static var cardPlace: String { store.string(forKey: Key.cardPlace) ?? "right" }
+    /// Where a kept card is saved: the user's folder, or Pictures › Chef.
+    static var cardFolder: URL { (store.string(forKey: Key.cardFolder)).flatMap { $0.isEmpty ? nil : URL(fileURLWithPath: $0, isDirectory: true) } ?? usualCardFolder }
+    static var usualCardFolder: URL { (ProcessInfo.processInfo.environment["CHEF_DATA_DIR"].map { URL(fileURLWithPath: $0, isDirectory: true) } ?? FileManager.default.urls(for: .picturesDirectory, in: .userDomainMask)[0]).appendingPathComponent("Chef", isDirectory: true) }
     /// Chef may circle something or point at it with an arrow.
     static var showDrawings: Bool { flag(Key.showDrawings) }
     /// Seconds the drawings stay after the task; 0 until they are cleared or another task begins.

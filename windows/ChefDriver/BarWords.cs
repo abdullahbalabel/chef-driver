@@ -10,6 +10,33 @@ internal static class BarWords
         _ => settings.WroteArabic ?? (settings.VoiceLanguage == "ar" || System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "ar"),
     };
 
+    /// The language he speaks in: the user's, whatever the words of the bar are set to.
+    public static bool Speaks(SettingsStore settings) => settings.WroteArabic ?? Arabic(settings);
+
+    /// What went wrong. The engine says it in the user's language already; these come from the app itself.
+    public static string Problem(string text, bool inArabic)
+    {
+        if (!inArabic || text.Length == 0 || text.Any(c => c is >= '\u0621' and <= '\u064A')) return text;
+        if (arabic.TryGetValue(text, out var known)) return known;
+        foreach (var (start, words) in problems) if (text.StartsWith(start, StringComparison.Ordinal)) return words;
+        if (text.StartsWith(NoPlan, StringComparison.Ordinal)) return "ما عرفتش أحط خطة للشغل ده. " + Problem(text[NoPlan.Length..], true);
+        return "حصلت مشكلة. التفاصيل: " + text;
+    }
+
+    private const string NoPlan = "I couldn't plan this: ";
+    private static readonly (string start, string words)[] problems =
+    [
+        ("Chef's engine (", "فيه ملف ناقص من برنامج Chef. نزّل البرنامج تاني."),
+        ("Chef's engine keeps stopping", "Chef بيقف كل شوية. اقفله وافتحه تاني."),
+        ("Chef's engine stopped", "Chef وقف واشتغل تاني. اطلب مني مرة كمان."),
+        ("I'm still busy", "لسه شغال على مهمة تانية."),
+        ("This PC is locked", "الجهاز مقفول. افتحه واطلب مني تاني."),
+        ("The shortcut ", "اختصار الكيبورد مستخدم في برنامج تاني. اختار غيره من الإعدادات، أو دوس عليا."),
+        ("The microphone is turned off", "الميكروفون مقفول لبرامج الجهاز. افتحه من إعدادات ويندوز، في الخصوصية والأمان."),
+        ("The task stopped", "المهمة وقفت."),
+        ("I couldn't plan this: the model", "ما عرفتش أحط خطة للشغل ده، الموديل ما ردش. جرّب تاني."),
+    ];
+
     private static readonly Dictionary<string, string> arabic = new()
     {
         ["Chef"] = "شيف",
@@ -77,6 +104,9 @@ internal static class BarWords
         ["Worked out here"] = "محسوبة هنا",
         ["Read from a picture of the screen, so please check"] = "مقرية من صورة الشاشة، راجعها",
         ["Source"] = "المصدر",
+        ["Listening to you…"] = "بسمعك",
+        ["New conversation"] = "محادثة جديدة", ["Clear the card and drawings"] = "امسح الكارت والرسم", ["Quit Chef Driver"] = "اقفل شيف",
+        ["Other models…"] = "موديلات تانية", ["Ask Chef"] = "اطلب من شيف", ["Listen for “Hey Chef”"] = "اسمع «يا شيف»",
     };
 
     /// Texts that carry something else ("Downloading… 42%") stay as they are.

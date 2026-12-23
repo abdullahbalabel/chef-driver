@@ -827,7 +827,7 @@ final class OverlayController: OverlayPresenting {
             overlay.cursor.sublayers?.first { $0.name == "speech" }?.sublayers?.first { $0.name == "label" } as? CATextLayer
         }
         guard let attributes = (labels.first?.string as? NSAttributedString)?.attributes(at: 0, effectiveRange: nil) else { return }
-        let characters = Array(text)
+        let characters = Array(InArabic.sided(text))
         let step = max(1, characters.count / 260 + 1)
         withoutImplicitAnimations { labels.forEach { $0.string = NSAttributedString(string: "", attributes: attributes) } }
         speechStreamTask = Task { @MainActor in
@@ -854,12 +854,11 @@ final class OverlayController: OverlayPresenting {
         (root.backgroundColor, root.cornerRadius, root.borderWidth) = ((dark ? NSColor(srgbRed: 0.09, green: 0.098, blue: 0.11, alpha: 1) : NSColor(white: 0.99, alpha: 1)).cgColor, 12, 1)
         root.borderColor = NSColor(white: dark ? 1 : 0.08, alpha: 0.13).cgColor
         (root.shadowColor, root.shadowOpacity, root.shadowRadius, root.shadowOffset) = (NSColor.black.cgColor, 0.3, 9, CGSize(width: 0, height: 5))
-        let letters = text.unicodeScalars.filter { $0.properties.isAlphabetic }
-        let isArabic = letters.filter { (0x0600...0x06FF).contains($0.value) }.count * 2 > letters.count
+        let isArabic = InArabic.isArabic(text)
         let paragraph = NSMutableParagraphStyle()
         (paragraph.baseWritingDirection, paragraph.alignment) = isArabic ? (.rightToLeft, .right) : (.leftToRight, .left)
         let label = CATextLayer()
-        label.string = NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: dark ? NSColor(white: 0.95, alpha: 1) : NSColor(white: 0.11, alpha: 1), .paragraphStyle: paragraph])
+        label.string = NSAttributedString(string: InArabic.sided(text), attributes: [.font: font, .foregroundColor: dark ? NSColor(white: 0.95, alpha: 1) : NSColor(white: 0.11, alpha: 1), .paragraphStyle: paragraph])
         (label.name, label.isWrapped, label.truncationMode, label.alignmentMode, label.contentsScale) = ("label", true, .end, isArabic ? .right : .left, scale)
         label.frame = CGRect(x: 14, y: 8, width: size.width - 28, height: size.height - 14)
         root.addSublayer(label)
@@ -956,12 +955,11 @@ final class OverlayController: OverlayPresenting {
 
         let label = CATextLayer()
         // Arabic reads from the right, also when a name in Latin letters is in it.
-        let letters = text.unicodeScalars.filter { $0.properties.isAlphabetic }
-        let isArabic = letters.filter { (0x0600...0x06FF).contains($0.value) }.count * 2 > letters.count
+        let isArabic = InArabic.isArabic(text)
         let paragraph = NSMutableParagraphStyle()
         paragraph.baseWritingDirection = isArabic ? .rightToLeft : .leftToRight
         paragraph.alignment = isArabic ? .right : .left
-        label.string = NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: textColor, .paragraphStyle: paragraph])
+        label.string = NSAttributedString(string: InArabic.sided(text), attributes: [.font: font, .foregroundColor: textColor, .paragraphStyle: paragraph])
         label.name = "label"
         label.isWrapped = true
         label.truncationMode = .end

@@ -146,7 +146,7 @@ internal sealed partial class ChefApp
 
     private void Wish(string text)
     {
-        if (!busy) begunTo = Environment.TickCount64 + 15000;
+        if (!busy || Environment.TickCount64 < begunTo) begunTo = Environment.TickCount64 + 15000;
         spokenTask = true;
         Submit(text, spoken: true);
     }
@@ -230,8 +230,14 @@ internal sealed partial class ChefApp
         return true;
     }
 
-    private bool LiveSpeaks => live?.Speaking == true;
+    private bool LiveSpeaks { get { if (live?.Speaking != true) return false; liveSpokeAt = Environment.TickCount64; return true; } }
     private long liveSpokeAt = -10000;
+    /// What he had only just finished saying, with whichever voice, when somebody's words began.
+    private string? saidBefore;
+    private long heardAt;
+    private string? JustSaid => Talking ? null : speaker.IsValueCreated && speaker.Value.QuietFor < EchoLasts(speaker.Value.Words) ? speaker.Value.Words : live?.Words is { } said && Environment.TickCount64 - liveSpokeAt < EchoLasts(said) ? said : null;
+    /// How long after he fell silent the first words can still be his; only a moment after a question, which is answered with its own words.
+    internal static int EchoLasts(string said) => said.TrimEnd() is [.., '?' or '؟'] ? 700 : 2000;
     /// What he says aloud now, or said just before, with whichever voice.
     private string ChefWords
     {

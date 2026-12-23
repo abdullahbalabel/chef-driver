@@ -146,6 +146,9 @@ struct VoiceAnswerHint: Equatable {
     /// Shown large; never spoken.
     var word: String?
 
+    /// Both words are heard; somebody who speaks Arabic only reads his own.
+    @MainActor static func shown(_ word: (arabic: String, english: String)) -> String { CalmLook.speaksArabic ? word.arabic : "\(word.arabic)  ·  \(word.english)" }
+
     /// Not the word: he shows what he heard, so it is clear whether it was the word or his ears.
     static let heardStart = "I heard: ", heardEnd = ". The word is:"
     static func heardInstead(_ heard: String, word: String) -> VoiceAnswerHint {
@@ -194,6 +197,14 @@ protocol PanelPresenting: AgentUI {
 
 // MARK: - Voice
 
+/// What Chef said himself while somebody's words came in. It belongs to those words, however late they are handed over.
+struct OwnWords: Equatable {
+    /// He was speaking while they were said.
+    var now: String?
+    /// He had only just finished when they began.
+    var before: String?
+}
+
 @MainActor
 protocol SpeechListening: AnyObject {
     var isListening: Bool { get }
@@ -203,6 +214,15 @@ protocol SpeechListening: AnyObject {
     var onUtterance: ((String) -> Void)? { get set }
     /// Seconds of silence before the chunk that is being handed over; nil for the first one.
     var gap: TimeInterval? { get }
+    /// What Chef says at this moment; asked for each time words come in.
+    var own: () -> OwnWords { get set }
+    /// Whether he works already on the first part of what is being said.
+    var goesOn: () -> Bool { get set }
+    /// What he said while the words came in that are being said, and while those did that are being handed over.
+    var meanwhile: OwnWords { get }
+    var during: OwnWords { get }
+    /// Somebody speaks who isn't Chef himself.
+    var hearsSomebody: Bool { get }
     /// What is likely to be said next, and whether a yes or no is expected.
     func expect(_ words: [String], answer: Bool)
     /// Input level 0…1, ~20×/s while listening.

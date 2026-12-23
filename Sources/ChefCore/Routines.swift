@@ -107,7 +107,7 @@ public struct Routine: Codable, Equatable, Sendable, Identifiable {
     }
 
     static func latin(_ text: String) -> String { String(String.UnicodeScalarView(text.unicodeScalars.map { (0x0660...0x0669).contains($0.value) ? UnicodeScalar($0.value - 0x0660 + 48)! : $0 })) }
-    static func isArabic(_ text: String) -> Bool { text.unicodeScalars.first { $0.properties.isAlphabetic }.map { (0x0590...0x08FF).contains($0.value) } ?? false }
+    static func isArabic(_ text: String) -> Bool { InArabic.isArabic(text) }
 }
 
 /// One time a routine ran.

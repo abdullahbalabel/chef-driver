@@ -29,16 +29,8 @@ internal static class Look
 
     public static SolidColorBrush Brush(Color c, double opacity = 1) { var b = new SolidColorBrush(c) { Opacity = opacity }; b.Freeze(); return b; }
 
-    /// Whether text starts right to left (Arabic, Hebrew…): decided by its first letter.
-    public static FlowDirection Direction(string text)
-    {
-        foreach (var c in text)
-        {
-            if (c is >= '\u0590' and <= '\u08FF' or >= '\uFB1D' and <= '\uFEFC') return FlowDirection.RightToLeft;
-            if (char.IsLetter(c)) return FlowDirection.LeftToRight;
-        }
-        return FlowDirection.LeftToRight;
-    }
+    /// The side a text is read from: that of the whole text, not of its first word.
+    public static FlowDirection Direction(string text) => Sides.IsArabic(text) ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
 
     public static Button Button(string text, Action click, bool prominent = false)
     {

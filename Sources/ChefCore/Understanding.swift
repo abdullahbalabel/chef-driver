@@ -318,11 +318,11 @@ extension OpenTalk {
     public struct Heard: Sendable {
         public var text: String
         public var called = false, open = false
-        public var chefSays: String?
+        public var chefSays: String?, justSaid: String?
         public var gap: TimeInterval?
         public var at = Date()
-        public init(_ text: String, called: Bool = false, open: Bool = false, chefSays: String? = nil, gap: TimeInterval? = nil, at: Date = Date()) {
-            (self.text, self.called, self.open, self.chefSays, self.gap, self.at) = (text, called, open, chefSays, gap, at)
+        public init(_ text: String, called: Bool = false, open: Bool = false, chefSays: String? = nil, justSaid: String? = nil, gap: TimeInterval? = nil, at: Date = Date()) {
+            (self.text, self.called, self.open, self.chefSays, self.justSaid, self.gap, self.at) = (text, called, open, chefSays, justSaid, gap, at)
         }
     }
 
@@ -337,7 +337,7 @@ extension OpenTalk {
         var isValue: Bool
     }
 
-    public func heard(_ heard: Heard) -> Order { self.heard(heard.text, called: heard.called, open: heard.open, chefSays: heard.chefSays, gap: heard.gap, at: heard.at) }
+    public func heard(_ heard: Heard) -> Order { self.heard(heard.text, called: heard.called, open: heard.open, chefSays: heard.chefSays, justSaid: heard.justSaid, gap: heard.gap, at: heard.at) }
 
     /// What the model has to decide; nil when it is decided here: not for him, nothing but his name, or an order that is clear.
     func weigh(_ heard: Heard) -> Open? {
@@ -345,6 +345,7 @@ extension OpenTalk {
         // Paying and deleting go by the word on the screen, and by nothing else.
         guard approval?.word == nil, !isWokenToWait else { return nil }
         if let says = heard.chefSays, answers(heard.text, chefSays: says) != nil { return nil }
+        if !heard.called, heard.chefSays == nil, let said = heard.justSaid, isTail(heard.text, of: said) { return nil }
         let rest = wordsAfterName(in: heard.text, called: heard.called, open: heard.open || goesOn(after: heard.gap), chefSays: heard.chefSays, at: now)
         if let says = heard.chefSays { guard rest != nil, heard.called || !Self.isEcho(heard.text, of: says) else { return nil } }
         let named = rest != nil || heard.called
@@ -383,6 +384,7 @@ extension OpenTalk {
 
     /// A clear order to him, also when there is nothing yet that it could be about.
     public func clearOrder(in heard: Heard) -> SpokenOrder? {
+        if !heard.called, heard.chefSays == nil, let said = heard.justSaid, isTail(heard.text, of: said) { return nil }
         guard heard.called || heard.open || isAwake(at: heard.at) || goesOn(after: heard.gap), let words = wordsForHim(in: heard) else { return nil }
         let plain = SpokenWords.of(words)
         return SpokenOrder.isOnlyNo(plain) ? .no : SpokenOrder.of(plain, asked: false) ?? Self.orderAfterSomeName(plain)

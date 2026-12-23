@@ -187,7 +187,11 @@ internal sealed partial class ChefApp : Application
         menu.Items.Add("New conversation", null, (_, _) => { panel.Forget(); engine.Send("newConversation"); });
         var ears = new Forms.ToolStripMenuItem("Listen for “Hey Chef”", null, (_, _) => { settings.AlwaysListen = !settings.AlwaysListen; settings.Save(); UseListening(); });
         menu.Items.Add(ears);
-        menu.Opening += (_, _) => ears.Checked = settings.AlwaysListen;
+        menu.Opening += (_, _) =>
+        {
+            ears.Checked = settings.AlwaysListen;
+            foreach (var item in menu.Items.OfType<Forms.ToolStripMenuItem>()) item.Text = BarWords.Of((string)(item.Tag ??= item.Text!), settings.Style == "calm" && BarWords.Arabic(settings));
+        };
         menu.Items.Add("Clear the card and drawings", null, (_, _) => ClearScreen());
         menu.Items.Add("Settings…", null, (_, _) => OpenSettings());
         menu.Items.Add(new Forms.ToolStripSeparator());
@@ -640,18 +644,21 @@ internal sealed partial class ChefApp : Application
         if (speaker.IsValueCreated && !settings.AlwaysListen) speaker.Value.Stop();
         void Do(Action act) => Dispatcher.BeginInvoke(act);
         Listener ears = null!;
-        listener = ears = new Listener(settings.VoiceModel, settings.VoiceLanguage, settings.VoicePause, settings.StartEarly)
+        listener = ears = new Listener(settings.VoiceModel, settings.VoiceLanguage, settings.VoicePause)
         {
             Heard = text => Do(() =>
             {
                 if (listener != ears) return;
-                lastWords = Environment.TickCount64;
-                if (!wasInWords) (wasInWords, heardLive) = (true, live?.Hears == true);
+                // Words long ago that came to nothing don't belong to these.
+                if (!wasInWords || Environment.TickCount64 - heardAt > 6000) (wasInWords, heardLive, saidBefore) = (true, live?.Hears == true, JustSaid);
+                lastWords = heardAt = Environment.TickCount64;
                 HearsOn(12);
                 panel.Heard(text);
                 // Somebody speaks up while he works, or goes on with the task he has just begun: nothing happens until they are done.
                 // With "start while I'm still talking" the rest of the same wish doesn't stop him: it is added while he works.
-                if (busy && !panel.IsAsking && !(settings.StartEarly && held == 0 && Environment.TickCount64 < begunTo)) Hold(20);
+                if (!busy || panel.IsAsking) return;
+                // However long the rest takes: he doesn't stop in the middle of it.
+                if (settings.StartEarly && TellsMore) begunTo = Math.Max(begunTo, Environment.TickCount64 + 5000); else Hold(20);
             }),
             Finished = (text, byName, over, gap) => Do(() =>
             {
@@ -661,9 +668,10 @@ internal sealed partial class ChefApp : Application
                 if (tape is not null) Log("tape", text);
                 lastHeard = text;
                 var whileLive = wasInWords ? heardLive : live?.Hears == true;
-                (wasInWords, heardLive) = (false, false);
+                var before = wasInWords ? saidBefore : null;
+                (wasInWords, heardLive, saidBefore) = (false, false, null);
                 if (over && !byName && !panel.AsksAboutPlan && ObeyOver(text)) return;
-                Tell("heard", new() { ["id"] = Weigh(text, whileLive), ["text"] = text, ["called"] = byName, ["open"] = awake, ["chefSays"] = over ? ChefWords : null, ["gap"] = gap });
+                Tell("heard", new() { ["id"] = Weigh(text, whileLive), ["text"] = text, ["called"] = byName, ["open"] = awake, ["chefSays"] = over ? ChefWords : null, ["justSaid"] = over ? null : before, ["gap"] = gap });
             }),
             Loudness = level => Do(() => panel.Loudness(level)),
             Failed = text => Do(() => { if (listener != ears) return; EndTalk(); earsAgain = Environment.TickCount64 + 20000; panel.Finish(PanelState.Trouble, "I can't hear you", text); }),
@@ -674,7 +682,7 @@ internal sealed partial class ChefApp : Application
             ShortHint = () => panel.AsksAboutPlan ? Hint("start") : panel.AsksValue ? ($"كمل. أيوه. موافق. {panel.Guess}. لا.", $"Go on. Yes. {panel.Guess}. No.") : panel.IsAsking && panel.NeedsWord ? Hint("words") : panel.IsInterrupted ? Hint("break") : panel.IsAsking || busy ? Hint("orders") : answer is { IsOpen: true, IsResult: false } ? ("خليها جدول. اقفلها. يا شيف.", "Make it a table. Close it. Hey Chef.") : ("", ""),
             ShortFor = () => panel.AsksValue || panel.AsksAboutPlan || panel.IsInterrupted ? 4 : 2.5,
             WantsWord = () => panel.IsAsking && panel.NeedsWord,
-            IsWhole = async text => (await Named("whole", new() { ["text"] = text })).called,
+            Enough = Pause,
             Called = () => Do(() => { if (listener == ears) OnCalled(byUser: !orderOnly); }),
             Speaking = () => Talking,
         };
@@ -728,6 +736,10 @@ internal sealed partial class ChefApp : Application
     private void HoldOn() { if (listener is not null && (busy || team is not null)) { held = 0; Hold(30); } }
 
     private int Weigh(string text, bool whileLive = false, bool live = false) { weighed[++weighedLast] = (live, text, whileLive, Environment.TickCount64); return weighedLast; }
+
+    private bool TellsMore => busy && held == 0 && Environment.TickCount64 < begunTo;
+    private async Task<double?> Pause(string text, double spokenFor) =>
+        double.TryParse((await Named("pause", new() { ["text"] = text, ["spokenFor"] = spokenFor, ["setting"] = settings.VoicePause, ["early"] = settings.StartEarly, ["goesOn"] = TellsMore })).answer, System.Globalization.CultureInfo.InvariantCulture, out var seconds) ? seconds : null;
 
     private Task<(bool called, bool near, string? answer)> IsName(string words, bool own)
     {
@@ -785,7 +797,7 @@ internal sealed partial class ChefApp : Application
     /// Until when more words belong to the wish he has just begun with.
     private long begunTo;
     private string lastHeard = "", aloud = "";
-    private bool inArabic => lastHeard.Any(c => c is >= '\u0621' and <= '\u064A');
+    private bool inArabic => BarWords.Speaks(settings);
 
     /// A word has to be read on the screen, and is said the moment it is seen: while he read a whole question out, he wouldn't hear it.
     private void AskAloud(string? arabic, string? english)
@@ -799,7 +811,7 @@ internal sealed partial class ChefApp : Application
     /// What the brain makes of what was heard.
     private void OnTalk(string name, JsonObject p)
     {
-        if (name == "named") { if ((bool?)p["called"] == true) orderOnly = (bool?)p["onlyOrder"] == true; if (names.TryGetValue((int)p["id"]!, out var wait)) wait.TrySetResult(((bool?)p["called"] == true, (bool?)p["near"] == true, (bool?)p["last"] == true ? "last" : (string?)p["answer"])); return; }
+        if (name == "named") { if ((bool?)p["called"] == true) orderOnly = (bool?)p["onlyOrder"] == true; if (names.TryGetValue((int)p["id"]!, out var wait)) wait.TrySetResult(((bool?)p["called"] == true, (bool?)p["near"] == true, (bool?)p["last"] == true ? "last" : p["pause"] is { } pause ? ((double)pause).ToString(System.Globalization.CultureInfo.InvariantCulture) : (string?)p["answer"])); return; }
         if (name == "hints") { hints = p; return; }
         if (name == "approval") { if (tape is not null) Log("approval", p.ToJsonString()); if ((int?)p["id"] == askings && panel.IsAsking) AskAloud((string?)p["arabic"], (string?)p["english"]); return; }
         var order = (string?)p["order"];
@@ -845,7 +857,7 @@ internal sealed partial class ChefApp : Application
     private void Speak(string text)
     {
         if (settings.SpeaksWhen is var when && when != "always" && !(when == "spoken" && spokenTask)) return;
-        text = LiveWords.Aloud(text, BarWords.Arabic(settings));
+        text = LiveWords.Aloud(text, BarWords.Speaks(settings));
         if (text.Length == 0) return;
         Remember(text);
         // The line may have been closed meanwhile (a long task), or he was asked in writing: it opens again for the answer. The user's
@@ -954,8 +966,8 @@ internal sealed partial class ChefApp : Application
         var clock = System.Diagnostics.Stopwatch.StartNew();
         await VoiceModel.Get(settings.VoiceModel);
         Log("voice", $"model ready after {clock.ElapsedMilliseconds} ms");
-        using var ears = new Listener(settings.VoiceModel, settings.VoiceLanguage, settings.VoicePause, settings.StartEarly)
-        { Heard = t => Log("words", $"{clock.ElapsedMilliseconds} ms {t}"), Finished = (t, _, _, _) => Log("heard", $"{clock.ElapsedMilliseconds} ms {t}"), Failed = t => { Log("failed", t); ended.TrySetResult(); } };
+        using var ears = new Listener(settings.VoiceModel, settings.VoiceLanguage, settings.VoicePause)
+        { Enough = Pause, Heard = t => Log("words", $"{clock.ElapsedMilliseconds} ms {t}"), Finished = (t, _, _, _) => Log("heard", $"{clock.ElapsedMilliseconds} ms {t}"), Failed = t => { Log("failed", t); ended.TrySetResult(); } };
         clock.Restart();
         var sound = new float[(bytes.Length - 44) / 2 + Listener.Rate * 5 / 2];
         for (var i = 0; i < (bytes.Length - 44) / 2; i++) sound[i] = BitConverter.ToInt16(bytes, 44 + i * 2) / 32768f;
@@ -980,7 +992,7 @@ internal sealed partial class ChefApp : Application
         {
             calls = 0;
             string first = "", said = "";
-            using (var ears = new Listener(settings.VoiceModel, settings.VoiceLanguage, settings.VoicePause, false)
+            using (var ears = new Listener(settings.VoiceModel, settings.VoiceLanguage, settings.VoicePause)
             {
                 Asleep = () => true, IsName = async (words, own) => { first += (first.Length > 0 ? " | " : "") + words; return await IsName(words, own); }, NameHint = () => Hint("name"), Called = () => calls++, Finished = (text, _, _, _) => said += text + " ", Failed = text => Log("failed", text),
             })

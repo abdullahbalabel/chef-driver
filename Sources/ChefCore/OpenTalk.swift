@@ -562,10 +562,12 @@ public final class OpenTalk {
     /// `called`: the name was already heard at the start of these words, even if the final text spells it differently.
     /// `open`: he was awake when these words began.
     /// `chefSays`: what Chef is saying aloud right now, or was when these words began; nil when he was quiet.
+    /// `justSaid`: what he had only just finished saying when these words began.
     /// `gap`: seconds of silence between what was heard last and these words. Whoever only took a breath still talks to him,
     /// also when his question came up in the meantime.
-    public func heard(_ text: String, called: Bool = false, open: Bool = false, chefSays: String? = nil, gap: TimeInterval? = nil, at now: Date = Date()) -> Order {
+    public func heard(_ text: String, called: Bool = false, open: Bool = false, chefSays: String? = nil, justSaid: String? = nil, gap: TimeInterval? = nil, at now: Date = Date()) -> Order {
         waitsFor = 30
+        if !called, chefSays == nil, let justSaid, isTail(text, of: justSaid) { return .ignore }
         if let before = wokeToWait {
             wokeToWait = nil
             waitsFor = 12 // nobody called him, so it may have been for somebody else
@@ -677,6 +679,31 @@ public final class OpenTalk {
     private static func withoutEcho(_ heard: String, of spoken: String) -> String {
         let known = Set(SpokenWords.of(spoken))
         return ChefName.drop(SpokenWords.of(heard).prefix(while: known.contains).count, from: heard)
+    }
+
+    /// How long after his voice left the room the first words can still be his. Only a moment after a question: "the second file" is also what
+    /// somebody answers to "the first file or the second file?", but nobody's answer is heard that soon.
+    public static func echoLasts(after spoken: String) -> TimeInterval { spoken.last { !$0.isWhitespace }.map { "?؟".contains($0) } == true ? 0.4 : 2 }
+
+    /// Whether what was heard after he fell silent is still the end of his own words: the room and the speech model are late. At
+    /// least three words, nearly all of them from the end of what he said, also when they are written a letter or two off. Nothing
+    /// with his name or with an answer in it.
+    func isTail(_ heard: String, of spoken: String) -> Bool {
+        let words = SpokenWords.of(heard)
+        guard approval == nil, !wantsValue, words.count >= 3, !ChefName.isInside(heard), SpokenOrder.of(words, asked: true) == nil, !words.contains(where: { Self.clearYes.contains($0) || Self.clearNo.contains($0) }) else { return false }
+        func bare(_ word: String) -> String { word.hasPrefix("ال") && word.count > 4 ? String(word.dropFirst(2)) : word }
+        let said = SpokenWords.of(spoken).suffix(words.count + 3).map(bare)
+        func isHis(_ word: String) -> Bool {
+            let word = bare(word)
+            return said.contains { $0 == word || min($0.count, word.count) >= 4 && VoiceApproval.distance(Array($0), Array(word)) <= ($0.count >= 6 ? 2 : 1) }
+        }
+        return Double(words.filter(isHis).count) / Double(words.count) >= 0.75
+    }
+
+    /// What the user said (`heard`) until he began to speak himself: `before` was heard while he was quiet.
+    public static func withoutHis(_ heard: String, knownBefore before: String, says: String) -> String {
+        let news = SpokenWords.of(heard).dropFirst(SpokenWords.of(before).count)
+        return news.isEmpty || isEcho(news.joined(separator: " "), of: says) ? before : heard
     }
 
     /// Whether what was heard is Chef's own voice: most of its words are among those he is saying.

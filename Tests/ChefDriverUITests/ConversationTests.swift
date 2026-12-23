@@ -206,4 +206,29 @@ final class ConversationTests: XCTestCase {
         conversation.finished("yes")
         XCTAssertEqual(answers, [])
     }
+
+    /// His long answer came back in two parts. The first was handed over while the second was still heard, and that one only when he
+    /// was quiet: it was taken for the user's.
+    func testTheSecondPartOfHisOwnAnswerIsNoTaskEither() {
+        conversation.talk.answered()
+        let answer = "بعض البرامج بتطلب إن الـoverlay ما يظهرش في التصوير، والفيديوهات المحمية زي Netflix"
+        voice.saying = answer
+        conversation.partial("بعض البرامج بتطلب", own: conversation.ownWords())
+        conversation.partial("ال overlay ما يظهرش", own: conversation.ownWords())
+        conversation.finished("بعض البرامج بتطلب", own: OwnWords(now: answer))
+        conversation.partial("", own: OwnWords(now: answer))
+        voice.saying = nil
+        conversation.finished("ال overlay ما يظهرش في التصوير والفيديوهات المحمايه زي", own: OwnWords(now: answer))
+        XCTAssertEqual(asked, [])
+    }
+
+    /// And the other way round: what the user said while he was quiet counts, also when he speaks by the time it is handed over.
+    func testTheUsersWordsCountAlsoWhenHeSpeaksByNow() {
+        conversation.talk.always = false
+        _ = conversation.talk.hears("يا شيف")
+        conversation.partial("افتح الإكسيل", own: conversation.ownWords())
+        voice.saying = "والباقي مكتوب قدامك"
+        conversation.finished("افتح الإكسيل", own: OwnWords())
+        XCTAssertEqual(asked, ["افتح الإكسيل"])
+    }
 }

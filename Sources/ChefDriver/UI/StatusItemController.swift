@@ -8,6 +8,8 @@ final class StatusItemController {
     private let stopItem: StatusMenuItem
     private let listenItem: StatusMenuItem
     private var isBusy = false
+    private let words = StatusMenuWords()
+    private var hotKeyName = ""
 
     init(hotKeyName: String,
          onShowPanel: @escaping () -> Void,
@@ -25,6 +27,7 @@ final class StatusItemController {
         listenItem = StatusMenuItem(title: "Listen for “Hey Chef”", handler: onListen)
         listenItem.state = AgentOptions.alwaysListen ? .on : .off
         let menu = NSMenu()
+        menu.delegate = words
         menu.autoenablesItems = false
         menu.addItem(openItem)
         menu.addItem(stopItem)
@@ -39,6 +42,7 @@ final class StatusItemController {
         statusItem.menu = menu
 
         updateHotKeyName(hotKeyName)
+        words.renewed = { [weak self] in if let self { self.updateHotKeyName(self.hotKeyName) } }
         applySymbol()
     }
 
@@ -62,7 +66,8 @@ final class StatusItemController {
 
     /// Shows the current global shortcut next to "Open Chef Driver".
     func updateHotKeyName(_ name: String) {
-        let title = "Open Chef Driver"
+        hotKeyName = name
+        let title = CalmWords.of(openItem.english, CalmLook.isOn && CalmLook.isArabic)
         guard !name.isEmpty else {
             openItem.attributedTitle = nil
             openItem.title = title
@@ -82,12 +87,24 @@ final class StatusItemController {
     }
 }
 
+/// The menu in the language of the bar, each time it opens.
+private final class StatusMenuWords: NSObject, NSMenuDelegate {
+    var renewed: () -> Void = {}
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        for case let item as StatusMenuItem in menu.items { item.title = CalmWords.of(item.english, CalmLook.isOn && CalmLook.isArabic) }
+        renewed()
+    }
+}
+
 /// A menu item that runs a closure.
 private final class StatusMenuItem: NSMenuItem {
     private let handler: () -> Void
+    let english: String
 
     init(title: String, keyEquivalent: String = "", handler: @escaping () -> Void) {
         self.handler = handler
+        english = title
         super.init(title: title, action: #selector(run), keyEquivalent: keyEquivalent)
         target = self
     }

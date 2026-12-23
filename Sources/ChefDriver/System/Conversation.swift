@@ -53,6 +53,7 @@ final class Conversation {
     private var heldUntil: Date?
     /// Until when more words belong to the wish he has just begun with.
     private var begunTo = Date.distantPast
+    var isTellingMore: Bool { isBusy() && heldUntil == nil && Date() < begunTo }
     private var awakeUntil = Date.distantPast
     private var expected: [String] = []
     /// These words began with his name, or while he was awake.
@@ -67,6 +68,13 @@ final class Conversation {
     private var maybe: (what: String, text: String, since: Date)?
 
     init(speaker: Voice) { self.speaker = speaker }
+
+    private var last: (words: String, at: Date)?
+    /// What he says now, or had just said when somebody's words begin.
+    func ownWords() -> OwnWords {
+        if let words = speaker.saying { last = (words, Date()); return OwnWords(now: words) }
+        return OwnWords(before: last.flatMap { Date().timeIntervalSince($0.at) < OpenTalk.echoLasts(after: $0.words) ? $0.words : nil })
+    }
 
     var isAwake: Bool { talk.isAwake() || Date() < awakeUntil || staysAwake() }
     func wakes(for seconds: TimeInterval) { awakeUntil = max(awakeUntil, Date() + seconds); show() }
@@ -102,10 +110,11 @@ final class Conversation {
     func clicked() { onCalled(true) }
 
     /// The words so far of what is being said.
-    func partial(_ text: String) {
+    /// `own`: what he said himself meanwhile, from whoever listens; nil: it is looked up here.
+    func partial(_ text: String, own: OwnWords? = nil) {
         guard !text.isEmpty else { (called, open, over, maybe, isAnswered) = (false, false, nil, nil, false); onLiveWords(nil); return }
         guard !isAnswered else { return }
-        over = speaker.saying ?? over
+        over = own.map(\.now) ?? speaker.saying ?? over
         if !called, let saying = over {
             if let yes = talk.answers(text, chefSays: saying) {
                 if maybe?.what != "\(yes)" { maybe = ("\(yes)", text, Date()) }
@@ -124,21 +133,23 @@ final class Conversation {
         onLiveWords(text)
         // Somebody speaks up while he works, or goes on with the task he has just begun: nothing happens until they are done.
         // With "start while I'm still talking" the rest of the same wish doesn't stop him: it is added while he works.
-        if talk.approval == nil, isBusy(), !(AgentOptions.startEarly && heldUntil == nil && Date() < begunTo) { hold(for: 20) }
+        guard talk.approval == nil, isBusy() else { return }
+        // However long the rest takes: he doesn't stop in the middle of it.
+        if AgentOptions.startEarly, isTellingMore { begunTo = max(begunTo, Date() + 5) } else { hold(for: 20) }
     }
 
     /// `gap`: seconds of silence since the words before.
     /// `whileLive`: the live voice heard them, too.
-    func finished(_ text: String, gap: TimeInterval? = nil, whileLive: Bool = false) {
-        if isAnswered { isAnswered = false } else { finished(text, during: speaker.saying ?? over, gap: gap, whileLive: whileLive) }
+    func finished(_ text: String, gap: TimeInterval? = nil, whileLive: Bool = false, own: OwnWords? = nil) {
+        if isAnswered { isAnswered = false } else { finished(text, during: own.map(\.now) ?? speaker.saying ?? over, before: own?.before, gap: gap, whileLive: whileLive) }
     }
 
-    private func finished(_ text: String, during saying: String?, gap: TimeInterval? = nil, whileLive: Bool = false) {
+    private func finished(_ text: String, during saying: String?, before: String? = nil, gap: TimeInterval? = nil, whileLive: Bool = false) {
         if let saying, !called, !talk.asksAboutPlan, let order = orderOver(text, saying) { return obey(order, text) }
         // Only his name was said, and the second reading made something else of it ("Is she?"): that is no task.
         let isName = called && saying == nil && ChefName.isAlone(soFar) && text.split(separator: " ").count < 3
         soFar = ""
-        let heard = OpenTalk.Heard(isName ? "يا شيف" : text, called: called, open: open, chefSays: saying, gap: gap)
+        let heard = OpenTalk.Heard(isName ? "يا شيف" : text, called: called, open: open, chefSays: saying, justSaid: before, gap: gap)
         (called, open, over, maybe) = (false, false, nil, nil)
         // While it is decided what they are for, the words stay on the screen and he stands still.
         let told = talk.clearOrder(in: heard)
@@ -181,7 +192,7 @@ final class Conversation {
         case .ask(let words):
             isWish = true
             heldUntil = nil
-            if !isBusy() { begunTo = Date() + 15 }
+            if !isBusy() || Date() < begunTo { begunTo = Date() + 15 }
             onAsk(words)
             holdOn()
         case .stop:
@@ -231,11 +242,11 @@ final class Conversation {
         guard microphoneIsOn else { return nil }
         // A word has to be read on the screen, and is said the moment it is seen: while he read a whole question out, he wouldn't hear it.
         if approval.word != nil {
-            speaker.speak(CalmLook.isArabic ? "بص على الشاشة." : "Look at the screen.", afterwards: false)
+            speaker.speak(CalmLook.speaksArabic ? "بص على الشاشة." : "Look at the screen.", afterwards: false)
             return approval
         }
         // Never the word. The plan's question is said without anything that could be taken for its answer.
-        speaker.speak(question == OpenTalk.planQuestion ? OpenTalk.planQuestionAloud(arabic: planIsArabic()) : CalmLook.isArabic ? InArabic.of(question) ?? question : question, afterwards: question == OpenTalk.planQuestion)
+        speaker.speak(question == OpenTalk.planQuestion ? OpenTalk.planQuestionAloud(arabic: planIsArabic()) : CalmLook.speaksArabic ? InArabic.of(question) ?? question : question, afterwards: question == OpenTalk.planQuestion)
         return approval
     }
 
@@ -306,6 +317,7 @@ final class Conversation {
     }
 
     private func tick() {
+        _ = ownWords()
         if let heldUntil, Date() > heldUntil, !called, !open, weighing == 0 { release() }
         if let maybe, Date().timeIntervalSince(maybe.since) > 0.6, let saying = over { finished(maybe.text, during: saying); isAnswered = true }
         show()

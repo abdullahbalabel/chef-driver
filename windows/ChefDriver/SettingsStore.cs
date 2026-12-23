@@ -41,6 +41,9 @@ internal sealed class SettingsStore
     public string CardSize { get; set; } = "medium";
     /// right, middle or left of the screen.
     public string CardPlace { get; set; } = "right";
+    /// Where a kept card is saved; empty: Pictures › Chef.
+    public string CardFolder { get; set; } = "";
+    [System.Text.Json.Serialization.JsonIgnore] public static string UsualCardFolder => Path.Combine(Environment.GetEnvironmentVariable("CHEF_SETTINGS_DIR") is { Length: > 0 } test ? test : Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "Chef");
     public bool ShowDrawings { get; set; } = true;
     /// Seconds the drawings stay after the task; 0 until they are cleared or another task begins.
     public int DrawingsStay { get; set; } = 10;
