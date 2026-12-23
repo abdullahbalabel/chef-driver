@@ -834,7 +834,11 @@ internal sealed partial class ChefApp : Application
         Remember(text);
         // The line may have been closed meanwhile (a long task), or he was asked in writing: it opens again for the answer. The user's
         // voice still goes nowhere before he is called.
-        if (LiveChosen && task is null && !sessionLocked && !Desktop.Locked()) _ = Live().Open(toSpeak: true);
+        if (LiveChosen && task is null && !sessionLocked && !Desktop.Locked())
+        {
+            if (Live().State == LiveState.Off) invited = false; // the call of before is over with its line
+            _ = Live().Open(toSpeak: true);
+        }
         if (LiveChosen && live?.Say(text) == true) return;
         if (LiveChosen && spokenTask) { SayHere(text); return; }
         speaker.Value.Allowed = () => settings.SpeakReplies;
@@ -867,7 +871,8 @@ internal sealed partial class ChefApp : Application
         if (busy || listener is null) return;
         Tell("quiet");
         // The line is still open from when he was called: the conversation goes on.
-        if (live?.IsOn == true) { invited = true; HearsOn(12); }
+        // One that was only opened to answer hears nobody before he is called.
+        if (live is { IsOn: true, OnlySpeaks: false }) { invited = true; HearsOn(12); }
         (awakeTo, lastWords) = (Environment.TickCount64 + 8000, Environment.TickCount64);
         Wake(true);
     }

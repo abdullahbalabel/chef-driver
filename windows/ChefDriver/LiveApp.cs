@@ -24,6 +24,7 @@ internal sealed partial class ChefApp
     private long cleanAt = -10000;
     private volatile bool usesClean;
     private string noticed = "";
+    private readonly HashSet<string> toldToday = [];
 
     private bool LiveChosen => settings.VoiceServer == LiveVoice.Id;
     /// The line needs longer to open than he stays awake after his name alone: he waits for it, or it would open to nobody.
@@ -150,6 +151,7 @@ internal sealed partial class ChefApp
         WishFirst();
         var today = $"{DateTime.Now:yyyy-MM-dd} {line}";
         if (today == noticed && kind is LiveTrouble.DayLimit) return;
+        if (live is { OnlySpeaks: true } && !toldToday.Add(today)) return; // he only wanted to answer: once a day is enough
         noticed = today;
         panel.Say(line);
         SayHere(line);

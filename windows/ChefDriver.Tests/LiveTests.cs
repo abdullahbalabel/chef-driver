@@ -682,8 +682,43 @@ public sealed class LiveTests : IDisposable
         _ = live.Open(toSpeak: true);
         Assert.True(live.Say(Done));
         thread.Run();
-        Assert.Equal((LiveState.On, true, false), (live.State, sound.Fed, sound.MicOn));
+        Assert.Equal((LiveState.On, true, false, true), (live.State, sound.Fed, sound.MicOn, live.OnlySpeaks));
+        _ = live.Open(toSpeak: true);
+        Assert.True(live.OnlySpeaks);
+        _ = live.Open(); // now he is called, on the same line
+        Assert.Equal((false, LiveState.On), (live.OnlySpeaks, live.State));
         Assert.Equal("Read aloud: " + Done, Assert.Single(codex.Read));
+        Assert.Empty(unsaid);
+    }
+
+    /// The sound comes after its words: what was wrong has to be over before the same voice says it again.
+    [Fact]
+    public void WhatWasWrongIsOverBeforeItIsSaidAgain()
+    {
+        var live = Open();
+        live.Say("I could not find the file on the desktop.");
+        codex.Speaks("I could find the file on ");
+        sound.Speaks(true);
+        thread.Run();
+        codex.SpeaksAll("the desktop.");
+        thread.Run();
+        After(1000, live);
+        Assert.Single(codex.Read);
+        sound.Speaks(false);
+        After(250, live);
+        Assert.Equal(2, codex.Read.Count());
+        Assert.Empty(unsaid);
+    }
+
+    [Fact]
+    public void AVoiceThatStopsInTheMiddleIsAskedForTheRestAtOnce()
+    {
+        var live = Open();
+        live.Say(Done);
+        codex.Speaks("خلصت. لقيت اتنين مكررين، ");
+        thread.Run();
+        After(6500, live);
+        Assert.Equal("Read aloud: والشيت على سطح المكتب.", codex.Read.Last());
         Assert.Empty(unsaid);
     }
 
@@ -879,6 +914,9 @@ public sealed class LiveTests : IDisposable
     [InlineData("اجتماع بكرة الساعة عشرة ونص.", "اجتماع بكره الساعة 10:30.", true)]
     [InlineData("اجتماع بكرة الساعة عشرة ونص.", "اجتماع بكرة الساعة حداشر ونص.", false)]
     [InlineData("معاك نص ساعة قبل اجتماع 10:15.", "معاك نص ساعه قبل اجتماع عشرة وربع.", true)]
+    [InlineData("التمن نص مليون جنيه بالظبط.", "التمن تلاتين مليون جنيه بالظبط.", false)]
+    [InlineData("التمن نص مليون جنيه بالظبط.", "التمن نص مليون جنيه بالظبط.", true)]
+    [InlineData("استنى نص ساعة وكلمه.", "استنى تلاتين ساعة وكلمه.", false)]
     [InlineData("الميعاد تلاتة إلا ربع بكرة.", "الميعاد تلاته إلا ربع بكره.", true)]
     [InlineData("بعتها للكل إلا 3 منهم.", "بعتها للكل إلا تلاتة منهم.", true)]
     public void NothingFalseIsSaidInHisName(string text, string said, bool same)

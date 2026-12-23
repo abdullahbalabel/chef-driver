@@ -70,6 +70,8 @@ private final class LiveReply<T: Sendable> {
 public final class LiveVoice {
     /// So long the next text waits for what the live voice still reads to itself, before the voice of this computer takes it.
     static let holds = 6000
+    /// The rest of a sentence that it began itself waits longer.
+    static let holdsAgain = 10000
     static let silence = 20000, whileWorking = 120000, kept = 300000, listening = 45000, opensFor = 25000
     /// Letters in one go. What it was given can't be taken back: it reads that to its end, also when nobody hears it any more.
     private static let most = 240
@@ -102,7 +104,10 @@ public final class LiveVoice {
     private var codex: (any LiveCodex)?
     private var sound: (any LiveSound)?
     private var thread = "", folder: URL?
-    private var onlySpeaks = false
+    /// It was opened for an answer, not because the user called: nobody is to be heard through it.
+    public private(set) var onlySpeaks = false
+    /// When something was given up of which the sound may still come. Nothing new is let into the room before that is over.
+    private var leftAt: Int?
     private var session = 0
     private var micWanted = false, micOpen = false, gateOpen = false, sounds = false, owes = false, isDisposed = false
     private var repairing: Task<Void, Never>?
@@ -172,6 +177,7 @@ public final class LiveVoice {
     /// voice of this computer does everything.
     /// `toSpeak`: only for an answer. The line gets no microphone of its own then.
     public func open(toSpeak: Bool = false) {
+        if !toSpeak, state != .off { onlySpeaks = false } // he is called now
         guard isChosen, state == .off, !isDisposed else { return }
         onlySpeaks = toSpeak
         if use.isOver(settings.minutes()) { return tell(.dayLimit) }
@@ -510,15 +516,16 @@ public final class LiveVoice {
 
     private func next() {
         guard isOn, saying == nil, let first = waiting.first, let codex, !mustWait() else { return }
+        if let leftAt, sounds, now() - max(leftAt, lastSaid) < 4000 { return }
         // It still reads what was given up. One more text behind that would only come later still.
         if owes, now() - (lastSaid > owesFrom ? lastSaid : owesFrom + 6000) > 1500 { owes = false }
         if owes {
             let since = heldFrom ?? now()
             heldFrom = since
-            if now() - since > Self.holds { heldFrom = nil; handOver("") }
+            if now() - since > (first.tries > 0 ? Self.holdsAgain : Self.holds) { heldFrom = nil; handOver("") }
             return
         }
-        heldFrom = nil
+        (heldFrom, leftAt) = (nil, nil)
         waiting.removeFirst()
         let mine = Sentence(first.text, tries: first.tries, sent: now())
         saying = mine
@@ -533,6 +540,7 @@ public final class LiveVoice {
 
     /// Nobody waits any more for what it was given last; it reads on for itself.
     private func leave() {
+        if saying != nil { leftAt = now() }
         if let left = saying, !left.isOver, !left.check.isWhole { (owes, owesFrom) = (true, now()) }
         saying = nil
     }
@@ -611,6 +619,8 @@ public final class LiveVoice {
 
     private func giveUp(_ mine: Sentence) {
         log?("said nothing")
-        if mine.wasHeard { again(mine) } else { handOver(mine.text) }
+        guard mine.wasHeard else { return handOver(mine.text) }
+        mine.isOver = true // it stopped by itself: nothing of it is still to come
+        again(mine)
     }
 }

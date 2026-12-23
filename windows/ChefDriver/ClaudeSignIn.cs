@@ -10,6 +10,7 @@ internal static class ClaudeSignIn
 {
     private static Process? running;
     public static bool Busy => running is not null;
+    private static bool failed;
     /// The user has so long to agree in the browser.
     internal static TimeSpan Patience { get; set; } = TimeSpan.FromMinutes(10);
 
@@ -27,9 +28,11 @@ internal static class ClaudeSignIn
     public static async Task<bool?> Start(string claude)
     {
         Stop();
+        failed = false;
         Process mine;
         try { mine = Process.Start(Command(claude))!; }
-        catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { return false; }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { return !(failed = true); }
+        using var held = mine;
         running = mine;
         // Nobody reads it, but a full pipe would stop it.
         mine.OutputDataReceived += (_, _) => { };
@@ -42,6 +45,7 @@ internal static class ClaudeSignIn
         if (running != mine) return null;
         var worked = mine.HasExited && mine.ExitCode == 0;
         Stop();
+        failed = !worked;
         return worked;
     }
 
@@ -55,15 +59,15 @@ internal static class ClaudeSignIn
     /// The button and the line under it, for Settings and Setup. `ask`: look again whether he is signed in.
     public static FrameworkElement Row(string claude, Action ask)
     {
-        const string first = "Opens Claude's page in your browser. Agree there, and Chef goes on by himself.", waits = "Waiting for you in the browser. Nothing there? Press the button again.";
-        var line = Glow.Text(Busy ? waits : first, 12, opacity: 0.6);
+        const string first = "Opens Claude's page in your browser. Agree there, and Chef goes on by himself.", waits = "Waiting for you in the browser. Nothing there? Press the button again.", again = "That didn't work. Press the button to try again.";
+        var line = Glow.Text(Busy ? waits : failed ? again : first, 12, opacity: 0.6);
         line.Margin = new(0, 8, 0, 0);
         var button = Glow.Button("Sign in", async () =>
         {
             line.Text = waits;
-            if (await Start(claude) is not { } worked) return;
-            if (!worked) line.Text = "That didn't work. Press the button to try again.";
-            if (worked) ask();
+            if (await Start(claude) is null) return;
+            if (failed) line.Text = again;
+            ask(); // it draws the page again, too
         }, filled: true);
         button.HorizontalAlignment = HorizontalAlignment.Left;
         return new StackPanel { Children = { button, line } };

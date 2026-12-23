@@ -71,9 +71,10 @@ struct SpokenNumbers {
             }
             let words = LiveWords.of(match.whole)
             guard words.count == 1, Self.value(words[0]) != nil else {
+                let isHour = Self.one(group[...]).map { (1...12).contains($0) } ?? false
                 close()
                 // "عشرة ونص", "تلاتة إلا ربع" as they are written: said in the same words, they are the same.
-                if words.count == 1, let share = Self.share(words[0]) { written.append((share[0], [share[0]])) } else if words == ["الا"] { written.append(("الا", ["الا"])) }
+                if words.count == 1, let share = Self.share(words[0]) { written.append((isHour ? "½:" : "½", [share[0]])) } else if words == ["الا"] { written.append(("الا", ["الا"])) }
                 continue
             }
             if !group.isEmpty, Self.one((group + words)[...]) == nil { close() }
@@ -161,6 +162,12 @@ struct SpokenNumbers {
 
     private static func isRead(_ said: [String], _ number: (digits: String, parts: [String])) -> Bool {
         if number.digits == "الا" { return said == ["الا"] }
+        // A half is only said as a half; behind an hour also as its minutes.
+        if number.digits.hasPrefix("½") {
+            guard said.count == 1 else { return false }
+            guard let plain = value(said[0]) else { return share(said[0])?[0] == number.parts[0] }
+            return number.digits == "½:" && String(plain) == number.parts[0]
+        }
         let parts = number.parts, last = said[said.count - 1]
         func says(_ words: ArraySlice<String>, _ part: String) -> Bool { one(words).map { String($0) } == part }
         // "سبعة ونص وخمسة", "سبعة ونص إلا خمسة"

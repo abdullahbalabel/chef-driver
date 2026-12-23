@@ -65,6 +65,9 @@ public enum CodexCLI {
     /// A conversation that is not saved, with no tools, no folder and none of the user's own Codex set-up: not their instructions,
     /// skills and servers, not the program they have told about every answer (`notify`), and not the faster service, which
     /// uses the plan up sooner.
+    /// The setting is shared with Claude and may have been set by hand to something that Codex doesn't know.
+    public static func effort(_ chosen: String) -> String { ["low", "medium", "high", "xhigh", "max"].contains(chosen) ? chosen : "high" }
+
     static func threadParams(model: String, prompt: String, effort: String, servers: [String], folder: String) -> [String: Any] {
         ["model": model, "modelProvider": "openai", "serviceTier": "default", "isolatedDynamicTools": true, "cwd": folder, "ephemeral": true, "sandbox": "read-only", "approvalPolicy": "never", "environments": [Any](), "dynamicTools": [Any](),
          "baseInstructions": "You are the brain of Chef Driver. Answer only with its commands, one on each line.", "developerInstructions": prompt, // the first of them is sent twice
@@ -478,17 +481,26 @@ public final class CodexSession: ClaudeSessioning {
         guard primes, queue.isEmpty, thread?.id == id else { return }
         let turn = Turn(model: model)
         primer = turn
-        Task { [weak self, silence] in
+        Task { [weak self] in
             do {
                 let made = try await client.ask("turn/start", ["threadId": id, "input": [["type": "text", "text": Self.firstWord, "text_elements": [Any]()] as [String: Any]], "model": model])
                 turn.id = (made["turn"] as? [String: Any])?["id"] as? String
-            } catch { self?.primed(turn) }
-            // Whatever becomes of it: what the user wants doesn't wait for it for long.
-            try? await Task.sleep(for: .seconds(min(silence, 25)))
-            guard let self, self.primer === turn else { return }
-            self.replace()
-            if !self.queue.isEmpty { self.connect() }
+            } catch {
+                // Without an answer nobody knows what still comes of it: then it goes, and Codex with it.
+                if error as? CodexError == .noAnswer { self?.giveUpPriming(turn) } else { self?.primed(turn) }
+            }
         }
+        // Whatever becomes of it: what the user wants doesn't wait for it for long.
+        Task { [weak self, silence] in
+            try? await Task.sleep(for: .seconds(min(silence, 25)))
+            self?.giveUpPriming(turn)
+        }
+    }
+
+    private func giveUpPriming(_ turn: Turn) {
+        guard primer === turn else { return }
+        replace()
+        if !queue.isEmpty { connect() }
     }
 
     static let firstWord = "Nothing to do yet. Answer only: ok"

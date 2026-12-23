@@ -99,7 +99,7 @@ public struct EngineSettings: Equatable, Sendable {
         var config = preset.makeConfig(model: model.isEmpty ? preset.defaultModel : model, apiKey: apiKey,
                                        systemPrompt: SystemPrompt.build(customInstructions: allInstructions),
                                        baseURL: preset.allowsCustomBaseURL ? baseURL : nil)
-        if preset.backend == .codex { config.reasoningEffort = effort }
+        if preset.backend == .codex { config.reasoningEffort = CodexCLI.effort(effort) }
         config.exampleUser = SystemPrompt.exampleUser
         config.exampleReply = SystemPrompt.exampleReply
         return config

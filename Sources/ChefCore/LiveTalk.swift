@@ -53,7 +53,7 @@ public final class LiveTalk {
     private var calledAt = -100_000, hearsTo = -100_000, spokeAt = -100_000
     /// The words now being spoken began while the live voice heard them, too.
     private var inWords = false, heardLive = false, askedLive = false
-    private var wasOpen = false, noticed = ""
+    private var wasOpen = false, noticed = "", toldToday: Set<String> = []
     /// The last task was spoken, so the answer is, too.
     private var spokenTask = false
     /// What he said lately, with whichever voice: it comes back through the microphone.
@@ -96,7 +96,7 @@ public final class LiveTalk {
 
     /// He is done and quiet, and the user can go on without his name: the line is still open from when he was called.
     public func answerIsNext() {
-        guard live.isOn else { return }
+        guard live.isOn, !live.onlySpeaks else { return }
         invited = true
         hearsOn(12)
     }
@@ -214,7 +214,10 @@ public final class LiveTalk {
         remember(text)
         // The line may have been closed meanwhile (a long task), or he was asked in writing: it opens again for the answer. The user's
         // voice still goes nowhere before he is called.
-        if isChosen, !state.isLocked() { live.open(toSpeak: true) }
+        if isChosen, !state.isLocked() {
+            if live.state == .off { invited = false } // the call of before is over with its line
+            live.open(toSpeak: true)
+        }
         if isChosen, live.say(text) { return }
         sayHere(text, afterwards: afterwards)
     }
@@ -245,6 +248,8 @@ public final class LiveTalk {
             if noticed == today { return }
             noticed = today
         }
+        // He only wanted to answer: once a day is enough.
+        if live.onlySpeaks, !toldToday.insert("\(Date().formatted(.iso8601.year().month().day())) \(kind)").inserted { return }
         onTrouble(line)
         sayHere(line, afterwards: false)
     }

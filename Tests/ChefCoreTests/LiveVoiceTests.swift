@@ -624,6 +624,30 @@ final class LiveVoiceTests: XCTestCase {
         XCTAssertEqual(codex.read.count, 3)
     }
 
+    /// The sound comes after its words: what was wrong has to be over before the same voice says it again.
+    func testWhatWasWrongIsOverBeforeItIsSaidAgain() async {
+        let live = await opened()
+        await say("I could not find the file on the desktop.", live)
+        codex.speaks("I could find the file on ")
+        sound.speaks?(true)
+        codex.speaksAll("the desktop.")
+        await after(1000, live)
+        XCTAssertEqual(codex.read.count, 1)
+        sound.speaks?(false)
+        await after(250, live)
+        XCTAssertEqual(codex.read.count, 2)
+        XCTAssertTrue(unsaid.isEmpty)
+    }
+
+    func testAVoiceThatStopsInTheMiddleIsAskedForTheRestAtOnce() async {
+        let live = await opened()
+        await say(done, live)
+        codex.speaks("خلصت. لقيت اتنين مكررين، ")
+        await after(6500, live)
+        XCTAssertEqual(codex.read.last, "Read aloud: والشيت على سطح المكتب.")
+        XCTAssertTrue(unsaid.isEmpty)
+    }
+
     func testTheDiaryIsShort() throws {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         for i in 0..<205 { use.note("open \(i)") }

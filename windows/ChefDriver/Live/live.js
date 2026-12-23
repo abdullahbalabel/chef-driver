@@ -51,7 +51,7 @@ async function open({ microphone, turn: mine }) {
     const tap = new AudioWorkletNode(context, 'chef-tap', { numberOfOutputs: 0 });
     tap.port.onmessage = m => loud(m.data);
     context.createMediaStreamSource(answer).connect(later).connect(speakerGate).connect(context.destination);
-    speakerGate.connect(tap);
+    later.connect(tap); // before the gate: also what nobody may hear has to be over before the next thing is said
   };
   peer.onconnectionstatechange = () => { if (['failed', 'closed'].includes(peer?.connectionState)) tell('lost', { why: peer.connectionState }); };
   events = peer.createDataChannel('oai-events');

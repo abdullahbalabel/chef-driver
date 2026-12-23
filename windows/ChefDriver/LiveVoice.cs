@@ -15,6 +15,8 @@ internal sealed class LiveVoice(SettingsStore settings, LiveUse use, Func<Task<I
     public const string Id = "live";
     /// So long the next text waits for what the live voice still reads to itself, before the voice of this PC takes it.
     internal const int Holds = 6000;
+    /// The rest of a sentence that it began itself waits longer.
+    internal const int HoldsAgain = 10000;
     internal const int Silence = 20000, WhileWorking = 120000, Kept = 300000, Listening = 45000, OpensFor = 25000;
     /// Letters in one go. What it was given can't be taken back: it reads that to its end, also when nobody hears it any more.
     private const int Most = 240;
@@ -46,6 +48,10 @@ internal sealed class LiveVoice(SettingsStore settings, LiveUse use, Func<Task<I
     private bool micWanted, micOpen, gateOpen, sounds, owes, disposed;
     private Task? repairing;
     private bool onlySpeaks;
+    /// It was opened for an answer, not because the user called: nobody is to be heard through it.
+    public bool OnlySpeaks => onlySpeaks;
+    /// When something was given up of which the sound may still come. Nothing new is let into the room before that is over.
+    private long leftAt;
     private long lastUse, lastWords, counted, closedAt, blockedTo, began;
     /// When it last said a word, since when it still reads something that nobody wants any more, and since when the next text waits for that.
     private long lastSaid, owesFrom, heldFrom;
@@ -93,6 +99,7 @@ internal sealed class LiveVoice(SettingsStore settings, LiveUse use, Func<Task<I
     /// `toSpeak`: only for an answer. The line gets no microphone of its own then.
     public async Task Open(bool toSpeak = false)
     {
+        if (!toSpeak && State != LiveState.Off) onlySpeaks = false; // he is called now
         if (!IsChosen || State != LiveState.Off || disposed) return;
         onlySpeaks = toSpeak;
         if (use.IsOver(settings.LiveMinutes)) { Tell(LiveTrouble.DayLimit); return; }
@@ -398,15 +405,16 @@ internal sealed class LiveVoice(SettingsStore settings, LiveUse use, Func<Task<I
     private async void Next()
     {
         if (!IsOn || saying is not null || waiting.First is not { } first || Wait()) return;
+        if (leftAt > 0 && sounds && now() - Math.Max(leftAt, lastSaid) < 4000) return;
         // It still reads what was given up. One more text behind that would only come later still.
         if (owes && now() - (lastSaid > owesFrom ? lastSaid : owesFrom + 6000) > 1500) owes = false;
         if (owes)
         {
             if (heldFrom == 0) heldFrom = now();
-            if (now() - heldFrom > Holds) { heldFrom = 0; HandOver(""); }
+            if (now() - heldFrom > (first.Value.tries > 0 ? HoldsAgain : Holds)) { heldFrom = 0; HandOver(""); }
             return;
         }
-        heldFrom = 0;
+        (heldFrom, leftAt) = (0, 0);
         waiting.RemoveFirst();
         var mine = saying = new(first.Value.text, first.Value.tries) { Sent = now() };
         var (link, to) = (codex!, thread);
@@ -417,6 +425,7 @@ internal sealed class LiveVoice(SettingsStore settings, LiveUse use, Func<Task<I
     /// Nobody waits any more for what it was given last; it reads on for itself.
     private void Leave()
     {
+        if (saying is not null) leftAt = now();
         if (saying is { IsOver: false } left && !left.Check.IsWhole) (owes, owesFrom) = (true, now());
         saying = null;
     }
@@ -497,6 +506,8 @@ internal sealed class LiveVoice(SettingsStore settings, LiveUse use, Func<Task<I
     private void GiveUp(Sentence mine)
     {
         Log("said nothing");
-        if (mine.WasHeard) Again(mine); else HandOver(mine.Text);
+        if (!mine.WasHeard) { HandOver(mine.Text); return; }
+        mine.IsOver = true; // it stopped by itself: nothing of it is still to come
+        Again(mine);
     }
 }

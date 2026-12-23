@@ -179,6 +179,14 @@ final class LiveTalkTests: XCTestCase {
         XCTAssertEqual(here, [])
         await after(1000, talk)
         XCTAssertFalse(talk.live.hears || sound.micOn)
+        // Also when he is done and the conversation could go on: nobody called him.
+        talk.state.isListening = { true }
+        talk.answerIsNext()
+        await after(1000, talk)
+        XCTAssertFalse(talk.live.hears || sound.micOn)
+        talk.called()
+        await after(500, talk)
+        XCTAssertTrue(talk.live.hears)
     }
 
     func testStopIsKnownOverHisOwnWords() async {

@@ -53,9 +53,10 @@ internal sealed partial class SpokenNumbers
             var word = LiveWords.Of(m.Value) is [var one] ? one : "";
             if (Value(word) is null)
             {
+                var hour = group.Count > 0 && One(group) is >= 1 and <= 12;
                 Close();
                 // "عشرة ونص", "تلاتة إلا ربع" as they are written: said in the same words, they are the same.
-                if (Part(word) is { } part) written.Add((part[0], [part[0]])); else if (word == "الا") written.Add((word, [word]));
+                if (Part(word) is { } part) written.Add((hour ? "½:" : "½", [part[0]])); else if (word == "الا") written.Add((word, [word]));
                 continue;
             }
             if (group.Count > 0 && One([.. group, word]) is null) Close();
@@ -127,6 +128,8 @@ internal sealed partial class SpokenNumbers
     private static bool IsRead(List<string> said, (string digits, List<string> parts) number)
     {
         if (number.digits == "الا") return said is ["الا"];
+        // A half is only said as a half; behind an hour also as its minutes.
+        if (number.digits.StartsWith('½')) return said is [var share] && (Value(share) is null ? Part(share)?[0] == number.parts[0] : number.digits == "½:" && Value(share)?.ToString() == number.parts[0]);
         // "سبعة ونص وخمسة", "سبعة ونص إلا خمسة"
         if (said.FindIndex(w => Part(w)?[0] == "30") is > 0 and var half && half < said.Count - 1 && number.parts is [var early, var late] && One(said[..half])?.ToString() == early && One(said[^1..]) is { } more)
             return half == said.Count - 2 && late == (30 + more).ToString() || half == said.Count - 3 && said[half + 1] == "الا" && late == (30 - more).ToString();

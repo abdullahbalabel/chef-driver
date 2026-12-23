@@ -369,7 +369,7 @@ final class AppSettings: ObservableObject {
         var config = preset.agentConfig(model: ModelChoice.apiModel(for: modelID), apiKey: apiKey,
                                         customInstructions: allInstructions,
                                         baseURL: baseURLOverride ?? customBaseURL(for: preset))
-        if preset.backend == .codex { config.reasoningEffort = effort }
+        if preset.backend == .codex { config.reasoningEffort = CodexCLI.effort(effort) }
         switch imageMode(for: preset) {
         case .automatic: break
         case .always: config.sendsImages = true
