@@ -321,6 +321,15 @@ final class CommandPanelController: PanelPresenting {
     /// A confirmation is waiting for an answer (the shortcut then focuses the bar instead of hiding it).
     var hasPendingConfirmation: Bool { confirmContinuation != nil || asksValue }
 
+    /// What he waits for, for other apps: the yes to a `plan`, to a `risk`, or a `value`.
+    var asks: String? { asksValue ? "value" : confirmContinuation == nil ? nil : model.confirmation == AgentController.planQuestion ? "plan" : "risk" }
+    /// From another app (a thumb up in front of the camera). Only to a plan: what is sent, paid or deleted is asked again, and the user says that himself.
+    func answerPlan(_ yes: Bool) -> Bool {
+        guard asks == "plan" else { return false }
+        resolveConfirmation(yes)
+        return true
+    }
+
     func show() {
         if isVisible { return }
         presentationGeneration += 1

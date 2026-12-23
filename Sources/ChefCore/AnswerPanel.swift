@@ -163,6 +163,12 @@ public struct AnswerPanel: Codable, Equatable, Sendable {
 
     // MARK: What a task came to
 
+    /// Without the note about what the finger was on, which Chef Hands adds for the model.
+    static func ownWords(of task: String) -> String {
+        for note in ["\n\n(كنت بشاور بصباعي", "\n\n(I pointed at the screen"] { if let at = task.range(of: note), at.lowerBound > task.startIndex { return String(task[..<at.lowerBound]) } }
+        return task
+    }
+
     /// The result of a task as a card: each agent's words on their own, and the links in them to click on. nil: there is nothing to
     /// show. `withSmall`: also "I opened Safari."
     public static func result(_ said: String, of task: String, withSmall: Bool = true) -> AnswerPanel? {
@@ -171,7 +177,7 @@ public struct AnswerPanel: Codable, Equatable, Sendable {
         let arabic = InArabic.isArabic(LiveWords.withoutLabel(text))
         var panel = AnswerPanel(title: arabic ? "النتيجة" : "The result", parts: [], sources: [])
         panel.isResult = true
-        let asked = task.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        let asked = ownWords(of: task).split(whereSeparator: \.isWhitespace).joined(separator: " ")
         panel.about = asked.isEmpty ? nil : asked.count > 110 ? String(asked.prefix(109)) + "…" : asked
         var links: [String] = []
         /// A link is named by its place, unless it came with a name; the address itself is long, and says nothing.

@@ -52,6 +52,12 @@ struct ConnectorHandlers {
     var submit: (String) -> Int?
     var stop: () -> Void
     var status: () -> [String: Any]
+    /// A yes or no to the plan he asks about. False when he asks nothing, or something only the user himself may allow.
+    var answer: (Bool) -> Bool = { _ in false }
+    /// Listens to the user, as when the microphone is clicked.
+    var listen: () -> Void = {}
+    /// Takes the answer card off the screen. False when there is none.
+    var closeCard: () -> Bool = { false }
 }
 
 @MainActor
@@ -180,6 +186,16 @@ final class ConnectorServer {
         case ("POST", "/v1/stop"):
             handlers.stop()
             respond(connection, 200, ["stopped": true])
+        case ("POST", "/v1/answer"):
+            guard let object = try? JSONSerialization.jsonObject(with: request.body) as? [String: Any], let answer = object["answer"] as? String, ["yes", "no"].contains(answer)
+            else { respond(connection, 400, ["error": "send JSON like {\"answer\": \"yes\"}"]); return }
+            if handlers.answer(answer == "yes") { respond(connection, 200, ["answered": true]) }
+            else { respond(connection, 409, ["answered": false, "error": "there is no plan to agree to; a risky step is answered by the user on the Mac"]) }
+        case ("POST", "/v1/listen"):
+            handlers.listen()
+            respond(connection, 200, ["listening": true])
+        case ("POST", "/v1/card/close"):
+            respond(connection, 200, ["closed": handlers.closeCard()])
         default:
             respond(connection, 404, ["error": "unknown endpoint"])
         }
@@ -191,8 +207,11 @@ final class ConnectorServer {
         "auth": "Authorization: Bearer <token> (copy it in Settings > Connections)",
         "endpoints": [
             ["method": "POST", "path": "/v1/tasks", "body": "{\"task\": \"plain-language instruction\"}", "returns": "202 {task_id}, or 409 when busy"],
-            ["method": "GET", "path": "/v1/status", "returns": "{state, busy, task_id, task, reply, error}; state is idle, starting, thinking, acting, confirming, paused or error"],
+            ["method": "GET", "path": "/v1/status", "returns": "{state, busy, task_id, task, reply, error, asks}; state is idle, starting, thinking, acting, confirming, paused or error; asks is plan (see /v1/answer), risk or value (only the user answers those, on the Mac)"],
             ["method": "POST", "path": "/v1/stop", "returns": "stops the current task"],
+            ["method": "POST", "path": "/v1/answer", "body": "{\"answer\": \"yes\"}", "returns": "starts or drops the plan he asks about; 409 when he asks for something else"],
+            ["method": "POST", "path": "/v1/listen", "returns": "opens the microphone, as a click on it does"],
+            ["method": "POST", "path": "/v1/card/close", "returns": "takes the answer card off the screen"],
         ],
         "mcp": "Run `ChefDriver --mcp-stdio` as an MCP server to use the same three actions as tools: run_task, get_status, stop_task.",
         "notes": "Risky steps (sending, paying, deleting) still ask the user for approval on the Mac.",

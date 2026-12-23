@@ -773,7 +773,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 if let task = self.connectorTask { result["task"] = task }
                 if let reply = self.connectorReply { result["reply"] = reply }
                 if let error { result["error"] = error }
+                if let asks = self.panel.asks { result["asks"] = asks }
                 return result
+            },
+            answer: { [weak self] yes in self?.panel.answerPlan(yes) ?? false },
+            listen: { [weak self] in
+                guard let self else { return }
+                if self.speech.isListening { self.conversation.clicked() } else { self.speaker.stop(); self.startVoice(clicked: true) }
+            },
+            closeCard: { [weak self] in
+                guard let self, self.panel.answer.isOpen else { return false }
+                self.panel.answer.close()
+                return true
             }))
         NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.applyConnectorSettings() }

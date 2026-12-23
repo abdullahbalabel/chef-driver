@@ -224,6 +224,13 @@ final class AnswerPanelTests: XCTestCase {
         }
     }
 
+    func testTheNoteAboutTheFingerIsNotShown() throws {
+        let note = "\n\n(كنت بشاور بصباعي على الشاشة وأنا بقول كده: «ده» = ملف «a.pdf» في Finder عند 1,2.)"
+        XCTAssertEqual(try XCTUnwrap(AnswerPanel.result("فتحته لك.", of: "افتح ده" + note)).about, "افتح ده")
+        XCTAssertEqual(try XCTUnwrap(AnswerPanel.result("I opened it.", of: "Open this\n\n(I pointed at the screen with a finger while saying this: x)")).about, "Open this")
+        XCTAssertEqual(try XCTUnwrap(AnswerPanel.result("I opened it.", of: "Open\n\n(the first one)")).about, "Open (the first one)")
+    }
+
     func testWaysToWriteANumber() {
         XCTAssertEqual(KnownFacts.numbers(in: "18,220.50"), [18220.5])
         XCTAssertTrue(KnownFacts.numbers(in: "18.220,50").contains(18220.5))
