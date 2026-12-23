@@ -182,19 +182,32 @@ struct ZipFile {
 
     /// Small files, not packed.
     static func make(_ parts: [(name: String, text: String)]) -> Data {
-        func bytes(_ value: Int, _ count: Int) -> [UInt8] { (0..<count).map { UInt8(truncatingIfNeeded: value >> (8 * $0)) } }
+        /// Numbers one after the other, each with its count of bytes. As a sum this takes older compilers too long.
+        func bytes(_ numbers: (value: Int, count: Int)...) -> [UInt8] {
+            var all: [UInt8] = []
+            for number in numbers { for i in 0..<number.count { all.append(UInt8(truncatingIfNeeded: number.value >> (8 * i))) } }
+            return all
+        }
         var out = Data(), list = Data()
         for (name, text) in parts {
             let body = Data(text.utf8), title = Data(name.utf8), at = out.count
             // version, flags, method, time, date (1 January 1980), checksum, size twice, length of the name, extra
-            let facts = bytes(20, 2) + bytes(0x800, 2) + bytes(0, 2) + bytes(0, 2) + bytes(0x21, 2) + bytes(checksum(body), 4) + bytes(body.count, 4) + bytes(body.count, 4) + bytes(title.count, 2) + bytes(0, 2)
-            out += [0x50, 0x4B, 3, 4] + facts
-            out += title + body
-            list += [0x50, 0x4B, 1, 2] + bytes(20, 2) + facts + bytes(0, 2) + bytes(0, 2) + bytes(0, 2) + bytes(0, 4) + bytes(at, 4)
-            list += title
+            let facts = bytes((20, 2), (0x800, 2), (0, 2), (0, 2), (0x21, 2), (checksum(body), 4), (body.count, 4), (body.count, 4), (title.count, 2), (0, 2))
+            out.append(contentsOf: [0x50, 0x4B, 3, 4] as [UInt8])
+            out.append(contentsOf: facts)
+            out.append(title)
+            out.append(body)
+            list.append(contentsOf: [0x50, 0x4B, 1, 2] as [UInt8])
+            list.append(contentsOf: bytes((20, 2)))
+            list.append(contentsOf: facts)
+            list.append(contentsOf: bytes((0, 2), (0, 2), (0, 2), (0, 4), (at, 4)))
+            list.append(title)
         }
-        let end = [0x50, 0x4B, 5, 6] + bytes(0, 4) + bytes(parts.count, 2) + bytes(parts.count, 2) + bytes(list.count, 4) + bytes(out.count, 4) + bytes(0, 2)
-        return out + list + end
+        let end = bytes((0, 4), (parts.count, 2), (parts.count, 2), (list.count, 4), (out.count, 4), (0, 2))
+        out.append(list)
+        out.append(contentsOf: [0x50, 0x4B, 5, 6] as [UInt8])
+        out.append(contentsOf: end)
+        return out
     }
 
     private static func checksum(_ data: Data) -> Int {

@@ -147,7 +147,8 @@ struct VoiceAnswerHint: Equatable {
     static let heardStart = "I heard: ", heardEnd = ". The word is:"
     static func heardInstead(_ heard: String, word: String) -> VoiceAnswerHint {
         let said = heard.trimmingCharacters(in: .whitespacesAndNewlines)
-        return VoiceAnswerHint(text: said.isEmpty ? "That wasn't the word. Say:" : heardStart + (said.count > 40 ? said.prefix(40) + "…" : said[...]) + heardEnd, word: word)
+        let shown = said.count > 40 ? String(said.prefix(40)) + "…" : said
+        return VoiceAnswerHint(text: said.isEmpty ? "That wasn't the word. Say:" : heardStart + shown + heardEnd, word: word)
     }
 
     /// Heard, but no answer: he says so instead of standing there without a sign.
