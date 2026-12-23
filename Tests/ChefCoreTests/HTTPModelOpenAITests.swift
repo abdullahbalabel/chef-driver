@@ -277,7 +277,7 @@ final class HTTPModelOpenAIConfigTests: XCTestCase {
     func testPresetFlags() {
         XCTAssertEqual(ModelPreset.all.filter(\.allowsCustomBaseURL).map(\.id), ["ollama", "lmstudio", "custom", "custom-openai"])
         XCTAssertEqual(ModelPreset.all.filter(\.isLocal).map(\.id), ["ollama", "lmstudio"])
-        XCTAssertEqual(ModelPreset.all.filter { !$0.needsAPIKey }.map(\.id), ["opencode", "ollama", "lmstudio", "custom-openai"])
+        XCTAssertEqual(ModelPreset.all.filter { !$0.needsAPIKey }.map(\.id), ["opencode", "chatgpt", "ollama", "lmstudio", "custom-openai"])
         XCTAssertEqual(ModelPreset.openai.reasoningEffort, "low")
         XCTAssertEqual(ModelPreset.groq.reasoningEffort, "low")
         XCTAssertEqual(ModelPreset.gemini.reasoningEffort, "none")

@@ -232,7 +232,7 @@ internal sealed class Desktop : IDisposable
     {
         var cancel = input.Token;
         // Behind the lock screen, keys would land in the PIN field.
-        if (method is not ("confirm" or "resolve") && Locked()) throw new InvalidOperationException("this PC is locked; the user has to unlock it first");
+        if (method is not ("confirm" or "resolve" or "codex") && Locked()) throw new InvalidOperationException("this PC is locked; the user has to unlock it first");
         int Int(string name) => (int)Math.Round((double)p[name]!);
         int? Element() => p["element"] is { } e ? (int)e : null;
         switch (method)
@@ -313,6 +313,10 @@ internal sealed class Desktop : IDisposable
             }
             case "open": return await Open((string)p["kind"]!, (string)p["target"]!, cancel);
             case "confirm": return new() { ["approved"] = await Confirm((string)p["text"]!, (string?)p["arabic"]) };
+            // The engine works with ChatGPT's models: where is the Codex of this PC?
+            case "codex":
+                try { return new() { ["path"] = (await CodexLink.Find()).path }; }
+                catch (LiveProblem missing) { return new() { ["old"] = missing.Kind == LiveTrouble.OldCodex }; }
             case "askValue": return new() { ["text"] = await AskValue((string)p["question"]!, (string?)p["suggestion"] ?? "") ?? "" };
             default: return await DirectFiles.Handle(method, p) ?? throw new InvalidOperationException($"unknown request {method}");
         }

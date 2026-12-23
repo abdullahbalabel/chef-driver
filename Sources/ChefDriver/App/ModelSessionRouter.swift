@@ -15,14 +15,18 @@ extension ModelPreset {
     }
 }
 
-/// The session for an API model config: OpenCode's own backend for the OpenCode preset, else HTTP.
+/// The session for an API model config: OpenCode's and Codex's own backends for their presets, else HTTP.
 @MainActor
 func makeAPISession(_ config: HTTPModelConfig) -> ClaudeSessioning {
-    config.backend == .openCode ? OpenCodeSession(configProvider: { config }) : HTTPModelSession(configProvider: { config })
+    switch config.backend {
+    case .openCode: OpenCodeSession(configProvider: { config })
+    case .codex: CodexSession(configProvider: { config })
+    default: HTTPModelSession(configProvider: { config })
+    }
 }
 
 /// The one session AgentController talks to. It forwards to the backend of the selected model:
-/// the Claude Code CLI for Claude models, OpenCodeSession for OpenCode models, or HTTPModelSession for API models (any `ModelPreset`:
+/// the Claude Code CLI for Claude models, OpenCodeSession for OpenCode models, CodexSession for ChatGPT's, or HTTPModelSession for API models (any `ModelPreset`:
 /// MiniMax, DeepSeek, Kimi, OpenRouter, OpenAI, Gemini, Groq, Ollama, LM Studio, …). A model change takes effect at the next start or restart, which AgentController
 /// triggers when the launch settings change; only the backend in use is ever created or running.
 @MainActor
@@ -35,9 +39,12 @@ final class ModelSessionRouter: ClaudeSessioning {
     private let makeHTTP: @MainActor () -> HTTPModelSession
     private let wantsOpenCode: @MainActor () -> Bool
     private let makeOpenCode: @MainActor () -> OpenCodeSession
+    private let wantsCodex: @MainActor () -> Bool
+    private let makeCodex: @MainActor () -> CodexSession
     private var claude: ClaudeSessioning?
     private var http: HTTPModelSession?
     private var openCode: OpenCodeSession?
+    private var codex: CodexSession?
     private var active: ClaudeSessioning?
 
     /// True while the API backend starts or restarts a conversation (it reads its configuration then).
@@ -49,12 +56,16 @@ final class ModelSessionRouter: ClaudeSessioning {
          makeClaude: @escaping @MainActor () -> ClaudeSessioning,
          makeHTTP: @escaping @MainActor () -> HTTPModelSession,
          wantsOpenCode: @escaping @MainActor () -> Bool = { false },
-         makeOpenCode: @escaping @MainActor () -> OpenCodeSession = { OpenCodeSession(configProvider: { nil }) }) {
+         makeOpenCode: @escaping @MainActor () -> OpenCodeSession = { OpenCodeSession(configProvider: { nil }) },
+         wantsCodex: @escaping @MainActor () -> Bool = { false },
+         makeCodex: @escaping @MainActor () -> CodexSession = { CodexSession(configProvider: { nil }) }) {
         self.wantsAPI = wantsAPI
         self.makeClaude = makeClaude
         self.makeHTTP = makeHTTP
         self.wantsOpenCode = wantsOpenCode
         self.makeOpenCode = makeOpenCode
+        self.wantsCodex = wantsCodex
+        self.makeCodex = makeCodex
     }
 
     var isRunning: Bool { active?.isRunning ?? false }
@@ -88,7 +99,7 @@ final class ModelSessionRouter: ClaudeSessioning {
     /// Runs `body` on the selected backend, flagging `isLaunchingAPI` when that is the API backend.
     private func launch(_ body: (ClaudeSessioning) throws -> Void) throws {
         let target = select()
-        isLaunchingAPI = target === http || target === openCode
+        isLaunchingAPI = target === http || target === openCode || target === codex
         defer { isLaunchingAPI = false }
         try body(target)
     }
@@ -98,6 +109,10 @@ final class ModelSessionRouter: ClaudeSessioning {
         if wantsOpenCode() {
             let session = openCode ?? makeOpenCode()
             openCode = session
+            target = session
+        } else if wantsCodex() {
+            let session = codex ?? makeCodex()
+            codex = session
             target = session
         } else if wantsAPI() {
             let session = http ?? makeHTTP()

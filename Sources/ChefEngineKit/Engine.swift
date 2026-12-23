@@ -25,7 +25,10 @@ public final class Engine: AgentUI {
         self.host = host
         perception = HostPerception(host: host)
         executor = HostExecutor(host: host, perception: perception)
-        let session = session ?? SwitchingSession(settings: { [weak self] in self?.settings ?? EngineSettings() })
+        let session = session ?? SwitchingSession(settings: { [weak self] in self?.settings ?? EngineSettings() }, codexPath: { [weak self] in
+            guard let self else { throw CancellationError() }
+            return try await self.codexPath()
+        })
         controller = AgentController(session: session, perception: perception, executor: executor, ui: self,
                                      settings: { [weak self] in self?.settings.agent ?? AgentSettings() })
         controller.memory = { [weak self] in self?.settings.memory }
@@ -44,6 +47,13 @@ public final class Engine: AgentUI {
         desk.say = { [weak self] in self?.agentSaid($0) }
         desk.begin = { [weak self] task, place in self?.controller.start(task, place: place) }
         desk.changed = { [weak self] in guard let self else { return }; self.host.notify("routines", self.desk.all()) }
+    }
+
+    /// Where Codex is. The host looks: the ChatGPT app from the Store can only be found through Windows.
+    func codexPath() async throws -> String {
+        let found = try await host.call("codex", [:])
+        if let path = found["path"] as? String { return path }
+        throw found["old"] as? Bool == true ? CodexError.failed("it is too old. Update the ChatGPT app or Codex, then try again.") : CodexError.notInstalled
     }
 
     /// Handles one message from the host.
@@ -240,7 +250,10 @@ public final class Engine: AgentUI {
     private func test(_ settings: EngineSettings) async {
         let ok: Bool
         let text: String
-        if let config = settings.apiConfig(), config.backend != .openCode {
+        if settings.preset?.backend == .codex {
+            let result = await CodexCLI.check(path: codexPath)
+            (ok, text) = (result.ok, result.message)
+        } else if let config = settings.apiConfig(), config.backend != .openCode {
             let result = await HTTPModelSession.testConnection(config)
             (ok, text) = (result.ok, result.message)
         } else if settings.preset != nil {
@@ -266,7 +279,8 @@ public final class Engine: AgentUI {
     private func listModels(_ settings: EngineSettings) async {
         do {
             var models = settings.preset == nil ? ClaudeModels.choices().map(\.id) : []
-            if let preset = settings.preset, let config = settings.apiConfig(), config.backend != .openCode {
+            if settings.preset?.backend == .codex { models = try await CodexCLI.listModels(path: codexPath) }
+            else if let preset = settings.preset, let config = settings.apiConfig(), config.backend != .openCode {
                 models = config.backend == .ollama ? await HTTPModelSession.ollamaModels(baseURL: config.baseURL)
                     : try await HTTPModelSession.listModels(config, modelsURL: preset.modelsURL)
             }
