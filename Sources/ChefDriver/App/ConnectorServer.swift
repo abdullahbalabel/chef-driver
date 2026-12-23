@@ -52,7 +52,7 @@ struct ConnectorHandlers {
     var submit: (String) -> Int?
     var stop: () -> Void
     var status: () -> [String: Any]
-    /// A yes or no to the plan he asks about. False when he asks nothing, or something only the user himself may allow.
+    /// A yes or no to the plan he asks about, or a no to a risky step. False when he asks nothing, or something only the user himself may allow.
     /// With the `ask_id` that the status gave.
     var answer: (Bool, String) -> Bool = { _, _ in false }
     /// Listens to the user, as when the microphone is clicked. False while the screen is locked.
@@ -209,7 +209,7 @@ final class ConnectorServer {
             ["method": "POST", "path": "/v1/tasks", "body": "{\"task\": \"plain-language instruction\"}", "returns": "202 {task_id}, or 409 when busy"],
             ["method": "GET", "path": "/v1/status", "returns": "{state, busy, task_id, task, reply, error, now, listens, asks, ask_id}; state is idle, starting, thinking, acting, confirming, paused or error; now is the running task; listens is awake or name while the microphone is on; asks is plan (see /v1/answer), risk or value (only the user answers those, on the Mac)"],
             ["method": "POST", "path": "/v1/stop", "returns": "stops the current task"],
-            ["method": "POST", "path": "/v1/answer", "body": "{\"answer\": \"yes\", \"ask_id\": \"from the status\"}", "returns": "starts or drops the plan he asks about; 409 when he asks for something else"],
+            ["method": "POST", "path": "/v1/answer", "body": "{\"answer\": \"yes\", \"ask_id\": \"from the status\"}", "returns": "starts or drops the plan he asks about; a risky step can only be answered with no; 409 otherwise"],
             ["method": "POST", "path": "/v1/listen", "returns": "opens the microphone, as a click on it does; it closes again when nothing is said"],
             ["method": "POST", "path": "/v1/card/close", "returns": "takes the answer card off the screen"],
         ],

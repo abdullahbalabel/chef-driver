@@ -323,11 +323,12 @@ final class CommandPanelController: PanelPresenting {
 
     /// What he waits for, for other apps: the yes to a `plan`, to a `risk`, or a `value`.
     var asks: String? { asksValue ? "value" : confirmContinuation == nil ? nil : model.confirmation == AgentController.planQuestion ? "plan" : "risk" }
-    /// From another app (a thumb up in front of the camera). Only to a plan: what is sent, paid or deleted is asked again, and the user says that himself.
+    /// From another app (a thumb up in front of the camera). A yes only to a plan: what is sent, paid or deleted is asked again, and the user says that himself.
     /// `id`: the question that was seen (`askID`), so that an answer never lands on the next one.
     var askID: String? { confirmToken?.uuidString }
     func answerPlan(_ yes: Bool, id: String) -> Bool {
-        guard asks == "plan", id == askID else { return false }
+        // A no is safe for a risky step too.
+        guard asks == "plan" || asks == "risk" && !yes, id == askID else { return false }
         resolveConfirmation(yes)
         return true
     }
