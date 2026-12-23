@@ -1604,7 +1604,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return texts.compactMap { text in do { return try AnswerPanel.read(text, known: known) } catch { print("demo answer: \(error)"); return nil } }
             + [AnswerPanel.result(arabic ? "Basil: لقيت شقتين: الأولى بـ 1,580 ريال للعشر ليالي وتقييمها 5 من 5 (https://example.com/rooms/1)، والتانية بـ 1,740 ريال https://example.com/rooms/2\nPepper: الاتنين في حي هادي، والأولى أقرب."
                                                 : "Two flats: 1,580 SAR for ten nights, rated 5 of 5 (https://example.com/rooms/1), and 1,740 SAR https://example.com/rooms/2. Both are in a quiet street.",
-                                  of: arabic ? "دوّر لي على شقة لأربع أفراد في مكان هادي" : "Find a flat for four in a quiet place")].compactMap { $0 }
+                                  of: arabic ? "دوّر لي على شقة لأربع أفراد في مكان هادي" : "Find a flat for four in a quiet place"),
+               demoResult(arabic)].compactMap { $0 }
+    }
+
+    /// The same kind of result, as the model lays it out (`ResultDesigner`).
+    private static func demoResult(_ arabic: Bool) -> AnswerPanel? {
+        let said = "1580 5 https://example.com/rooms/1 1740 4.8 https://example.com/rooms/2 2100 10"
+        let json = arabic ? #"{"title":"القبلتين أفضل 3 شقق","parts":[{"kind":"note","tone":"good","text":"القبلتين هي الترشيح: الأرخص والأعلى تقييم."},{"kind":"list","items":[{"title":"القبلتين","detail":"1580 ريال لـ 10 ليالي، شارع هادي","tag":"5/5","url":"https://example.com/rooms/1","best":true},{"title":"العزيزية","detail":"1740 ريال لـ 10 ليالي","tag":"4.8","url":"https://example.com/rooms/2"},{"title":"Quba House","detail":"2100 ريال لـ 10 ليالي"}]},{"kind":"note","tone":"warn","text":"شمول الضرائب في الأسعار مش مؤكد."}]}"#
+            : #"{"title":"Al Qiblatain is the best of 3 flats","parts":[{"kind":"note","tone":"info","text":"All prices are for 10 nights."},{"kind":"table","columns":["Flat","Price","Rating"],"rows":[["Al Qiblatain","1580 SAR","5"],["Al Aziziya","1740 SAR","4.8"],["Quba House","2100 SAR","4.8"]]},{"kind":"cards","cards":[{"label":"Cheapest","value":"1580 SAR"},{"label":"Best rating","value":"5"}]}]}"#
+        var known = KnownFacts()
+        known.add(said + " 3 5/5")
+        do { return try AnswerPanel.result(said, of: arabic ? "دوّر لي على شقة لأربع أفراد" : "Find a flat for four")?.laidOut(as: AnswerPanel.read(json, known: known, asResult: true), from: said) } catch { print("demo result: \(error)"); return nil }
     }
 
     private static func demoRoutines() {

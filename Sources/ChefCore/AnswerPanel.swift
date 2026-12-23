@@ -233,7 +233,7 @@ public struct AnswerPanel: Codable, Equatable, Sendable {
 
     /// The same result, laid out by the model (`ResultDesigner`): what he was asked and the links stay, and an item opens only an address
     /// that was in the result. nil when too much of what was said is missing.
-    func laidOut(as design: AnswerPanel, from said: String) -> AnswerPanel? {
+    public func laidOut(as design: AnswerPanel, from said: String) -> AnswerPanel? {
         var next = design
         (next.isResult, next.about, next.sources, next.computed, next.fromPicture) = (true, about, sources, false, false)
         let known = Set(sources.compactMap(\.url))
