@@ -68,7 +68,7 @@ struct SpokenNumbers {
                 close()
                 isFigure = true
                 let parts = Self.withoutThousands(match.whole).split(omittingEmptySubsequences: false) { !LiveWords.isDigit($0) }
-                written.append((Self.digits(match.whole), parts.map { part in Self.short(Self.digits(part.map(String.init).joined())) }))
+                written.append((Self.digits(match.whole) + (Self.isDecimal(match.whole) ? "." : ""), parts.map { part in Self.short(Self.digits(part.map(String.init).joined())) }))
                 continue
             }
             let words = LiveWords.of(match.whole)
@@ -105,6 +105,21 @@ struct SpokenNumbers {
     private static func value(_ word: String) -> Int? { plain(word) ?? plain(bare(word)) }
     private static func isMonth(_ word: String) -> Bool { months[word] != nil || values[word] == nil && months[bare(word)] != nil }
     private static func share(_ word: String) -> [String]? { shares[word] ?? shares[bare(word)] }
+
+    private static func isDecimal(_ number: String) -> Bool {
+        let plain = withoutThousands(number)
+        let signs = plain.filter { !LiveWords.isDigit($0) }
+        return signs.count == 1 && (signs.first == "." || signs.first == "٫") && LiveWords.isDigit(plain.last!)
+    }
+
+    /// "1.5" was said, and the text has no such number: "15" in it is another one.
+    func hasOtherDecimals(_ saidText: String) -> Bool {
+        Self.writtenPattern.matches(saidText).contains { match in
+            guard let first = match.whole.unicodeScalars.first, LiveWords.isDigit(first), Self.isDecimal(match.whole) else { return false }
+            let said = Self.withoutThousands(match.whole).split { !LiveWords.isDigit($0) }.map { Self.short(Self.digits($0.map(String.init).joined())) }
+            return !written.contains { $0.parts == said }
+        }
+    }
 
     static func isUnit(_ word: String) -> Bool { units.contains(word) }
     static func isOne(_ word: String) -> Bool { value(word) != nil || share(word) != nil || word == "الا" || units.contains(word) }
@@ -196,9 +211,11 @@ struct SpokenNumbers {
             return all.count == parts.count && all.sorted() == parts.sorted() || all.count == parts.count + 1 && all.count > 2 && isDate(all.dropLast(2) + [all.suffix(2).joined()])
         }
         /// `raw`: "000" of 1,250,000 is more than nothing.
+        let isDecimal = number.digits.hasSuffix(".")
         func split(_ from: Int, _ groups: [String], _ raw: String) -> Bool {
             if from == said.count {
-                return groups == [short(number.digits)] || groups == parts.dropLast() && parts.last == "0" /* five o'clock */ || groups == parts || isDate(groups) || raw == number.digits
+                // 1.5 is never 15.
+                return !isDecimal && groups == [short(number.digits)] || groups == parts.dropLast() && parts.last == "0" /* five o'clock */ || groups == parts || isDate(groups) || !isDecimal && raw == number.digits
             }
             for to in stride(from: said.count, to: from, by: -1) {
                 guard let value = one(said[from..<to]) else { continue }

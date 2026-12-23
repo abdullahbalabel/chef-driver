@@ -656,6 +656,13 @@ final class LiveVoiceTests: XCTestCase {
         XCTAssertEqual(codex.read.count, 1)
     }
 
+    func testAFalseLastWordIsCutAtOnce() async {
+        let live = await opened()
+        await say("الملف اتحفظ على المكتب، وتحب أفتحه؟", live)
+        codex.speaksAll("الملف اتمسح")
+        XCTAssertFalse(sound.gateOn)
+    }
+
     func testASentenceThatItNeverSaidTakesNoOtherWithIt() async {
         let live = await opened()
         await say(done, live)

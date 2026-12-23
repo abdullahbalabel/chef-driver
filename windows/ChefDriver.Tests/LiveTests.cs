@@ -732,6 +732,16 @@ public sealed class LiveTests : IDisposable
     }
 
     [Fact]
+    public void AFalseLastWordIsCutAtOnce()
+    {
+        var live = Open();
+        live.Say("الملف اتحفظ على المكتب، وتحب أفتحه؟");
+        codex.SpeaksAll("الملف اتمسح");
+        thread.Run();
+        Assert.False(sound.GateOn);
+    }
+
+    [Fact]
     public void ASentenceThatItNeverSaidTakesNoOtherWithIt()
     {
         var live = Open();
@@ -961,6 +971,14 @@ public sealed class LiveTests : IDisposable
     [InlineData("حاضر، هفتحلك الفولدر دلوقتي حالًا.", "حاضر، هفتح الفولدر ومسحت لك الملف.", false)]
     [InlineData("والإجمالي 12,430 جنيه النهارده.", "والإجمالي ١٢ ألف و٤٣٠ جنيه النهارده.", true)]
     [InlineData("والإجمالي 12,430 جنيه النهارده.", "والإجمالي ١٢ ألف و٣٤٠ جنيه النهارده.", false)]
+    [InlineData("فتحتلك الفولدر على الشاشة.", "فتحت لك الفولدر على الشاشة.", true)]
+    [InlineData("بعتلك الملف على الإيميل.", "بعت لك الملف على الإيميل.", true)]
+    [InlineData("فتحتلك الفولدر على الشاشة.", "فتحت كل الملفات على الشاشة.", false)]
+    [InlineData("راجعت الصفحات 3، 4 في الملف.", "راجعت الصفحات 34 في الملف.", false)]
+    [InlineData("الإجمالي 1.5 مليون جنيه.", "الإجمالي 15 مليون جنيه.", false)]
+    [InlineData("الإجمالي 15 مليون جنيه.", "الإجمالي 1.5 مليون جنيه.", false)]
+    [InlineData("الإجمالي 1.5 مليون جنيه.", "الإجمالي 1.5 مليون جنيه.", true)]
+    [InlineData("التقييم 8.7 من 10 للشقة.", "التقييم تمانية فاصل سبعة من عشرة للشقة.", true)]
     [InlineData("استنى نص ساعة وكلمه.", "استنى تلاتين ساعة وكلمه.", false)]
     [InlineData("الميعاد تلاتة إلا ربع بكرة.", "الميعاد تلاته إلا ربع بكره.", true)]
     [InlineData("بعتها للكل إلا 3 منهم.", "بعتها للكل إلا تلاتة منهم.", true)]

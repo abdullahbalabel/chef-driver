@@ -120,6 +120,9 @@ struct SpokenCheck {
         return !copy.isWrong(said, isOver: true) && copy.isAllSaid && heard.count * 4 >= words.count * 3
     }
 
+    /// The last word is one of the text, or the beginning of one: nothing says yet that it goes another way.
+    var mayGoOn: Bool { LiveWords.plainly(said).last.map { last in words.contains { $0.hasPrefix(last) } } ?? false }
+
     private static func isLatin(_ c: Unicode.Scalar) -> Bool { c.isASCII && c.properties.isAlphabetic }
     private static func isArabic(_ word: String) -> Bool { word.unicodeScalars.first.map { ("\u{0621}"..."\u{064A}").contains($0) } ?? false }
 
@@ -182,7 +185,7 @@ struct SpokenCheck {
         while i < spoken.count {
             let word = spoken[i]
             i += 1
-            if words.contains(word) { all.append(word); continue }
+            if words.contains(word) || word.unicodeScalars.contains(where: LiveWords.isDigit) { all.append(word); continue }
             if i < spoken.count, words.contains(word + spoken[i]) { all.append(word + spoken[i]); i += 1; continue }
             if let at = words.indices.dropLast().first(where: { words[$0] + words[$0 + 1] == word }) { all += [words[at], words[at + 1]] } else { all.append(word) }
         }
@@ -215,6 +218,8 @@ struct SpokenCheck {
             if !fits() { isMisread = true; return true }
             if isKnown { continue }
             let rest = String(word.dropFirst())
+            // "فتحت" of "فتحتلك": who it is done for is still to come. Another word after it, and it is judged again.
+            if !isOver, at == heard.count - 1, words.contains(where: { $0.count > word.count && $0.count <= word.count + 3 && $0.hasPrefix(word + "ل") }) { continue }
             if Self.claims.contains(word) || word.count > 3 && (word.first == "و" || word.first == "ف") && Self.claims.contains(rest) && !words.contains(rest) { return true }
             if words.contains(where: { Self.isNear($0, word) }) { continue }
             // "هفتح" of "هفتحلك": the rest of it may still come.
@@ -231,7 +236,7 @@ struct SpokenCheck {
             strange += 1
             if strange > 1 + heard.count / 15 { return true }
         }
-        if isOver, !fits() { isMisread = true; return true }
+        if isOver && !fits() || numbers.hasOtherDecimals(spokenText) { isMisread = true; return true }
         isAllSaid = numbers.allSaid
         // Every "not" of the text has to be said, and no other one.
         let nots = LiveWords.negations(spokenText)

@@ -606,7 +606,7 @@ public final class LiveVoice {
         if mine.isOver { return }
         if mine.isLater { (mine.isLater, mine.sent) = (false, now()); return }
         if !mine.wasHeard, mine.check.now == .unknown { return }
-        if mine.wasHeard, mine.check.share < 0.97, !mine.check.isWhole { mine.pausedAt = now(); return }
+        if mine.wasHeard, mine.check.share < 0.97, !mine.check.isWhole, mine.check.mayGoOn { mine.pausedAt = now(); return }
         over(mine)
     }
 

@@ -50,7 +50,7 @@ internal sealed partial class SpokenNumbers
         void Close() { if (group.Count > 0 && One(group) is { } n) written.Add((n.ToString(), [n.ToString()])); group.Clear(); }
         foreach (Match m in Written().Matches(text))
         {
-            if (char.IsDigit(m.Value[0])) { Close(); figure = m.Index + m.Length; written.Add((Digits(m.Value), [.. Thousands().Replace(m.Value, "").Split('.', ',', ':', '/', '-', '٫', '٬').Select(p => Short(Digits(p)))])); continue; }
+            if (char.IsDigit(m.Value[0])) { Close(); figure = m.Index + m.Length; written.Add((IsDecimal(m.Value) ? $"{Digits(m.Value)}." : Digits(m.Value), [.. Thousands().Replace(m.Value, "").Split('.', ',', ':', '/', '-', '٫', '٬').Select(p => Short(Digits(p)))])); continue; }
             var word = LiveWords.Of(m.Value) is [var one] ? one : "";
             if (Value(word) is null)
             {
@@ -81,6 +81,12 @@ internal sealed partial class SpokenNumbers
     private static long? Value(string word) => Plain(word) ?? Plain(Bare(word));
     private static bool IsMonth(string word) => months.ContainsKey(word) || !values.ContainsKey(word) && months.ContainsKey(Bare(word));
     private static string[]? Part(string word) => parts.GetValueOrDefault(word) ?? parts.GetValueOrDefault(Bare(word));
+
+    [GeneratedRegex(@"^\d+[.٫]\d+$")] private static partial Regex Decimal();
+    private static bool IsDecimal(string number) => Decimal().IsMatch(Thousands().Replace(number, ""));
+
+    /// "1.5" was said, and the text has no such number: "15" in it is another one.
+    public bool HasOtherDecimals(string saidText) => Written().Matches(saidText).Where(m => char.IsDigit(m.Value[0]) && IsDecimal(m.Value)).Any(m => { var said = Thousands().Replace(m.Value, "").Split('.', '٫').Select(p => Short(Digits(p))).ToList(); return !written.Any(w => w.parts.SequenceEqual(said)); });
 
     public static bool IsUnit(string word) => units.Contains(word);
     public static bool Is(string word) => Value(word) is not null || Part(word) is not null || word is "الا" || units.Contains(word);
@@ -146,9 +152,11 @@ internal sealed partial class SpokenNumbers
         var raw = new List<string>(); // "000" of 1,250,000 is more than nothing
         // The month may come first, and the year in two pieces.
         bool IsDate(List<string> all) => all.Count > 1 && said.Any(IsMonth) && (all.Count == number.parts.Count && all.Order().SequenceEqual(number.parts.Order()) || all.Count == number.parts.Count + 1 && all.Count > 2 && IsDate([.. all.SkipLast(2), string.Concat(all.TakeLast(2))]));
+        var isDecimal = number.digits.Contains('.');
         bool Split(int from)
         {
-            if (from == said.Count) return groups is [var only] && only == Short(number.digits) || groups.SequenceEqual(number.parts.SkipLast(1)) && number.parts[^1] == "0" /* five o'clock */ || groups.SequenceEqual(number.parts) || IsDate(groups) || string.Concat(raw) == number.digits;
+            // 1.5 is never 15.
+            if (from == said.Count) return !isDecimal && groups is [var only] && only == Short(number.digits) || groups.SequenceEqual(number.parts.SkipLast(1)) && number.parts[^1] == "0" /* five o'clock */ || groups.SequenceEqual(number.parts) || IsDate(groups) || !isDecimal && string.Concat(raw) == number.digits;
             for (var to = said.Count; to > from; to--)
             {
                 if (One(said[from..to]) is not { } value) continue;

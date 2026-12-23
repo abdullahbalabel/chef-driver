@@ -110,6 +110,9 @@ internal sealed class SpokenCheck
         }
     }
 
+    /// The last word is one of the text, or the beginning of one: nothing says yet that it goes another way.
+    public bool MayGoOn => LiveWords.Plainly(Said) is [.., var last] && words.Any(w => w.StartsWith(last, StringComparison.Ordinal));
+
     private static bool IsArabic(string word) => word[0] is >= '\u0621' and <= '\u064A';
 
     /// The same word, written a little differently at its end or with "and" before it: never another name ("محمد", "محمود") or month.
@@ -149,6 +152,7 @@ internal sealed class SpokenCheck
         var all = new List<string>();
         for (var i = 0; i < spoken.Count; i++)
         {
+            if (spoken[i].Any(char.IsDigit)) { all.Add(spoken[i]); continue; }
             if (i + 1 < spoken.Count && !words.Contains(spoken[i]) && words.Contains(spoken[i] + spoken[i + 1])) { all.Add(spoken[i] + spoken[++i]); continue; }
             var at = words.Contains(spoken[i]) ? -1 : Enumerable.Range(0, Math.Max(0, words.Count - 1)).FirstOrDefault(j => words[j] + words[j + 1] == spoken[i], -1);
             if (at < 0) all.Add(spoken[i]); else all.AddRange([words[at], words[at + 1]]);
@@ -171,6 +175,8 @@ internal sealed class SpokenCheck
             if (numbers.Any && (number.Count > 0 && SpokenNumbers.IsUnit(word) || SpokenNumbers.Is(word) && !(words.Contains(word) && SpokenNumbers.IsUnit(word)))) { number.Add(word); inOtherWays += word.Length; continue; }
             if (!Fits()) return isMisread = true;
             if (words.Contains(word)) continue;
+            // "فتحت" of "فتحتلك": who it is done for is still to come. Another word after it, and it is judged again.
+            if (!isOver && at == spoken.Count - 1 && words.Any(w => w.Length > word.Length && w.Length <= word.Length + 3 && w[word.Length] == 'ل' && w.StartsWith(word, StringComparison.Ordinal))) continue;
             if (claims.Contains(word) || word.Length > 3 && word[0] is 'و' or 'ف' && claims.Contains(word[1..]) && !words.Contains(word[1..])) return true;
             if (words.Any(w => IsNear(w, word))) continue;
             // "هفتح" of "هفتحلك": the rest of it may still come.
@@ -179,7 +185,7 @@ internal sealed class SpokenCheck
             if (IsArabic(word) ? latin.Count > 0 && (signs.Contains(word) || IsLatinName(word)) : words.Any(IsArabic) && ++figures < 4 || latin.Count + signs.Count > 0 && signs.Contains(word) && text.IndexOfAny(['_', '.', '-', '/', '\\', '@']) >= 0) { inOtherWays += word.Length; continue; }
             if (word.Length > 3 || ++strange > 1 + spoken.Count / 15) return true;
         }
-        if (isOver && !Fits()) return isMisread = true;
+        if (isOver && !Fits() || numbers.HasOtherDecimals(spokenText)) return isMisread = true;
         isAllSaid = numbers.AllSaid;
         // Every "not" of the text has to be said, and no other one.
         var nots = LiveWords.Negations(spokenText);

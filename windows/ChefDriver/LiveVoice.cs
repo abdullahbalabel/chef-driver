@@ -490,7 +490,7 @@ internal sealed class LiveVoice(SettingsStore settings, LiveUse use, Func<Task<I
         if (saying is not { IsOver: false } mine) return;
         if (mine.Later) { mine.Later = false; mine.Sent = now(); return; }
         if (!mine.WasHeard && mine.Check.Now == SpokenCheck.Verdict.Unknown) return;
-        if (mine.WasHeard && mine.Check.Share < 0.97 && !mine.Check.IsWhole) { mine.PausedAt = now(); return; }
+        if (mine.WasHeard && mine.Check.Share < 0.97 && !mine.Check.IsWhole && mine.Check.MayGoOn) { mine.PausedAt = now(); return; }
         Over(mine);
     }
 
