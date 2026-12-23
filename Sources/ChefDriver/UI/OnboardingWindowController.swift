@@ -35,14 +35,14 @@ final class OnboardingWindowController: NSObject, NSWindowDelegate {
         window.delegate = self
         window.appearance = NSAppearance(named: .darkAqua)
         for button in [NSWindow.ButtonType.miniaturizeButton, .zoomButton] { window.standardWindowButton(button)?.isHidden = true }
-        let host = NSHostingView(rootView: SetupView(
+        let host = NSHostingView(rootView: Dressed(isDarkInClassic: true) { SetupView(
             settings: settings,
             keys: APIKeyStore.shared,
             permissions: permissionMonitor,
             claude: self.claudeStatus,
             hotKeyName: hotKeyName,
             onFinish: { [weak self] in self?.finish() },
-            step: step.flatMap(SetupStep.init(rawValue:)) ?? .hello))
+            step: step.flatMap(SetupStep.init(rawValue:)) ?? .hello) })
         host.sizingOptions = []
         window.contentView = host
     }
@@ -59,6 +59,10 @@ final class OnboardingWindowController: NSObject, NSWindowDelegate {
     func debugSnapshot(to url: URL) -> String {
         window.uiDebugSnapshot(to: url)
     }
+
+    /// For pictures: laid out and drawn, but nobody sees it.
+    func debugShowUnseen() { window.uiShowUnseen() }
+    func close() { window.close() }
 
     private func finish() {
         settings.hasCompletedOnboarding = true
@@ -150,10 +154,11 @@ private struct SetupView: View {
     @State private var celebrates = false
     @StateObject private var provider = UIProviderSetupState()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.skin) private var skin
 
     var body: some View {
         ZStack {
-            Aurora(phase: Double(step.rawValue) / 6).animation(.easeInOut(duration: 1.4), value: step)
+            Backdrop(phase: Double(step.rawValue) / 6).animation(.easeInOut(duration: 1.4), value: step)
             HStack(spacing: 0) {
                 stage.frame(width: 400)
                 VStack(alignment: .leading, spacing: 0) {
@@ -161,8 +166,8 @@ private struct SetupView: View {
                     page
                         .id(step)
                         .transition(reduceMotion ? .opacity : .asymmetric(
-                            insertion: .modifier(active: Slide(x: isForward ? 70 : -70), identity: Slide(x: 0)),
-                            removal: .modifier(active: Slide(x: isForward ? -70 : 70), identity: Slide(x: 0))))
+                            insertion: .modifier(active: Slide(x: isForward ? far : -far, blurs: !skin.isCalm), identity: Slide(x: 0)),
+                            removal: .modifier(active: Slide(x: isForward ? -far : far, blurs: !skin.isCalm), identity: Slide(x: 0))))
                     Spacer(minLength: 0)
                     footer
                 }
@@ -170,13 +175,11 @@ private struct SetupView: View {
                 .padding(.top, 48)
                 .padding(.bottom, 32)
             }
-            if step == .ready, !reduceMotion { Confetti() }
+            if step == .ready, !reduceMotion, !skin.isCalm { Confetti() }
         }
         .frame(width: Self.size.width, height: Self.size.height)
-        .preferredColorScheme(.dark)
         .toggleStyle(GlowToggleStyle())
         .labeledContentStyle(GlowRowStyle())
-        .tint(Look.mint)
         .onAppear(perform: resetProvider)
         .onChange(of: settings.providerID) { _, _ in resetProvider() }
         .onChange(of: isDone(step)) { was, now in
@@ -185,12 +188,31 @@ private struct SetupView: View {
         }
     }
 
+    /// How far a page slides.
+    private var far: CGFloat { skin.isCalm ? 14 : 70 }
+
     // MARK: Chef
 
     private var mood: ChefMood { celebrates ? .proud : isDone(step) && step == .brain ? .happy : step.mood }
 
-    /// He floats over a pool of light and watches the pointer.
+    /// He floats over a pool of light and watches the pointer. In the calm look he, or his ring or arrow, stands still.
     private var stage: some View {
+        ZStack {
+            if !skin.isCalm { pool }
+            Figure(size: 215, mood: mood)
+                .phaseAnimator(reduceMotion || skin.isCalm ? [0.0] : [0.0, 1.0]) { figure, phase in
+                    figure.offset(y: skin.isCalm ? 0 : 8 - phase * 16)
+                } animation: { _ in .easeInOut(duration: 1.9) }
+                .scaleEffect(celebrates ? (skin.isCalm ? 1.05 : 1.12) : 1)
+                .rotationEffect(.degrees(celebrates && !skin.isCalm ? -6 : 0))
+                .animation(.spring(response: 0.35, dampingFraction: skin.isCalm ? 0.8 : 0.38), value: celebrates)
+                .accessibilityHidden(true)
+        }
+        .frame(maxHeight: .infinity)
+        .padding(.leading, 20)
+    }
+
+    private var pool: some View {
         ZStack {
             Ellipse()
                 .fill(RadialGradient(colors: [Look.lime.opacity(0.5), Look.lime.opacity(0)], center: .center, startRadius: 0, endRadius: 170))
@@ -201,17 +223,7 @@ private struct SetupView: View {
                 .fill(RadialGradient(colors: [Look.lime.opacity(celebrates ? 0.5 : 0.22), .clear], center: .center, startRadius: 10, endRadius: 220))
                 .frame(width: 440, height: 440)
                 .animation(.easeOut(duration: 0.4), value: celebrates)
-            ChefFigure(size: 215, still: false, mood: mood)
-                .phaseAnimator(reduceMotion ? [0.0] : [0.0, 1.0]) { figure, phase in
-                    figure.offset(y: 8 - phase * 16)
-                } animation: { _ in .easeInOut(duration: 1.9) }
-                .scaleEffect(celebrates ? 1.12 : 1)
-                .rotationEffect(.degrees(celebrates ? -6 : 0))
-                .animation(.spring(response: 0.35, dampingFraction: 0.38), value: celebrates)
-                .accessibilityHidden(true)
         }
-        .frame(maxHeight: .infinity)
-        .padding(.leading, 20)
     }
 
     // MARK: Pages
@@ -219,14 +231,14 @@ private struct SetupView: View {
     private var page: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text(step.title)
-                .font(Look.title(step == .hello || step == .ready ? 58 : 48))
-                .tracking(-1.4)
-                .foregroundStyle(LinearGradient(colors: [.white, .white.opacity(0.78)], startPoint: .top, endPoint: .bottom))
+                .font(skin.title(step == .hello || step == .ready ? 58 : 48))
+                .tracking(skin.isCalm ? -0.5 : -1.4)
+                .foregroundStyle(LinearGradient(colors: [skin.ink(), skin.ink(0.78)], startPoint: .top, endPoint: .bottom))
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
             Text(step.text)
-                .font(.system(size: 16.5, weight: .regular, design: .rounded))
-                .foregroundStyle(.white.opacity(0.72))
+                .font(.system(size: 16.5, weight: .regular, design: skin.design))
+                .foregroundStyle(skin.ink(0.72))
                 .lineSpacing(4)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: 440, alignment: .leading)
@@ -250,9 +262,9 @@ private struct SetupView: View {
             HStack(spacing: 20) {
                 Image(systemName: isDone(.voice) ? "checkmark" : "mic.fill")
                     .font(.system(size: 22, weight: .semibold))
-                    .foregroundStyle(isDone(.voice) ? AnyShapeStyle(Look.lime) : AnyShapeStyle(.white))
+                    .foregroundStyle(isDone(.voice) ? AnyShapeStyle(skin.accentWords) : AnyShapeStyle(skin.ink()))
                     .contentTransition(.symbolEffect(.replace))
-                VoiceBars(bars: 34, height: 60)
+                Speaking(bars: 34, height: 60)
             }
             .padding(.horizontal, 26)
             .padding(.vertical, 18)
@@ -262,7 +274,7 @@ private struct SetupView: View {
             VStack(alignment: .leading, spacing: 26) {
                 Keycaps(shortcut: hotKeyName)
                 VStack(alignment: .leading, spacing: 9) {
-                    Text("Try one of these").font(.system(size: 12.5, weight: .semibold, design: .rounded)).foregroundStyle(.white.opacity(0.5))
+                    Text("Try one of these").font(.system(size: 12.5, weight: .semibold, design: skin.design)).foregroundStyle(skin.ink(0.5))
                     idea("Where do I change my wallpaper? Show me")
                     idea("As a team: compare the heights of two towers in a table")
                 }
@@ -272,7 +284,7 @@ private struct SetupView: View {
 
     private func chip(_ symbol: String, _ text: String) -> some View {
         Label(text, systemImage: symbol)
-            .font(.system(size: 13, weight: .medium, design: .rounded))
+            .font(.system(size: 13, weight: .medium, design: skin.design))
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
             .glass(16)
@@ -280,7 +292,7 @@ private struct SetupView: View {
 
     private func idea(_ text: String) -> some View {
         Text("“\(text)”")
-            .font(.system(size: 13.5, weight: .medium, design: .rounded))
+            .font(.system(size: 13.5, weight: .medium, design: skin.design))
             .padding(.horizontal, 15)
             .padding(.vertical, 9)
             .glass(15)
@@ -317,7 +329,7 @@ private struct SetupView: View {
             } else if !claude.isReady, !claude.isChecking {
                 HStack(spacing: 12) {
                     Text(claude.status?.isInstalled == false ? "Install it, then run claude once:" : "Run it once in Terminal and sign in:")
-                        .font(.system(size: 13, design: .rounded)).foregroundStyle(.white.opacity(0.7))
+                        .font(.system(size: 13, design: skin.design)).foregroundStyle(skin.ink(0.7))
                     UICommandSnippet(command: claude.status?.isInstalled == false ? "curl -fsSL https://claude.ai/install.sh | bash" : "claude")
                     Button("Check again") { claude.recheck() }.buttonStyle(GlowButtonStyle(filled: false))
                 }
@@ -337,16 +349,16 @@ private struct SetupView: View {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
                     Image(systemName: symbol).font(.system(size: 19, weight: .semibold))
-                        .foregroundStyle(isOn ? AnyShapeStyle(Look.lime) : AnyShapeStyle(.white.opacity(0.6)))
+                        .foregroundStyle(isOn ? skin.accentWords : skin.ink(0.6))
                     Spacer()
                     Image(systemName: isOn ? "checkmark.circle.fill" : "circle")
                         .font(.system(size: 17))
-                        .foregroundStyle(isOn ? AnyShapeStyle(Look.lime) : AnyShapeStyle(.white.opacity(0.25)))
+                        .foregroundStyle(isOn ? skin.colour : skin.ink(0.25))
                         .contentTransition(.symbolEffect(.replace))
                 }
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(title).font(.system(size: 16, weight: .semibold, design: .rounded)).lineLimit(1)
-                    Text(detail).font(.system(size: 12, design: .rounded)).foregroundStyle(.white.opacity(0.6)).lineLimit(1).minimumScaleFactor(0.8)
+                    Text(title).font(.system(size: 16, weight: .semibold, design: skin.design)).lineLimit(1)
+                    Text(detail).font(.system(size: 12, design: skin.design)).foregroundStyle(skin.ink(0.6)).lineLimit(1).minimumScaleFactor(0.8)
                 }
             }
             .padding(18)
@@ -367,8 +379,8 @@ private struct SetupView: View {
                 ForEach(SetupStep.allCases, id: \.self) { item in
                     Button { go(to: item) } label: {
                         Capsule()
-                            .fill(item == step ? AnyShapeStyle(LinearGradient(colors: [Look.lime, Look.mint], startPoint: .leading, endPoint: .trailing))
-                                  : AnyShapeStyle(.white.opacity(item.rawValue < step.rawValue ? 0.5 : 0.17)))
+                            .fill(item == step ? skin.accent()
+                                  : AnyShapeStyle(item.rawValue < step.rawValue ? skin.ink(0.5) : skin.calm?.track ?? .white.opacity(0.17)))
                             .frame(width: item == step ? 34 : 9, height: 9)
                             .padding(.vertical, 8)
                             .contentShape(Rectangle())
@@ -381,8 +393,8 @@ private struct SetupView: View {
             if let skip = skipTitle {
                 Button(skip) { next() }
                     .buttonStyle(.plain)
-                    .font(.system(size: 13.5, weight: .medium, design: .rounded))
-                    .foregroundStyle(.white.opacity(0.55))
+                    .font(.system(size: 13.5, weight: .medium, design: skin.design))
+                    .foregroundStyle(skin.ink(0.55))
             }
             Button(action: primary) {
                 HStack(spacing: 8) {
@@ -470,8 +482,9 @@ private struct SetupView: View {
 /// Pages slide in and sharpen, and blur away.
 private struct Slide: ViewModifier {
     let x: CGFloat
+    var blurs = true
     func body(content: Content) -> some View {
-        content.offset(x: x).blur(radius: abs(x) / 9).opacity(x == 0 ? 1 : 0)
+        content.offset(x: x).blur(radius: blurs ? abs(x) / 9 : 0).opacity(x == 0 ? 1 : 0)
     }
 }
 
@@ -483,17 +496,18 @@ private struct PermissionScene: View {
     @State private var pointer = CGSize(width: 40, height: 74)
     @State private var pressed = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.skin) private var skin
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
                 ForEach([Color.red, .yellow, .green], id: \.self) { Circle().fill($0.opacity(0.75)).frame(width: 9, height: 9) }
-                Text(name).font(.system(size: 12, weight: .semibold)).foregroundStyle(.white.opacity(0.65)).padding(.leading, 6)
+                Text(name).font(.system(size: 12, weight: .semibold)).foregroundStyle(skin.ink(0.65)).padding(.leading, 6)
             }
             .padding(14)
-            Rectangle().fill(.white.opacity(0.08)).frame(height: 1)
-            row("Another app", dim: true) { Image(systemName: "app.fill").font(.system(size: 24)).foregroundStyle(.white.opacity(0.3)) } toggle: { GlowSwitch(isOn: false) }
-            Rectangle().fill(.white.opacity(0.06)).frame(height: 1).padding(.leading, 58)
+            Rectangle().fill(skin.line(0.08)).frame(height: 1)
+            row("Another app", dim: true) { Image(systemName: "app.fill").font(.system(size: 24)).foregroundStyle(skin.ink(0.3)) } toggle: { GlowSwitch(isOn: false) }
+            Rectangle().fill(skin.line(0.06)).frame(height: 1).padding(.leading, 58)
             row("Chef Driver", dim: false) { SettingsFace(size: 28) } toggle: {
                 GlowSwitch(isOn: isOn || isAllowed, pressed: pressed)
                     .overlay {
@@ -505,10 +519,10 @@ private struct PermissionScene: View {
                         }
                     }
             }
-            .background(Look.lime.opacity(isAllowed ? 0.16 : 0.06))
+            .background(skin.colour.opacity(isAllowed ? 0.16 : 0.06))
         }
         .frame(width: 440)
-        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: skin.radius(20), style: .continuous))
         .glass(20, glow: isAllowed ? Look.lime : nil)
         .tilts()
         .task(id: isAllowed) {
@@ -531,7 +545,7 @@ private struct PermissionScene: View {
     private func row(_ title: String, dim: Bool, @ViewBuilder icon: () -> some View, @ViewBuilder toggle: () -> some View) -> some View {
         HStack(spacing: 14) {
             icon().frame(width: 30, height: 30)
-            Text(title).font(.system(size: 14, weight: .medium)).foregroundStyle(.white.opacity(dim ? 0.35 : 1))
+            Text(title).font(.system(size: 14, weight: .medium)).foregroundStyle(skin.ink(dim ? 0.35 : 1))
             Spacer()
             toggle().opacity(dim ? 0.4 : 1)
         }

@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-// The Settings window: Chef and the pages on the left, glass cards over moving light on the right.
+// The Settings window: Chef and the pages on the left, the cards of a page on the right.
 
 /// Cards come in one after another: each one waits a little longer than the one before.
 @MainActor
@@ -18,6 +18,7 @@ struct Section<Content: View, Header: View, Footer: View>: View {
     let header: Header
     let footer: Footer
     @State private var shown = false
+    @Environment(\.skin) private var skin
 
     init(@ViewBuilder content: () -> Content, @ViewBuilder header: () -> Header, @ViewBuilder footer: () -> Footer) {
         self.content = content()
@@ -28,7 +29,7 @@ struct Section<Content: View, Header: View, Footer: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             header
-                .font(.system(size: 13, weight: .semibold, design: .rounded))
+                .font(.system(size: 13, weight: .semibold, design: skin.design))
                 .foregroundStyle(.secondary)
                 .padding(.leading, 6)
             VStack(alignment: .leading, spacing: 17) {
@@ -40,11 +41,11 @@ struct Section<Content: View, Header: View, Footer: View>: View {
             .glass()
         }
         .opacity(shown ? 1 : 0)
-        .offset(y: shown ? 0 : 34)
-        .rotation3DEffect(.degrees(shown ? 0 : -14), axis: (x: 1, y: 0, z: 0), anchor: .top, perspective: 0.5)
+        .offset(y: shown ? 0 : skin.isCalm ? 8 : 34)
+        .rotation3DEffect(.degrees(shown || skin.isCalm ? 0 : -14), axis: (x: 1, y: 0, z: 0), anchor: .top, perspective: 0.5)
         .onAppear {
             let delay = SettingsStagger.take()
-            withAnimation(.spring(response: 0.55, dampingFraction: 0.78).delay(delay)) { shown = true }
+            withAnimation(skin.isCalm ? .easeOut(duration: 0.28).delay(delay / 2) : .spring(response: 0.55, dampingFraction: 0.78).delay(delay)) { shown = true }
         }
     }
 }
@@ -92,14 +93,15 @@ struct SettingsSidebar: View {
     @Namespace private var pill
     @State private var hovered: SettingsTab?
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.skin) private var skin
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 14) {
-                ChefFigure(size: 46, mood: mood)
+                Figure(size: 46, mood: mood)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("Chef Driver").font(Look.title(17))
-                    Text("Settings").font(.system(size: 12, weight: .medium, design: .rounded)).foregroundStyle(.secondary)
+                    Text("Chef Driver").font(skin.isCalm ? .system(size: 16, weight: .semibold) : Look.title(17))
+                    Text("Settings").font(.system(size: 12, weight: .medium, design: skin.design)).foregroundStyle(.secondary)
                 }
             }
             .padding(.horizontal, 10)
@@ -118,7 +120,7 @@ struct SettingsSidebar: View {
             }
             Spacer()
             HStack {
-                Text("Saved as you go").font(.system(size: 11, weight: .medium, design: .rounded)).foregroundStyle(.tertiary)
+                Text("Saved as you go").font(.system(size: 11, weight: .medium, design: skin.design)).foregroundStyle(.tertiary)
                 Spacer()
                 Button("Done", action: onDone)
                     .buttonStyle(GlowButtonStyle(filled: false))
@@ -131,8 +133,8 @@ struct SettingsSidebar: View {
         .frame(width: 236)
         .frame(maxHeight: .infinity)
         .background {
-            Rectangle().fill(scheme == .dark ? Color.black.opacity(0.26) : Color.white.opacity(0.42))
-                .overlay(alignment: .trailing) { Rectangle().fill(Color.primary.opacity(0.07)).frame(width: 1) }
+            Rectangle().fill(skin.calm?.bar ?? (scheme == .dark ? Color.black.opacity(0.26) : Color.white.opacity(0.42)))
+                .overlay(alignment: .trailing) { Rectangle().fill(skin.calm?.line ?? Color.primary.opacity(0.07)).frame(width: 1) }
                 .ignoresSafeArea()
         }
     }
@@ -143,25 +145,26 @@ struct SettingsSidebar: View {
             Image(systemName: item.symbol)
                 .font(.system(size: 13, weight: .semibold))
                 .symbolEffect(.bounce, value: isOn)
-                .foregroundStyle(isOn ? AnyShapeStyle(Color.black.opacity(0.8)) : AnyShapeStyle(.secondary))
+                .foregroundStyle(isOn ? AnyShapeStyle(skin.isCalm ? skin.accentWords : .black.opacity(0.8)) : AnyShapeStyle(.secondary))
                 .frame(width: 30, height: 30)
                 .background {
                     RoundedRectangle(cornerRadius: 9, style: .continuous)
-                        .fill(isOn ? AnyShapeStyle(LinearGradient(colors: [Look.lime, Look.mint], startPoint: .topLeading, endPoint: .bottomTrailing))
-                              : AnyShapeStyle(Color.primary.opacity(0.07)))
-                        .shadow(color: isOn ? Look.lime.opacity(0.5) : .clear, radius: 9)
+                        .fill(skin.isCalm ? AnyShapeStyle(.clear) : isOn ? skin.accent(.topLeading, .bottomTrailing) : AnyShapeStyle(Color.primary.opacity(0.07)))
+                        .shadow(color: isOn ? skin.glow(0.5) : .clear, radius: 9)
                 }
             Text(item.title)
-                .font(.system(size: 14, weight: isOn ? .semibold : .medium, design: .rounded))
+                .font(.system(size: 14, weight: isOn ? .semibold : .medium, design: skin.design))
                 .foregroundStyle(isOn ? .primary : .secondary)
             Spacer()
         }
         .padding(7)
         .background {
-            if isOn {
+            if isOn, let calm = skin.calm {
+                RoundedRectangle(cornerRadius: 10, style: .continuous).fill(calm.fill).matchedGeometryEffect(id: "pill", in: pill)
+            } else if isOn {
                 Color.clear.glass(14).matchedGeometryEffect(id: "pill", in: pill)
             } else if hovered == item {
-                RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.primary.opacity(0.05))
+                RoundedRectangle(cornerRadius: skin.isCalm ? 10 : 14, style: .continuous).fill(Color.primary.opacity(0.05))
             }
         }
         .contentShape(Rectangle())
@@ -172,13 +175,14 @@ struct SettingsSidebar: View {
 struct SettingsPageTitle: View {
     let tab: SettingsTab
     let shortcut: String
+    @Environment(\.skin) private var skin
 
     var body: some View {
         HStack(alignment: .center, spacing: 20) {
             VStack(alignment: .leading, spacing: 6) {
-                Text(tab.title).font(Look.title(38)).tracking(-0.8)
+                Text(tab.title).font(skin.title(38)).tracking(skin.isCalm ? -0.3 : -0.8)
                 Text(tab.tagline)
-                    .font(.system(size: 14.5, weight: .medium, design: .rounded))
+                    .font(.system(size: 14.5, weight: .medium, design: skin.design))
                     .foregroundStyle(.secondary)
             }
             Spacer(minLength: 10)
@@ -193,17 +197,17 @@ struct SettingsPageTitle: View {
         switch tab {
         case .general: Keycaps(shortcut: shortcut, size: 40)
         case .agents: AgentsTalking()
-        case .look: ChefFigure(size: 84, mood: .proud).padding(.trailing, 12)
-        case .voice: VoiceBars().padding(.trailing, 10)
+        case .look: Figure(size: 84, mood: .proud).padding(.trailing, 12)
+        case .voice: Speaking().padding(.trailing, 10)
         case .behavior, .routines, .connections, .permissions:
             Image(systemName: tab.symbol)
                 .font(.system(size: 34, weight: .semibold))
-                .foregroundStyle(LinearGradient(colors: [Look.lime, Look.mint], startPoint: .top, endPoint: .bottom))
-                .symbolEffect(.pulse)
+                .foregroundStyle(skin.accent(.top, .bottom))
+                .symbolEffect(.pulse, isActive: !skin.isCalm)
                 .frame(width: 84, height: 84)
                 .glass(26)
                 .tilts(16)
-                .shadow(color: Look.lime.opacity(0.25), radius: 22)
+                .shadow(color: skin.glow(0.25), radius: 22)
         }
     }
 }
@@ -211,14 +215,17 @@ struct SettingsPageTitle: View {
 /// Three agents in conversation: whoever talks is looked at by the others.
 struct AgentsTalking: View {
     @State private var speaker = 0
+    @Environment(\.skin) private var skin
     private let hues: [Double] = [272, AgentSkin.chefHue, 30]
 
     var body: some View {
         HStack(spacing: 34) {
             ForEach(0..<3, id: \.self) { i in
-                ChefFigure(size: 44, hue: hues[i], mood: i == speaker ? .talking : .happy,
+                Figure(size: 44, hue: hues[i], mood: i == speaker ? .talking : .happy,
                            gaze: CGVector(dx: i == speaker ? (i == 0 ? 0.9 : i == 2 ? -0.9 : 0) : Double((speaker - i).signum()) * 0.9, dy: 0))
-                    .offset(y: i == speaker ? -7 : 0)
+                    // A ring has no face: the one who talks is the clear one.
+                    .opacity(skin.isCalm && i != speaker ? 0.5 : 1)
+                    .offset(y: i == speaker ? (skin.isCalm ? -3 : -7) : 0)
                     .animation(.spring(response: 0.35, dampingFraction: 0.5), value: speaker)
             }
         }

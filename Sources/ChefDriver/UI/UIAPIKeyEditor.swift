@@ -83,6 +83,7 @@ struct UIProviderSetup: View {
     var compact = false
 
     @FocusState private var baseURLFocused: Bool
+    @Environment(\.skin) private var skin
 
     private var currentModel: String {
         settings.apiPreset?.id == preset.id ? ModelChoice.apiModel(for: settings.model) : settings.lastModel(for: preset)
@@ -163,7 +164,7 @@ struct UIProviderSetup: View {
                         .foregroundStyle(.secondary)
                     if let url = preset.keyHelpURL {
                         Link("Get OpenCode", destination: url)
-                            .foregroundStyle(Color.accentColor)
+                            .foregroundStyle(skin.link)
                     }
                     Spacer(minLength: 0)
                 }
@@ -188,17 +189,16 @@ struct UIProviderSetup: View {
                     if hasKey {
                         Label("Saved in your Keychain", systemImage: "key.fill")
                             .foregroundStyle(.secondary)
-                        Button("Remove key") {
+                        LinkButton(title: "Remove key") {
                             state.saveFailed = !keys.setKey("", for: preset.id)
                             state.clearTestResult()
                         }
-                        .buttonStyle(.link)
                     } else if !requiresKey {
                         Text("Optional: only if the server asks for one.").foregroundStyle(.secondary)
                     }
                     if let url = preset.keyHelpURL {
                         Link("Get a key", destination: url)
-                            .foregroundStyle(Color.accentColor)
+                            .foregroundStyle(skin.link)
                     }
                     Spacer(minLength: 0)
                 }

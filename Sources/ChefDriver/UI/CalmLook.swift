@@ -16,7 +16,13 @@ enum CalmLook {
     }
 
     /// For pictures (`--panel-snapshot`): used instead of what the user chose.
-    static var preview: [String: String]?
+    static var preview: [String: String]? { didSet { LookWatch.shared.objectWillChange.send() } }
+
+    /// The user chose this, or a picture shows it.
+    static func choose(_ key: String, _ value: String) {
+        if preview != nil { preview?[key] = value } else { AgentOptions.store.set(value, forKey: key) }
+    }
+    static var tone: String { choice(Key.tone, "system") }
 
     private static func choice(_ key: String, _ fallback: String) -> String { preview?[key] ?? (preview == nil ? AgentOptions.store.string(forKey: key) : nil) ?? fallback }
 
@@ -26,11 +32,11 @@ enum CalmLook {
     /// How much of what is behind it shows through the bar: "none", "little" or "more".
     static var seeThrough: String { choice(Key.seeThrough, "little") }
     /// Everything that changes how it looks, to notice a change.
-    static var signature: String { [choice(Key.style, "classic"), form, choice(Key.tone, "system"), seeThrough, choice(Key.language, "auto"), "\(isArabic)"].joined(separator: " ") }
+    static var signature: String { [choice(Key.style, "classic"), form, tone, seeThrough, choice(Key.language, "auto"), "\(isArabic)"].joined(separator: " ") }
 
     /// nil follows the Mac.
     static var appearance: NSAppearance? {
-        switch choice(Key.tone, "system") {
+        switch tone {
         case "dark": return NSAppearance(named: .darkAqua)
         case "light": return NSAppearance(named: .aqua)
         default: return nil
@@ -715,7 +721,7 @@ private struct CalmAnswer: View {
 
 /// The two looks side by side, each as a small picture of itself; a click shows it at once. For Setup and Settings.
 struct LookChoice: View {
-    @AppStorage(CalmLook.Key.style, store: AgentOptions.store) private var style = "classic"
+    @Environment(\.skin) private var skin
 
     var body: some View {
         HStack(alignment: .top, spacing: 14) {
@@ -735,18 +741,18 @@ struct LookChoice: View {
     }
 
     private func card(_ id: String, _ title: String, _ detail: String, @ViewBuilder picture: () -> some View) -> some View {
-        let isOn = style == id
-        return Button { style = id } label: {
+        let isOn = skin.isCalm == (id == "calm")
+        return Button { CalmLook.choose(CalmLook.Key.style, id) } label: {
             VStack(alignment: .leading, spacing: 3) {
                 ZStack(alignment: .top) { LinearGradient(colors: [Color(white: 0.27), Color(white: 0.13)], startPoint: .topLeading, endPoint: .bottomTrailing); picture() }
                     .frame(height: 104).clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous)).padding(.bottom, 7)
-                Text(title).font(.system(size: 14.5, weight: .semibold, design: .rounded))
+                Text(title).font(.system(size: 14.5, weight: .semibold, design: skin.design))
                 Text(detail).font(.system(size: 11.5)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             .padding(10)
             .frame(maxWidth: .infinity, alignment: .leading)
             .glass(20, glow: isOn ? Look.lime : nil)
-            .overlay { RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(isOn ? AnyShapeStyle(Look.lime) : AnyShapeStyle(.clear), lineWidth: 1.5) }
+            .overlay { RoundedRectangle(cornerRadius: skin.radius(20), style: .continuous).strokeBorder(isOn ? skin.colour : .clear, lineWidth: 1.5) }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -756,22 +762,24 @@ struct LookChoice: View {
 }
 
 struct SettingsLookTab: View {
-    @AppStorage(CalmLook.Key.style, store: AgentOptions.store) private var style = "classic"
+    @Environment(\.skin) private var skin
     @AppStorage(CalmLook.Key.form, store: AgentOptions.store) private var form = "ring"
     @AppStorage(CalmLook.Key.tone, store: AgentOptions.store) private var tone = "system"
     @AppStorage(CalmLook.Key.language, store: AgentOptions.store) private var language = "auto"
     @AppStorage(CalmLook.Key.seeThrough, store: AgentOptions.store) private var seeThrough = "little"
 
     var body: some View {
+        let _ = (form, tone) // a change of either comes here; a picture may show another one than the user's
+        let shownForm = CalmLook.form, shownTone = CalmLook.tone
         Section {
             LookChoice()
         } header: { Text("How Chef looks") } footer: {
             Text("The change shows at once, also while Chef works.").font(.system(size: 11)).foregroundStyle(.secondary)
         }
-        if style == "calm" {
+        if skin.isCalm {
             Section("The calm look") {
-                GlowChoice(title: "Agents on the screen", selection: $form, options: [("ring", "Ring"), ("arrow", "Pointer"), ("chef", "Chef")])
-                GlowChoice(title: "Light", selection: $tone, options: [("system", "Like macOS"), ("dark", "Dark"), ("light", "Light")])
+                GlowChoice(title: "Agents on the screen", selection: Binding(get: { shownForm }, set: { CalmLook.choose(CalmLook.Key.form, $0) }), options: [("ring", "Ring"), ("arrow", "Pointer"), ("chef", "Chef")])
+                GlowChoice(title: "Light", selection: Binding(get: { shownTone }, set: { CalmLook.choose(CalmLook.Key.tone, $0) }), options: [("system", "Like macOS"), ("dark", "Dark"), ("light", "Light")])
                 GlowChoice(title: "See-through bar", selection: $seeThrough, options: [("none", "Off"), ("little", "A little"), ("more", "More")])
                 GlowChoice(title: "Words in the bar", selection: $language, options: [("auto", "As I write"), ("ar", "العربية"), ("en", "English")])
             }

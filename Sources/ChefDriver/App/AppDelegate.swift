@@ -1029,6 +1029,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         setvbuf(stdout, nil, _IOLBF, 0)
         let settle = 0.7
         CalmLook.preview = [:] // neither read nor write what the user chose
+        if CommandLine.arguments.contains("--looks-only") {
+            await lookPictures(save)
+            exit(0)
+        }
         for (appearanceName, appearance) in CommandLine.arguments.contains("--calm-only") ? [] : [("light", NSAppearance.Name.aqua), ("dark", NSAppearance.Name.darkAqua)] {
             NSApp.appearance = NSAppearance(named: appearance)
             func shot(_ state: String) { save("\(state)-\(appearanceName)") { panel.debugSnapshot(to: $0) } }
@@ -1335,6 +1339,50 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         defaults.removePersistentDomain(forName: suite)
         exit(0)
+    }
+
+    /// `--panel-snapshot <prefix> --looks-only`: every step of Setup and page of Settings in every look, and one Setup window
+    /// that changes its look while it is open. Nobody sees the windows.
+    private func lookPictures(_ save: (String, (URL) -> String) -> Void) async {
+        let suite = "app.chefdriver.snapshot.looks"
+        guard let defaults = UserDefaults(suiteName: suite) else { exit(1) }
+        defaults.removePersistentDomain(forName: suite)
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let scratch = AppSettings(defaults: defaults), shown = DemoPermissions()
+        let status: () async -> ClaudeStatus = { [settings] in await ClaudeCLI.status(override: settings.claudePath) }
+        func setup(_ step: SetupStep) -> OnboardingWindowController {
+            let window = OnboardingWindowController(settings: scratch, claudeStatus: status, permissions: shown, hotKeyName: scratch.hotKey.displayName, step: step.rawValue)
+            window.debugShowUnseen()
+            return window
+        }
+        func wear(_ look: String, _ tone: String, _ form: String = "ring") { CalmLook.preview = [CalmLook.Key.style: look, CalmLook.Key.tone: tone, CalmLook.Key.form: form] }
+        for (name, look, tone) in [("classic", "classic", "dark"), ("classic-light", "classic", "light"), ("calm-dark", "calm", "dark"), ("calm-light", "calm", "light")] {
+            NSApp.appearance = NSAppearance(named: tone == "dark" ? .darkAqua : .aqua)
+            wear(look, tone)
+            for step in SetupStep.allCases where name != "classic-light" {
+                let window = setup(step)
+                try? await Task.sleep(for: .seconds(step == .brain ? 1.6 : 0.7))
+                save("setup-\(name)-\(step)") { window.debugSnapshot(to: $0) }
+                window.close()
+            }
+            for tab in SettingsTab.allCases {
+                SettingsStagger.reset()
+                let window = SettingsWindowController(settings: scratch, claudeStatus: status, permissions: shown, autosavesFrame: false, tab: tab)
+                window.debugShowUnseen()
+                try? await Task.sleep(for: .seconds(1.2))
+                save("settings-\(name)-\(tab.rawValue)") { window.debugSnapshot(to: $0) }
+                window.close()
+            }
+        }
+        NSApp.appearance = nil
+        wear("classic", "dark")
+        let window = setup(.look)
+        for (i, (look, tone, form)) in [("classic", "dark", "ring"), ("calm", "dark", "ring"), ("calm", "light", "arrow"), ("classic", "light", "arrow"), ("calm", "dark", "chef"), ("calm", "light", "ring"), ("classic", "dark", "ring"), ("calm", "dark", "ring")].enumerated() {
+            wear(look, tone, form)
+            try? await Task.sleep(for: .seconds(0.7))
+            save("switch-\(i)-\(look)-\(tone)-\(form)") { window.debugSnapshot(to: $0) }
+        }
+        window.close()
     }
 
     /// For the pictures: a longer task from its plan to its end, in the look that is on.

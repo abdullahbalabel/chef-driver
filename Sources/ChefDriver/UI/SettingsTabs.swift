@@ -41,11 +41,12 @@ struct SettingsToggleRow: View {
     let title: String
     let detail: String
     @Binding var isOn: Bool
+    @Environment(\.skin) private var skin
 
     var body: some View {
         Toggle(isOn: $isOn) {
             VStack(alignment: .leading, spacing: 3) {
-                Text(title).font(.system(size: 14, weight: .semibold, design: .rounded))
+                Text(title).font(.system(size: 14, weight: .semibold, design: skin.design))
                 Text(detail)
                     .font(.system(size: 11.5))
                     .foregroundStyle(.secondary)
