@@ -47,8 +47,12 @@ like on the Mac.
 - **Teams.** "As a team: …", or the button in the bubble for the next task. Each agent has its own engine, app, colour and pointer;
   they share the screen in columns and pass results with `tell` and `hear`.
 - **Voice.** The microphone button. Whisper runs on this PC (Whisper.net, with Vulkan when there is a graphics card), and the model is
-  downloaded once to `%LOCALAPPDATA%\Chef Driver\voice` and checked. No audio leaves the PC. Replies can be read out with the voices of
+  downloaded once to `%LOCALAPPDATA%\Chef Driver\voice` and checked. No audio leaves the PC, unless you choose the live voice below. Replies can be read out with the voices of
   Windows. `ChefDriver.exe --hear <file.wav>` (16 kHz, one channel) tests it without a microphone.
+- **Live voice (experimental).** Settings > Voice > "ChatGPT live voice". Off until you choose it, and then the one case in which audio
+  leaves the PC: while its sign is at the top of the screen, the voice of everybody in the room and the text of what Chef says go to OpenAI,
+  through your own Codex and ChatGPT plan. It opens only after his name or a click. The ears on the PC go on beside it: his name, the short
+  orders and every approval are heard there only. Files: `Live*.cs`, `SpokenCheck.cs`, `SpokenNumbers.cs`, `CodexLink.cs`, `Live\`.
 - **Open conversation.** Settings > Voice > Listen > "Always, for “Hey Chef”", or the tray menu. Off until you turn it on. See
   [the guide](GUIDE.md#open-conversation).
 - **The short way.** Files, Office documents and Excel sheets without the mouse. Deleting means the Recycle Bin, on fixed drives only.
