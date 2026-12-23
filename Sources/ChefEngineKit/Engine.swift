@@ -218,15 +218,19 @@ public final class Engine: AgentUI {
         case "obeyed": understanding.obey(text == "stop" ? .stop : text == "goOn" ? .goOn : .wait)
         case "goOn": controller.release()
         case "heard":
-            understanding.hear(.init(text, called: message["called"] as? Bool ?? false, open: message["open"] as? Bool ?? false, chefSays: message["chefSays"] as? String, gap: JSON.double(message["gap"])), talk: openTalk) { [weak self] in self?.tell($0, id: JSON.int(message["id"])) }
+            let heard = OpenTalk.Heard(text, called: message["called"] as? Bool ?? false, open: message["open"] as? Bool ?? false, chefSays: message["chefSays"] as? String, gap: JSON.double(message["gap"]))
+            let told = openTalk.clearOrder(in: heard)
+            understanding.hear(heard, talk: openTalk) { [weak self] in self?.tell($0, id: JSON.int(message["id"]), told: told) }
         default: break
         }
     }
 
     /// `id`: which of the things that were heard. A clear one is answered before one that is still being weighed.
-    private func tell(_ order: OpenTalk.Order, id: Int?) {
+    /// `told`: a clear order was in it, also when there was nothing for it to be about.
+    private func tell(_ order: OpenTalk.Order, id: Int?, told: SpokenOrder?) {
         var params: [String: Any] = [:]
         if let id { params["id"] = id }
+        if let told { params["told"] = "\(told)" }
         switch order {
         case .ignore: params["order"] = "ignore"
         case .listen: params["order"] = "listen"

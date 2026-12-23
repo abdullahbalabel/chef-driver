@@ -104,7 +104,7 @@ internal sealed partial class ChefApp : Application
         watcher = new InputWatcher
         {
             TookOver = () => Dispatcher.BeginInvoke(DispatcherPriority.Send, () => Hands(true)), Idle = () => Dispatcher.BeginInvoke(DispatcherPriority.Send, () => Hands(false)),
-            DoubleEscape = () => Dispatcher.BeginInvoke(StopWork),
+            DoubleEscape = () => Dispatcher.BeginInvoke(() => StopWork()),
         };
         Stage.Untouched = () => watcher.Untouched;
         Stage.Log = text => Log("stage", text);
@@ -152,7 +152,7 @@ internal sealed partial class ChefApp : Application
                 Submit(text);
                 return (++sentTasks, null);
             }).Task,
-            Stop = () => Dispatcher.BeginInvoke(StopWork),
+            Stop = () => Dispatcher.BeginInvoke(() => StopWork()),
             Status = () => Dispatcher.InvokeAsync(() =>
             {
                 var status = new JsonObject { ["state"] = team is not null ? "acting" : sending ? "starting" : phaseNow, ["busy"] = Working, ["task_id"] = sentTasks };
@@ -788,7 +788,7 @@ internal sealed partial class ChefApp : Application
         if (order is not ("ignore" or "unclear")) Log("heard", $"{order} {text}");
         if (order is not ("ignore" or "listen" or "tryAgain" or "unclear")) held = order == "goOn" ? held : 0;
         // A clear wish may still wait for its better words.
-        if (turns.Waits && order is "ignore" or "listen" && LiveWords.Order(heard.text, "") is { } told and not LiveOrder.GoOn)
+        if (turns.Waits && order is "ignore" or "listen" && (string?)p["told"] is "stop" or "no" or "wait")
         {
             if (busy || team is not null) thenWaits = waits; else turns.Drop(Environment.TickCount64, heard.text, everything: true);
         }
@@ -797,7 +797,7 @@ internal sealed partial class ChefApp : Application
         {
             case "listen": if (listener is not null && busy && (!panel.IsAsking || team is not null)) Hold(waits ? (int)((double?)p["waitFor"] ?? 30) : 8); break;
             // He was told to wait after these words, while they were still being weighed: they count, and he waits.
-            case "ask": if (waits) { thenWaits = true; Wish(text); } else OnWish(text, heard.whileLive); break;
+            case "ask": if (waits) { thenWaits = true; Wish(text); } else { thenWaits = false; OnWish(text, heard.whileLive); } break;
             case "stop": StopWork(heard.at); break;
             case "goOn": LetGo(); break;
             case "approve": Hush(); panel.Answer(true); team?.Release(); break;

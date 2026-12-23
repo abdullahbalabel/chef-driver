@@ -202,13 +202,15 @@ public class EngineTests
         rig.Talk("heard", new() { ["id"] = 5, ["text"] = "يشيف افتح الإكسل", ["called"] = true });
         var order = await rig.Next("order");
         Assert.Equal(5, (int)order["id"]!); // the app knows by it which of the things that were heard this answers
+        rig.Talk("heard", new() { ["id"] = 6, ["text"] = "يا شيف استنى" });
+        Assert.Equal("wait", (string?)(await rig.Next("order", 1))["told"]);
         Assert.Equal(("ask", "افتح الإكسل"), ((string?)order["order"], (string?)order["text"]));
         rig.Talk("asks", new() { ["id"] = 7, ["text"] = "Delete “a.txt”?" });
         var word = (string)(await rig.Next("approval"))["arabic"]!;
         rig.Talk("heard", new() { ["text"] = "أيوه" });
-        Assert.Equal("tryAgain", (string?)(await rig.Next("order", 1))["order"]);
+        Assert.Equal("tryAgain", (string?)(await rig.Next("order", 2))["order"]);
         rig.Talk("heard", new() { ["text"] = word });
-        Assert.Equal("approve", (string?)(await rig.Next("order", 2))["order"]);
+        Assert.Equal("approve", (string?)(await rig.Next("order", 3))["order"]);
         Assert.DoesNotContain(rig.Model.Requests, r => r.body.Length > 0); // nothing of it went to a model
     }
 
