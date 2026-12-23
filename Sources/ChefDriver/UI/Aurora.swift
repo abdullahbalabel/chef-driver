@@ -1,7 +1,8 @@
 import AppKit
 import SwiftUI
 
-// The look shared by Setup and Settings: moving light behind glass, one bright colour (Chef's own), and Chef himself in 3D.
+// The parts of Setup and Settings. In the first look: moving light behind glass, one bright colour (Chef's own), and Chef
+// himself in 3D. What each part looks like comes from the `Skin` its window wears.
 
 enum Look {
     /// Chef's green: buttons, switches and everything that is on.
@@ -55,27 +56,31 @@ struct Aurora: View {
     }
 }
 
-/// A pane of glass: a light edge at the top, a soft shadow below.
+/// A pane of glass: a light edge at the top, a soft shadow below. In the calm look a quiet flat card.
 struct Glass: ViewModifier {
     var radius: CGFloat = 22
+    /// Bright around the edge, for what is chosen.
     var glow: Color?
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.skin) private var skin
 
     func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: skin.radius(radius), style: .continuous)
         let isDark = scheme == .dark
+        let edge: [Color]
+        if let calm = skin.calm { edge = glow == nil ? [calm.line, calm.line] : [calm.accent, calm.accent] }
+        else if let glow { edge = [glow, glow.opacity(0.35)] }
+        else { edge = [.white.opacity(isDark ? 0.24 : 0.95), .white.opacity(isDark ? 0.04 : 0.4)] }
         return content
             .background {
-                shape.fill(isDark ? Color.white.opacity(0.055) : Color.white.opacity(0.72))
-                    .shadow(color: .black.opacity(isDark ? 0.3 : 0.09), radius: 22, y: 12)
+                shape.fill(skin.calm?.bar ?? (isDark ? Color.white.opacity(0.055) : Color.white.opacity(0.72)))
+                    .shadow(color: .black.opacity(skin.isCalm ? 0 : isDark ? 0.3 : 0.09), radius: 22, y: 12)
             }
             .overlay {
-                shape.strokeBorder(LinearGradient(colors: glow.map { [$0, $0.opacity(0.35)] }
-                    ?? [Color.white.opacity(isDark ? 0.24 : 0.95), Color.white.opacity(isDark ? 0.04 : 0.4)], startPoint: .top, endPoint: .bottom),
-                    lineWidth: glow == nil ? 1 : 1.5)
+                shape.strokeBorder(LinearGradient(colors: edge, startPoint: .top, endPoint: .bottom), lineWidth: glow == nil ? 1 : 1.5)
                     .allowsHitTesting(false)
             }
-            .shadow(color: glow?.opacity(0.28) ?? .clear, radius: 18)
+            .shadow(color: skin.isCalm ? .clear : glow?.opacity(0.28) ?? .clear, radius: 18)
     }
 }
 
@@ -91,8 +96,10 @@ private struct Tilt: ViewModifier {
     @State private var at = CGPoint(x: 0.5, y: 0.5)
     @State private var size = CGSize(width: 1, height: 1)
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.skin) private var skin
 
     func body(content: Content) -> some View {
+        let degrees = skin.isCalm ? 0 : degrees
         let sideways = Double(at.x - 0.5) * 2 * degrees, upwards = Double(0.5 - at.y) * 2 * degrees
         return content
             .onGeometryChange(for: CGSize.self, of: { $0.size }) { size = $0 }
@@ -123,15 +130,22 @@ struct GlowButtonStyle: ButtonStyle {
         let style: GlowButtonStyle
         let isEnabled: Bool
         @State private var hovered = false
+        @Environment(\.skin) private var skin
+
+        /// Round ends, or the small corners of the calm bar's buttons.
+        private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: skin.isCalm ? (style.large ? 12 : 9) : 100, style: .continuous) }
 
         var body: some View {
             configuration.label
-                .font(.system(size: style.large ? 16 : 13, weight: .semibold, design: .rounded))
-                .foregroundStyle(style.filled ? AnyShapeStyle(Color.black.opacity(0.85)) : AnyShapeStyle(.primary))
+                .font(.system(size: style.large ? 16 : 13, weight: .semibold, design: skin.design))
+                .foregroundStyle(style.filled ? AnyShapeStyle(skin.onAccent(0.85)) : AnyShapeStyle(.primary))
                 .padding(.horizontal, style.large ? 26 : 15)
                 .padding(.vertical, style.large ? 13 : 7)
                 .background {
-                    if style.filled {
+                    if let calm = skin.calm {
+                        // The one strong button is ink on its ground, as in the bar.
+                        shape.fill(style.filled ? calm.ink.opacity(hovered && isEnabled ? 0.84 : 1) : hovered ? calm.track : calm.fill)
+                    } else if style.filled {
                         Capsule().fill(LinearGradient(colors: [Look.lime, Look.mint], startPoint: .topLeading, endPoint: .bottomTrailing))
                             .overlay { Capsule().strokeBorder(LinearGradient(colors: [.white.opacity(0.75), .clear], startPoint: .top, endPoint: .center), lineWidth: 1) }
                             .shadow(color: Look.lime.opacity(isEnabled ? (hovered ? 0.6 : 0.32) : 0), radius: hovered ? 20 : 12, y: 4)
@@ -140,8 +154,8 @@ struct GlowButtonStyle: ButtonStyle {
                             .overlay { Capsule().strokeBorder(Color.primary.opacity(0.12), lineWidth: 1) }
                     }
                 }
-                .contentShape(Capsule())
-                .scaleEffect(configuration.isPressed ? 0.95 : hovered && isEnabled ? 1.03 : 1)
+                .contentShape(shape)
+                .scaleEffect(configuration.isPressed ? (skin.isCalm ? 0.97 : 0.95) : hovered && isEnabled && !skin.isCalm ? 1.03 : 1)
                 .opacity(isEnabled ? 1 : 0.4)
                 .saturation(isEnabled ? 1 : 0.2)
                 .animation(.spring(response: 0.28, dampingFraction: 0.6), value: configuration.isPressed)
@@ -179,20 +193,22 @@ struct GlowToggleStyle: ToggleStyle {
 struct GlowSwitch: View {
     let isOn: Bool
     var pressed = false
+    @Environment(\.skin) private var skin
 
     var body: some View {
         ZStack(alignment: isOn ? .trailing : .leading) {
-            Capsule().fill(Color.primary.opacity(0.13))
-            Capsule().fill(LinearGradient(colors: [Look.lime, Look.mint], startPoint: .leading, endPoint: .trailing))
+            Capsule().fill(skin.fill(0.13))
+            Capsule().fill(skin.accent())
                 .opacity(isOn ? 1 : 0)
-                .shadow(color: Look.lime.opacity(isOn ? 0.55 : 0), radius: 9)
-            Capsule().fill(.white)
+                .shadow(color: skin.glow(isOn ? 0.55 : 0), radius: 9)
+            // On the pale green of the calm dark look a white knob would be lost.
+            Capsule().fill(skin.isCalm && skin.isDark ? (isOn ? skin.onAccent(1) : skin.ink()) : .white)
                 .shadow(color: .black.opacity(0.3), radius: 3, y: 1.5)
                 .frame(width: pressed ? 28 : 22, height: 22)
                 .padding(3)
         }
         .frame(width: 48, height: 28)
-        .animation(.spring(response: 0.32, dampingFraction: 0.65), value: isOn)
+        .animation(.spring(response: 0.32, dampingFraction: skin.isCalm ? 0.86 : 0.65), value: isOn)
         .animation(.spring(response: 0.25, dampingFraction: 0.7), value: pressed)
     }
 }
@@ -201,8 +217,11 @@ struct GlowSwitch: View {
 struct Keycaps: View {
     let keys: [String]
     var size: CGFloat = 58
-    @State private var down = false
+    @State private var pressed = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.skin) private var skin
+    /// The calm keys stand still.
+    private var down: Bool { pressed && !skin.isCalm }
 
     init(shortcut: String, size: CGFloat = 58) {
         let symbols = shortcut.prefix { "⌃⌥⇧⌘".contains($0) }
@@ -214,18 +233,24 @@ struct Keycaps: View {
         HStack(spacing: size * 0.16) {
             ForEach(Array(keys.enumerated()), id: \.offset) { i, key in
                 Text(key)
-                    .font(.system(size: key.count > 1 ? size * 0.27 : size * 0.42, weight: .semibold, design: .rounded))
+                    .font(.system(size: key.count > 1 ? size * 0.27 : size * 0.42, weight: .semibold, design: skin.design))
                     .frame(minWidth: key.count > 1 ? size * 2.3 : size, minHeight: size)
                     .background {
                         let shape = RoundedRectangle(cornerRadius: size * 0.24, style: .continuous)
-                        ZStack {
-                            shape.fill(Color.black.opacity(0.55)).offset(y: down ? 1 : size * 0.1)
-                            shape.fill(LinearGradient(colors: [Color(white: 0.3), Color(white: 0.17)], startPoint: .top, endPoint: .bottom))
-                            shape.strokeBorder(LinearGradient(colors: [.white.opacity(0.4), .white.opacity(0.05)], startPoint: .top, endPoint: .bottom), lineWidth: 1)
-                            shape.fill(Look.lime.opacity(down ? 0.3 : 0))
+                        if let calm = skin.calm {
+                            shape.fill(calm.track).offset(y: 1.5)
+                            shape.fill(calm.bar)
+                            shape.strokeBorder(calm.track, lineWidth: 1)
+                        } else {
+                            ZStack {
+                                shape.fill(Color.black.opacity(0.55)).offset(y: down ? 1 : size * 0.1)
+                                shape.fill(LinearGradient(colors: [Color(white: 0.3), Color(white: 0.17)], startPoint: .top, endPoint: .bottom))
+                                shape.strokeBorder(LinearGradient(colors: [.white.opacity(0.4), .white.opacity(0.05)], startPoint: .top, endPoint: .bottom), lineWidth: 1)
+                                shape.fill(Look.lime.opacity(down ? 0.3 : 0))
+                            }
                         }
                     }
-                    .foregroundStyle(.white)
+                    .foregroundStyle(skin.ink())
                     .offset(y: down ? size * 0.09 : 0)
                     .animation(.spring(response: 0.22, dampingFraction: 0.6).delay(Double(i) * 0.09), value: down)
             }
@@ -234,9 +259,9 @@ struct Keycaps: View {
             guard !reduceMotion else { return }
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(1.5))
-                down = true
+                pressed = true
                 try? await Task.sleep(for: .seconds(0.55))
-                down = false
+                pressed = false
             }
         }
         .accessibilityElement(children: .ignore)
@@ -306,6 +331,16 @@ struct GlowChoice<Value: Hashable>: View {
     @Binding var selection: Value
     let options: [(value: Value, name: String)]
     @Namespace private var pill
+    @Environment(\.skin) private var skin
+
+    /// Calm: a small raised card, not a second bright thing on the page.
+    @ViewBuilder private var mark: some View {
+        if let calm = skin.calm {
+            RoundedRectangle(cornerRadius: 8, style: .continuous).fill(skin.isDark ? calm.track : calm.bar).shadow(color: .black.opacity(skin.isDark ? 0 : 0.18), radius: 2, y: 1)
+        } else {
+            Capsule().fill(LinearGradient(colors: [Look.lime, Look.mint], startPoint: .leading, endPoint: .trailing)).shadow(color: Look.lime.opacity(0.4), radius: 8)
+        }
+    }
 
     var body: some View {
         LabeledContent(title) {
@@ -314,16 +349,12 @@ struct GlowChoice<Value: Hashable>: View {
                     let isOn = option.value == selection
                     Button { withAnimation(.spring(response: 0.34, dampingFraction: 0.74)) { selection = option.value } } label: {
                         Text(option.name)
-                            .font(.system(size: 12.5, weight: isOn ? .semibold : .medium, design: .rounded))
-                            .foregroundStyle(isOn ? AnyShapeStyle(Color.black.opacity(0.85)) : AnyShapeStyle(.secondary))
+                            .font(.system(size: 12.5, weight: isOn ? .semibold : .medium, design: skin.design))
+                            .foregroundStyle(isOn ? AnyShapeStyle(skin.isCalm ? skin.ink() : .black.opacity(0.85)) : AnyShapeStyle(.secondary))
                             .padding(.horizontal, 15)
                             .padding(.vertical, 6)
                             .background {
-                                if isOn {
-                                    Capsule().fill(LinearGradient(colors: [Look.lime, Look.mint], startPoint: .leading, endPoint: .trailing))
-                                        .shadow(color: Look.lime.opacity(0.4), radius: 8)
-                                        .matchedGeometryEffect(id: "pill", in: pill)
-                                }
+                                if isOn { mark.matchedGeometryEffect(id: "pill", in: pill) }
                             }
                             .contentShape(Capsule())
                     }
@@ -332,7 +363,7 @@ struct GlowChoice<Value: Hashable>: View {
                 }
             }
             .padding(3)
-            .background(Capsule().fill(Color.primary.opacity(0.08)))
+            .background(RoundedRectangle(cornerRadius: skin.isCalm ? 11 : 100, style: .continuous).fill(skin.fill(0.08)))
         }
     }
 }
@@ -343,8 +374,10 @@ struct GlowMenu<Value: Hashable>: View {
     @Binding var selection: Value
     let options: [(value: Value, name: String)]
     @State private var hovered = false
+    @Environment(\.skin) private var skin
 
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: skin.isCalm ? 9 : 100, style: .continuous)
         LabeledContent(title) {
             Menu {
                 // Plain buttons, not a Picker: inside a menu a Picker's rows take on the page's `GlowRowStyle`,
@@ -359,12 +392,12 @@ struct GlowMenu<Value: Hashable>: View {
                     Text(options.first { $0.value == selection }?.name ?? "Choose…").lineLimit(1)
                     Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .bold)).foregroundStyle(.secondary)
                 }
-                .font(.system(size: 13, weight: .medium, design: .rounded))
+                .font(.system(size: 13, weight: .medium, design: skin.design))
                 .padding(.horizontal, 14)
                 .padding(.vertical, 7)
-                .background(Capsule().fill(Color.primary.opacity(hovered ? 0.14 : 0.08)))
-                .overlay(Capsule().strokeBorder(Color.primary.opacity(0.1)))
-                .contentShape(Capsule())
+                .background(shape.fill(skin.fill(hovered ? 0.14 : 0.08)))
+                .overlay(shape.strokeBorder(skin.isCalm ? .clear : Color.primary.opacity(0.1)))
+                .contentShape(shape)
             }
             .menuStyle(.button)
             .buttonStyle(.plain)
@@ -377,13 +410,19 @@ struct GlowMenu<Value: Hashable>: View {
 
 /// Name on the left, the control at the right edge.
 struct GlowRowStyle: LabeledContentStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        HStack(spacing: 14) {
-            configuration.label.font(.system(size: 14, weight: .semibold, design: .rounded))
-            Spacer(minLength: 12)
-            configuration.content
+    func makeBody(configuration: Configuration) -> some View { Row(configuration: configuration) }
+
+    private struct Row: View {
+        let configuration: Configuration
+        @Environment(\.skin) private var skin
+        var body: some View {
+            HStack(spacing: 14) {
+                configuration.label.font(.system(size: 14, weight: .semibold, design: skin.design))
+                Spacer(minLength: 12)
+                configuration.content
+            }
+            .frame(minHeight: 28)
         }
-        .frame(minHeight: 28)
     }
 }
 
@@ -394,15 +433,16 @@ struct GlowFieldStyle: TextFieldStyle {
     private struct Field<Content: View>: View {
         let field: Content
         @FocusState private var isFocused: Bool
+        @Environment(\.skin) private var skin
         var body: some View {
             field
                 .textFieldStyle(.plain)
                 .focused($isFocused)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 7)
-                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.primary.opacity(0.07)))
+                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(skin.fill(0.07)))
                 .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .strokeBorder(isFocused ? AnyShapeStyle(Look.lime.opacity(0.8)) : AnyShapeStyle(Color.primary.opacity(0.12)), lineWidth: isFocused ? 1.5 : 1))
+                    .strokeBorder(isFocused ? skin.colour.opacity(0.8) : skin.calm?.line ?? Color.primary.opacity(0.12), lineWidth: isFocused ? 1.5 : 1))
                 .animation(.easeOut(duration: 0.15), value: isFocused)
         }
     }

@@ -83,6 +83,7 @@ struct UIProviderSetup: View {
     var compact = false
 
     @FocusState private var baseURLFocused: Bool
+    @Environment(\.skin) private var skin
 
     private var currentModel: String {
         settings.apiPreset?.id == preset.id ? ModelChoice.apiModel(for: settings.model) : settings.lastModel(for: preset)
@@ -131,7 +132,7 @@ struct UIProviderSetup: View {
                     .onDisappear(perform: commitBaseURL)
             }
             if let problem = baseURLProblem {
-                Text(problem).font(.system(size: 11)).foregroundStyle(.red)
+                Text(problem).font(.system(size: 11)).foregroundStyle(skin.badWords)
             }
         }
     }
@@ -170,7 +171,7 @@ struct UIProviderSetup: View {
                         .foregroundStyle(.secondary)
                     if let url = preset.keyHelpURL {
                         Link("Get OpenCode", destination: url)
-                            .foregroundStyle(Color.accentColor)
+                            .foregroundStyle(skin.link)
                     }
                     Spacer(minLength: 0)
                 }
@@ -195,17 +196,16 @@ struct UIProviderSetup: View {
                     if hasKey {
                         Label("Saved in your Keychain", systemImage: "key.fill")
                             .foregroundStyle(.secondary)
-                        Button("Remove key") {
+                        LinkButton(title: "Remove key") {
                             state.saveFailed = !keys.setKey("", for: preset.id)
                             state.clearTestResult()
                         }
-                        .buttonStyle(.link)
                     } else if !requiresKey {
                         Text("Optional: only if the server asks for one.").foregroundStyle(.secondary)
                     }
                     if let url = preset.keyHelpURL {
                         Link("Get a key", destination: url)
-                            .foregroundStyle(Color.accentColor)
+                            .foregroundStyle(skin.link)
                     }
                     Spacer(minLength: 0)
                 }
@@ -213,11 +213,11 @@ struct UIProviderSetup: View {
                 if state.saveFailed {
                     Text("Couldn't update the key in your Keychain.")
                         .font(.system(size: 11.5))
-                        .foregroundStyle(.red)
+                        .foregroundStyle(skin.badWords)
                 } else if keys.keychainReadFailed(for: preset.id) {
                     Text("Chef Driver couldn't read the key from your Keychain. Allow access when macOS asks, or save the key again.")
                         .font(.system(size: 11.5))
-                        .foregroundStyle(.red)
+                        .foregroundStyle(skin.badWords)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -281,7 +281,7 @@ struct UIProviderSetup: View {
         if let error = state.listError {
             Text(error)
                 .font(.system(size: 11))
-                .foregroundStyle(.orange)
+                .foregroundStyle(skin.warningWords)
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
         } else if !state.fetchedModels.isEmpty {
@@ -369,7 +369,7 @@ struct UIProviderSetup: View {
             if let result = state.testResult {
                 Label(result.message, systemImage: result.ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
                     .font(.system(size: 11.5))
-                    .foregroundStyle(result.ok ? Color.green : Color.red)
+                    .foregroundStyle(result.ok ? skin.goodWords : skin.badWords)
                     .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
             }

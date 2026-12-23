@@ -126,9 +126,13 @@ extension OverlayPresenting {
 @MainActor
 protocol PanelDelegate: AnyObject {
     func panelSubmitted(_ text: String)
+    /// Something is being written in the bar.
+    func panelTyping()
     func panelRequestedStop()
     func panelToggledVoice()
     func panelRequestedNewConversation()
+    /// The answer card and the drawings go.
+    func panelRequestedClearScreen()
     func panelRequestedSettings()
     func panelSelectedModel(_ modelID: String)
 }
@@ -138,6 +142,13 @@ struct VoiceAnswerHint: Equatable {
     var text: String
     /// Shown large; never spoken.
     var word: String?
+
+    /// Not the word: he shows what he heard, so it is clear whether it was the word or his ears.
+    static let heardStart = "I heard: ", heardEnd = ". The word is:"
+    static func heardInstead(_ heard: String, word: String) -> VoiceAnswerHint {
+        let said = heard.trimmingCharacters(in: .whitespacesAndNewlines)
+        return VoiceAnswerHint(text: said.isEmpty ? "That wasn't the word. Say:" : heardStart + (said.count > 40 ? said.prefix(40) + "…" : said[...]) + heardEnd, word: word)
+    }
 
     /// Heard, but no answer: he says so instead of standing there without a sign.
     static func unclear(word: String?, plan: Bool) -> VoiceAnswerHint {

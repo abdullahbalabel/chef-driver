@@ -5,6 +5,11 @@ if CommandLine.arguments.contains("--version") {
     exit(0)
 }
 
+// The speech model's own process: this app, started by itself.
+if CommandLine.arguments.count == 3, CommandLine.arguments[1] == EgyptianEars.flag {
+    MainActor.assumeIsolated { EgyptianEars.runHelper(folder: CommandLine.arguments[2]) }
+}
+
 // Carry settings, API keys and app files over from the old name (Glide) before anything reads them.
 // `--panel-snapshot` must never touch the Keychain.
 LegacyDataMigration.runIfNeeded(touchKeychain: !CommandLine.arguments.contains("--panel-snapshot"))

@@ -45,6 +45,11 @@ done
 
 cd "$ROOT"
 
+# --- The speech model's runtime (cached in build/) ----------------------------------------
+
+"$SCRIPT_DIR/build_ears.sh"
+export CHEF_EARS="$BUILD_DIR/ears"
+
 # --- Compile ---------------------------------------------------------------------------
 
 echo "==> Building $APP_NAME (release)"

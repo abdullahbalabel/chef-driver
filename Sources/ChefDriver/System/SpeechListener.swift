@@ -65,10 +65,10 @@ protocol LiveSpeechEngine: AnyObject {
 /// committed and the recognizer starts on the next one immediately, so the user can keep talking while
 /// Chef Driver already works on the first part.
 ///
-/// With "Best" voice accuracy the tap also keeps the last 35 s of audio; a committed utterance's audio
-/// is transcribed again by Cohere Transcribe 2.0 Nano on this Mac (`VoiceModelStore`) and that text goes
-/// to `onUtterance`, unless the model isn't ready, takes longer than
-/// `FinalTranscriptDecision.deadline`, or returns something implausible: then Apple's text does.
+/// With the recommended model the tap also keeps the last 35 s of audio; a committed utterance's audio
+/// is read again by the Egyptian model on this Mac (`VoiceModelStore`) and that text goes to
+/// `onUtterance`, unless the model isn't ready, isn't sure, takes longer than
+/// `FinalTranscriptDecision.wait`, or returns something implausible: then Apple's text does.
 /// Utterances are delivered in the order they were spoken. Audio route changes restart the engine.
 /// All callbacks run on the main actor.
 @MainActor
@@ -78,6 +78,8 @@ final class SpeechListener: SpeechListening {
     var onUtterance: ((String) -> Void)?
     var onLevel: ((Float) -> Void)?
     var onError: ((String) -> Void)?
+    /// One certain word is on the screen and has to be said.
+    var wantsWord: () -> Bool = { false }
 
     private(set) var isListening = false
 
@@ -161,7 +163,7 @@ final class SpeechListener: SpeechListening {
         guard token == startToken, !isListening, !Task.isCancelled else { return }
 
         let modelLanguage = settings.voiceModelLanguage
-        // Download, compile and warm the model in the background; until it's ready Apple's text is sent.
+        // It starts in the background; until it's ready Apple's text is sent.
         if modelLanguage != nil { voiceModel.prepare() }
 
         let recognizer = try await makeRecognizer()
@@ -210,6 +212,7 @@ final class SpeechListener: SpeechListening {
         audioSink?.setConsumer(nil)
         audioSink = nil
         recorder = nil
+        voiceModel.releaseLater()
 
         let hadPartial = !lastDeliveredPartial.isEmpty
         resetTranscript()
@@ -429,9 +432,9 @@ final class SpeechListener: SpeechListening {
     }
 
     /// Sends a committed utterance: with Apple's text at once, or after asking the on-device model
-    /// (at most `FinalTranscriptDecision.deadline`). Keeps the order utterances were spoken in.
+    /// (at most `FinalTranscriptDecision.wait`). Keeps the order utterances were spoken in.
     private func deliver(appleText: String, audio: [Float]?, language: String?, gap: TimeInterval?) {
-        guard let language else {
+        guard language != nil else {
             if deliveryTail == nil {
                 emitUtterance(appleText, gap: gap) // Nothing pending: send synchronously, as before.
             } else {
@@ -441,11 +444,11 @@ final class SpeechListener: SpeechListening {
         }
         let seconds = Double(audio?.count ?? 0) / Double(UtteranceRecorder.sampleRate)
         let voiceModel = self.voiceModel
-        let log = self.log, expectsAnswer = self.expectsAnswer
+        let log = self.log, expectsAnswer = self.expectsAnswer, forWord = wantsWord()
         enqueueDelivery(gap: gap) {
             let outcome: ModelTranscriptOutcome
             if let audio {
-                outcome = await voiceModel.transcribe(audio, language: language)
+                outcome = await voiceModel.transcribe(audio, forWord: forWord)
             } else {
                 outcome = .audioUnavailable
             }

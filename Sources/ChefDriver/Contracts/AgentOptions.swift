@@ -32,6 +32,14 @@ enum AgentOptions {
         static let goesOnAlone = "goesOnAlone"
         static let tellsSteps = "tellsSteps"
         static let visualAnswers = "visualAnswers"
+        // The card with an answer, and what he draws on the screen. The same names as on Windows.
+        static let cardStays = "cardStays"
+        static let cardSize = "cardSize"
+        static let cardPlace = "cardPlace"
+        static let showDrawings = "showDrawings"
+        static let drawingsStay = "drawingsStay"
+        /// Older versions' switch; `drawingsStay` took its place.
+        static let keepDrawings = "keepAnnotations"
         static let connectorEnabled = "connectorEnabled"
         static let connectorPort = "connectorPort"
     }
@@ -103,6 +111,19 @@ enum AgentOptions {
     static var tellsSteps: Bool { flag(Key.tellsSteps) }
     /// Answers that are easier to see come as a panel.
     static var visualAnswers: Bool { flag(Key.visualAnswers) }
+    /// Seconds the card stays when nobody points at it or talks about it; 0 until it is closed.
+    static var cardStays: Int { (store.object(forKey: Key.cardStays) as? Int).map { max(0, $0) } ?? 180 }
+    /// small, medium or large.
+    static var cardSize: String { store.string(forKey: Key.cardSize) ?? "medium" }
+    static var cardScale: Double { ["small": 0.85, "large": 1.3][cardSize] ?? 1 }
+    /// right, middle or left of the screen.
+    static var cardPlace: String { store.string(forKey: Key.cardPlace) ?? "right" }
+    /// Chef may circle something or point at it with an arrow.
+    static var showDrawings: Bool { flag(Key.showDrawings) }
+    /// Seconds the drawings stay after the task; 0 until they are cleared or another task begins.
+    static var drawingsStay: Int { (store.object(forKey: Key.drawingsStay) as? Int).map { max(0, $0) } ?? drawingsStayBefore(store) }
+    /// What the older switch said: kept (also when it was never touched) or gone after a moment.
+    static func drawingsStayBefore(_ store: UserDefaults) -> Int { store.object(forKey: Key.keepDrawings) as? Bool == false ? 10 : 0 }
     static let placeFile = TaskPlaceFile(file: folder.appendingPathComponent("task.json"))
     /// Not one of a team: only then he plans, shows panels and keeps his place.
     @MainActor static var worksAlone: Bool { TeamLink.shared == nil }

@@ -2,11 +2,11 @@ import Foundation
 
 // Pure decisions behind voice input: which engine's text is sent, how long to wait for it, which
 // languages the on-device model covers, and which stretch of recorded audio an utterance is.
-// The engines themselves (Apple's Speech framework, Cohere Transcribe through FluidAudio) live in the app.
+// The engines themselves (Apple's Speech framework, the Egyptian model) live in the app.
 
 /// Which engine writes the text of a spoken instruction. Apple's recognizer always shows the live words.
 public enum VoiceAccuracy: String, CaseIterable, Identifiable, Sendable {
-    /// Cohere Transcribe 2.0 Nano on this Mac rewrites each finished utterance; Apple's text is the fallback.
+    /// QwenCleo-ASR (made for Egyptian Arabic) on this Mac reads each finished utterance again; Apple's text is the fallback.
     case best
     /// Apple's speech recognition only (no model download).
     case appleOnly
@@ -15,18 +15,16 @@ public enum VoiceAccuracy: String, CaseIterable, Identifiable, Sendable {
 
     public var displayName: String {
         switch self {
-        case .best: return "Best (Cohere Transcribe on your Mac)"
-        case .appleOnly: return "Apple only"
+        case .best: return "Egyptian (recommended)"
+        case .appleOnly: return "Apple"
         }
     }
 }
 
 /// The languages of the on-device final-text model, and which one to ask for.
 public enum VoiceModelLanguages {
-    /// ISO 639-1 codes Cohere Transcribe 2.0 Nano transcribes.
-    public static let supported: Set<String> = [
-        "en", "fr", "de", "es", "it", "pt", "nl", "pl", "el", "ar", "ja", "zh", "ko", "vi",
-    ]
+    /// ISO 639-1 codes: Arabic, English and both in one sentence. It is made for these; the rest is Apple's.
+    public static let supported: Set<String> = ["ar", "en"]
 
     /// The model's language for a speech locale identifier ("en-IN", "pt_BR", "zh-Hans-CN",
     /// "en_IN@rg=inzzzz"), or nil when the model doesn't cover it (Apple's text is used then).
@@ -42,7 +40,7 @@ public enum ModelTranscriptOutcome: Equatable, Sendable {
     case text(String)
     /// Downloading, compiling or warming up.
     case notReady
-    /// No answer within `FinalTranscriptDecision.deadline`.
+    /// No answer within `FinalTranscriptDecision.wait`.
     case timedOut
     /// The utterance's audio is longer than the model's window or partly gone from the buffer.
     case audioUnavailable
@@ -58,8 +56,9 @@ public enum FinalTranscriptSource: Equatable, Sendable {
 /// Picks the text a finished utterance is sent with: the on-device model's when it answered in time
 /// with something plausible, otherwise Apple's.
 public enum FinalTranscriptDecision {
-    /// Longest wait for the model after the user paused; Apple's text is sent after that.
-    public static let deadline: Duration = .milliseconds(800)
+    /// Longest wait for the model after the user paused; Apple's text is sent after that. On an M6 it takes some 0.1 s and
+    /// 0.09 s for each second of talk; a busy Mac gets twice that and more.
+    public static func wait(audioSeconds: Double) -> Duration { .milliseconds(Int(1200 + 200 * audioSeconds)) }
     /// More words per second of audio than anyone speaks means the decoder looped.
     static let maxWordsPerSecond = 7.0
 
@@ -261,11 +260,11 @@ public struct AudioRing: Sendable {
 
 /// Which recorded samples belong to a finished utterance.
 public enum UtteranceAudioWindow {
-    /// The model's window (Cohere Transcribe takes up to 35 s per call).
+    /// The most the model gets at once.
     public static let maxSeconds = 35.0
     /// Audio kept before the first sample loud enough to count as speech. Generous: in a noisy room the
     /// level detector can miss the first, softer words (with 0.3 s, "Remind me" was cut from a command
-    /// in the 5 dB SNR test set), while silence the model sees costs no time (it always gets a 35 s window).
+    /// in the 5 dB SNR test set), while this much silence costs the model next to no time.
     public static let preRollSeconds = 2.0
     /// How long before the live recognizer's first word the speech may have begun.
     static let wordsLagSeconds = 5.0
@@ -312,7 +311,7 @@ public enum VoiceModelState: Equatable, Sendable {
     case notLoaded
     /// 0...1 of the download.
     case downloading(Double)
-    /// Loading and compiling for the Neural Engine (once; can take minutes the first time).
+    /// Loading (a second; some ten the very first time).
     case preparing
     case ready
     case failed(String)
@@ -335,11 +334,6 @@ public enum VoiceModelState: Equatable, Sendable {
         case .downloading, .preparing: return true
         default: return false
         }
-    }
-
-    /// FluidAudio's repo download reports the download phase as 0...0.5 (compiling would be the rest).
-    public static func downloadFraction(fromRepoProgress fraction: Double) -> Double {
-        min(max(fraction / 0.5, 0), 1)
     }
 }
 

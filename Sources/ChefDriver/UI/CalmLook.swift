@@ -16,7 +16,13 @@ enum CalmLook {
     }
 
     /// For pictures (`--panel-snapshot`): used instead of what the user chose.
-    static var preview: [String: String]?
+    static var preview: [String: String]? { didSet { LookWatch.shared.objectWillChange.send() } }
+
+    /// The user chose this, or a picture shows it.
+    static func choose(_ key: String, _ value: String) {
+        if preview != nil { preview?[key] = value } else { AgentOptions.store.set(value, forKey: key) }
+    }
+    static var tone: String { choice(Key.tone, "system") }
 
     private static func choice(_ key: String, _ fallback: String) -> String { preview?[key] ?? (preview == nil ? AgentOptions.store.string(forKey: key) : nil) ?? fallback }
 
@@ -26,11 +32,11 @@ enum CalmLook {
     /// How much of what is behind it shows through the bar: "none", "little" or "more".
     static var seeThrough: String { choice(Key.seeThrough, "little") }
     /// Everything that changes how it looks, to notice a change.
-    static var signature: String { [choice(Key.style, "classic"), form, choice(Key.tone, "system"), seeThrough, choice(Key.language, "auto"), "\(isArabic)"].joined(separator: " ") }
+    static var signature: String { [choice(Key.style, "classic"), form, tone, seeThrough, choice(Key.language, "auto"), "\(isArabic)"].joined(separator: " ") }
 
     /// nil follows the Mac.
     static var appearance: NSAppearance? {
-        switch choice(Key.tone, "system") {
+        switch tone {
         case "dark": return NSAppearance(named: .darkAqua)
         case "light": return NSAppearance(named: .aqua)
         default: return nil
@@ -105,7 +111,10 @@ enum CalmWords {
         return count < 2 ? (isArabic ? "وقفت في نص المهمة" : "Stopped in the middle") : isArabic ? "وقفت عند خطوة \(step) من \(count)" : "Stopped at step \(step) of \(count)"
     }
     static func planTitle(_ count: Int, _ isArabic: Bool) -> String { isArabic ? "\(count == 2 ? "خطوتين" : count <= 10 ? "\(count) خطوات" : "\(count) خطوة")، وهسألك قبل أي إرسال" : "\(count) steps, and I ask before anything is sent" }
-    static func of(_ text: String, _ isArabic: Bool) -> String { isArabic ? arabic[text] ?? InArabic.of(text) ?? text : text }
+    static func of(_ text: String, _ isArabic: Bool) -> String {
+        if isArabic, text.hasPrefix(VoiceAnswerHint.heardStart), text.hasSuffix(VoiceAnswerHint.heardEnd) { return "سمعت «\(text.dropFirst(VoiceAnswerHint.heardStart.count).dropLast(VoiceAnswerHint.heardEnd.count))». الكلمة هي:" }
+        return isArabic ? arabic[text] ?? InArabic.of(text) ?? text : text
+    }
     static func isArabic(_ text: String) -> Bool { text.unicodeScalars.first { $0.properties.isAlphabetic }.map { (0x0590...0x08FF).contains($0.value) } ?? false }
     static func atWork(_ count: Int, _ isArabic: Bool) -> String { !isArabic ? "\(count) agents at work" : count == 2 ? "وكيلين شغالين" : "\(count) وكلاء شغالين" }
     static func plan(_ count: Int, _ isArabic: Bool) -> String { !isArabic ? "\(count) parts, and I ask before anything is sent" : count == 2 ? "جزئين، وهسألك قبل أي إرسال" : "\(count) أجزاء، وهسألك قبل أي إرسال" }
@@ -164,17 +173,19 @@ struct CalmPalette {
 }
 
 /// The bar's surface: its colour, and as much of what is behind it as the user likes, blurred so that the words stay easy to read.
-private struct CalmGlass: View {
+struct CalmGlass: View {
     let palette: CalmPalette
     let dark: Bool
     let radius: CGFloat
+    /// The answer card is round at the top, too.
+    var isRoundAbove = false
     @AppStorage(CalmLook.Key.seeThrough, store: AgentOptions.store) private var chosen = "little"
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.commandBarDebugBackdrop) private var isPicture
 
     /// How much of the bar's own colour lies over the blur.
-    private var cover: Double {
-        guard !reduceTransparency, !isPicture else { return 1 }
+    private var cover: Double { reduceTransparency || isPicture ? 1 : Self.cover(chosen, dark: dark) }
+    static func cover(_ chosen: String, dark: Bool) -> Double {
         switch chosen {
         case "none": return 1
         case "more": return dark ? 0.34 : 0.4
@@ -184,7 +195,7 @@ private struct CalmGlass: View {
 
     var body: some View {
         ZStack {
-            if cover < 1 { CalmBlur(dark: dark, radius: radius).allowsHitTesting(false) }
+            if cover < 1 { CalmBlur(dark: dark, radius: radius, isRoundAbove: isRoundAbove).allowsHitTesting(false) }
             palette.bar.opacity(cover)
         }
     }
@@ -194,6 +205,7 @@ private struct CalmGlass: View {
 private struct CalmBlur: NSViewRepresentable {
     let dark: Bool
     let radius: CGFloat
+    let isRoundAbove: Bool
 
     func makeNSView(context: Context) -> NSVisualEffectView {
         let view = NSVisualEffectView()
@@ -206,19 +218,19 @@ private struct CalmBlur: NSViewRepresentable {
         view.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         guard context.coordinator.radius != radius else { return }
         context.coordinator.radius = radius
-        view.maskImage = Self.mask(radius)
+        view.maskImage = Self.mask(radius, isRoundAbove)
     }
 
     final class Coordinator { var radius: CGFloat = -1 }
     func makeCoordinator() -> Coordinator { Coordinator() }
 
-    /// Straight at the top, where the bar meets the edge of the screen; round below.
-    private static func mask(_ radius: CGFloat) -> NSImage {
+    /// The bar is straight at the top, where it meets the edge of the screen, and round below.
+    private static func mask(_ radius: CGFloat, _ isRoundAbove: Bool) -> NSImage {
         let side = radius * 2 + 1
         let image = NSImage(size: NSSize(width: side, height: side), flipped: false) { rect in
             NSColor.black.setFill()
             NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
-            NSRect(x: 0, y: radius, width: side, height: radius + 1).fill()
+            if !isRoundAbove { NSRect(x: 0, y: radius, width: side, height: radius + 1).fill() }
             return true
         }
         image.capInsets = NSEdgeInsets(top: radius, left: radius, bottom: radius, right: radius)
@@ -272,6 +284,7 @@ struct CalmBarView: View {
         .frame(maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .top)
         .contextMenu {
             Button("New Conversation") { model.onNewConversation() }
+            Button("Clear the Card and Drawings") { model.onClearScreen() }
             Button("Settings…") { model.onSettings() }
         }
     }
@@ -503,7 +516,7 @@ struct CalmBarView: View {
             line(t(model.confirmation ?? ""), 14.5, p.ink, bold: true)
             if needsWord, let voice {
                 VStack(alignment: .leading, spacing: 2) {
-                    line(t(voice.text), 12.5, voice.text.hasPrefix("That wasn't") ? p.amber : p.soft)
+                    line(t(voice.text), 12.5, voice.text.hasPrefix("That wasn't") || voice.text.hasPrefix(VoiceAnswerHint.heardStart) ? p.amber : p.soft)
                     if let word = voice.word { line(word, 20, p.ink, bold: true) }
                 }
                 .padding(.horizontal, 13).padding(.vertical, 8)
@@ -708,7 +721,7 @@ private struct CalmAnswer: View {
 
 /// The two looks side by side, each as a small picture of itself; a click shows it at once. For Setup and Settings.
 struct LookChoice: View {
-    @AppStorage(CalmLook.Key.style, store: AgentOptions.store) private var style = "classic"
+    @Environment(\.skin) private var skin
 
     var body: some View {
         HStack(alignment: .top, spacing: 14) {
@@ -728,18 +741,18 @@ struct LookChoice: View {
     }
 
     private func card(_ id: String, _ title: String, _ detail: String, @ViewBuilder picture: () -> some View) -> some View {
-        let isOn = style == id
-        return Button { style = id } label: {
+        let isOn = skin.isCalm == (id == "calm")
+        return Button { SettingsStagger.reset(); CalmLook.choose(CalmLook.Key.style, id) } label: {
             VStack(alignment: .leading, spacing: 3) {
                 ZStack(alignment: .top) { LinearGradient(colors: [Color(white: 0.27), Color(white: 0.13)], startPoint: .topLeading, endPoint: .bottomTrailing); picture() }
                     .frame(height: 104).clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous)).padding(.bottom, 7)
-                Text(title).font(.system(size: 14.5, weight: .semibold, design: .rounded))
+                Text(title).font(.system(size: 14.5, weight: .semibold, design: skin.design))
                 Text(detail).font(.system(size: 11.5)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             .padding(10)
             .frame(maxWidth: .infinity, alignment: .leading)
             .glass(20, glow: isOn ? Look.lime : nil)
-            .overlay { RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(isOn ? AnyShapeStyle(Look.lime) : AnyShapeStyle(.clear), lineWidth: 1.5) }
+            .overlay { RoundedRectangle(cornerRadius: skin.radius(20), style: .continuous).strokeBorder(isOn ? skin.colour : .clear, lineWidth: 1.5) }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -749,22 +762,24 @@ struct LookChoice: View {
 }
 
 struct SettingsLookTab: View {
-    @AppStorage(CalmLook.Key.style, store: AgentOptions.store) private var style = "classic"
+    @Environment(\.skin) private var skin
     @AppStorage(CalmLook.Key.form, store: AgentOptions.store) private var form = "ring"
     @AppStorage(CalmLook.Key.tone, store: AgentOptions.store) private var tone = "system"
     @AppStorage(CalmLook.Key.language, store: AgentOptions.store) private var language = "auto"
     @AppStorage(CalmLook.Key.seeThrough, store: AgentOptions.store) private var seeThrough = "little"
 
     var body: some View {
+        let _ = (form, tone) // a change of either comes here; a picture may show another one than the user's
+        let shownForm = CalmLook.form, shownTone = CalmLook.tone
         Section {
             LookChoice()
         } header: { Text("How Chef looks") } footer: {
             Text("The change shows at once, also while Chef works.").font(.system(size: 11)).foregroundStyle(.secondary)
         }
-        if style == "calm" {
+        if skin.isCalm {
             Section("The calm look") {
-                GlowChoice(title: "Agents on the screen", selection: $form, options: [("ring", "Ring"), ("arrow", "Pointer"), ("chef", "Chef")])
-                GlowChoice(title: "Light", selection: $tone, options: [("system", "Like macOS"), ("dark", "Dark"), ("light", "Light")])
+                GlowChoice(title: "Agents on the screen", selection: Binding(get: { shownForm }, set: { CalmLook.choose(CalmLook.Key.form, $0) }), options: [("ring", "Ring"), ("arrow", "Pointer"), ("chef", "Chef")])
+                GlowChoice(title: "Light", selection: Binding(get: { shownTone }, set: { CalmLook.choose(CalmLook.Key.tone, $0) }), options: [("system", "Like macOS"), ("dark", "Dark"), ("light", "Light")])
                 GlowChoice(title: "See-through bar", selection: $seeThrough, options: [("none", "Off"), ("little", "A little"), ("more", "More")])
                 GlowChoice(title: "Words in the bar", selection: $language, options: [("auto", "As I write"), ("ar", "العربية"), ("en", "English")])
             }

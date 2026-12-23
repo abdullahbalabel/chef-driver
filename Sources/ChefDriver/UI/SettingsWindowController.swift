@@ -31,9 +31,9 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         window.isReleasedWhenClosed = false
         window.minSize = NSSize(width: 860, height: 560)
         if autosavesFrame { window.setFrameAutosaveName("ChefDriverSettingsWindowV3") }
-        let host = NSHostingView(rootView: SettingsView(
+        let host = NSHostingView(rootView: Dressed { SettingsView(
             settings: settings, permissions: permissionMonitor, claude: self.claudeStatus,
-            onDone: { [weak window] in window?.close() }, tab: tab ?? .general))
+            onDone: { [weak window] in window?.close() }, tab: tab ?? .general) })
         // Only enforce the minimum size; the user may resize the window freely.
         host.sizingOptions = [.minSize]
         window.contentView = host
@@ -71,6 +71,9 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     }
 
     func close() { window.close() }
+
+    /// For pictures: laid out and drawn, but nobody sees it.
+    func debugShowUnseen() { window.uiShowUnseen(); claudeStatus.recheck() }
 
     /// For pictures of a long page.
     func debugHeight(_ height: CGFloat) { window.setContentSize(NSSize(width: 980, height: height)) }
@@ -121,13 +124,12 @@ private struct SettingsView: View {
             SettingsSidebar(tab: $tab, mood: tab == .permissions && permissionsReady ? .proud : tab.mood, onDone: onDone)
             form
         }
-        .background { Aurora(phase: Double(SettingsTab.allCases.firstIndex(of: tab) ?? 0) / 8, strength: 0.85) }
+        .background { Backdrop(phase: Double(SettingsTab.allCases.firstIndex(of: tab) ?? 0) / 8, strength: 0.85) }
         .animation(.easeInOut(duration: 1.1), value: tab)
         .toggleStyle(GlowToggleStyle())
         .labeledContentStyle(GlowRowStyle())
         .textFieldStyle(GlowFieldStyle())
         .buttonStyle(GlowButtonStyle(filled: false))
-        .tint(Look.mint)
         .frame(minWidth: 860, minHeight: 560)
     }
 
@@ -148,6 +150,7 @@ private struct SettingsView: View {
             case .behavior:
                 behaviorSection
                 longerTasksSection
+                SettingsCardSection()
                 SettingsMemorySection()
             case .routines:
                 SettingsRoutinesTab(open: opensRoutines ? Set(RoutineStore.shared.routines.map(\.id)) : [])
@@ -220,7 +223,7 @@ private struct SettingsView: View {
                 Stepper("\(settings.maxStepsPerTask)", value: $settings.maxStepsPerTask, in: 5...200, step: 5).monospacedDigit()
             }
             SettingsToggleRow(title: "Pause when I use the mouse or keyboard",
-                              detail: "If you touch the mouse or keyboard while an agent works with the real pointer, it stops so you never fight over it.",
+                              detail: "Whenever you touch the mouse or keyboard while Chef or his team works, everybody stands still, and goes on a moment after you let go. Turn it off to go on in another app while he works in the background.",
                               isOn: $settings.pauseOnUserInput)
             SettingsToggleRow(title: "Run simple requests instantly",
                               detail: "Requests like “open Safari”, “new tab” or “scroll down” run straight away, without asking the AI model first.",
@@ -231,9 +234,6 @@ private struct SettingsView: View {
             SettingsToggleRow(title: "Say what he is doing",
                               detail: "A line in the bar shows the step Chef is at. Without it, the bar only says that he works. He asks before sending, paying or deleting either way.",
                               isOn: $showSteps)
-            SettingsToggleRow(title: "Keep drawings after a task",
-                              detail: "The circles and arrows an agent draws on screen stay after the task instead of fading away.",
-                              isOn: $settings.keepAnnotations)
         }
     }
 
@@ -245,15 +245,11 @@ private struct SettingsView: View {
             SettingsToggleRow(title: "Tell me by voice how far he is",
                               detail: "With “Speak replies” on, he says the plan and each finished step aloud.",
                               isOn: $tellsSteps)
-            SettingsToggleRow(title: "Show answers in a panel",
-                              detail: "When an answer is easier to see, Chef shows a chart, a table, cards, steps or a drawing next to his words. Every number says where it is from. “Save it” keeps it, otherwise it goes away.",
-                              isOn: $visualAnswers)
         }
     }
 
     @AppStorage(AgentOptions.Key.goesOnAlone, store: AgentOptions.store) private var goesOnAlone = false
     @AppStorage(AgentOptions.Key.tellsSteps, store: AgentOptions.store) private var tellsSteps = true
-    @AppStorage(AgentOptions.Key.visualAnswers, store: AgentOptions.store) private var visualAnswers = true
     @AppStorage(AgentOptions.Key.startEarly, store: AgentOptions.store) private var startEarly = true
     @AppStorage(AgentOptions.Key.alwaysListen, store: AgentOptions.store) private var alwaysListen = false
     @AppStorage(AgentOptions.Key.shortWay, store: AgentOptions.store) private var shortWay = true
@@ -267,7 +263,7 @@ private struct SettingsView: View {
                  : "The microphone is off until you click it. Then everything you say is for Chef.")
                 .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             GlowMenu(title: "Language", selection: $settings.voiceLocale, options: languages.map { ($0.id, $0.name) })
-            GlowMenu(title: "Accuracy", selection: $settings.voiceAccuracy, options: VoiceAccuracy.allCases.map { ($0, $0.displayName) })
+            GlowChoice(title: "Listens with", selection: $settings.voiceAccuracy, options: VoiceAccuracy.allCases.map { ($0, $0.displayName) })
             if settings.voiceAccuracy == .best {
                 UIVoiceModelStatusRow(store: voiceModel, languageSupported: settings.voiceModelLanguage != nil)
             }
@@ -300,11 +296,12 @@ private struct SettingsView: View {
     private var voiceFooter: String {
         switch settings.voiceAccuracy {
         case .best:
-            return "Your words appear live from Apple's speech recognition; when you pause, Cohere Transcribe "
-                + "rewrites them on your Mac. Audio never leaves your Mac. The model is a one-time download of "
-                + "\(VoiceModelStore.approximateDownloadSize)."
+            return "Your words appear live from Apple's speech recognition; when you pause, a model made for Egyptian "
+                + "Arabic (and English in between) reads them again on your Mac. Until it is downloaded, and for other "
+                + "languages, Apple's words count. The model never sends your voice anywhere. It is one download of "
+                + "\(VoiceModelStore.downloadSize), and takes about 2.7 GB of memory while you talk."
         case .appleOnly:
-            return "Apple's on-device speech recognition only. No model download."
+            return "What comes with macOS. No download."
         }
     }
 
@@ -427,9 +424,9 @@ struct UIVoiceModelStatusRow: View {
     private var action: some View {
         switch store.state {
         case .failed:
-            Button("Retry") { store.retry() }
+            if EgyptianEars.isBuiltIn { Button("Retry") { store.retry() } }
         case .notDownloaded:
-            Button("Download") { store.prepare() }
+            Button("Download (\(VoiceModelStore.downloadSize))") { store.download() }
         case .notLoaded:
             Button("Load now") { store.prepare() }
         case .downloading, .preparing, .ready:

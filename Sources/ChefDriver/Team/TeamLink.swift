@@ -44,18 +44,23 @@ final class TeamLink {
         }
     }
 
-    /// The app wasn't running, so its window is this agent's own.
-    private(set) static var openedItsApp = false
+    /// The user speaks up: everybody stands still.
+    private(set) var isHeld = false
+    var onHold: (Bool) -> Void = { _ in }
 
     /// It works in its app from now on: the lead won't close it at the end.
     func markUsed() { board.markUsed(name) }
 
-    /// Opens this agent's app behind the others while they talk, so it is ready when the work starts.
+    /// This agent's window, ready when the work starts: the one that is open already, or a new one when a teammate has that.
+    /// An app that isn't running opens behind the others while they talk.
     func openApp() async {
-        guard TargetApp.resolve() == nil else { return }
-        Self.openedItsApp = true
-        await AppLauncher().openQuietly(member.app)
-        for _ in 0..<40 where TargetApp.resolve()?.isFinishedLaunching != true { try? await Task.sleep(for: .milliseconds(100)) }
+        let launched = TargetApp.resolve() == nil
+        if launched {
+            await AppLauncher().openQuietly(member.app)
+            for _ in 0..<40 where TargetApp.resolve()?.isFinishedLaunching != true { try? await Task.sleep(for: .milliseconds(100)) }
+        }
+        guard let app = TargetApp.resolve() else { return }
+        await OwnWindow.find(in: app, on: board, launched: launched)
     }
 
     // MARK: Messages
@@ -72,6 +77,8 @@ final class TeamLink {
                 finished[note.from] = note.text
                 broken[note.from] = note.left.flatMap(TaskPlace.Interruption.init(rawValue:))
             case .answer where note.to == name: answers[note.id] = note.approved ?? false
+            case .hold: isHeld = true; onHold(true)
+            case .goOn: isHeld = false; onHold(false)
             default: break
             }
         }
@@ -145,6 +152,7 @@ final class TeamLink {
     /// `refused`: the user didn't approve a step, so it stopped there.
     /// `left`: it was interrupted before its part was done.
     func finish(_ result: String, refused: Bool, left: TaskPlace.Interruption? = nil) {
+        if !board.wasUsed(name) { OwnWindow.closeUnused() }
         if let left, !refused { return board.post(TeamNote(kind: .done, from: name, to: TeamBoard.everyone, text: result, left: left.rawValue)) }
         board.post(TeamNote(kind: .done, from: name, to: TeamBoard.everyone,
                             text: refused ? "stopped, because you didn't approve that step" : result, approved: refused ? false : nil))

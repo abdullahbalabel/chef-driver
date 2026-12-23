@@ -32,9 +32,9 @@ jobs:
         uses: actions/cache@v4
         with:
           path: .build
-          key: spm-${{ github.event.repository.name }}-${{ runner.os }}-${{ hashFiles('Package.swift', 'Package.resolved') }}-${{ hashFiles('Sources/**/*.swift', 'Tests/**/*.swift') }}
+          key: spm-${{ github.event.repository.name }}-${{ runner.os }}-${{ hashFiles('Package.swift') }}-${{ hashFiles('Sources/**/*.swift', 'Tests/**/*.swift') }}
           restore-keys: |
-            spm-${{ github.event.repository.name }}-${{ runner.os }}-${{ hashFiles('Package.swift', 'Package.resolved') }}-
+            spm-${{ github.event.repository.name }}-${{ runner.os }}-${{ hashFiles('Package.swift') }}-
             spm-${{ github.event.repository.name }}-${{ runner.os }}-
 
       - name: Build

@@ -276,6 +276,7 @@ enum AgentRegion {
     }
 
     private static func mainWindow(of app: NSRunningApplication) -> AXUIElement? {
+        if let own = OwnWindow.element { return own }
         let axApp = AXUIElementCreateApplication(app.processIdentifier)
         var ref: CFTypeRef?
         let found = AXUIElementCopyAttributeValue(axApp, kAXMainWindowAttribute as CFString, &ref) == .success

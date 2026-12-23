@@ -105,7 +105,7 @@ final class ConversationTests: XCTestCase {
         conversation.finished("يا شيف راجع فواتير شهر أكتوبر")
         (works, conversation.talk.busy) = (true, true)
         conversation.partial("شوف المكرر")
-        XCTAssertEqual(holds, 1, "he stands still while the user goes on")
+        XCTAssertEqual(holds, AgentOptions.startEarly ? 0 : 1, "what belongs to the same wish is added while he works")
         conversation.finished("شوف المكرر والغلط", gap: 0.6)
         _ = conversation.asks(OpenTalk.planQuestion)
         conversation.partial("واكتب تقرير")
@@ -117,6 +117,42 @@ final class ConversationTests: XCTestCase {
         XCTAssertEqual(asked.count, 3)
         conversation.finished("ابدأ", gap: 3)
         XCTAssertEqual(answers, [true])
+    }
+
+    /// While he works, alone or as a team: "wait" and "stop" always count, and writing to him makes him wait.
+    func testInterruptedAtAnyTime() {
+        func says(_ text: String) { conversation.partial(text); conversation.finished(text) }
+        var holds = 0, releases = 0, stops = 0
+        conversation.onHold = { holds += 1 }
+        conversation.onRelease = { releases += 1 }
+        conversation.onStop = { stops += 1 }
+        conversation.isBusy = { true }
+        conversation.busy(true)
+        says("يا شيف استنى")
+        XCTAssertEqual(holds, 1)
+        says("يا شيف كمل")
+        XCTAssertEqual(releases, 1)
+        conversation.typing()
+        conversation.typing()
+        XCTAssertEqual(holds, 2)
+        conversation.wrote()
+        says("خلاص وقف اللي بتعمله")
+        XCTAssertEqual(stops, 1)
+        XCTAssertEqual(asked, [])
+    }
+
+    func testOneWindowIsForOneAgent() throws {
+        let board = try TeamBoard.create(TeamScript(plan: TeamPlan(goal: "", opening: "", members: []), startsAt: 0, screen: .zero))
+        defer { board.remove() }
+        XCTAssertTrue(board.claim(window: 7))
+        XCTAssertTrue(board.claim(window: 7), "its own, asked again")
+        try "99999".write(to: board.folder.appendingPathComponent("window-9"), atomically: true, encoding: .utf8)
+        XCTAssertFalse(board.claim(window: 9), "a teammate has it")
+        XCTAssertTrue(TeamBoard(folder: board.folder).claim(window: 8))
+        XCTAssertTrue(board.claim(usersWindowOf: 1))
+        XCTAssertTrue(board.claim(usersWindowOf: 1), "still his")
+        try "99999".write(to: board.folder.appendingPathComponent("users-2"), atomically: true, encoding: .utf8)
+        XCTAssertFalse(board.claim(usersWindowOf: 2), "a teammate has the user's window of that program")
     }
 
     func testHisNameReadWrongTheSecondTimeIsNoTask() {

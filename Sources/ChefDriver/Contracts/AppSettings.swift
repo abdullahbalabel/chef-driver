@@ -202,13 +202,11 @@ final class AppSettings: ObservableObject {
     @Published var voiceLocale: String { didSet { defaults.set(voiceLocale, forKey: Keys.voiceLocale) } }
     /// Seconds of silence after which spoken words are sent as an instruction.
     @Published var voiceCommitPause: Double { didSet { defaults.set(voiceCommitPause, forKey: Keys.voicePause) } }
-    /// Who writes the text of a spoken instruction: Cohere Transcribe on this Mac (Apple's text as the
+    /// Who writes the text of a spoken instruction: the Egyptian model on this Mac (Apple's text as the
     /// fallback) or Apple's speech recognition alone.
     @Published var voiceAccuracy: VoiceAccuracy { didSet { defaults.set(voiceAccuracy.rawValue, forKey: Keys.voiceAccuracy) } }
     @Published var speakReplies: Bool { didSet { defaults.set(speakReplies, forKey: Keys.speak) } }
     @Published var hotKey: HotKeyPreset { didSet { defaults.set(hotKey.rawValue, forKey: Keys.hotKey) } }
-    /// Keep drawings on screen after a task finishes (until `clear` or a new task).
-    @Published var keepAnnotations: Bool { didSet { defaults.set(keepAnnotations, forKey: Keys.keepAnnotations) } }
     /// Pause the agent while the user moves the mouse or types.
     @Published var pauseOnUserInput: Bool { didSet { defaults.set(pauseOnUserInput, forKey: Keys.pauseOnInput) } }
     /// Simple requests ("open Safari", "new tab") run at once, without a model turn.
@@ -247,7 +245,6 @@ final class AppSettings: ObservableObject {
         voiceAccuracy = VoiceAccuracy(rawValue: defaults.string(forKey: Keys.voiceAccuracy) ?? "") ?? .best
         speakReplies = defaults.bool(forKey: Keys.speak)
         hotKey = HotKeyPreset(rawValue: defaults.string(forKey: Keys.hotKey) ?? "") ?? .controlOptionSpace
-        keepAnnotations = defaults.object(forKey: Keys.keepAnnotations) as? Bool ?? true
         pauseOnUserInput = defaults.object(forKey: Keys.pauseOnInput) as? Bool ?? true
         instantCommands = defaults.object(forKey: Keys.instantCommands) as? Bool ?? true
         hasCompletedOnboarding = defaults.bool(forKey: Keys.onboarded)
@@ -263,8 +260,8 @@ final class AppSettings: ObservableObject {
         return identifier.isEmpty ? Locale(identifier: SpeechLanguage.automatic(current: Locale.current.identifier, usesArabic: CalmLook.isArabic)) : Locale(identifier: identifier)
     }
 
-    /// The language Cohere Transcribe should write for the speech locale; nil when Apple's text is used
-    /// (the setting is "Apple only", or the model doesn't cover the language).
+    /// The speech locale's language when the Egyptian model reads it; nil when Apple's text is used
+    /// (the setting is "Apple", or the model doesn't cover the language).
     var voiceModelLanguage: String? {
         guard voiceAccuracy == .best else { return nil }
         return VoiceModelLanguages.language(forLocaleIdentifier: speechLocale.identifier)
@@ -437,7 +434,6 @@ final class AppSettings: ObservableObject {
         static let voiceAccuracy = "voiceAccuracy"
         static let speak = "speakReplies"
         static let hotKey = "hotKey"
-        static let keepAnnotations = "keepAnnotations"
         static let pauseOnInput = "pauseOnUserInput"
         static let instantCommands = "instantCommands"
         static let onboarded = "hasCompletedOnboarding"

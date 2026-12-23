@@ -361,6 +361,7 @@ final class CommandPanelModel: ObservableObject {
     var onStop: () -> Void = {}
     var onToggleVoice: () -> Void = {}
     var onNewConversation: () -> Void = {}
+    var onClearScreen: () -> Void = {}
     var onSettings: () -> Void = {}
     var onSelectModel: (String) -> Void = { _ in }
     var onConfirm: (Bool) -> Void = { _ in }

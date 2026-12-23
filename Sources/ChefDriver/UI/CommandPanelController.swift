@@ -258,13 +258,12 @@ final class CommandPanelController: PanelPresenting {
         model.onEscape = { [weak self] in self?.handleEscape() }
         model.onStop = { [weak self] in
             guard let self else { return }
-            // Stopping answers a pending confirmation with no (the task ends either way).
-            self.resolveConfirmation(false, restoreFocus: false)
-            self.giveValue(nil)
+            self.dropQuestion()
             self.delegate?.panelRequestedStop()
         }
         model.onToggleVoice = { [weak self] in self?.delegate?.panelToggledVoice() }
         model.onNewConversation = { [weak self] in self?.delegate?.panelRequestedNewConversation() }
+        model.onClearScreen = { [weak self] in self?.delegate?.panelRequestedClearScreen() }
         model.onSettings = { [weak self] in self?.delegate?.panelRequestedSettings() }
         model.onRetry = { [weak self] in
             guard let self, let instruction = self.model.retryInstruction else { return }
@@ -308,7 +307,9 @@ final class CommandPanelController: PanelPresenting {
             }
         }
         model.onTextEdited = { [weak self] in
-            guard let self, self.model.surface == .error, !self.model.input.isEmpty else { return }
+            guard let self, !self.model.input.isEmpty else { return }
+            self.delegate?.panelTyping()
+            guard self.model.surface == .error else { return }
             self.model.errorDismissed = true
         }
     }
@@ -689,6 +690,12 @@ final class CommandPanelController: PanelPresenting {
         resignKeyFocus()
     }
 
+    /// Stopping, however it was asked for, answers a waiting question with no and takes it off the screen.
+    func dropQuestion() {
+        resolveConfirmation(false, restoreFocus: false)
+        giveValue(nil)
+    }
+
     func agentConfirm(_ question: String) async -> Bool {
         giveValue(nil)
         // A newer confirmation supersedes (declines) any pending one and inherits its focus state.
@@ -786,6 +793,12 @@ final class CommandPanelController: PanelPresenting {
         }
         if confirmContinuation != nil {
             guard text.isEmpty else {
+                // "Wait" leaves the question open, and "go on" agrees to a plan; to anything else it takes a click.
+                if let order = SpokenOrder.written(text), order == .wait || order == .goOn {
+                    model.input = ""
+                    if order == .goOn, model.asksAboutPlan { resolveConfirmation(true) } else { delegate?.panelSubmitted(text) }
+                    return
+                }
                 // Typed words answer the card as a steer, never as a yes: decline it, then send them.
                 model.input = ""
                 resolveConfirmation(false, restoreFocus: false)

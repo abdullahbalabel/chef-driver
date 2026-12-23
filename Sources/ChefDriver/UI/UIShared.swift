@@ -201,6 +201,14 @@ extension NSWindow {
     }
 }
 
+extension NSWindow {
+    /// For pictures: in the window list, so that SwiftUI lays it out and moves it, but clear and out of the way.
+    func uiShowUnseen() {
+        (alphaValue, ignoresMouseEvents) = (0, true)
+        orderFrontRegardless()
+    }
+}
+
 /// A standard titled window that supports editing shortcuts and ⌘W without an app menu.
 final class UIEditableWindow: NSWindow {
     override func sendEvent(_ event: NSEvent) {
@@ -369,22 +377,22 @@ struct UIPermissionRow: View {
     let isRequesting: Bool
     let onGrant: () -> Void
     let onOpenSettings: () -> Void
+    @Environment(\.skin) private var skin
 
     var body: some View {
         HStack(alignment: .center, spacing: 10) {
             UIStateIcon(state: state)
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.system(size: 14, weight: .semibold, design: .rounded))
+                Text(title).font(.system(size: 14, weight: .semibold, design: skin.design))
                 Text(detail).font(.system(size: 11.5)).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 8)
             if state == .granted {
-                Text("Allowed").font(.system(size: 12, weight: .medium, design: .rounded)).foregroundStyle(.secondary)
+                Text("Allowed").font(.system(size: 12, weight: .medium, design: skin.design)).foregroundStyle(.secondary)
             } else {
                 HStack(spacing: 6) {
-                    Button("Open System Settings", action: onOpenSettings)
-                        .buttonStyle(.link)
+                    LinkButton(title: "Open System Settings", action: onOpenSettings)
                         .font(.system(size: 11.5))
                     Button(action: onGrant) {
                         if isRequesting {
@@ -404,12 +412,13 @@ struct UIPermissionRow: View {
 /// Granted (green check), denied (red), or pending (hollow circle).
 struct UIStateIcon: View {
     let state: PermissionState
+    @Environment(\.skin) private var skin
 
     var body: some View {
         Group {
             switch state {
             case .granted:
-                Image(systemName: "checkmark.circle.fill").foregroundStyle(.black.opacity(0.8), Look.lime)
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(skin.onAccent(0.8), skin.colour)
             case .denied:
                 Image(systemName: "xmark.circle.fill").foregroundStyle(.red)
             case .notDetermined:

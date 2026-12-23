@@ -153,7 +153,7 @@ final class ActionExecutor: ActionExecuting {
 
     /// Whether the browser's tab in front is one he opened in this task. The user's own page never makes room for his.
     private var tabIsOwn = false
-    func taskStarted() { tabIsOwn = false }
+    func taskStarted() { tabIsOwn = OwnWindow.opened }
 
     func cancelAll() {
         generation &+= 1
@@ -314,8 +314,13 @@ final class ActionExecutor: ActionExecuting {
         Self.logger.debug("\(action.actuationKind, privacy: .public) \(outcome, privacy: .public) in \(elapsed, format: .fixed(precision: 1)) ms")
     }
 
+    /// This agent's turn with its own window in front. Without it nothing of the batch may run: it would go to somebody else's.
+    private func takeTurn() async throws {
+        do { try await Stage.take() } catch let error as OwnWindowError { throw ExecutorError.failed(error.localizedDescription) }
+    }
+
     private func execute(_ action: Action, generation gen: Int) async throws {
-        if action.touchesUI { try await Stage.take() }
+        if action.touchesUI { try await takeTurn() }
         switch action {
         case let .click(target, button, count, modifiers):
             let mods = modifiers.isEmpty ? "" : " with " + KeyCombo(modifiers: modifiers, key: "").displayName
@@ -403,6 +408,7 @@ final class ActionExecutor: ActionExecuting {
             let clipboardBefore = NSPasteboard.general.changeCount
             try await pressCheckingLiveTargets(combos, generation: gen)
             await settle(InputController.frontIsOffice ? .milliseconds(120) : Self.keySettle)
+            if combos.contains(where: { $0.modifiers == [.command] && $0.key == "n" }) { await OwnWindow.waitForNew() }
             if let focusBefore {
                 await waitForFocusToMove(from: focusBefore)
             } else if last.map(Self.copies) == true {
@@ -447,7 +453,8 @@ final class ActionExecutor: ActionExecuting {
 
         case .annotate(let annotation):
             announce(action, action.shortDescription)
-            overlay.showAnnotation(try resolveAnnotation(annotation))
+            let drawing = try resolveAnnotation(annotation)
+            if AgentOptions.showDrawings { overlay.showAnnotation(drawing) }
 
         case .clearAnnotations:
             announce(action, action.shortDescription)
@@ -806,7 +813,7 @@ final class ActionExecutor: ActionExecuting {
     private func openInTab(_ url: URL, in browser: AppLauncher.FrontBrowser) async throws -> Bool {
         await prepareKeyboard()
         try Task.checkCancellation()
-        await input.press([KeyCombo(modifiers: [.command], key: tabIsOwn || TeamLink.openedItsApp ? "l" : "t")])
+        await input.press([KeyCombo(modifiers: [.command], key: tabIsOwn ? "l" : "t")])
         await settle(Self.keySettle)
         let deadline = ContinuousClock.now + Self.focusLandTimeout
         while true {
@@ -1260,7 +1267,7 @@ final class ActionExecutor: ActionExecuting {
         guard next < queue.count, case let .key(combos) = queue[next],
               combos.contains(where: { combo in Self.guardedShortcuts.contains { $0.key == combo.key && $0.modifiers == Set(combo.modifiers) } })
         else { return false }
-        try await Stage.take() // in a team: whether it is guarded depends on the app in front
+        try await takeTurn() // in a team: whether it is guarded depends on the app in front
         let prompt = await Self.guardedShortcutPrompt(for: combos)
         return gen == generation && prompt != nil
     }

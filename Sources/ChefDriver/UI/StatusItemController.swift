@@ -13,6 +13,7 @@ final class StatusItemController {
          onShowPanel: @escaping () -> Void,
          onStopTask: @escaping () -> Void,
          onNewConversation: @escaping () -> Void,
+         onClearScreen: @escaping () -> Void = {},
          onListen: @escaping () -> Void = {},
          onSettings: @escaping () -> Void,
          onSetup: @escaping () -> Void,
@@ -28,6 +29,7 @@ final class StatusItemController {
         menu.addItem(openItem)
         menu.addItem(stopItem)
         menu.addItem(StatusMenuItem(title: "New Conversation", handler: onNewConversation))
+        menu.addItem(StatusMenuItem(title: "Clear the Card and Drawings", handler: onClearScreen))
         menu.addItem(listenItem)
         menu.addItem(.separator())
         menu.addItem(StatusMenuItem(title: "Settings…", keyEquivalent: ",", handler: onSettings))

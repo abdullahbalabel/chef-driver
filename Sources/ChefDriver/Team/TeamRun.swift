@@ -35,15 +35,32 @@ final class TeamRun {
     private let keeper: AgentController?
     /// The team goes on after a break.
     private let after: TaskPlace?
+    /// The user wants a team for this very task.
+    private let asked: Bool
     private var planning: ClaudeSessioning?
 
-    init(task: String, modelID: String, settings: AppSettings, overlay: OverlayController, keeper: AgentController? = nil, after: TaskPlace? = nil) {
+    init(task: String, modelID: String, settings: AppSettings, overlay: OverlayController, keeper: AgentController? = nil, after: TaskPlace? = nil, asked: Bool = false) {
         self.task = task
+        self.asked = asked
         self.keeper = keeper
         self.after = after?.team?.isEmpty == false ? after : nil
         self.modelID = modelID
         self.settings = settings
         self.overlay = overlay
+    }
+
+    // Everybody stands still while the user speaks up
+
+    private var board: TeamBoard?
+    private(set) var isHeld = false
+    func hold() { guard !isHeld else { return }; isHeld = true; board?.post(TeamNote(kind: .hold, from: TeamScript.lead, to: TeamBoard.everyone, text: "")) }
+    func release() { guard isHeld else { return }; isHeld = false; board?.post(TeamNote(kind: .goOn, from: TeamScript.lead, to: TeamBoard.everyone, text: "")) }
+
+    /// The browser a team shares: the one that opens the user's links.
+    private static func usualBrowser() -> String {
+        let app = NSWorkspace.shared.urlForApplication(toOpen: URL(string: "https://example.com")!)
+        let name = app.map { FileManager.default.displayName(atPath: $0.path).replacingOccurrences(of: ".app", with: "") } ?? ""
+        return TeamPlan.isBrowser(name) ? name : "Safari"
     }
 
     func stop() {
@@ -66,13 +83,15 @@ final class TeamRun {
         let plan: TeamPlan
         if let after { plan = after.restOfTeam } else {
             let reply: String
-            do { reply = try await ask(TeamPlan.plannerPrompt, AgentOptions.memory?.withNotes(task) ?? task) } catch {
+            do { reply = try await ask(TeamPlan.plannerPrompt(browser: Self.usualBrowser(), asked: asked), AgentOptions.memory?.forPlanner(task) ?? task) } catch {
                 overlay.hideAgentCursor()
                 if !isStopped { mood = .sorry }
                 return isStopped ? .stopped : .failed("I couldn't plan this: \(error.localizedDescription)")
             }
+            // Told to wait while the plan was made: nobody begins.
+            while isHeld, !isStopped { try? await Task.sleep(for: .milliseconds(50)) }
             guard !isStopped else { overlay.hideAgentCursor(); return .stopped }
-            guard let split = TeamPlan.parse(reply, goal: task) else { overlay.hideAgentCursor(); return .solo }
+            guard let split = TeamPlan.parse(reply, goal: task, sharesBrowser: true) else { overlay.hideAgentCursor(); return .solo }
             plan = split
             keeper?.teamBegan(plan)
         }
@@ -84,6 +103,7 @@ final class TeamRun {
         let board: TeamBoard
         do { board = try TeamBoard.create(script) } catch { return .failed("I couldn't start the team: \(error.localizedDescription)") }
         defer { board.remove() }
+        self.board = board
         // What was said before the break is said again: the agents begin a new conversation.
         for part in after?.unfinished ?? [] { for note in part.told { board.post(TeamNote(kind: .tell, from: note.from, to: part.member.name, text: note.text)) } }
         for one in before { board.post(TeamNote(kind: .done, from: one.member.name, to: TeamBoard.everyone, text: one.said)) }
@@ -92,7 +112,7 @@ final class TeamRun {
         // stays, because the result is in there, and what the user had open is never touched.
         let began = Date(), alreadyOpen = Set(plan.members.filter { TargetApp.resolve($0.app) != nil }.map(\.name))
         defer {
-            for member in plan.members where !alreadyOpen.contains(member.name) && !board.wasUsed(member.name) {
+            for member in plan.members where !alreadyOpen.contains(member.name) && !plan.members.contains(where: { $0.app.lowercased() == member.app.lowercased() && board.wasUsed($0.name) }) {
                 guard let app = TargetApp.resolve(member.app), let launched = app.launchDate, launched >= began, launched < began.addingTimeInterval(20), !app.isActive else { continue }
                 app.terminate()
             }
@@ -139,7 +159,7 @@ final class TeamRun {
                 case .ask:
                     let approved = await confirm("\(note.from): \(note.text)")
                     board.post(TeamNote(id: note.id, kind: .answer, from: TeamScript.lead, to: note.from, text: "", approved: approved))
-                case .answer: break
+                case .answer, .hold, .goOn: break
                 }
             }
             for (name, agent) in agents where !agent.isRunning && results[name] == nil {
