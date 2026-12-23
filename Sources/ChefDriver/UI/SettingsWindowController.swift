@@ -73,7 +73,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     func close() { window.close() }
 
     /// For pictures: laid out and drawn, but nobody sees it.
-    func debugShowUnseen() { window.uiShowUnseen() }
+    func debugShowUnseen() { window.uiShowUnseen(); claudeStatus.recheck() }
 
     /// For pictures of a long page.
     func debugHeight(_ height: CGFloat) { window.setContentSize(NSSize(width: 980, height: height)) }

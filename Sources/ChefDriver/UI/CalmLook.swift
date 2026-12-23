@@ -742,7 +742,7 @@ struct LookChoice: View {
 
     private func card(_ id: String, _ title: String, _ detail: String, @ViewBuilder picture: () -> some View) -> some View {
         let isOn = skin.isCalm == (id == "calm")
-        return Button { CalmLook.choose(CalmLook.Key.style, id) } label: {
+        return Button { SettingsStagger.reset(); CalmLook.choose(CalmLook.Key.style, id) } label: {
             VStack(alignment: .leading, spacing: 3) {
                 ZStack(alignment: .top) { LinearGradient(colors: [Color(white: 0.27), Color(white: 0.13)], startPoint: .topLeading, endPoint: .bottomTrailing); picture() }
                     .frame(height: 104).clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous)).padding(.bottom, 7)

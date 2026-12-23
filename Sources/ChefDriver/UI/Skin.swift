@@ -35,6 +35,11 @@ struct Skin: Equatable {
     var link: Color { isCalm ? accentWords : .accentColor }
     var tint: Color { calm?.accent ?? Look.mint }
     var warning: Color { calm?.amber ?? .orange }
+    // For small words. In the first look the Mac's own colours.
+    var warningWords: Color { !isCalm ? .orange : isDark ? warning : Self.rgb(0x8A, 0x57, 0x10) }
+    var badWords: Color { !isCalm ? .red : isDark ? Self.rgb(0xF0, 0xA0, 0x9A) : Self.rgb(0xB3, 0x26, 0x1E) }
+    var goodWords: Color { isCalm ? accentWords : .green }
+    private static func rgb(_ r: Double, _ g: Double, _ b: Double) -> Color { Color(.sRGB, red: r / 255, green: g / 255, blue: b / 255) }
     /// Behind everything; nil where the lights are.
     var ground: Color? { isCalm ? Self.ground(dark: isDark) : nil }
     static func ground(dark: Bool) -> Color { dark ? Color(.sRGB, red: 0x10 / 255, green: 0x12 / 255, blue: 0x14 / 255) : Color(.sRGB, red: 0xF2 / 255, green: 0xF3 / 255, blue: 0xF1 / 255) }
@@ -74,7 +79,6 @@ struct Dressed<Content: View>: View {
     @AppStorage(CalmLook.Key.tone, store: AgentOptions.store) private var tone = "system"
     @AppStorage(CalmLook.Key.form, store: AgentOptions.store) private var form = "ring"
     @ObservedObject private var watch = LookWatch.shared
-    @Environment(\.colorScheme) private var scheme
 
     init(isDarkInClassic: Bool = false, @ViewBuilder content: () -> Content) {
         self.isDarkInClassic = isDarkInClassic
@@ -84,10 +88,13 @@ struct Dressed<Content: View>: View {
     var body: some View {
         let _ = (style, tone, form) // a change of any of them comes here; `CalmLook` knows what counts
         let isCalm = CalmLook.isOn
-        let isDark = isCalm ? CalmLook.appearance?.uiIsDark ?? watch.isDark : isDarkInClassic || scheme == .dark
+        let isDark = isCalm ? CalmLook.appearance?.uiIsDark ?? watch.isDark : isDarkInClassic || watch.isDark
         let skin = isCalm ? Skin.calm(dark: isDark, form: CalmLook.form) : Skin.classic
+        let first = skin.calm.map { AnyShapeStyle($0.ink) } ?? AnyShapeStyle(HierarchicalShapeStyle.primary)
+        let second = skin.calm.map { AnyShapeStyle($0.soft) } ?? AnyShapeStyle(HierarchicalShapeStyle.secondary)
+        let third = skin.calm.map { AnyShapeStyle($0.soft) } ?? AnyShapeStyle(HierarchicalShapeStyle.tertiary)
         content
-            .foregroundStyle(skin.calm.map { AnyShapeStyle($0.ink) } ?? AnyShapeStyle(.primary), skin.calm.map { AnyShapeStyle($0.soft) } ?? AnyShapeStyle(.secondary), skin.calm.map { AnyShapeStyle($0.soft) } ?? AnyShapeStyle(.tertiary))
+            .foregroundStyle(first, second, third)
             .tint(skin.tint)
             .environment(\.skin, skin)
             .environment(\.colorScheme, isDark ? .dark : .light)
@@ -142,6 +149,7 @@ struct Figure: View {
                 .frame(width: size, height: size)
         } else {
             ChefFigure(size: skin.isCalm ? size * 0.76 : size, still: still, hue: hue, mood: mood, gaze: gaze).frame(width: size, height: size)
+                .id(skin.isCalm) // he is drawn for one size
         }
     }
 }
@@ -154,6 +162,7 @@ private struct CalmFigure: View {
     let still: Bool
     @Environment(\.skin) private var skin
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.controlActiveState) private var active
 
     var body: some View {
         let unit = side / 24, isLarge = side > 60
@@ -169,7 +178,7 @@ private struct CalmFigure: View {
             } else {
                 Circle().fill(skin.calm?.bar ?? .clear)
                 Circle().inset(by: unit * 2).stroke(skin.calm?.track ?? .clear, lineWidth: line)
-                TimelineView(.animation(minimumInterval: 1 / 30, paused: still || reduceMotion)) { context in
+                TimelineView(.animation(minimumInterval: 1 / 30, paused: still || reduceMotion || active == .inactive)) { context in
                     Circle().inset(by: unit * 2).trim(from: 0, to: 0.32).stroke(colour, style: StrokeStyle(lineWidth: line + unit * 0.2, lineCap: .round))
                         .rotationEffect(.degrees(still || reduceMotion ? -90 : context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 7) / 7 * 360 - 90))
                 }
@@ -186,7 +195,7 @@ private struct CalmFigure: View {
 private struct ArrowShape: Shape {
     func path(in rect: CGRect) -> Path {
         let unit = min(rect.width, rect.height) / 24
-        func at(_ x: Double, _ y: Double) -> CGPoint { CGPoint(x: rect.minX + (x + 1.6) * unit, y: rect.minY + (y + 1) * unit) }
+        func at(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: rect.minX + (x + 1.6) * unit, y: rect.minY + (y + 1) * unit) }
         var path = Path()
         path.move(to: at(3, 2.6))
         path.addLine(to: at(18.2, 9.4))
@@ -207,10 +216,11 @@ struct Speaking: View {
     var height: CGFloat = 54
     @Environment(\.skin) private var skin
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.controlActiveState) private var active
 
     var body: some View {
         if let calm = skin.calm {
-            TimelineView(.animation(minimumInterval: 1 / 30, paused: reduceMotion)) { context in
+            TimelineView(.animation(minimumInterval: 1 / 30, paused: reduceMotion || active == .inactive)) { context in
                 let t = reduceMotion ? 0 : context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1000)
                 Canvas { canvas, size in
                     var path = Path()
@@ -230,6 +240,19 @@ struct Speaking: View {
     }
 }
 
+/// The Mac's own buttons, as Setup has them in the first look, or the quiet ones of the calm look.
+struct CalmOnlyButtonStyle: PrimitiveButtonStyle {
+    func makeBody(configuration: Configuration) -> some View { Face(configuration: configuration) }
+
+    private struct Face: View {
+        let configuration: PrimitiveButtonStyleConfiguration
+        @Environment(\.skin) private var skin
+        var body: some View {
+            if skin.isCalm { Button(configuration).buttonStyle(GlowButtonStyle(filled: false)) } else { Button(configuration).buttonStyle(.automatic) }
+        }
+    }
+}
+
 /// A button that is only words: the Mac's own link, or the calm accent.
 struct LinkButton: View {
     let title: String
@@ -237,6 +260,6 @@ struct LinkButton: View {
     @Environment(\.skin) private var skin
 
     var body: some View {
-        if skin.isCalm { Button(title, action: action).buttonStyle(.plain).foregroundStyle(skin.link) } else { Button(title, action: action).buttonStyle(.link) }
+        if skin.isCalm { Button(title, action: action).buttonStyle(.plain).foregroundStyle(skin.link) } else { Button(title, action: action).buttonStyle(.link).foregroundStyle(Color(nsColor: .linkColor)) }
     }
 }

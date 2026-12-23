@@ -67,8 +67,10 @@ struct Glass: ViewModifier {
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: skin.radius(radius), style: .continuous)
         let isDark = scheme == .dark
-        let edge = skin.calm.map { glow == nil ? [$0.line, $0.line] : [$0.accent, $0.accent] } ?? glow.map { [$0, $0.opacity(0.35)] }
-            ?? [Color.white.opacity(isDark ? 0.24 : 0.95), Color.white.opacity(isDark ? 0.04 : 0.4)]
+        let edge: [Color]
+        if let calm = skin.calm { edge = glow == nil ? [calm.line, calm.line] : [calm.accent, calm.accent] }
+        else if let glow { edge = [glow, glow.opacity(0.35)] }
+        else { edge = [.white.opacity(isDark ? 0.24 : 0.95), .white.opacity(isDark ? 0.04 : 0.4)] }
         return content
             .background {
                 shape.fill(skin.calm?.bar ?? (isDark ? Color.white.opacity(0.055) : Color.white.opacity(0.72)))

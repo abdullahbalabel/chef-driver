@@ -144,7 +144,7 @@ struct SettingsSidebar: View {
         return HStack(spacing: 12) {
             Image(systemName: item.symbol)
                 .font(.system(size: 13, weight: .semibold))
-                .symbolEffect(.bounce, value: isOn)
+                .symbolEffect(.bounce, value: isOn && !skin.isCalm)
                 .foregroundStyle(isOn ? AnyShapeStyle(skin.isCalm ? skin.accentWords : .black.opacity(0.8)) : AnyShapeStyle(.secondary))
                 .frame(width: 30, height: 30)
                 .background {

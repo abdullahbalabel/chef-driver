@@ -1342,8 +1342,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// `--panel-snapshot <prefix> --looks-only`: every step of Setup and page of Settings in every look, and one Setup window
-    /// that changes its look while it is open. Nobody sees the windows.
+    /// that changes its look while it is open. Nobody sees the windows. CHEF_DATA_DIR has to name an empty folder: the user's own
+    /// notes and routines are not for pictures.
     private func lookPictures(_ save: (String, (URL) -> String) -> Void) async {
+        guard ProcessInfo.processInfo.environment["CHEF_DATA_DIR"] != nil else { print("Set CHEF_DATA_DIR to an empty folder."); exit(1) }
+        Self.demoRoutines()
         let suite = "app.chefdriver.snapshot.looks"
         guard let defaults = UserDefaults(suiteName: suite) else { exit(1) }
         defaults.removePersistentDomain(forName: suite)
@@ -1365,9 +1368,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 save("setup-\(name)-\(step)") { window.debugSnapshot(to: $0) }
                 window.close()
             }
+            // With another provider: its key, its buttons and its links.
+            scratch.model = "kimi/kimi-k2.7-code-highspeed"
+            let own = setup(.brain), general = SettingsWindowController(settings: scratch, claudeStatus: status, permissions: shown, autosavesFrame: false, tab: .general)
+            general.debugHeight(1100)
+            general.debugShowUnseen()
+            try? await Task.sleep(for: .seconds(1.2))
+            if name != "classic-light" { save("setup-\(name)-brain-key") { own.debugSnapshot(to: $0) } }
+            save("settings-\(name)-general-key") { general.debugSnapshot(to: $0) }
+            own.close()
+            general.close()
+            scratch.model = "haiku"
             for tab in SettingsTab.allCases {
                 SettingsStagger.reset()
                 let window = SettingsWindowController(settings: scratch, claudeStatus: status, permissions: shown, autosavesFrame: false, tab: tab)
+                window.debugHeight(tab == .behavior || tab == .routines ? 1500 : tab == .look || tab == .permissions ? 720 : 1000)
                 window.debugShowUnseen()
                 try? await Task.sleep(for: .seconds(1.2))
                 save("settings-\(name)-\(tab.rawValue)") { window.debugSnapshot(to: $0) }

@@ -61,7 +61,7 @@ final class OnboardingWindowController: NSObject, NSWindowDelegate {
     }
 
     /// For pictures: laid out and drawn, but nobody sees it.
-    func debugShowUnseen() { window.uiShowUnseen() }
+    func debugShowUnseen() { window.uiShowUnseen(); claudeStatus.recheck() }
     func close() { window.close() }
 
     private func finish() {
@@ -195,7 +195,7 @@ private struct SetupView: View {
 
     private var mood: ChefMood { celebrates ? .proud : isDone(step) && step == .brain ? .happy : step.mood }
 
-    /// He floats over a pool of light and watches the pointer. In the calm look he, or his ring or arrow, stands still.
+    /// He floats over a pool of light and watches the pointer. In the calm look he, or his ring or arrow, stays in his place.
     private var stage: some View {
         ZStack {
             if !skin.isCalm { pool }
@@ -206,6 +206,7 @@ private struct SetupView: View {
                 .scaleEffect(celebrates ? (skin.isCalm ? 1.05 : 1.12) : 1)
                 .rotationEffect(.degrees(celebrates && !skin.isCalm ? -6 : 0))
                 .animation(.spring(response: 0.35, dampingFraction: skin.isCalm ? 0.8 : 0.38), value: celebrates)
+                .id(skin.isCalm) // floating begins with the first look
                 .accessibilityHidden(true)
         }
         .frame(maxHeight: .infinity)
@@ -316,7 +317,7 @@ private struct SetupView: View {
                     VStack(alignment: .leading, spacing: 12) {
                         GlowMenu(title: "Provider", selection: Binding(get: { settings.providerID }, set: { settings.selectProvider($0) }),
                                  options: ModelPreset.all.map { ($0.id, $0.title) })
-                        UIProviderSetup(preset: preset, settings: settings, keys: keys, state: provider, compact: true)
+                        UIProviderSetup(preset: preset, settings: settings, keys: keys, state: provider, compact: true).buttonStyle(CalmOnlyButtonStyle())
                         Text(settings.privacyNote(for: preset))
                             .font(.system(size: 11)).foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)

@@ -132,7 +132,7 @@ struct UIProviderSetup: View {
                     .onDisappear(perform: commitBaseURL)
             }
             if let problem = baseURLProblem {
-                Text(problem).font(.system(size: 11)).foregroundStyle(.red)
+                Text(problem).font(.system(size: 11)).foregroundStyle(skin.badWords)
             }
         }
     }
@@ -206,11 +206,11 @@ struct UIProviderSetup: View {
                 if state.saveFailed {
                     Text("Couldn't update the key in your Keychain.")
                         .font(.system(size: 11.5))
-                        .foregroundStyle(.red)
+                        .foregroundStyle(skin.badWords)
                 } else if keys.keychainReadFailed(for: preset.id) {
                     Text("Chef Driver couldn't read the key from your Keychain. Allow access when macOS asks, or save the key again.")
                         .font(.system(size: 11.5))
-                        .foregroundStyle(.red)
+                        .foregroundStyle(skin.badWords)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -274,7 +274,7 @@ struct UIProviderSetup: View {
         if let error = state.listError {
             Text(error)
                 .font(.system(size: 11))
-                .foregroundStyle(.orange)
+                .foregroundStyle(skin.warningWords)
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
         } else if !state.fetchedModels.isEmpty {
@@ -362,7 +362,7 @@ struct UIProviderSetup: View {
             if let result = state.testResult {
                 Label(result.message, systemImage: result.ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
                     .font(.system(size: 11.5))
-                    .foregroundStyle(result.ok ? Color.green : Color.red)
+                    .foregroundStyle(result.ok ? skin.goodWords : skin.badWords)
                     .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
             }
