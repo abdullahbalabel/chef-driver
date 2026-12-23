@@ -3,7 +3,8 @@ import Foundation
 /// The numbers of a text, and whether a number that was said in words is the one that stands there: 250 may be said as "متين وخمسين",
 /// 10:30 as "عشرة ونص", 2026 as "twenty twenty-six" and a telephone number figure by figure.
 struct SpokenNumbers {
-    private static let writtenPattern = LivePattern(#"\d+(?:[.,:/٫٬\-]\d+)*|[^\W\d_]+"#)
+    /// "8.1/10" is two numbers, "3/1/2027" is one.
+    private static let writtenPattern = LivePattern(#"\d+[.٫]\d+(?=/\d+(?![\d/]))|\d+(?:[.,:/٫٬\-]\d+)*|[^\W\d_]+"#)
 
     private static let values: [String: Int] = [
         "صفر": 0, "واحد": 1, "واحده": 1, "احد": 1, "احدي": 1, "اتنين": 2, "اثنين": 2, "اثنان": 2, "اثنا": 2, "اثني": 2, "تلاته": 3, "تلات": 3, "تلت": 3, "ثلاثه": 3, "ثلاث": 3, "اربعه": 4, "اربع": 4, "خمسه": 5, "خمس": 5,

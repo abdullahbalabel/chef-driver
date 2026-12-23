@@ -294,9 +294,13 @@ public sealed class LiveTests : IDisposable
     /// As it happened: the voice came to an address, spelled it, and the rest was said by the voice of the computer.
     [Theory]
     [InlineData("أرشّح الواحة على Airbnb https://ar.airbnb.com/rooms/1753 لأنه أرخص، مقابل تاج على أجودا https://www.agoda.com/ar-ae/h9/mecca-sa.html.", "أرشّح الواحة على Airbnb لأنه أرخص، مقابل تاج على أجودا.")]
-    [InlineData("## النتيجة\n- **الأول:** [دار هالة](https://a.b/c) (https://a.b/c)، بـ2,006 ريال", "النتيجة\nالأول: دار هالة، بـ2,006 ريال")]
-    [InlineData("Saved as report_final.xlsx, 8.1/10.", "Saved as report_final.xlsx, 8.1/10.")]
-    [InlineData("https://example.com/a", "اللينك قدامك على الشاشة."), InlineData("...", "...")]
+    [InlineData("## النتيجة\n- **الأول:** [دار هالة](https://a.b/c_(1)) (https://a.b/c)، بـ2,006 ريال", "النتيجة\nالأول: دار هالة، بـ2,006 ريال")]
+    [InlineData("Saved as report_final.xlsx, 8.1/10, 2**10 = 1024.", "Saved as report_final.xlsx, 8.1/10, 2**10 = 1024.")]
+    [InlineData("تحب أفتح www.bank.com؟", "تحب أفتح اللينك؟")]
+    [InlineData("افتح https://example.com وسجل الدخول", "افتح اللينك وسجل الدخول")]
+    [InlineData("https://example.com/a", "اللينك")]
+    [InlineData("| المكان | السعر |\n|---|---|\n| الواحة | 963 |", "المكان، السعر\nالواحة، 963")]
+    [InlineData("الرابط: https://a.b/c", "الرابط:")]
     public void AddressesAreNotReadAloud(string text, string said) => Assert.Equal(said, LiveWords.Aloud(text, true));
 
     [Fact]
@@ -1013,6 +1017,11 @@ public sealed class LiveTests : IDisposable
     [InlineData("استنى نص ساعة وكلمه.", "استنى تلاتين ساعة وكلمه.", false)]
     [InlineData("الميعاد تلاتة إلا ربع بكرة.", "الميعاد تلاته إلا ربع بكره.", true)]
     [InlineData("بعتها للكل إلا 3 منهم.", "بعتها للكل إلا تلاتة منهم.", true)]
+    [InlineData("وتقييمه 5/5 من 4 وضيف وصفه بالهدوء.", "وتقييمه خمسة من خمسة من أربع تقييمات، وضيف وصفه بالهدوء.", true)]
+    [InlineData("شامل الرسوم وتقييم 8.1/10 من 93 زائر.", "شامل الرسوم، وتقييمه 8.1 من 10 من 93 زائر.", true)]
+    [InlineData("وتقييم 8.1/10 من 93 زائر.", "وتقييم تمانية فاصل واحد من عشرة من تلاتة وتسعين زائر.", true)]
+    [InlineData("وتقييم 8.1/10 من 93 زائر.", "وتقييم 8.7 من 10 من 93 زائر.", false)]
+    [InlineData("بعت الملف لكريم من شوية.", "بعت الملف لكريمة من شوية.", false)]
     public void NothingFalseIsSaidInHisName(string text, string said, bool same)
     {
         var check = new SpokenCheck(text);

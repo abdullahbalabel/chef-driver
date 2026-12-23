@@ -130,7 +130,7 @@ public final class LiveTalk {
     public func isWish(_ text: String, thenWaits: Bool = false) { if thenWaits { heardHere(text, atOnce: true) } else { wish(text) } }
 
     private func changed() {
-        if live.isOn, !wasOpen, invited { onOpened() }
+        if live.isOn, !wasOpen, invited, clock() < calledAt + 25000 { onOpened() } // a new line for an answer wakes nobody
         wasOpen = live.isOn
         onChange()
     }

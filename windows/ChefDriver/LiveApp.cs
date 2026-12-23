@@ -114,6 +114,7 @@ internal sealed partial class ChefApp
         if (live is null || live.State == LiveState.Off) { (usesClean, wasOpen) = (false, false); panel.Live(default); LiveMayHear(); return; }
         if (live.IsOn && !wasOpen && invited && awake) awakeTo = Math.Max(awakeTo, Environment.TickCount64 + 8000);
         wasOpen = live.IsOn;
+        if (!wasOpen) usesClean = false;
         panel.Live(new(live.State, live.Hears, live.Use.Minutes, settings.LiveMinutes));
     }
 

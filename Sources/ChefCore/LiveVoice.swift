@@ -415,7 +415,7 @@ public final class LiveVoice {
                 over(mine)
                 if saying === mine, !sounds { finished() }
             }
-            else if mine.isOver { if !sounds && quiet > 900 || quiet > 4000 { finished() } }
+            else if mine.isOver { if !sounds && quiet > 900 || quiet > 5000 { finished() } }
             else if mine.wasHeard, !sounds, quiet > 1200, mine.check.isWhole { finished() }
             else if !mine.wasHeard && now() - mine.sent > 7000 || mine.wasHeard && !sounds && quiet > 6000 { giveUp(mine) }
         } else { next() }

@@ -131,8 +131,18 @@ struct SpokenCheck {
         func isSoft(_ c: Character?) -> Bool { c == "ا" || c == "ه" || c == "و" || c == "ي" }
         guard isArabic(a), isArabic(b) else { return false }
         if a.count == b.count, a.count > 2, a.dropLast() == b.dropLast(), isSoft(a.last), isSoft(b.last) { return true }
+        let stem = Self.stem(a)
+        if stem.count > 4, stem == Self.stem(b) { return true }
         let (less, more) = a.count < b.count ? (a, b) : (b, a)
         return less.count > 2 && more.hasSuffix(less) && ["و", "ف", "ب", "ل", "ال", "وال", "بال", "لل", "عبد"].contains(String(more.dropLast(less.count))) || more == less + "الله"
+    }
+
+    /// "وتقييمه" and "تقييمات" are about the same thing.
+    private static func stem(_ word: String) -> String {
+        var word = word
+        if let start = ["وال", "بال", "لل", "ال", "و", "ف", "ب", "ل"].first(where: { word.count > $0.count + 4 && word.hasPrefix($0) }) { word = String(word.dropFirst(start.count)) }
+        if let end = ["ات", "ها", "هم", "ين", "ه", "ي"].first(where: { word.count > $0.count + 4 && word.hasSuffix($0) }) { word = String(word.dropLast(end.count)) }
+        return word
     }
 
     /// The consonants of a word, the same for both kinds of letters.

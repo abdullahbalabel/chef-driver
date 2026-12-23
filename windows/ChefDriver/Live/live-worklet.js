@@ -38,13 +38,13 @@ class Tap extends AudioWorkletProcessor {
 class Slow extends AudioWorkletProcessor {
   constructor({ processorOptions: { pace } }) {
     super();
-    this.pace = pace;
+    [this.slow, this.pace] = [pace, 1]; // slower only while somebody hears it: what is only waited for goes by as it comes
     [this.whole, this.over, this.seek] = [0.05, 0.01, 0.015].map(s => Math.round(s * sampleRate));
     this.need = this.whole + this.seek;
     this.sound = new Float32Array(sampleRate * 10);
     this.ready = new Float32Array(this.whole - this.over);
     this.tail = new Float32Array(this.over);
-    this.port.onmessage = () => this.forget();
+    this.port.onmessage = ({ data }) => { this.pace = data ? this.slow : 1; if (!data) this.forget(); };
     this.forget();
   }
   // Nobody may hear the rest.
@@ -85,11 +85,11 @@ class Slow extends AudioWorkletProcessor {
     this.at = 0;
     const isQuiet = this.isQuiet(this.need);
     this.quiet = isQuiet ? this.quiet + ready.length : 0;
-    // Too far behind, it goes as fast as it comes. A pause keeps a third of a second.
-    const step = ready.length * (behind > 1.5 * sampleRate ? 1 : this.pace) + this.part;
+    // Too far behind, it goes as fast as it comes: what is stopped in the middle must not lose much. A pause keeps a third of a second.
+    const step = ready.length * (behind > 0.5 * sampleRate ? 1 : this.pace) + this.part;
     let on = Math.floor(step);
     this.part = step - on;
-    if (this.quiet > 0.33 * sampleRate) on += Math.min(this.whole, Math.max(0, behind - 128));
+    if (this.quiet > 0.33 * sampleRate) on = Math.max(on, Math.min(this.need - this.seek, on + Math.max(0, behind - 128))); // never past what is known to be quiet
     this.from += Math.min(on, this.to - this.from);
     this.tells();
   }

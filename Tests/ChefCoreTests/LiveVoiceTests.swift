@@ -334,9 +334,16 @@ final class LiveVoiceTests: XCTestCase {
 
     /// As it happened: the voice came to an address, spelled it, and the rest was said by the voice of the Mac.
     func testAddressesAreNotReadAloud() {
-        for (text, said) in [("أرشّح الواحة على Airbnb https://ar.airbnb.com/rooms/1753 لأنه أرخص، مقابل تاج على أجودا https://www.agoda.com/ar-ae/h9/mecca-sa.html.", "أرشّح الواحة على Airbnb لأنه أرخص، مقابل تاج على أجودا."),
-                             ("## النتيجة\n- **الأول:** [دار هالة](https://a.b/c) (https://a.b/c)، بـ2,006 ريال", "النتيجة\nالأول: دار هالة، بـ2,006 ريال"),
-                             ("Saved as report_final.xlsx, 8.1/10.", "Saved as report_final.xlsx, 8.1/10."), ("https://example.com/a", "اللينك قدامك على الشاشة.")] {
+        for (text, said) in [
+            ("أرشّح الواحة على Airbnb https://ar.airbnb.com/rooms/1753 لأنه أرخص، مقابل تاج على أجودا https://www.agoda.com/ar-ae/h9/mecca-sa.html.", "أرشّح الواحة على Airbnb لأنه أرخص، مقابل تاج على أجودا."),
+            ("## النتيجة\n- **الأول:** [دار هالة](https://a.b/c_(1)) (https://a.b/c)، بـ2,006 ريال", "النتيجة\nالأول: دار هالة، بـ2,006 ريال"),
+            ("Saved as report_final.xlsx, 8.1/10, 2**10 = 1024.", "Saved as report_final.xlsx, 8.1/10, 2**10 = 1024."),
+            ("تحب أفتح www.bank.com؟", "تحب أفتح اللينك؟"),
+            ("افتح https://example.com وسجل الدخول", "افتح اللينك وسجل الدخول"),
+            ("https://example.com/a", "اللينك"),
+            ("| المكان | السعر |\n|---|---|\n| الواحة | 963 |", "المكان، السعر\nالواحة، 963"),
+            ("الرابط: https://a.b/c", "الرابط:"),
+        ] {
             XCTAssertEqual(LiveWords.aloud(text, arabic: true), said)
         }
     }

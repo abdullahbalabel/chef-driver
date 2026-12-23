@@ -315,7 +315,7 @@ internal sealed class LiveVoice(SettingsStore settings, LiveUse use, Func<Task<I
         {
             var quiet = now() - Math.Max(mine.Sent, mine.Last);
             if (mine.PausedAt > 0 && !mine.IsOver && now() - mine.PausedAt > 1200) { Over(mine); if (saying == mine && !sounds) Finished(); }
-            else if (mine.IsOver) { if (!sounds && quiet > 900 || quiet > 4000) Finished(); }
+            else if (mine.IsOver) { if (!sounds && quiet > 900 || quiet > 5000) Finished(); }
             else if (mine.WasHeard && !sounds && quiet > 1200 && mine.Check.IsWhole) Finished();
             else if (!mine.WasHeard && now() - mine.Sent > 7000 || mine.WasHeard && !sounds && quiet > 6000) GiveUp(mine);
         }
@@ -457,7 +457,7 @@ internal sealed class LiveVoice(SettingsStore settings, LiveUse use, Func<Task<I
         renewed = true;
         foreach (var part in LiveWords.Parts(all, Most)) waiting.AddLast((part, 0));
         _ = Open(onlySpeaks);
-        if (State != LiveState.Off) return;
+        if (State != LiveState.Off || waiting.Count == 0) return; // it opens, or the text was given on already
         waiting.Clear();
         renewed = false;
         Changed();

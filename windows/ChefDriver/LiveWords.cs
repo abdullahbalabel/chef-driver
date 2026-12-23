@@ -160,17 +160,23 @@ internal static partial class LiveWords
     }
 
     /// Long texts in parts of a few sentences, so that each can be checked and nothing long hangs on one answer.
-    [GeneratedRegex(@"\[([^\]\n]+)\]\((?:https?:|mailto:)[^)\s]*\)", RegexOptions.IgnoreCase)] private static partial Regex NamedLink();
-    [GeneratedRegex(@"[(<]?\b(?:https?://|www\.)[^\s<>""«»،؛)]*[^\s<>""«»،؛).,:;!?؟][)>]?", RegexOptions.IgnoreCase)] private static partial Regex Link();
-    [GeneratedRegex(@"\*\*|`+|^[ \t]*(?:#{1,6}|[-*•])[ \t]+", RegexOptions.Multiline)] private static partial Regex Marks();
+    [GeneratedRegex(@"!?\[([^\]\n]+)\]\((?:https?:|mailto:)(?:[^()\s]|\([^()\s]*\))*\)", RegexOptions.IgnoreCase)] private static partial Regex NamedLink();
+    private const string Address = @"\b(?:https?://|www\.)[^\s<>""«»،؛)]*[^\s<>""«»،؛).,:;!?؟|*]";
+    /// In brackets, or right after the name of what it leads to: that says enough.
+    [GeneratedRegex(@"[(<]" + Address + @"[)>]|(?<=(?:^|\s)(?:[A-Z][\w.]*|(?:على|من|في|عن|on|from) \S+|(?:ال)?(?:رابط|لينك)|link)[ \t]*:?[ \t]*)" + Address, RegexOptions.Multiline)] private static partial Regex ToldLink();
+    [GeneratedRegex(Address, RegexOptions.IgnoreCase)] private static partial Regex Link();
+    [GeneratedRegex(@"\*\*(?=\S)([^*\n]+?)(?<=\S)\*\*")] private static partial Regex Bold();
+    [GeneratedRegex(@"`+|^[ \t]*(?:#{1,6}|[-*•])[ \t]+|^[ \t]*\|?[ \t:|-]*-{3}[ \t:|-]*$|^[ \t]*\|[ \t]*|\|[ \t]*$", RegexOptions.Multiline)] private static partial Regex Marks();
+    [GeneratedRegex(@"[ \t]*\|[ \t]*")] private static partial Regex Cells();
     [GeneratedRegex(@"[ \t]+(?=[،,؛;:!؟?]|\.(?:\s|$)|[ \t]|$)", RegexOptions.Multiline)] private static partial Regex Gaps();
+    [GeneratedRegex(@"\n{2,}")] private static partial Regex Lines();
 
     /// What is said of a text that was written to be read: no addresses and no signs of its form. They stay on the screen.
     public static string Aloud(string text, bool arabic)
     {
-        var plain = Link().Replace(NamedLink().Replace(text, "$1"), "");
-        plain = Gaps().Replace(Marks().Replace(plain, ""), "").Trim();
-        return plain.Any(char.IsLetterOrDigit) || !text.Any(char.IsLetterOrDigit) ? plain : arabic ? "اللينك قدامك على الشاشة." : "The link is on your screen.";
+        var plain = Link().Replace(ToldLink().Replace(NamedLink().Replace(text, "$1"), ""), arabic ? "اللينك" : "the link");
+        plain = Cells().Replace(Marks().Replace(Bold().Replace(plain, "$1"), ""), arabic ? "، " : ", ");
+        return Lines().Replace(Gaps().Replace(plain, ""), "\n").Trim();
     }
 
     public static List<string> Parts(string text, int most = 320)

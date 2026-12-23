@@ -121,8 +121,17 @@ internal sealed class SpokenCheck
         static bool Soft(char c) => c is 'ا' or 'ه' or 'و' or 'ي';
         if (!IsArabic(a) || !IsArabic(b)) return false;
         if (a.Length == b.Length && a.Length > 2 && a[..^1] == b[..^1] && Soft(a[^1]) && Soft(b[^1])) return true;
+        if (Stem(a) is { Length: > 4 } stem && stem == Stem(b)) return true;
         var (less, more) = a.Length < b.Length ? (a, b) : (b, a);
         return less.Length > 2 && more.EndsWith(less, StringComparison.Ordinal) && more[..^less.Length] is "و" or "ف" or "ب" or "ل" or "ال" or "وال" or "بال" or "لل" or "عبد" || more == less + "الله";
+    }
+
+    /// "وتقييمه" and "تقييمات" are about the same thing.
+    private static string Stem(string word)
+    {
+        foreach (var start in new[] { "وال", "بال", "لل", "ال", "و", "ف", "ب", "ل" }) if (word.Length > start.Length + 4 && word.StartsWith(start, StringComparison.Ordinal)) { word = word[start.Length..]; break; }
+        foreach (var end in new[] { "ات", "ها", "هم", "ين", "ه", "ي" }) if (word.Length > end.Length + 4 && word.EndsWith(end, StringComparison.Ordinal)) return word[..^end.Length];
+        return word;
     }
 
     /// The consonants of a word, the same for both kinds of letters.

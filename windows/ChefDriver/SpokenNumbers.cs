@@ -6,7 +6,8 @@ namespace ChefDriver;
 /// 10:30 as "عشرة ونص", 2026 as "twenty twenty-six" and a telephone number figure by figure.
 internal sealed partial class SpokenNumbers
 {
-    [GeneratedRegex(@"\d+(?:[.,:/٫٬-]\d+)*|[^\W\d_]+")] private static partial Regex Written();
+    /// "8.1/10" is two numbers, "3/1/2027" is one.
+    [GeneratedRegex(@"\d+[.٫]\d+(?=/\d+(?![\d/]))|\d+(?:[.,:/٫٬-]\d+)*|[^\W\d_]+")] private static partial Regex Written();
 
     /// The comma in 1,250.75.
     [GeneratedRegex(@"(?<=^\d{1,3}(?:[,٬]\d{3})*)[,٬](?=\d{3}(?:[,٬.٫]|$))")] private static partial Regex Thousands();

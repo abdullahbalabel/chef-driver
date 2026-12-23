@@ -237,17 +237,24 @@ public enum LiveWords {
     private static let sentenceEnd = LivePattern(#"(?<=[.!?؟…\n])\s+"#)
     private static let pieceEnd = LivePattern(#"(?<=[،,;:])\s+"#)
 
-    private static let namedLink = LivePattern(#"\[([^\]\n]+)\]\((?:https?:|mailto:)[^)\s]*\)"#)
-    private static let link = LivePattern(#"[(<]?\b(?:https?://|www\.)[^\s<>"«»،؛)]*[^\s<>"«»،؛).,:;!?؟][)>]?"#)
-    private static let marks = LivePattern(#"(?m)\*\*|`+|^[ \t]*(?:#{1,6}|[-*•])[ \t]+"#)
+    private static let namedLink = LivePattern(#"!?\[([^\]\n]+)\]\((?:https?:|mailto:)(?:[^()\s]|\([^()\s]*\))*\)"#)
+    private static let address = #"\b(?:https?://|www\.)[^\s<>"«»،؛)]*[^\s<>"«»،؛).,:;!?؟|*]"#
+    private static let link = LivePattern(address)
+    /// In brackets, or right after the name of what it leads to: that says enough. The words before it are the first group.
+    private static let bracketed = LivePattern(#"[(<]"# + address + #"[)>]"#)
+    private static let told = LivePattern(#"(?m)(?-i:((?:^|(?<=\s))(?:[A-Z][\w.]*|(?:على|من|في|عن|on|from) \S+|(?:ال)?(?:رابط|لينك)|link)[ \t]*:?[ \t]*))"# + address)
+    private static let bold = LivePattern(#"\*\*(?=\S)([^*\n]+?)(?<=\S)\*\*"#)
+    private static let marks = LivePattern(#"(?m)`+|^[ \t]*(?:#{1,6}|[-*•])[ \t]+|^[ \t]*\|?[ \t:|-]*-{3}[ \t:|-]*$|^[ \t]*\|[ \t]*|\|[ \t]*$"#)
+    private static let cells = LivePattern(#"[ \t]*\|[ \t]*"#)
     private static let gaps = LivePattern(#"(?m)[ \t]+(?=[،,؛;:!؟?]|\.(?:\s|$)|[ \t]|$)"#)
+    private static let lines = LivePattern(#"\n{2,}"#)
 
     /// What is said of a text that was written to be read: no addresses and no signs of its form. They stay on the screen.
     public static func aloud(_ text: String, arabic: Bool) -> String {
-        let plain = link.replace(namedLink.replace(text) { $0 }) { _ in "" }
-        let said = trimmed(gaps.replace(marks.replace(plain) { _ in "" }) { _ in "" })
-        if said.unicodeScalars.contains(where: isLetterOrDigit) || !text.unicodeScalars.contains(where: isLetterOrDigit) { return said }
-        return arabic ? "اللينك قدامك على الشاشة." : "The link is on your screen."
+        let told = Self.told.replace(bracketed.replace(namedLink.replace(text) { $0 }) { _ in "" }) { $0 }
+        let named = link.replace(told) { _ in arabic ? "اللينك" : "the link" }
+        let plain = cells.replace(marks.replace(bold.replace(named) { $0 }) { _ in "" }) { _ in arabic ? "، " : ", " }
+        return trimmed(lines.replace(gaps.replace(plain) { _ in "" }) { _ in "\n" })
     }
 
     /// Long texts in parts of a few sentences, so that each can be checked and nothing long hangs on one answer.

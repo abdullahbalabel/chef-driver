@@ -58,7 +58,7 @@ internal sealed class LiveSound : ILiveSound
             var arguments = "--autoplay-policy=no-user-gesture-required --disable-background-timer-throttling --disable-renderer-backgrounding";
             if (Environment.GetEnvironmentVariable("CHEF_MUTE") == "1") arguments += " --mute-audio";
             if (Recording is { } file) arguments += $" --use-fake-device-for-media-stream --use-fake-ui-for-media-stream --use-file-for-fake-audio-capture=\"{file}%noloop\"";
-            var folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Chef Driver", "live" + (SettingsStore.Trial ? "-trial" : "") + (Recording is null ? "" : "-test"));
+            var folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Chef Driver", (Environment.GetEnvironmentVariable("CHEF_MUTE") == "1" ? "live-check" : "live") + (SettingsStore.Trial ? "-trial" : "") + (Recording is null ? "" : "-test"));
             var engine = await CoreWebView2Environment.CreateAsync(null, folder, new CoreWebView2EnvironmentOptions(arguments)).WaitAsync(TimeSpan.FromSeconds(20));
             var making = engine.CreateCoreWebView2ControllerAsync(new nint(-3)); // no window: a parent for messages only
             if (await Task.WhenAny(making, Task.Delay(20000)) != making) { CloseLater(making); throw new TimeoutException("the web engine didn't start"); }

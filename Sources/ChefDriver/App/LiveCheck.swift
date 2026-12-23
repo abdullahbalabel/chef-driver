@@ -8,7 +8,7 @@ import ChefCore
 enum LiveCheck {
     static func run(_ arguments: [String], settings: AppSettings) async -> Int32 {
         setvbuf(stdout, nil, _IOLBF, 0)
-        let lines = Array(arguments.drop { $0 != "--live-check" }.dropFirst().prefix { !$0.hasPrefix("--") })
+        let lines = Array(arguments.drop { $0 != "--live-check" }.dropFirst().prefix { !$0.hasPrefix("--") }).map { LiveWords.aloud($0, arabic: true) } // as the app does
         let began = ContinuousClock.now
         func note(_ text: String) { print(String(format: "%.2f ", Double((ContinuousClock.now - began).components.seconds) + Double((ContinuousClock.now - began).components.attoseconds) / 1e18) + text) }
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("chef-live-check-" + UUID().uuidString)

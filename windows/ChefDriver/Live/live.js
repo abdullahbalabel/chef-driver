@@ -97,7 +97,7 @@ chrome.webview.addEventListener('message', async ({ data }) => {
       case 'answer': await peer?.setRemoteDescription({ type: 'answer', sdp: data.sdp }); break;
       // What still waits to be said was said before: it is for nobody.
       case 'mic': fed?.port.postMessage('forget'); set(micGate, data.on); if (outgoing) outgoing.enabled = data.on; break;
-      case 'gate': set(speakerGate, data.on); if (!data.on) slow?.port.postMessage('forget'); break;
+      case 'gate': set(speakerGate, data.on); slow?.port.postMessage(data.on); break; // shut: the rest is for nobody
       case 'feed': {
         if (!outgoing?.enabled) break;
         const b = Uint8Array.from(atob(data.sound), c => c.charCodeAt(0)), n = new Int16Array(b.buffer), more = new Float32Array(n.length * 3);
