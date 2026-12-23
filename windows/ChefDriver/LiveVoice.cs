@@ -335,6 +335,7 @@ internal sealed class LiveVoice(SettingsStore settings, LiveUse use, Func<Task<I
         micOpen = micWanted;
         lastUse = lastWords = now();
         sound!.Mic(micOpen);
+        Log(micOpen ? "hears the user" : "hears nobody");
         Changed();
     }
 
@@ -439,11 +440,12 @@ internal sealed class LiveVoice(SettingsStore settings, LiveUse use, Func<Task<I
             case SpokenCheck.Verdict.Same when !mine.WasHeard:
                 mine.WasHeard = true;
                 Words = mine.Text;
+                Log("speaks");
                 Gate(true);
                 break;
             case SpokenCheck.Verdict.Other:
                 Gate(false);
-                Log("not Chef's words");
+                Log("not Chef's words: " + mine.Check.Said + " | for: " + mine.Text);
                 if (mine.WasHeard || ++mine.Strays > 1) { HandOver(mine.WasHeard ? mine.Check.Rest : mine.Text); break; }
                 // Something of its own came first; what it was given may follow.
                 (mine.Later, mine.Check) = (true, new(mine.Text));

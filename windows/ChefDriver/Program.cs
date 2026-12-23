@@ -762,7 +762,15 @@ internal sealed partial class ChefApp : Application
 
     /// Until when more words belong to the wish he has just begun with.
     private long begunTo;
-    private string lastHeard = "";
+    private string lastHeard = "", aloud = "";
+    private bool inArabic => lastHeard.Any(c => c is >= '\u0621' and <= '\u064A');
+
+    /// A word has to be read on the screen, and is said the moment it is seen: while he read a whole question out, he wouldn't hear it.
+    private void AskAloud(string? arabic, string? english)
+    {
+        panel.Word(arabic, english);
+        if (listener is not null) Speak(arabic is null ? aloud : inArabic ? "بص على الشاشة." : "Look at the screen.");
+    }
 
     private void LetGo() { if (held == 0) return; held = 0; if (team is not null) { team.Release(); panel.Status("Working…"); } else Tell("goOn"); }
 
@@ -771,7 +779,7 @@ internal sealed partial class ChefApp : Application
     {
         if (name == "named") { if ((bool?)p["called"] == true) orderOnly = (bool?)p["onlyOrder"] == true; if (names.TryGetValue((int)p["id"]!, out var wait)) wait.TrySetResult(((bool?)p["called"] == true, (bool?)p["near"] == true, (bool?)p["last"] == true ? "last" : (string?)p["answer"])); return; }
         if (name == "hints") { hints = p; return; }
-        if (name == "approval") { if (tape is not null) Log("approval", p.ToJsonString()); if ((int?)p["id"] == askings) panel.Word((string?)p["arabic"], (string?)p["english"]); return; }
+        if (name == "approval") { if (tape is not null) Log("approval", p.ToJsonString()); if ((int?)p["id"] == askings && panel.IsAsking) AskAloud((string?)p["arabic"], (string?)p["english"]); return; }
         var order = (string?)p["order"];
         var text = (string?)p["text"] ?? "";
         if ((int?)p["id"] is not { } id || !weighed.Remove(id, out var heard)) return;
@@ -835,7 +843,7 @@ internal sealed partial class ChefApp : Application
         Tell("asks", new() { ["id"] = mine, ["text"] = text });
         if (listener is not null) Wake(true);
         // The plan was in Arabic: so is the question. As he says it, it has no word in it that could be taken for an answer.
-        if (listener is not null) Speak(text != Front.PlanQuestion ? text : panel.PlanIsArabic ? "تحب أمشي كده؟" : "Is that all right?");
+        aloud = text != Front.PlanQuestion ? inArabic ? arabic ?? text : text : panel.PlanIsArabic ? "تحب أمشي كده؟" : "Is that all right?";
         try { return await answer; }
         finally { if (mine == askings) Tell("answered"); }
     }
@@ -880,7 +888,7 @@ internal sealed partial class ChefApp : Application
             else if (!locked && microphone is null) { if (!OpenMicrophone()) return; Wake(!settings.AlwaysListen); }
             if (settings.AlwaysListen)
             {
-                if (awake && !panel.IsAsking && !mine.InSpeech && !Speaking && held == 0 && weighed.Count == 0 && now > awakeTo) Wake(false);
+                if (awake && !panel.IsAsking && !mine.InSpeech && !Speaking && held == 0 && weighed.Count == 0 && now > awakeTo + (LiveOpens ? 10000 : 0)) Wake(false);
                 continue;
             }
             if (busy || Speaking || VoiceModel.Busy) lastWords = now;

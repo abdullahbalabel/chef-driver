@@ -220,10 +220,11 @@ internal sealed partial class Listener : IDisposable
             hush = isVoice ? 0 : hush + piece.Length;
             if (speaks != own)
             {
+                var goesOn = speaks && tail; // the other voice took over: what somebody has just said into it still counts
                 if (speaks && !tail) Cut(sound.Count);
                 (ownEnd, tail, own) = (gone + sound.Count, !speaks, speaks);
                 (voiced, lastVoice, skipping) = (0, -1, false);
-                if (speaks) news = 0;
+                if (speaks && !goesOn) news = 0;
             }
             if (speaks || tail)
             {
