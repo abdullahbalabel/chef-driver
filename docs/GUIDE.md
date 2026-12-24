@@ -46,7 +46,7 @@ Pick one in Setup or in Settings (Mac: Look & language, Windows: Look). The chan
 - **Agents on the screen**: a small ring (the default), a coloured pointer, or Chef himself, with his fur.
 - **Light**: like the system (the default), dark or light.
 - **See-through bar**: how much of what is behind the bar shows through: off, a little (the default) or more. On the Mac it is blurred. With Reduce Transparency (on Windows: transparency effects off) the bar stays solid.
-- **Language of the app** (Mac: Settings > Look & language, and in Setup): Arabic or English, for everything: windows, menus, bar, messages and hints. In Arabic all of it runs from right to left. The two are never mixed; only names (Claude, Excel, a file) stay as they are. It begins as the language of your Mac. Chef answers in the language you speak or write to him, whatever this is set to. On Windows it is still "Words in the bar", for the bar alone.
+- **Language of the app** (Settings > Look & language, and in Setup): Arabic or English, for everything: windows, menus, bar, messages and hints. In Arabic all of it runs from right to left. The two are never mixed; only names (Claude, Excel, a file) stay as they are. It begins as the language of your Mac. Chef answers in the language you speak or write to him, whatever this is set to. On Windows it is still "Words in the bar", for the bar alone.
 
 Movements are short and soft, and with Reduce Motion (on Windows: animation effects off) they are left out.
 
@@ -215,7 +215,7 @@ You can measure your own setup with `--bench` (see [Development](#development)).
 ## Your hand in place of the mouse
 
 Turn it on in Settings > Hand, with the hand in Chef's bar, or with Control+Option+H (Windows: Ctrl+Alt+H). "Try it here first" on that page
-shows what he sees and presses nothing. The page lists every gesture, has a switch for each of the extra ones, and a short film of each
+shows what he sees and presses nothing. The page lists every gesture, has a switch for each of the extra ones, and a short film of each.
 (Windows for now). The camera can be shared with a video call; when it can't, the page says so, and the hand has to be off for the call.
 
 - **Point** with one finger, **pinch** to click, pinch and move to scroll, pinch and hold to take something along, two fingers a little apart for the menu.
