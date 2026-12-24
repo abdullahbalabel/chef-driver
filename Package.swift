@@ -69,10 +69,14 @@ let package = Package(
 // Windows: only the shared brain, the engine process around it, and their tests. The Windows app itself is the
 // C# project in windows/, which starts `chef-engine`. The macOS app needs Apple frameworks.
 #if os(Windows)
-package.products = [.executable(name: "chef-engine", targets: ["ChefEngine"])]
+package.products = [.executable(name: "chef-engine", targets: ["ChefEngine"]), .executable(name: "chef-hands", targets: ["ChefHands"])]
 package.targets = package.targets.filter { ["ChefCore", "ChefCoreTests", "HandCore", "HandCoreTests"].contains($0.name) } + [
     .target(name: "ChefEngineKit", dependencies: ["ChefCore"], path: "Sources/ChefEngineKit"),
     .executableTarget(name: "ChefEngine", dependencies: ["ChefEngineKit"], path: "Sources/ChefEngine"),
     .testTarget(name: "ChefEngineTests", dependencies: ["ChefEngineKit", "ChefCore"], path: "Tests/ChefEngineTests"),
+    // What a hand in front of the camera means, as a process of its own: a palm stops Chef also while his engine is busy.
+    .target(name: "ChefHandsKit", dependencies: ["HandCore"], path: "Sources/ChefHandsKit"),
+    .executableTarget(name: "ChefHands", dependencies: ["ChefHandsKit"], path: "Sources/ChefHands"),
+    .testTarget(name: "ChefHandsTests", dependencies: ["ChefHandsKit", "HandCore"], path: "Tests/ChefHandsTests"),
 ]
 #endif
