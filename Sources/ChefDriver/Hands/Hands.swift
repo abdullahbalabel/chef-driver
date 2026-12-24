@@ -267,6 +267,8 @@ final class Hands: NSObject {
         else { overlay.say(name.isEmpty ? L("Welcome back. Chef is done", "أهلًا. شيف خلّص") : L("Welcome back. Chef is done: \(name)", "أهلًا. شيف خلّص: \(name)"), sign: "checkmark.circle.fill", seconds: 7) }
     }
 
+    /// When the palm stopped him last.
+    private var stoppedAt = -9.0
     /// A push through the air: the next slide while something is shown on the whole screen, or else Chef's card goes.
     private func pushed(_ way: Int) {
         if practises { return overlay.say(way > 0 ? L("Push to the right", "زقة لليمين") : L("Push to the left", "زقة للشمال"), sign: way > 0 ? "arrow.right" : "arrow.left") }
@@ -522,7 +524,10 @@ final class Hands: NSObject {
             }
         case .zoomEnded: grown = 0; zooms = false
         case .yes, .no: note2("thumb", .thumb); if practises || !question.isEmpty { answer(event == .yes, withHead: false) }
-        case .swipe(let way): model.done.insert(.swipe); pushed(way)
+        case .swipe(let way):
+            // The hand that stopped him goes away: it closes no card and turns no slide. HandCore can't always know that it did.
+            guard Clock.now - stoppedAt > 3 else { break }
+            model.done.insert(.swipe); pushed(way)
         case .flick(let way): note("flick", .flick); turnPage(way)
         case .maximize: note("maximize", .maximize); window(true)
         case .minimize: note("minimize", .minimize); window(false)
@@ -544,6 +549,7 @@ final class Hands: NSObject {
             guard link.state().canStop else { break }
             note("stop", .palm)
             link.chef.stop()
+            stoppedAt = Clock.now
             overlay.say(L("Chef is stopped", "وقّفت شيف"), sign: "hand.raised.fill")
         case .hush:
             note("hush", .lips)

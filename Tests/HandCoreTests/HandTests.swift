@@ -589,11 +589,20 @@ final class HandTests: XCTestCase {
             XCTAssertEqual(play([(.palm, here, 3.5), (.palm, Spot(1.1 + 0.4 * way, 0.7), 0.25), (.palm, Spot(1.1 + 0.4 * way, 0.7), 0.4)], mind: &mind), [.stop], "a long rest")
             mind = HandMind()
             XCTAssertEqual(play([(.palm, here, 0.7), (.palm, Spot(1.1 + 0.4 * way, 0.7), 0.9), (.palm, Spot(1.1 + 0.4 * way, 0.7), 0.4)], mind: &mind), [.stop], "slowly")
+            // Out of the picture and back: the push that was on its way is over.
+            mind = HandMind()
+            XCTAssertEqual(play([(.palm, here, 0.7), (.palm, Spot(1.1 + 0.4 * way, 0.7), 0.25), (nil, Spot(1.1 + 0.4 * way, 0.7), 0.1), (.palm, Spot(1.1 + 0.4 * way, 0.7), 0.4)], mind: &mind), [.stop], "lost on the way")
             // It stopped Chef: then nothing else happens, also once there is nothing to stop any more.
             mind = HandMind()
             mind.stopsFirst = true
             XCTAssertEqual(play([(.palm, here, 0.7)], mind: &mind), [.stop])
             mind.stopsFirst = false
+            // Down and up again within a moment is still the hand that stopped him.
+            var gone = mind
+            let there = Spot(1.1 + 0.4 * way, 0.7)
+            XCTAssertFalse(play([(nil, here, 1), (.palm, here, 0.3), (.palm, there, 0.25), (.palm, there, 0.3)], mind: &gone, from: 0.7).contains(.swipe(Int(way))), "right after he stopped")
+            gone = mind
+            XCTAssertTrue(play([(nil, here, 3.2), (.palm, here, 0.3), (.palm, there, 0.25), (.palm, there, 0.3)], mind: &gone, from: 0.7).contains(.swipe(Int(way))), "later it is a push again")
             XCTAssertEqual(play([(.palm, here, 0.2), (.palm, Spot(1.1 + 0.4 * way, 0.7), 0.25), (.palm, Spot(1.1 + 0.4 * way, 0.7), 0.4)], mind: &mind, from: 0.7), [])
         }
     }

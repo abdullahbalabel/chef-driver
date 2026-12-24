@@ -93,9 +93,11 @@ public struct HandMind {
     private var fired: (hold: Hold, seen: Double)?
     /// The open hand that has done something counts no more, unless something comes that it can stop.
     private var stillStops = false, droppedAt: Double?
-    private mutating func spend(at now: Double) { (fired, stillStops, restedAt) = ((.palm, now), true, nil) }
+    private mutating func spend(at now: Double) { (fired, stillStops, restedAt, leaving) = ((.palm, now), true, nil, nil) }
     /// An open hand that was held up while there was nothing to stop, and a push of it that is still on its way.
     private var restedAt: Double?, leaving: (way: Int, at: Double)?
+    /// When a palm stopped Chef last: the hand goes away then, and that is no push.
+    private var stoppedAt = -9.0
     private var lastGood = -1.0, lastPlace: (spot: Spot, at: Double)?, speed = 0.0
     private var pointer = Spot(0.5, 0.5), aim = Aim()
     private var trail: [(spot: Spot, at: Double)] = []
@@ -144,7 +146,7 @@ public struct HandMind {
             last = hand
         }
         guard let hand, let place = hand.middle else {
-            (shape, since, progress, holding, two) = (.other, nil, 0, nil, nil)
+            (shape, since, progress, holding, two, leaving) = (.other, nil, 0, nil, nil, nil)
             if now - lastGood > rules.forgives { putAway(&events) }
             // Gone for longer than a blink: what it was about to do is over.
             if now - (lastPlace?.at ?? -9) > 0.25 { (turning, stand, falling, lifts, stroke, rested) = (nil, nil, nil, [], nil, nil); lost = lastPlace?.at ?? -9; if let old = flicked, old.isBack { flicked!.at = min(old.at, now - 3) } }
@@ -194,7 +196,7 @@ public struct HandMind {
                 case .palm:
                     putAway(&events); events.append(.stop)
                     // The hand that stopped him goes down again, and that is all it does.
-                    if stopsFirst { (windowRests, stand, lifts, rested) = (now + 1.5, nil, [], nil) }
+                    if stopsFirst { (windowRests, stand, lifts, rested, stoppedAt) = (now + 1.5, nil, [], nil, now) }
                 case .lips: putAway(&events); events.append(.hush)
                 case .thumbUp: putAway(&events); events.append(.yes)
                 case .thumbDown: putAway(&events); events.append(.no)
@@ -446,7 +448,7 @@ public struct HandMind {
     private mutating func push(_ hand: Hand, at now: Double) -> Int? {
         // One that was only held up before may still push, but not after a longer rest.
         let hasRested = fired?.hold == .palm && restedAt.map { now - $0 < 2 } == true
-        guard !off.contains(.swipe), !stopsFirst, fired == nil || hasRested || leaving != nil, now - swiped > 0.9, hand.isOpen || hand.shape() == .palm, let place = hand.middle else {
+        guard !off.contains(.swipe), !stopsFirst, fired == nil || hasRested || leaving != nil, now - swiped > 0.9, now - stoppedAt > 3, hand.isOpen || hand.shape() == .palm, let place = hand.middle else {
             if let last = pushes.last, now - last.at > 0.12 || fired != nil && !hasRested { pushes = [] }
             leaving = nil
             return nil
