@@ -247,8 +247,85 @@ final class RoutineTests: XCTestCase {
             XCTAssertTrue(RoutineLimits.allows("Pay 420 \(code) to City Water?", routine: routine, screen: page("420 \(code)")), kept)
             XCTAssertFalse(RoutineLimits.allows("Pay 420 USD to City Water?", routine: routine, screen: page("420 USD")), kept)
         }
+        routine.currency = "SAR"
         routine.maxAmount = nil
         XCTAssertFalse(RoutineLimits.allows("Pay 420 SAR to City Water?", routine: routine, screen: page("420 SAR")))
+    }
+}
+
+/// A limit is in one currency. Whenever another one could be meant, he asks.
+final class MoneyTests: XCTestCase {
+    private func allows(_ question: String, _ currency: String, _ lines: String..., most: Double = 500, who: String = "Sarah") -> Bool {
+        var routine = Routine(name: "a", task: "t")
+        (routine.approval, routine.recipients, routine.maxAmount, routine.currency) = (.limits, [who], most, currency)
+        let all = [who] + lines
+        return RoutineLimits.allows(question, routine: routine, screen: ScreenObservation(appName: "Edge", windowTitle: "Checkout", canvas: .unknown, elements: all.enumerated().map { UIElementInfo(id: $0, role: "AXStaticText", label: $1, value: nil, frame: .zero) }))
+    }
+
+    /// What has to go on working, for each currency he can have a limit in.
+    func testTheRightMoneyIsPaid() {
+        let right: [(String, [String], [String])] = [
+            ("SAR", ["420 SAR", "SAR 420.00", "SAR420", "420 sar", "420 ر.س", "ر.س. 420", "420 ريال سعودي", "420 ريالا سعوديا", "٤٢٠ ر.س", "٤٢٠ ريال سعودى", "420 Saudi riyals", "420.00 SAR (ر.س)", "420 SAR ﷼"], ["420 SAR", "420 ريال", "٤٢٠ ريال", "420 riyals", "420 ﷼", "بالريال السعودي 420"]),
+            ("EGP", ["420 EGP", "EGP 420", "420 ج.م", "420 ج.م.", "420 جنيه مصري", "٤٢٠ جنيه مصرى", "420 Egyptian pounds", "420 EGP (E£)"], ["420 EGP", "420 جنيه", "420 pounds", "420 جنيهات", "E£420"]),
+            ("AED", ["420 AED", "420 د.إ", "420 درهم إماراتي", "420 درهم اماراتى", "420 UAE dirhams", "420 United Arab Emirates dirhams"], ["420 AED", "420 درهم", "420 dirhams"]),
+            ("USD", ["420 USD", "US$420", "US$ 420", "$420 USD", "420 دولار أمريكي", "420 US dollars", "420 U.S. dollars"], ["$420", "420 USD", "420 دولار", "420 dollars"]),
+            ("EUR", ["420 EUR", "€420", "420 €", "420 يورو", "420 euros"], ["€420", "420 يورو", "420 euro"]),
+            ("GBP", ["420 GBP", "£420 GBP", "420 جنيه إسترليني", "420 جنيه استرلينى", "420 pounds sterling", "420 British pounds"], ["£420", "420 GBP", "420 pounds", "420 جنيه", "420 جنيه إسترليني"]),
+        ]
+        for (currency, pages, questions) in right {
+            for page in pages { for total in ["Total: \(page)", "الإجمالي: \(page)", "الاجمالى: \(page)"] { XCTAssertTrue(allows("Pay \(questions[0]) to Sarah?", currency, total), "\(currency): \(total)") } }
+            for question in questions { XCTAssertTrue(allows("Pay \(question) to Sarah?", currency, "Total: \(pages[0])"), "\(currency): \(question)") }
+            XCTAssertTrue(allows("Pay \(questions[0]) to Sarah?", currency, "Amount: 400 \(currency)", "Total: \(pages[0])", "Total items"), currency)
+        }
+        XCTAssertTrue(allows("ادفع 420 ريال لسارة؟", "SAR", "المبلغ: 420 ر.س", who: "سارة"))
+    }
+
+    /// Not certain, or another currency: the page never lets him pay alone.
+    func testAnotherOrAnUnclearCurrencyOnThePageAsks() {
+        let wrong: [(String, [String])] = [
+            ("SAR", ["420", "420 ريال", "420 ﷼", "420 riyals", "420 SR", "420 ريال عماني", "420 ريال قطري", "420 ريال قطرى", "420 ريال يمني", "420 ريال إيراني", "420 Omani rials", "420 ر.ع", "420 ر.ق", "420 OMR", "QAR 420", "420 ر.س / 410 ر.ق", "420 SAR (112 USD)", "420 SAR $", "420 KWD", "420 دينار", "420 Sarah", "420 AED"]),
+            ("EGP", ["420 جنيه", "420 جنيه إسترليني", "420 جنيه استرليني", "420 جنيه استرلينى", "420 الجنيه الإسترليني", "420 جنيه سوداني", "420 GBP", "£420", "420 pounds", "420 LE", "420 ج.س", "420 ج.م استرليني"]),
+            ("AED", ["420 درهم", "420 درهم مغربي", "420 MAD", "420 د.م.", "420 د.ا", "420 د.أ", "420 dirhams", "420 paediatric", "420 Dhs"]),
+            ("USD", ["$420", "420 dollars", "420 دولار", "CA$420", "HK$ 420", "420 دولار كندي", "420 Canadian dollars", "420 New Zealand dollars", "$420 CAD", "US$420 or €400"]),
+            ("EUR", ["420 Europe", "420", "€420 (£360)", "420 EURO CHF"]),
+            ("GBP", ["£420", "420 pounds", "420 جنيه", "420 جنيه مصري", "420 EGP", "E£420"]),
+        ]
+        for (currency, pages) in wrong { for page in pages { XCTAssertFalse(allows("Pay 420 \(currency) to Sarah?", currency, "Total: \(page)"), "\(currency): \(page)") } }
+        // Every total counts, not one of them.
+        XCTAssertFalse(allows("Pay 420 SAR to Sarah?", "SAR", "Total: 420 SAR", "Total: 112 USD"))
+        XCTAssertFalse(allows("Pay 420 SAR to Sarah?", "SAR", "Total: 420 SAR", "Amount: 420"))
+        XCTAssertFalse(allows("Pay 420 SAR to Sarah?", "SAR", "الإجمالي: ٤٢٠ ريال عمانى"))
+    }
+
+    func testAnotherCurrencyInTheQuestionAsks() {
+        for question in ["Pay 420 $ to Sarah?", "Pay $420 to Sarah?", "Pay 420 to Sarah?", "Pay 420 ريال عماني to Sarah?", "Pay 420 ريال قطري to Sarah?", "Pay 420 SAR (112 USD) to Sarah?", "Pay 420 دينار to Sarah?", "Pay 420 Qatari riyals to Sarah?"] {
+            XCTAssertFalse(allows(question, "SAR", "Total: 420 SAR"), question)
+        }
+        XCTAssertFalse(allows("Pay 420 جنيه إسترليني to Sarah?", "EGP", "Total: 420 EGP"))
+        XCTAssertFalse(allows("Pay 420 in Europe to Sarah?", "EUR", "Total: 420 EUR"))
+        XCTAssertFalse(allows("Pay 420 for the paediatric visit to Sarah?", "AED", "Total: 420 AED"))
+    }
+
+    /// Money in any currency is paying, also as "send": the names in To don't decide about it.
+    func testAnyMoneyCountsAsPaying() {
+        var routine = Routine(name: "a", task: "t")
+        (routine.approval, routine.recipients) = (.limits, ["Sam"])
+        let mail = ScreenObservation(appName: "Mail", windowTitle: "Message", canvas: .unknown, elements: [UIElementInfo(id: 0, role: "AXTextField", label: "To", value: "Sam", frame: .zero)])
+        for most in [nil, 500.0] {
+            (routine.maxAmount, routine.currency) = (most, "SAR")
+            for question in ["Send 400 KWD to Sam?", "Send 400 kwd to Sam?", "Send KWD400 to Sam?", "ابعت 400 دينار", "ابعت ٤٠٠ دينار لسام؟", "ابعت الدنانير لسام؟", "ابعت 400 ليرة لسام؟", "ابعت 400 د.ك لسام؟", "Send 400 rupees to Sam?", "Send 400 TRY to Sam?", "Send 400 try to Sam?", "Send ₹400 to Sam?", "Send 400 yen to Sam?", "Send 0.1 BTC to Sam?", "Send 400 won to Sam?", "Send 400 ريال to Sam?"] {
+                XCTAssertFalse(RoutineLimits.allows(question, routine: routine, screen: mail), question)
+            }
+            // And these are no money.
+            for question in ["Send the top 10 list to Sam?", "Send the paediatric report for Europe to Sam?", "Send the QR code to Sam?", "Send all 3 files to Sam?", "Send it to Sam, who won?", "ابعت الرسالة لسام؟", "ابعت تقرير د.م. أحمد لسام؟"] {
+                XCTAssertTrue(RoutineLimits.allows(question, routine: routine, screen: mail), question)
+            }
+        }
+    }
+
+    func testWhatWasKeptIsUnderstood() {
+        for (kept, code) in [("SAR", "SAR"), ("ريال سعودي", "SAR"), ("جنيه مصري", "EGP"), ("دولار", "USD"), ("يورو", "EUR"), ("درهم إماراتي", "AED"), ("جنيه إسترليني", "GBP"), ("KWD", "KWD")] { XCTAssertEqual(Money.code(kept), code, kept) }
+        for kept in ["", "ريال", "جنيه", "$", "money"] { XCTAssertNil(Money.code(kept), kept) }
     }
 }
 

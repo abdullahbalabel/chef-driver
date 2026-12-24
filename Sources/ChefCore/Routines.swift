@@ -353,7 +353,8 @@ public enum RoutineLimits {
         func says(_ stems: [String]) -> Bool { words.contains { word in stems.contains { word.hasPrefix($0) || ($0.first.map { !$0.isASCII } ?? false) && word.contains($0) } } }
         // Deleting, passwords, installing and the like never go ahead alone.
         if says(["delet", "remov", "eras", "trash", "discard", "replac", "overwrit", "password", "passcode", "install", "uninstall", "run", "format", "transfer", "حذف", "مسح", "سله", "استبدال", "باسورد", "السر", "تحويل"]) { return false }
-        let pays = says(["pay", "buy", "purchas", "order", "checkout", "subscri", "book", "دفع", "شراء", "شتري", "اطلب", "حجز"]) || question.contains(where: "$€£¥﷼".contains) || currencies.joined().contains { name in name.count > 1 && (name.first?.isASCII == true ? words.contains(name) : question.contains(name)) }
+        // Any money, also in a currency nobody has a limit for: then the limit says no, and he asks.
+        let pays = says(["pay", "buy", "purchas", "order", "checkout", "subscri", "book", "دفع", "شراء", "شتري", "اطلب", "حجز"]) || !Money.marks(in: question).isEmpty
         if pays { return allowsPaying(question, routine: routine, screen: screen) }
         guard says(["send", "repl", "submit", "forward", "ابعت", "ارسل", "ارسال", "رد"]) else { return false }
         return allowsSending(routine: routine, screen: screen)
@@ -388,14 +389,9 @@ public enum RoutineLimits {
         let totals = screen.elements.map(texts).filter { text in SpokenWords.of(text).contains { ["total", "amount", "الاجمالي", "اجمالي", "المبلغ", "المجموع"].contains($0) } }
         let shown = totals.flatMap { KnownFacts.numbers(in: $0) }
         guard let highest = shown.max(), highest <= most, let asked = KnownFacts.numbers(in: question).max(), shown.contains(asked), asked <= most else { return false }
-        return totals.contains { hasCurrency($0, routine.currency) } && hasCurrency(question, routine.currency)
-    }
-
-    private static let currencies = [["sar", "ر.س", "ريال", "ريال سعودي", "﷼"], ["usd", "$", "دولار", "dollars"], ["egp", "ج.م", "جنيه", "جنيه مصري"], ["eur", "€", "يورو", "euros"], ["gbp", "£", "pounds", "جنيه إسترليني"], ["aed", "د.إ", "درهم", "درهم إماراتي"]]
-
-    private static func hasCurrency(_ text: String, _ currency: String) -> Bool {
-        let wanted = currency.lowercased(), text = text.lowercased()
-        return (currencies.first { $0.contains(wanted) } ?? [wanted]).contains { text.contains($0) }
+        // What the page says decides: each total for certain in the currency of the limit. The question may say "ريال" alone, but no other money.
+        guard let currency = Money.code(routine.currency) else { return false }
+        return totals.filter { !KnownFacts.numbers(in: $0).isEmpty }.allSatisfy { Money.isCertainly(currency, $0) } && Money.names(currency, question)
     }
 
     private static func folded(_ text: String) -> String { text.lowercased().split(whereSeparator: \.isWhitespace).joined(separator: " ") }
