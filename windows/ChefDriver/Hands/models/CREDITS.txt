@@ -11,3 +11,4 @@ face.onnx              YuNet (face_detection_yunet_2026may.onnx), (c) Shiqi Yu, 
                        From https://github.com/opencv/opencv_zoo at 48b10fa505aeb51fbd127fc60a5c660040e823b7
                        SHA-256 ebafce4e3c118d6554634be5c27ab333b4c047a9a8c3faf1d7cf93101c22f0f0
 They are read by ONNX Runtime, (c) Microsoft Corporation, MIT License.
+The signs of the hand in the app are Material Icons, (c) Google LLC, Apache License 2.0 (https://github.com/google/material-design-icons).

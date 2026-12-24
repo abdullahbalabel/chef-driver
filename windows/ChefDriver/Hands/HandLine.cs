@@ -7,11 +7,15 @@ namespace ChefDriver;
 
 /// What a hand means is decided by `chef-hands`, a small process beside the engine with the same rules as on the Mac (HandCore, in Swift). One
 /// line goes there and one comes back. It gets numbers and names and never a picture.
-internal sealed class HandLine : IDisposable
+internal sealed class HandLine(string path) : IDisposable
 {
-    private readonly Process process;
+    private Process? process;
     private readonly Lock gate = new();
+    private readonly List<long> starts = [];
+    private JsonObject? rules;
     private int last;
+    private bool ended;
+    /// It ended again and again, and nothing is asked any more.
     public bool IsOver { get; private set; }
 
     public static string? Find()
@@ -22,46 +26,60 @@ internal sealed class HandLine : IDisposable
         return !string.IsNullOrEmpty(custom) && File.Exists(custom) ? custom : null;
     }
 
-    public HandLine(string path)
+    private void Begin()
     {
+        starts.RemoveAll(s => Environment.TickCount64 - s > 60000);
+        if (starts.Count >= 3) { IsOver = true; return; }
+        starts.Add(Environment.TickCount64);
         var info = new ProcessStartInfo(path)
         {
             UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Path.GetDirectoryName(path)!, RedirectStandardInput = true, RedirectStandardOutput = true,
             StandardInputEncoding = new UTF8Encoding(false), StandardOutputEncoding = Encoding.UTF8,
         };
-        process = Process.Start(info) ?? throw new InvalidOperationException("Couldn't start chef-hands.");
+        process = Process.Start(info);
+        if (process is null) { IsOver = true; return; }
         process.StandardInput.AutoFlush = false;
+        // One that takes the place of another knows what was chosen.
+        if (rules is not null) Send("rules", (JsonObject)rules.DeepClone());
     }
 
-    /// Asks and waits for the answer: a fraction of a millisecond. Null once the process is gone or hangs; then this one is over.
+    /// Asks and waits for the answer: a fraction of a millisecond. Null when there is none; the process is started again with the next question.
     public JsonObject? Ask(string what, JsonObject? more = null)
     {
         lock (gate)
         {
-            if (IsOver) return null;
-            var asked = more ?? [];
-            (asked["do"], asked["id"]) = (what, ++last);
+            if (what == "rules" && more is not null) { rules ??= []; foreach (var (key, value) in more) rules[key] = value?.DeepClone(); }
+            if (ended || IsOver) return null;
             try
             {
-                process.StandardInput.Write(asked.ToJsonString() + "\n");
-                process.StandardInput.Flush();
-                var line = process.StandardOutput.ReadLineAsync();
-                if (line.Wait(TimeSpan.FromSeconds(2)) && line.Result is { } text && JsonNode.Parse(text) is JsonObject answer && (int?)answer["id"] == last) return answer;
+                if (process is null) { Begin(); if (process is null || IsOver) return null; }
+                if (Send(what, more ?? []) is { } answer) return answer;
             }
-            catch (Exception e) when (e is IOException or InvalidOperationException or AggregateException or System.Text.Json.JsonException or ObjectDisposedException) { }
+            catch (Exception e) when (e is IOException or InvalidOperationException or AggregateException or System.Text.Json.JsonException or System.ComponentModel.Win32Exception) { }
             End();
             return null;
         }
     }
 
-    private void End()
+    private JsonObject? Send(string what, JsonObject asked)
     {
-        IsOver = true;
-        try { if (!process.HasExited) process.Kill(); } catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { }
-        process.Dispose();
+        (asked["do"], asked["id"]) = (what, ++last);
+        process!.StandardInput.Write(asked.ToJsonString() + "\n");
+        process.StandardInput.Flush();
+        var line = process.StandardOutput.ReadLineAsync();
+        return line.Wait(TimeSpan.FromSeconds(2)) && line.Result is { } text && JsonNode.Parse(text) is JsonObject answer && (int?)answer["id"] == last ? answer : null;
     }
 
-    public void Dispose() { lock (gate) if (!IsOver) End(); }
+    private void End()
+    {
+        var old = process;
+        process = null;
+        if (old is null) return;
+        try { if (!old.HasExited) old.Kill(); } catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { }
+        old.Dispose();
+    }
+
+    public void Dispose() { lock (gate) { ended = true; End(); } }
 
     // What one picture showed
 

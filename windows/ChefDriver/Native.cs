@@ -29,6 +29,7 @@ internal static partial class Native
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(nint h);
     [DllImport("user32.dll")] public static extern bool BringWindowToTop(nint h);
     [DllImport("user32.dll")] public static extern bool ShowWindow(nint h, int cmd);
+    [DllImport("user32.dll")] public static extern bool ShowWindowAsync(nint h, int cmd);
     [DllImport("user32.dll")] public static extern bool IsIconic(nint h);
     [DllImport("user32.dll")] public static extern bool IsWindow(nint h);
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(nint h);

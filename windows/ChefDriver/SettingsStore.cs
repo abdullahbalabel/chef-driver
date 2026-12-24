@@ -123,6 +123,16 @@ internal sealed class SettingsStore
     /// Whether other apps on this PC may send tasks.
     public bool Connector { get; set; }
     public int ConnectorPort { get; set; } = 47615;
+    // The hand in front of the camera. That it is on is never saved: it begins switched off.
+    /// Gestures the user doesn't want, by HandCore's names, and nod and away.
+    public HashSet<string> HandOff { get; set; } = [];
+    /// How quick and how calm the pointer is, 1 as it was made.
+    public double HandSpeed { get; set; } = 1;
+    public double HandCalm { get; set; } = 1;
+    /// A push up moves the page up instead of down.
+    public bool HandScrollsBack { get; set; }
+    /// Hears "open this" while a finger points.
+    public bool HandVoice { get; set; }
     public bool Welcomed { get; set; }
     /// Where the icon sits, in physical pixels.
     public int? IconX { get; set; }
