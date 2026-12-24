@@ -304,6 +304,15 @@ public class HandTests
         lock (sent) Assert.Equal(3, sent.Count);
     });
 
+    /// In a terminal Ctrl+W belongs to the shell: a tab is closed with Shift as well.
+    [Fact]
+    public void KeysGoDownAndUpAgain() => With((_, _, _, sent) =>
+    {
+        HandActs.Press(0x57, control: true, shift: true);
+        lock (sent) Assert.Equal([(0x11, false), (0x10, false), (0x57, false), (0x57, true), (0x10, true), (0x11, true)], sent.Select(s => ((int)s.u.ki.wVk, (s.u.ki.dwFlags & 2) != 0)));
+        Assert.False(HandActs.HoldsSomething);
+    });
+
     /// The finger was down again before the microphone was open: then it stays closed.
     [Fact]
     public async Task TheMicrophoneIsNotLeftOpen()
