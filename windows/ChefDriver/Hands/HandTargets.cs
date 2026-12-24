@@ -34,23 +34,44 @@ internal sealed class HandTargets : IDisposable
 {
     private readonly BlockingCollection<Action> work = [];
     private IUIAutomation automation = null!;
+    private Thread? thread;
+    /// Its thread runs: from the first question on, so never while the hand isn't used.
+    internal bool IsAsked => thread is not null;
     private int looking;
     private volatile int era;
     private readonly List<(int key, HandFound found)> lately = [];
     private int last;
     public const string WindowButton = "window button";
 
-    public HandTargets()
+    private void Run()
     {
-        // Free threaded: what one program answers late is not waited for by messages of this one.
-        var thread = new Thread(() =>
+        foreach (var one in work.GetConsumingEnumerable())
         {
-            automation = new CUIAutomation8();
-            if (automation is IUIAutomation2 timed) { timed.ConnectionTimeout = 200; timed.TransactionTimeout = 200; timed.AutoSetFocus = 0; }
-            foreach (var one in work.GetConsumingEnumerable()) try { one(); } catch (Exception e) when (e is COMException or InvalidOperationException or TimeoutException or UnauthorizedAccessException) { }
-        }) { IsBackground = true, Name = "hand-targets" };
-        thread.SetApartmentState(ApartmentState.MTA);
-        thread.Start();
+            // Without UI Automation nothing is found, and windows are moved all the same. The next question tries again.
+            if (automation is null)
+                try
+                {
+                    automation = new CUIAutomation8();
+                    if (automation is IUIAutomation2 timed) { timed.ConnectionTimeout = 200; timed.TransactionTimeout = 200; timed.AutoSetFocus = 0; }
+                }
+                catch (Exception) { }
+            // What other programs answer here can go wrong in any way at all, and an exception on this thread would end the whole app.
+            try { one(); } catch (Exception) { }
+        }
+    }
+
+    /// On the thread of the windows. It begins with the first of them.
+    private void Add(Action one)
+    {
+        if (work.IsAddingCompleted) return;
+        if (thread is null)
+        {
+            // Free threaded: what one program answers late is not waited for by messages of this one.
+            thread = new Thread(Run) { IsBackground = true, Name = "hand-targets" };
+            thread.SetApartmentState(ApartmentState.MTA);
+            thread.Start();
+        }
+        work.Add(one);
     }
     public void Dispose() => work.CompleteAdding();
 
@@ -69,18 +90,17 @@ internal sealed class HandTargets : IDisposable
     {
         if (Volatile.Read(ref looking) > 0 && !matters || work.IsAddingCompleted) return;
         Interlocked.Increment(ref looking);
-        work.Add(() => { HandFound? found = null; try { found = Nearest(at); } finally { Interlocked.Decrement(ref looking); then(found); } });
+        Add(() => { HandFound? found = null; try { found = Nearest(at); } finally { Interlocked.Decrement(ref looking); then(found); } });
     }
 
     /// What was called off meanwhile (Stop, the palm, the lock screen) isn't begun, and what is under way sends no more keys.
     public void Act(Func<Func<bool>, bool> what, Action<bool> then)
     {
         var mine = era;
-        if (work.IsAddingCompleted) return;
-        work.Add(() => { if (era != mine) return; var done = false; try { done = what(() => era == mine); } finally { if (era == mine) then(done); } });
+        Add(() => { if (era != mine) return; var done = false; try { done = what(() => era == mine); } finally { if (era == mine) then(done); } });
     }
     /// A window that is on its way: what is called off meanwhile is something else.
-    public void Move(Action what) { if (!work.IsAddingCompleted) work.Add(what); }
+    public void Move(Action what) => Add(what);
     public void CallOff() => era++;
 
     // What is there

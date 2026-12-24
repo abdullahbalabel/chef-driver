@@ -66,8 +66,11 @@ internal sealed class HandEyes(HandLine line)
     /// Whether he left and came back counts.
     public volatile bool LooksWhoIsThere;
 
+    /// Held while a picture is looked at. Never waited for on the thread of the windows.
     private readonly Lock gate = new();
     private IHandCamera? camera;
+    /// The camera before this one goes off, and what was seen is forgotten. The next one waits for that.
+    private Task ending = Task.CompletedTask;
     private HandModels? models;
     private HandLooker? looker;
     private HandTrace? trace;
@@ -79,34 +82,46 @@ internal sealed class HandEyes(HandLine line)
     {
         Stop();
         var mine = Camera();
-        lock (gate) camera = mine;
-        mine.Took = (frame, at) => { if (camera == mine) Take(frame, at); };
-        mine.Ended = () => { if (camera == mine) Ended(); };
+        Volatile.Write(ref camera, mine);
+        mine.Took = (frame, at) => { if (IsStill(mine)) Take(mine, frame, at); };
+        mine.Ended = () => { if (IsStill(mine)) Ended(); };
         try
         {
+            await ending;
+            if (!IsStill(mine)) { mine.Dispose(); return; }
             // The models take a moment, and the camera too: both at once.
-            var ready = Task.Run(() => { lock (gate) { models ??= new HandModels(); looker ??= new HandLooker(models); looker.Reset(); (looked, handSeen, showed) = (-9, -9, -9); trace = Practises ? null : Trace(); } });
+            var ready = Task.Run(() => { lock (gate) { if (!IsStill(mine)) return; models ??= new HandModels(); looker ??= new HandLooker(models); looker.Reset(); (looked, handSeen, showed) = (-9, -9, -9); trace = Practises ? null : Trace(); } });
             await mine.Start();
             await ready;
         }
-        catch { lock (gate) if (camera == mine) camera = null; mine.Dispose(); throw; }
-        if (camera != mine) mine.Dispose();
+        catch { Interlocked.CompareExchange(ref camera, null, mine); mine.Dispose(); throw; }
+        if (!IsStill(mine)) mine.Dispose();
     }
+    private bool IsStill(IHandCamera one) => Volatile.Read(ref camera) == one;
 
     /// Whoever calls this puts everything away himself: no more events come.
     public void Stop()
     {
-        IHandCamera? old;
-        lock (gate) (old, camera) = (camera, null);
-        old?.Dispose();
-        lock (gate) { looker?.Reset(); trace?.Dispose(); trace = null; }
-        line.Ask("reset");
+        var old = Interlocked.Exchange(ref camera, null);
+        ending = ending.ContinueWith(_ =>
+        {
+            try { old?.Dispose(); } catch (Exception) { } // a camera that was pulled out
+            lock (gate) { looker?.Reset(); trace?.Dispose(); trace = null; }
+        }, TaskScheduler.Default);
+        line.Tell("reset");
     }
 
-    /// Gives the memory of the models back.
+    /// Gives the memory of the models back. Not on the thread of the windows.
     public void Release() { lock (gate) { models?.Dispose(); (models, looker) = (null, null); } }
 
-    private void Take(HandFrame frame, double now)
+    public bool IsAlone => Volatile.Read(ref camera)?.IsAlone == true;
+
+    /// The app ends: the camera is off when this returns, unless it hangs.
+    public void End() { Stop(); ending.Wait(3000); Task.Run(Release).Wait(3000); }
+    /// Tests.
+    internal bool IsOff => ending.IsCompleted;
+
+    private void Take(IHandCamera mine, HandFrame frame, double now)
     {
         if (IsWatched && now - showed >= 1 / 31.0) { showed = now; Show(frame); }
         // Nobody there: a look now and then is enough, and the PC stays cool. A little less than the time between two pictures, which is never even.
@@ -114,7 +129,7 @@ internal sealed class HandEyes(HandLine line)
         looked = now;
         lock (gate)
         {
-            if (looker is null || camera is null) return;
+            if (looker is null || !IsStill(mine)) return;
             var seen = looker.Look(frame, now, wantsFace, AsksHead);
             if (seen.Hands.Count > 0) handSeen = now;
             if (!LooksWhoIsThere) seen.There = null;
@@ -123,7 +138,8 @@ internal sealed class HandEyes(HandLine line)
             wantsFace = (bool?)said["wantsFace"] == true;
             var sight = HandSight.Read(said, width);
             trace?.Add(seen, sight, isBusy, stops, now);
-            Saw(sight);
+            // It was turned off meanwhile: nothing more comes from it.
+            if (IsStill(mine)) Saw(sight);
         }
     }
 

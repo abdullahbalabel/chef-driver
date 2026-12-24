@@ -20,14 +20,18 @@ public class HandTests
         public Action Ended { get; set; } = () => { };
         public CameraTrouble? Trouble;
         public bool IsOn;
+        /// How long it takes to go off.
+        public int Slow;
+        public bool IsAlone { get; init; }
         public Task Start() { if (Trouble is { } t) throw new CameraException(t); IsOn = true; return Task.CompletedTask; }
-        public void Dispose() => IsOn = false;
+        public void Dispose() { Thread.Sleep(Slow); IsOn = false; }
     }
 
     private sealed class Room
     {
         public readonly List<FakeCamera> Cameras = [];
         public CameraTrouble? Trouble;
+        public bool IsAlone;
         public HandLink.State Chef = new();
         public readonly List<string> Did = [];
         public bool Takes = true;
@@ -40,7 +44,7 @@ public class HandTests
     {
         Now = () => room.Chef, Stop = () => room.Did.Add("stop"), Answer = (yes, id) => { room.Did.Add($"{(yes ? "yes" : "no")} {id}"); return room.Takes; }, Submit = t => { room.Did.Add("task " + t); return room.Takes; },
         Listen = () => { room.Did.Add("listen"); return true; }, CloseCard = () => { room.Did.Add("card"); return true; }, ShowPage = () => room.Did.Add("page"),
-    }, Part, () => { var one = new FakeCamera { Trouble = room.Trouble }; room.Cameras.Add(one); return one; }, _ => Task.FromResult<string?>(""), isRehearsal: true);
+    }, Part, () => { var one = new FakeCamera { Trouble = room.Trouble, IsAlone = room.IsAlone }; room.Cameras.Add(one); return one; }, _ => Task.FromResult<string?>(""), isRehearsal: true);
 
     internal static HandControl Rehearsal(out List<string> did, SettingsStore settings) { var room = new Room(); did = room.Did; return Rehearse(room, settings); }
 
@@ -52,6 +56,7 @@ public class HandTests
         LookTests.OnScreenThread(() =>
         {
             var sent = new List<Native.INPUT>();
+            HandControl.Patience = TimeSpan.FromMilliseconds(150);
             HandActs.Instead = all => { lock (sent) sent.AddRange(all); };
             var (room, settings) = (new Room(), new SettingsStore { ReduceMotion = true });
             var hand = Rehearse(room, settings);
@@ -114,12 +119,220 @@ public class HandTests
         hand.Turn(true);
         LookTests.Pump(200);
         Assert.True(hand.IsOn && hand.Trouble is null);
-        // It ends by itself: a cable, or another program.
+        // It ends by itself: a cable, or another program. Once it comes back alone.
+        room.Did.Clear();
+        room.On!.Ended();
+        LookTests.Pump(200);
+        Assert.True(hand.IsOn && room.On is not null);
         room.On!.Ended();
         LookTests.Pump(100);
         Assert.False(hand.IsOn);
         Assert.Contains("camera stopped", hand.Trouble);
+        Assert.Contains("camera stopped", hand.Said);
+        Assert.Empty(room.Did); // he works in another program by now: no window comes up over it
     });
+
+    /// After sleep a camera on a cable is there a few seconds later than the rest.
+    [Theory]
+    [InlineData(CameraTrouble.None)]
+    [InlineData(CameraTrouble.Taken)]
+    public void AfterSleepTheCameraMayBeLate(object trouble) => With((room, hand, _, _) =>
+    {
+        hand.Turn(true);
+        LookTests.Pump(200);
+        hand.Rest("sleep", true);
+        LookTests.Pump(50);
+        room.Trouble = (CameraTrouble)trouble;
+        hand.Rest("sleep", false);
+        LookTests.Pump(100);
+        Assert.True(hand.IsOn && hand.Trouble is null);
+        room.Trouble = null;
+        LookTests.Pump(400);
+        Assert.True(hand.IsOn && room.On is not null);
+        // One that never comes: three times, and then it is off and says so, without a window of its own.
+        hand.Rest("sleep", true);
+        room.Trouble = (CameraTrouble)trouble;
+        var before = room.Cameras.Count;
+        hand.Rest("sleep", false);
+        LookTests.Pump(900);
+        Assert.Equal(before + 3, room.Cameras.Count);
+        Assert.False(hand.IsOn);
+        Assert.NotEmpty(hand.Said);
+        Assert.Empty(room.Did);
+    });
+
+    /// A camera takes a moment to go off, and what was said to `chef-hands` too: the windows wait for neither.
+    [Fact]
+    public void TheWindowsWaitForNoCamera() => With((room, hand, _, _) =>
+    {
+        hand.Turn(true);
+        LookTests.Pump(200);
+        room.On!.Slow = 900;
+        var clock = Stopwatch.StartNew();
+        hand.Turn(false);
+        hand.Turn(true);
+        Assert.True(clock.ElapsedMilliseconds < 400, $"{clock.ElapsedMilliseconds} ms");
+        LookTests.Pump(300);
+        Assert.False(room.Cameras[^1].IsOn); // the next one waits until the first has let go
+        LookTests.Pump(1000);
+        Assert.True(room.Cameras[^1].IsOn && !room.Cameras[^2].IsOn);
+    });
+
+    /// The first line may take long, the others may not.
+    [Fact]
+    public void TheFirstAnswerMayTakeLonger()
+    {
+        var script = Path.Combine(Path.GetTempPath(), $"chef-slow-{Environment.ProcessId}.cmd");
+        File.WriteAllText(script, "@ping -n 5 127.0.0.1 >nul\r\n@echo {\"id\":1,\"risky\":true}\r\n@ping -n 4 127.0.0.1 >nul\r\n");
+        try
+        {
+            using var line = new HandLine(script);
+            Assert.True((bool?)line.Ask("risky")?["risky"]);
+            Assert.Null(line.Ask("risky"));
+        }
+        finally { try { File.Delete(script); } catch (IOException) { } }
+    }
+
+    /// The page is looked at no more once its window is put down.
+    [Fact]
+    public void NothingIsTriedBehindAMinimizedWindow() => With((room, hand, settings, _) =>
+    {
+        var page = new HandPage(hand, settings, (_, rows) => { var all = new StackPanel(); foreach (var row in rows.OfType<FrameworkElement>()) all.Children.Add(row); return all; }, _ => { });
+        var window = new Window { Content = page, Left = -20000, Width = 700, Height = 600, ShowInTaskbar = false, ShowActivated = false, WindowStartupLocation = WindowStartupLocation.Manual };
+        window.Show();
+        room.IsAlone = true;
+        hand.Practise(true);
+        LookTests.Pump(300);
+        Assert.NotNull(room.On);
+        Assert.True(hand.HasCameraAlone);
+        window.WindowState = WindowState.Minimized;
+        LookTests.Pump(200);
+        Assert.True(!hand.Practises && room.On is null);
+        window.WindowState = WindowState.Normal;
+        LookTests.Pump(100);
+        Assert.Null(room.On); // it doesn't go on by itself
+        page.Leave();
+        window.Close();
+    });
+
+    [Theory]
+    [InlineData(1280, 720, 30, true)]
+    [InlineData(640, 480, 30, true)]
+    [InlineData(1920, 1080, 25, true)]
+    [InlineData(320, 240, 30, false)]
+    [InlineData(1920, 1080, 5, false)]
+    [InlineData(640, 480, 0, false)]
+    public void ASharedCameraHasToBeGoodEnough(uint width, uint height, double rate, bool isEnough) => Assert.Equal(isEnough, HandCamera.IsEnough(width, height, rate));
+
+    // Whose mouse it is
+
+    private static InputWatcher Watcher(List<string> did) => new() { TookOver = () => { lock (did) did.Add("took"); }, Idle = () => { lock (did) did.Add("idle"); }, DoubleEscape = () => { lock (did) did.Add("escape"); } };
+
+    /// The hand is the user's own mouse: Chef waits for it. But it doesn't stop itself, and its Escape isn't his.
+    [Fact]
+    public void ChefWaitsForTheHandToo()
+    {
+        List<string> did = [];
+        var watcher = Watcher(did);
+        watcher.Moused(0x201, 10, 10, isInjected: true, HandActs.Mark);
+        for (var i = 0; i < 2; i++) watcher.Keyed(0x1B, isInjected: true, HandActs.Mark);
+        Thread.Sleep(100);
+        lock (did) Assert.Equal(["took"], did);
+        Assert.False(watcher.InUse);
+        Assert.True(watcher.Untouched < 5000 && watcher.Unpressed < 5000); // in the background he leaves the pointer alone meanwhile
+        Thread.Sleep(1700);
+        lock (did) Assert.Equal(["took", "idle"], did);
+    }
+
+    /// While Chef himself clicks, a hand in the air would only come in between. Other programs that send keys are nobody.
+    [Fact]
+    public void TheHandWaitsForChefsMouse()
+    {
+        List<string> did = [];
+        var watcher = Watcher(did);
+        watcher.Moused(0x201, 10, 10, isInjected: true, 0);
+        Assert.False(watcher.InUse);
+        watcher.Moused(0x201, 10, 10, isInjected: true, Native.InputTag);
+        Assert.True(watcher.InUse);
+        Thread.Sleep(800);
+        Assert.False(watcher.InUse);
+        watcher.Moused(0x201, 10, 10, isInjected: false, 0);
+        Assert.True(watcher.InUse);
+        Thread.Sleep(100);
+        lock (did) Assert.Equal(["took"], did);
+    }
+
+    /// Whatever goes wrong while other programs are asked, the app goes on. And nothing is asked before the hand is used.
+    [Fact]
+    public void AProgramThatAnswersNonsenseEndsNothing()
+    {
+        using var targets = new HandTargets();
+        Assert.False(targets.IsAsked);
+        foreach (var e in new Exception[] { new NotImplementedException(), new ArgumentException(), new ArithmeticException(), new NullReferenceException(), new InvalidCastException(), new System.ComponentModel.Win32Exception() }) targets.Move(() => throw e);
+        using var done = new ManualResetEventSlim();
+        targets.Move(done.Set);
+        Assert.True(done.Wait(5000));
+        Assert.True(targets.IsAsked);
+    }
+
+    /// The PC is locked in the middle of a drag, or Windows asks for permission: it takes nothing then, and the button would stay down.
+    [Fact]
+    public void NoButtonStaysDown() => With((_, hand, _, sent) =>
+    {
+        hand.Turn(true);
+        LookTests.Pump(200);
+        HandActs.Take(new() { X = 5, Y = 5 });
+        Assert.True(HandActs.HoldsSomething);
+        HandActs.Refused = true;
+        try
+        {
+            HandActs.Drop(new() { X = 9, Y = 9 });
+            LookTests.Pump(700);
+            Assert.True(HandActs.HoldsSomething);
+        }
+        finally { HandActs.Refused = false; }
+        lock (sent) sent.Clear();
+        LookTests.Pump(900);
+        Assert.False(HandActs.HoldsSomething);
+        lock (sent)
+        {
+            // Escape first, so that nothing lands where the pointer is by now.
+            Assert.Equal(0x1B, sent[0].u.ki.wVk);
+            Assert.Equal(1, sent.Count(s => s.type == 0 && s.u.mi.dwFlags == 0x0004));
+        }
+        LookTests.Pump(700);
+        lock (sent) Assert.Equal(3, sent.Count);
+    });
+
+    /// The finger was down again before the microphone was open: then it stays closed.
+    [Fact]
+    public async Task TheMicrophoneIsNotLeftOpen()
+    {
+        using var line = new HandLine(Part);
+        var opened = 0;
+        using var ears = new HandEars(line, _ => Task.FromResult<string?>("")) { Microphone = _ => { opened++; return new FakeCamera(); } };
+        ears.Close();
+        ears.Open();
+        Assert.Equal(0, opened);
+        await ears.Begin();
+        Assert.Equal(1, opened);
+        ears.Drop();
+        ears.Open();
+        Assert.Equal(1, opened);
+    }
+
+    [Fact]
+    public void TheDiaryStaysSmall()
+    {
+        Environment.SetEnvironmentVariable("CHEF_SETTINGS_DIR", Path.Combine(Path.GetTempPath(), "chef-hand-tests-" + Environment.ProcessId));
+        Directory.CreateDirectory(HandDiary.Folder);
+        var file = Path.Combine(HandDiary.Folder, "diary.jsonl");
+        File.WriteAllLines(file, Enumerable.Repeat("{'at':'2020-01-01 10:00:00','what':'click','of':''}", 30_000).Append($"{{'at':'{DateTime.Now:yyyy-MM-dd} 00:00:01','what':'flick','of':''}}").Select(l => l.Replace((char)39, (char)34)));
+        Assert.True(new FileInfo(file).Length > HandDiary.Most);
+        Assert.Equal(1, new HandDiary().Today["flick"]);
+        Assert.True(new FileInfo(file).Length < HandDiary.Most);
+        File.Delete(file);
+    }
 
     /// A camera that sends nothing more says no goodbye.
     [Fact]

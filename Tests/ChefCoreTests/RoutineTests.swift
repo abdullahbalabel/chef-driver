@@ -241,6 +241,12 @@ final class RoutineTests: XCTestCase {
         XCTAssertFalse(RoutineLimits.allows("Pay 420 SAR?", routine: routine, screen: page("420 SAR", "Somebody else")))
         XCTAssertFalse(RoutineLimits.allows("Pay 420 USD to City Water?", routine: routine, screen: page("420 USD")))
         XCTAssertFalse(RoutineLimits.allows("Pay City Water?", routine: routine, screen: page("420 SAR")), "the question has to name the amount")
+        // The Windows app once kept the name of the currency in Arabic.
+        for (kept, code) in [("ريال سعودي", "SAR"), ("درهم إماراتي", "AED"), ("جنيه مصري", "EGP"), ("جنيه إسترليني", "GBP")] {
+            routine.currency = kept
+            XCTAssertTrue(RoutineLimits.allows("Pay 420 \(code) to City Water?", routine: routine, screen: page("420 \(code)")), kept)
+            XCTAssertFalse(RoutineLimits.allows("Pay 420 USD to City Water?", routine: routine, screen: page("420 USD")), kept)
+        }
         routine.maxAmount = nil
         XCTAssertFalse(RoutineLimits.allows("Pay 420 SAR to City Water?", routine: routine, screen: page("420 SAR")))
     }

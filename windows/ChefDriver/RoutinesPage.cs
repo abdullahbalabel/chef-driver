@@ -130,7 +130,7 @@ internal sealed class RoutinesPage : StackPanel
         return list;
     }
 
-    private static string[] days => ["Sunday", L("Monday", "الاتنين"), L("Tuesday", "التلات"), L("Wednesday", "الأربع"), L("Thursday", "الخميس"), L("Friday", "الجمعة"), "Saturday"];
+    private static string[] days => [L("Sunday", "الأحد"), L("Monday", "الاتنين"), L("Tuesday", "التلات"), L("Wednesday", "الأربع"), L("Thursday", "الخميس"), L("Friday", "الجمعة"), L("Saturday", "السبت")];
 
     private FrameworkElement Schedule(JsonObject r)
     {
@@ -162,6 +162,11 @@ internal sealed class RoutinesPage : StackPanel
         return list;
     }
 
+    /// Kept as SAR, EGP and so on, whatever the language of the interface: that is what the engine compares with the screen before he pays.
+    private static readonly (string id, string arabic)[] currencies = [("SAR", "ريال سعودي"), ("EGP", "جنيه مصري"), ("USD", "دولار"), ("EUR", "يورو"), ("AED", "درهم إماراتي"), ("GBP", "جنيه إسترليني")];
+    /// The name in Arabic was kept for a while.
+    internal static string Currency(string? kept) => kept is not { Length: > 0 } ? "SAR" : currencies.FirstOrDefault(c => c.arabic == kept).id ?? kept;
+
     private FrameworkElement Approval(JsonObject r)
     {
         var list = new StackPanel();
@@ -173,8 +178,9 @@ internal sealed class RoutinesPage : StackPanel
         Add(L("Only to", "لناس معينة بس"), Glow.Field(who, L("Allowed recipients", "المسموح يتبعت لهم"), 330, L("name@company.com, Sam Green", "أحمد علي، name@company.com")));
         var most = new TextBox { Text = (double?)r["maxAmount"] is { } amount ? amount.ToString("0.##", CultureInfo.InvariantCulture) : "" };
         most.LostKeyboardFocus += (_, _) => { if (double.TryParse(most.Text.Trim(), NumberStyles.Number, CultureInfo.InvariantCulture, out var v) && v > 0) r["maxAmount"] = v; else { r.Remove("maxAmount"); most.Text = ""; } Edit(r); };
-        var currency = new Glow.Menu(L("Currency", "العملة"), [(L("SAR", "ريال سعودي"), L("SAR", "ريال سعودي")), (L("EGP", "جنيه مصري"), L("EGP", "جنيه مصري")), (L("USD", "دولار"), L("USD", "دولار")), (L("EUR", "يورو"), L("EUR", "يورو")), (L("AED", "درهم إماراتي"), L("AED", "درهم إماراتي")), (L("GBP", "جنيه إسترليني"), L("GBP", "جنيه إسترليني"))], (string?)r["currency"] is { Length: > 0 } c ? c : L("SAR", "ريال سعودي"), v => { r["currency"] = v; Edit(r); }) { Margin = new(8, 0, 0, 0) };
-        if ((string?)r["currency"] is not { Length: > 0 }) r["currency"] = L("SAR", "ريال سعودي");
+        var chosen = Currency((string?)r["currency"]);
+        r["currency"] = chosen;
+        var currency = new Glow.Menu(L("Currency", "العملة"), [.. currencies.Select(c => (c.id, L(c.id, c.arabic)))], chosen, v => { r["currency"] = v; Edit(r); }) { Margin = new(8, 0, 0, 0) };
         Add(L("Pay at most", "أقصى مبلغ يدفعه"), new StackPanel { Orientation = Orientation.Horizontal, Children = { Glow.Field(most, L("Pay at most", "أقصى مبلغ يدفعه"), 110, L("never", "ولا حاجة")), currency } });
         var note = Small(L("He checks the recipient and the total on the screen itself. Anyone else, a higher amount, or something he can't read there: he stops and asks. Deleting and passwords always ask.", "بيراجع الشخص والإجمالي من الشاشة نفسها. لو حد تاني، أو مبلغ أكبر، أو حاجة مش قادر يقراها، بيقف ويسألك. الحذف وكلمات السر بيسألك عليهم دايمًا."));
         note.Margin = new(0, 10, 0, 0);

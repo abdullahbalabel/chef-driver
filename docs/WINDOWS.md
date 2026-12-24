@@ -87,7 +87,8 @@ the face in each picture with ONNX Runtime, on the processor: about 7 ms for a p
 further away, because the tip of a finger that points out of a fist is near the edge of the first look.
 What they mean is decided by `HandCore`, the same Swift code with the same times and distances as on the Mac, in `chef-hands.exe`. It is a
 process of its own, so that a palm stops Chef also while the engine is busy or starts again, and it gets numbers, never a picture.
-`HandControl.cs` does what comes back: pointer, clicks, windows, sound, Chef.
+`HandControl.cs` does what comes back: pointer, clicks, windows, sound, Chef. For Chef that is the user's own mouse: he waits while the hand clicks,
+drags or scrolls (Settings > Behavior), and while his own mouse or keyboard works only the open palm counts.
 
 | Model (`windows/ChefDriver/Hands/models`) | From | Licence | Size |
 | --- | --- | --- | --- |
@@ -96,10 +97,12 @@ process of its own, so that a palm stops Chef also while the engine is busy or s
 | `face.onnx`: whether there is a face, and where the mouth is | YuNet | MIT | 0.2 MB |
 
 `scripts/hand_models.py` writes Google's files down as ONNX with the same weights and says where they come from. `CREDITS.txt` beside them has
-the addresses and checksums.
+the addresses and checksums, and the licences are there too, with those of ONNX Runtime.
 
 - The camera is on only while the hand is used or tried, never because of a setting: after a restart it is off. The hand in the bar turns
   green, Chef's icon and the tray icon get a green point, and the light of the camera is on too.
+- It is watched along with other apps, so a video call can use it at the same time. Only a camera whose pictures are smaller than 640 by 480 or fewer than 24 a second
+  as it is set is taken by Chef alone; the page of the hand says so then, and the hand has to be off for a call.
 - It rests while the PC is locked or sleeps, and is off with Ctrl+Alt+H. Esc twice ends whatever the hand is doing, and Chef's work.
 - `%APPDATA%\Chef Driver\Hands` keeps times and names of gestures, to count the wrong ones. No picture, no place of a hand.
 - A click by hand never approves something risky, not even on the button itself; a thumb and a nod answer only his plan.

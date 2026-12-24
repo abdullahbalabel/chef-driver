@@ -13,11 +13,13 @@ internal sealed class HandDiary
     public Dictionary<string, int> Today { get; private set; } = [];
     public string? Last { get; private set; }
     private string day = "";
+    private int added;
     private static string Now => DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
 
     public HandDiary()
     {
         Roll();
+        Shorten();
         try
         {
             foreach (var line in File.ReadLines(File_))
@@ -32,6 +34,7 @@ internal sealed class HandDiary
     {
         Roll();
         Today[what] = Today.GetValueOrDefault(what) + 1;
+        if (++added % 1000 == 0) Shorten();
         Write(File_, new() { ["at"] = Now, ["what"] = what, ["of"] = what == "wrong" ? Last ?? "" : "" });
         if (what != "wrong") Last = what;
     }
@@ -44,6 +47,19 @@ internal sealed class HandDiary
         var file = Path.Combine(Folder, "ears.jsonl");
         try { if (new FileInfo(file) is { Exists: true, Length: > 500_000 }) File.Delete(file); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         Write(file, line);
+    }
+
+    /// Years of gestures: the older half goes. What was counted today is at the end and stays.
+    internal const int Most = 1_000_000;
+    private static void Shorten()
+    {
+        try
+        {
+            if (new FileInfo(File_) is not { Exists: true, Length: > Most }) return;
+            var lines = File.ReadAllLines(File_);
+            File.WriteAllLines(File_, lines[(lines.Length / 2)..]);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 
     private static void Write(string file, JsonObject line)

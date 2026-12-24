@@ -92,6 +92,8 @@ public partial class LanguageTests
          "runs":[{"id":"1","routine":"a","started":"2026-12-01T06:00:00Z","ended":"2026-12-01T06:04:00Z","end":"done","result":"6","values":{},"steps":[],"approved":[],"bySchedule":true},
                  {"id":"2","routine":"a","started":"2026-11-01T06:00:00Z","ended":"2026-11-01T06:04:00Z","end":"missed","result":"","values":{},"steps":[],"approved":[],"bySchedule":true}]}
         """;
+    /// Every week, on Sunday or Saturday: days that are easy to forget.
+    private static JsonObject Weekly(bool arabic, int day) { var book = Book(arabic); (book["routines"]![0]!["schedule"]!["every"], book["routines"]![0]!["schedule"]!["weekday"]) = ("week", day); return book; }
     private static JsonObject Book(bool arabic) => (JsonObject)JsonNode.Parse(arabic ? Routines.Replace("NAME", "فواتير الشهر").Replace("TASK", "هات الفواتير").Replace("STEP", "أفتح الإيميل").Replace("ASK", "أنهي شهر؟") : Routines.Replace("NAME", "Invoices").Replace("TASK", "Get them").Replace("STEP", "Open the mail").Replace("ASK", "Which month?"))!;
 
     [Theory]
@@ -142,6 +144,21 @@ public partial class LanguageTests
                     settings.Show(page);
                     if (page == "Routines") { Check(settings.Window, "no routines"); settings.Hear("routines", Book(arabic)); LookTests.Pump(50); All(settings.Window).OfType<Button>().First(b => AutomationProperties.GetName(b) == L("Open", "افتح")).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent)); }
                     LookTests.Pump(120);
+                    if (page == "Routines")
+                    {
+                        // Kept as SAR in both languages: the engine compares it with the screen.
+                        var money = All(settings.Window).OfType<Glow.Menu>().Single(m => AutomationProperties.GetName(m).StartsWith(L("Currency", "العملة")));
+                        Assert.Equal("SAR", money.Chosen);
+                        foreach (var day in new[] { 1, 7 })
+                        {
+                            settings.Hear("routines", Weekly(arabic, day));
+                            LookTests.Pump(60);
+                            Assert.Contains(All(settings.Window).OfType<Glow.Menu>(), m => m.Chosen == $"{day}" && AutomationProperties.GetName(m).StartsWith(L("Day", "اليوم")));
+                            Check(settings.Window, "week " + day);
+                        }
+                        settings.Hear("routines", Book(arabic));
+                        LookTests.Pump(60);
+                    }
                     Check(settings.Window, provider == "claude" ? page : page + " 2");
                 }
                 settings.Window.Close();
@@ -317,6 +334,17 @@ public partial class LanguageTests
         }
         finally { Words.Use(false); }
     }
+
+    /// For a while the currency was kept in the language of the interface.
+    [Theory]
+    [InlineData("SAR", "SAR")]
+    [InlineData("ريال سعودي", "SAR")]
+    [InlineData("جنيه مصري", "EGP")]
+    [InlineData("جنيه إسترليني", "GBP")]
+    [InlineData("درهم إماراتي", "AED")]
+    [InlineData(null, "SAR")]
+    [InlineData("KWD", "KWD")]
+    public void TheCurrencyIsKeptByItsCode(string? kept, string code) => Assert.Equal(code, RoutinesPage.Currency(kept));
 
     /// The count of things has its own words in Arabic.
     [Theory]

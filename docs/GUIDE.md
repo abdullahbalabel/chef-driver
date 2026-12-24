@@ -216,7 +216,7 @@ You can measure your own setup with `--bench` (see [Development](#development)).
 
 Turn it on in Settings > Hand, with the hand in Chef's bar, or with Control+Option+H (Windows: Ctrl+Alt+H). "Try it here first" on that page
 shows what he sees and presses nothing. The page lists every gesture, has a switch for each of the extra ones, and a short film of each
-(Windows for now).
+(Windows for now). The camera can be shared with a video call; when it can't, the page says so, and the hand has to be off for the call.
 
 - **Point** with one finger, **pinch** to click, pinch and move to scroll, pinch and hold to take something along, two fingers for the menu.
 - **Open palm** while Chef works: he stops. It always works, and so do Escape twice and the shortcut.

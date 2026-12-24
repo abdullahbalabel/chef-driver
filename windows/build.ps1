@@ -27,6 +27,8 @@ Assert-Success 'dotnet publish'
 $target = New-Item -ItemType Directory -Force (Join-Path $out 'engine')
 Copy-Item $engine, (Join-Path $bin 'chef-hands.exe') $target
 Get-ChildItem $runtime -Filter *.dll | Where-Object Name -notin 'swiftRemoteMirror.dll', 'swiftDistributed.dll', 'swift_Differentiation.dll', 'vccorlib140.dll', 'concrt140.dll' | Copy-Item -Destination $target
+# What sees the hand is written in C++, and its runtime isn't on every PC.
+'msvcp140.dll', 'msvcp140_1.dll', 'vcruntime140.dll', 'vcruntime140_1.dll' | ForEach-Object { Copy-Item (Join-Path $runtime $_) $out }
 Remove-Item (Join-Path $out '*.lib') # for programs in C++ only
 Copy-Item "$root\LICENSE" $out -ErrorAction SilentlyContinue
 

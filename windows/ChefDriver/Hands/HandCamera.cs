@@ -15,6 +15,8 @@ internal interface IHandCamera : IDisposable
     /// It ended by itself.
     Action Ended { get; set; }
     Task Start();
+    /// Other apps can't have it as long as this one does.
+    bool IsAlone => false;
 }
 
 internal enum CameraTrouble { NotAllowed, None, Taken }
@@ -28,6 +30,7 @@ internal sealed class HandCamera : IHandCamera
     private MediaCapture? capture;
     private MediaFrameReader? reader;
     private volatile bool over;
+    public bool IsAlone { get; private set; }
     private int looking;
     private byte[] points = [];
 
@@ -52,15 +55,25 @@ internal sealed class HandCamera : IHandCamera
             .OrderBy(f => Rank(f.info.DeviceInformation)).ThenBy(f => f.info.MediaStreamType == MediaStreamType.VideoPreview ? 0 : 1).ToList();
         if (over) return;
         if (found.Count == 0) throw new CameraException(CameraTrouble.None);
-        try { await Open(found[0].group, found[0].info, MediaCaptureSharingMode.ExclusiveControl); }
-        catch (Exception e) when (e is not CameraException && !over && e is not UnauthorizedAccessException)
+        var (group, info) = (found[0].group, found[0].info);
+        try
         {
-            Close();
-            // Another program has it, a call for example: then it is watched along, as it is set.
-            try { await Open(found[0].group, found[0].info, MediaCaptureSharingMode.SharedReadOnly); }
-            catch (Exception again) when (again is not UnauthorizedAccessException) { Close(); throw new CameraException(CameraTrouble.Taken); }
+            // Watched along, as it is set: so a call can have the camera at any time, before or after. Only when these pictures are too small or too
+            // few for a hand is it set by this app, which keeps the others out.
+            var isShared = false;
+            try { isShared = await Open(group, info, MediaCaptureSharingMode.SharedReadOnly); }
+            catch (Exception e) when (!over && e is not UnauthorizedAccessException) { }
+            if (over) { Close(); return; }
+            if (!isShared)
+            {
+                Close();
+                try { await Open(group, info, MediaCaptureSharingMode.ExclusiveControl); }
+                // Another app sets it already: small pictures are better than none.
+                catch (Exception e) when (!over && e is not UnauthorizedAccessException) { Close(); await Open(group, info, MediaCaptureSharingMode.SharedReadOnly, asItIs: true); }
+            }
         }
         catch (UnauthorizedAccessException) { Close(); throw new CameraException(CameraTrouble.NotAllowed); }
+        catch (Exception) { Close(); throw new CameraException(CameraTrouble.Taken); }
         if (over) Close();
     }
 
@@ -68,14 +81,18 @@ internal sealed class HandCamera : IHandCamera
     /// Cameras that programs make up (OBS and others) are software devices.
     internal static bool IsReal(string id) => id.Contains("usb#", StringComparison.OrdinalIgnoreCase) || id.Contains("pci#", StringComparison.OrdinalIgnoreCase) || id.Contains("acpi#", StringComparison.OrdinalIgnoreCase) || id.Contains("display#", StringComparison.OrdinalIgnoreCase);
 
-    private async Task Open(MediaFrameSourceGroup group, MediaFrameSourceInfo info, MediaCaptureSharingMode sharing)
+    /// False: shared, and its pictures aren't good enough.
+    private async Task<bool> Open(MediaFrameSourceGroup group, MediaFrameSourceInfo info, MediaCaptureSharingMode sharing, bool asItIs = false)
     {
         var mine = capture = new MediaCapture();
         await mine.InitializeAsync(new MediaCaptureInitializationSettings { SourceGroup = group, SharingMode = sharing, MemoryPreference = MediaCaptureMemoryPreference.Cpu, StreamingCaptureMode = StreamingCaptureMode.Video });
         if (!mine.FrameSources.TryGetValue(info.Id, out var source)) throw new CameraException(CameraTrouble.None);
-        if (sharing == MediaCaptureSharingMode.ExclusiveControl)
+        static double Rate(MediaFrameFormat f) => f.FrameRate is not { Denominator: > 0 } r ? 0 : (double)r.Numerator / r.Denominator;
+        if (sharing == MediaCaptureSharingMode.SharedReadOnly && !asItIs && source.CurrentFormat is { } now && !IsEnough(now.VideoFormat.Width, now.VideoFormat.Height, Rate(now))) return false;
+        IsAlone = sharing == MediaCaptureSharingMode.ExclusiveControl;
+        if (IsAlone)
         {
-            var best = source.SupportedFormats.OrderBy(f => Worth(f.VideoFormat.Width, f.VideoFormat.Height, f.FrameRate.Denominator == 0 ? 0 : (double)f.FrameRate.Numerator / f.FrameRate.Denominator)).FirstOrDefault();
+            var best = source.SupportedFormats.OrderBy(f => Worth(f.VideoFormat.Width, f.VideoFormat.Height, Rate(f))).FirstOrDefault();
             if (best is not null) await source.SetFormatAsync(best);
         }
         mine.Failed += (_, _) => { if (!over) Ended(); };
@@ -83,7 +100,11 @@ internal sealed class HandCamera : IHandCamera
         reader.AcquisitionMode = MediaFrameReaderAcquisitionMode.Realtime; // only the newest: a late picture is no use
         reader.FrameArrived += Arrived;
         if (await reader.StartAsync() != MediaFrameReaderStartStatus.Success) throw new CameraException(CameraTrouble.Taken);
+        return true;
     }
+
+    /// Fingers can be told apart, and a push isn't over between two pictures.
+    internal static bool IsEnough(uint width, uint height, double rate) => width >= 640 && height >= 480 && rate >= 24;
 
     /// 1280 by 720, thirty a second or a little more: enough for fingers, and less light is lost than with sixty.
     internal static double Worth(uint width, uint height, double rate) => Math.Abs(height - 720.0) / 100 + Math.Abs(width - 1280.0) / 400 + (rate < 24 ? 40 + (24 - rate) : rate > 31 ? (rate - 30) / 30 : 0);

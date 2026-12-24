@@ -16,7 +16,42 @@ internal static class HandActs
     private static readonly int size = Marshal.SizeOf<Native.INPUT>();
     private static readonly Lock one = new();
 
-    private static void Send(params Native.INPUT[] inputs) { if (Instead is { } test) test(inputs); else Native.SendInput((uint)inputs.Length, inputs, size); }
+    /// Tests: Windows takes nothing, as on the lock screen and while it asks for permission.
+    internal static bool Refused { get; set; }
+    /// What is held down, and what lets go of it. Windows may refuse that when the PC is locked in the middle of a drag, and then a button would
+    /// stay down for good.
+    private static readonly Dictionary<(uint, uint), Native.INPUT> held = [];
+    /// Something is still held, and nobody holds it any more.
+    public static event Action? Stuck;
+    public static bool HoldsSomething => holds > 0;
+    private static volatile int holds;
+    /// The button went down to carry something: let go of late, it must not land wherever the pointer is by then.
+    private static bool carries;
+
+    private static void Send(Native.INPUT input)
+    {
+        var isTaken = !Refused;
+        if (isTaken) { if (Instead is { } test) test([input]); else isTaken = Native.SendInput(1, [input], size) == 1; }
+        var isKey = input.type == 1;
+        (uint what, bool isDown, bool isUp) = isKey ? (input.u.ki.wVk, (input.u.ki.dwFlags & 2) == 0, (input.u.ki.dwFlags & 2) != 0)
+            : (input.u.mi.dwFlags & 0x0006) != 0 ? (1u, (input.u.mi.dwFlags & 0x0002) != 0, (input.u.mi.dwFlags & 0x0004) != 0) : (2u, (input.u.mi.dwFlags & 0x0008) != 0, (input.u.mi.dwFlags & 0x0010) != 0);
+        if (isDown && isTaken) held[(input.type, what)] = isKey ? Key((ushort)what, false) : Mouse(what == 1 ? 0x0004u : 0x0010u);
+        if (isUp && isTaken) held.Remove((input.type, what));
+        holds = held.Count;
+        if (isUp && !isTaken && held.ContainsKey((input.type, what))) Stuck?.Invoke();
+        if (!held.ContainsKey((0, 1))) carries = false;
+    }
+    /// Lets go of what stayed down. Not while something is being carried.
+    public static void Release()
+    {
+        lock (one)
+        {
+            if (held.Count == 0) return;
+            // Escape ends a move of files or of a window.
+            if (carries) { Press(0x1B); Thread.Sleep(30); }
+            foreach (var up in held.Values.ToList()) Send(up);
+        }
+    }
     private static Native.INPUT Mouse(uint flags, int data = 0, int x = 0, int y = 0) => new() { type = 0, u = new() { mi = new() { dx = x, dy = y, dwFlags = flags, mouseData = unchecked((uint)data), dwExtraInfo = Mark } } };
     private static Native.INPUT Key(ushort vk, bool down) => new() { type = 1, u = new() { ki = new() { wVk = vk, dwFlags = (down ? 0u : 2u) | (vk is >= 0x21 and <= 0x28 ? 1u : 0u), dwExtraInfo = Mark } } };
 
@@ -44,7 +79,7 @@ internal static class HandActs
     }
 
     // A thing that is taken along: button down, moved, and up again.
-    public static void Take(Native.POINT at) { lock (one) { Move(at); Thread.Sleep(15); Send(Mouse(0x0002)); Thread.Sleep(15); } }
+    public static void Take(Native.POINT at) { lock (one) { Move(at); Thread.Sleep(15); Send(Mouse(0x0002)); carries = holds > 0; Thread.Sleep(15); } }
     public static void Carry(Native.POINT to) { lock (one) Move(to); }
     public static void Drop(Native.POINT at) { lock (one) { Move(at); Thread.Sleep(60); Send(Mouse(0x0004)); } }
     /// Back to where it was. A file: Escape ends the move, and nothing is dropped. A window or a slider: the same way back.
@@ -58,15 +93,17 @@ internal static class HandActs
         }
     }
 
-    /// One key, with Ctrl or without.
-    public static void Press(ushort key, bool control = false)
+    /// One key, with Ctrl and Shift or without.
+    public static void Press(ushort key, bool control = false, bool shift = false)
     {
         lock (one)
         {
             if (control) Send(Key(0x11, true));
+            if (shift) Send(Key(0x10, true));
             Send(Key(key, true));
             Thread.Sleep(8);
             Send(Key(key, false));
+            if (shift) Send(Key(0x10, false));
             if (control) Send(Key(0x11, false));
         }
     }

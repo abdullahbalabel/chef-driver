@@ -391,7 +391,7 @@ public enum RoutineLimits {
         return totals.contains { hasCurrency($0, routine.currency) } && hasCurrency(question, routine.currency)
     }
 
-    private static let currencies = [["sar", "ر.س", "ريال", "﷼"], ["usd", "$", "دولار", "dollars"], ["egp", "ج.م", "جنيه"], ["eur", "€", "يورو", "euros"], ["gbp", "£", "pounds"], ["aed", "د.إ", "درهم"]]
+    private static let currencies = [["sar", "ر.س", "ريال", "ريال سعودي", "﷼"], ["usd", "$", "دولار", "dollars"], ["egp", "ج.م", "جنيه", "جنيه مصري"], ["eur", "€", "يورو", "euros"], ["gbp", "£", "pounds", "جنيه إسترليني"], ["aed", "د.إ", "درهم", "درهم إماراتي"]]
 
     private static func hasCurrency(_ text: String, _ currency: String) -> Bool {
         let wanted = currency.lowercased(), text = text.lowercased()

@@ -22,16 +22,22 @@ internal sealed class HandEars(HandLine line, Func<float[], Task<string?>> read)
     private IDisposable? microphone;
     private readonly List<float> sound = [];
     private bool isOpen, wasVoice, isReading;
+    /// The finger is up. It may be down again before the microphone is open.
+    private bool isWanted;
     private double? closesAt;
     /// Goes up when everything that was said so far counts no more.
     private int round;
     /// Read at the first short silence: a quick command is done then and there, and anything else is ready when the sentence ends.
     private (double key, Task<string?> text)? early;
 
-    public void Open()
+    /// The finger is up. Doesn't wait for the microphone.
+    public Task Begin() { lock (gate) isWanted = true; return Task.Run(Open); }
+
+    internal void Open()
     {
         lock (gate)
         {
+            if (!isWanted) return;
             closesAt = null;
             if (isOpen) return;
             sound.Clear();
@@ -49,10 +55,10 @@ internal sealed class HandEars(HandLine line, Func<float[], Task<string?>> read)
     }
 
     /// The finger went down. Who is in the middle of a sentence is heard out, and who is about to say one has a moment.
-    public void Close() { lock (gate) if (isOpen) closesAt ??= Now + 1.5; }
+    public void Close() { lock (gate) { isWanted = false; if (isOpen) closesAt ??= Now + 1.5; } }
 
     /// Stop, the lock screen, the switch: at once, and what was said is forgotten.
-    public void Drop() { DroppedAt = Now; lock (gate) round++; End(); }
+    public void Drop() { DroppedAt = Now; lock (gate) { round++; isWanted = false; } End(); }
     public void Dispose() => Drop();
 
     private void End()

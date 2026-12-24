@@ -190,7 +190,7 @@ internal sealed partial class ChefApp : Application
         {
             Now = ChefNow, Stop = () => StopWork(), Answer = AnswerFromOutside, Listen = ListenForAWhile, CloseCard = CloseCard, ShowPage = () => OpenSettings("Hand"),
             Submit = text => { if (Working || Desktop.Locked()) return false; Submit(text); return true; },
-            IsBusy = () => watcher.Untouched < 700,
+            IsBusy = () => watcher.InUse,
         }, path);
         (panel.Hand, panel.RefusesHand) = (hand.Toggle, hand.RefuseRisk);
         hand.Changed += ShowHand;

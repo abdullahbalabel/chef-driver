@@ -161,7 +161,7 @@ internal static class SpeechPane
                 if (settings.SpeechVoice.Length == 0 && offer.Voices.Count > 0) settings.SpeechVoice = offer.Voices[0].id;
                 keep();
             }
-            if (!trying) state.Text = offer.Problem is { } problem ? "✗ " + problem : L("✓ The server answers", "✓ السيرفر بيرد") + (offer.Voices.Count > 0 ? L($" and has {offer.Voices.Count} voices.", $"، وعنده {offer.Voices.Count} صوت.") : L(". It has no list of voices: type the name of one.", "، بس معندوش قايمة أصوات: اكتب اسم الصوت."));
+            if (!trying) state.Text = offer.Problem is { } problem ? "✗ " + problem : L("✓ The server answers", "✓ السيرفر بيرد") + (offer.Voices.Count > 0 ? L($" and has {offer.Voices.Count} {(offer.Voices.Count == 1 ? "voice" : "voices")}.", $"، وعنده {Counted(offer.Voices.Count, "voices", "صوت واحد", "صوتين", "أصوات", "صوت")}.") : L(". It has no list of voices: type the name of one.", "، بس معندوش قايمة أصوات: اكتب اسم الصوت."));
             Show(offer);
         }
 

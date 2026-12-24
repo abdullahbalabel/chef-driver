@@ -55,6 +55,8 @@ internal sealed class HandControl : IDisposable
     public HashSet<string> Done { get; } = [];
     public IReadOnlyDictionary<string, int> Today => diary.Today;
     public bool HasKeys { get; private set; }
+    /// Another app can't have the camera meanwhile, a call for example.
+    public bool HasCameraAlone => WantsCamera && eyes.IsAlone;
     /// Kept together in a line of Arabic.
     public const string Keys = "\u2066Ctrl+Alt+H\u2069";
     internal string Said => overlay.Said;
@@ -69,7 +71,7 @@ internal sealed class HandControl : IDisposable
         void Do(Action act) => thread.BeginInvoke(DispatcherPriority.Send, act);
         eyes.Saw = sight => Do(() => See(sight));
         eyes.Showed = (w, h, points) => Do(() => { if (WantsCamera) Pictured?.Invoke(w, h, points); });
-        eyes.Ended = () => Do(() => { if (WantsCamera) Failed(line.IsOver ? L("Chef's part for the hand (engine\\chef-hands.exe) keeps stopping. Quit and open Chef Driver again.", "الجزء بتاع الإيد في شيف بيقف كل شوية. اقفل شيف وافتحه تاني.") : L("The camera stopped. Try again.", "الكاميرا وقفت. جرّب تاني.")); });
+        eyes.Ended = () => Do(() => { if (WantsCamera && (line.IsOver || !Again())) Failed(line.IsOver ? L("Chef's part for the hand (engine\\chef-hands.exe) keeps stopping. Quit and open Chef Driver again.", "الجزء بتاع الإيد في شيف بيقف كل شوية. اقفل شيف وافتحه تاني.") : L("The camera stopped. Try again.", "الكاميرا وقفت. جرّب تاني.")); });
         ears.Said = (text, from, to, meant) => Do(() => Heard(text, to, meant));
         ears.Voice = speaks => Do(() => overlay.Voice(speaks));
         ears.Fate = (what, loudest, room, seconds) => Do(() =>
@@ -79,6 +81,8 @@ internal sealed class HandControl : IDisposable
             if (what == "unsure") overlay.Say(L("I heard you, but not clearly. Say it again", "سمعتك بس الكلام مش واضح. قولها تاني"), "ear", 3);
             if (what is "noModel" or "late") overlay.Say(L("I was still getting ready to listen. Say it again", "السمع كان لسه بيجهز. قولها تاني"), "ear", 3);
         });
+        frees = new(TimeSpan.FromSeconds(0.5), DispatcherPriority.Normal, (_, _) => LetGo(), thread) { IsEnabled = false };
+        HandActs.Stuck += OnStuck;
         guards = new(TimeSpan.FromSeconds(0.5), DispatcherPriority.Normal, (_, _) => Guard(), thread) { IsEnabled = false };
         looks = new(TimeSpan.FromSeconds(0.25), DispatcherPriority.Normal, (_, _) => LookAtChef(), thread) { IsEnabled = false };
         Tune();
@@ -100,8 +104,10 @@ internal sealed class HandControl : IDisposable
         (IsOn, Practises) = (false, false);
         PutAway();
         Settled();
-        guards.Stop(); looks.Stop();
-        eyes.Stop(); eyes.Release();
+        guards.Stop(); looks.Stop(); frees.Stop();
+        HandActs.Stuck -= OnStuck;
+        if (HandActs.HoldsSomething) HandActs.Release();
+        eyes.End();
         ears.Dispose(); targets.Dispose(); overlay.Close(); line.Dispose();
         if (window is null) return;
         Microsoft.Win32.SystemEvents.SessionSwitch -= OnSession;
@@ -121,7 +127,7 @@ internal sealed class HandControl : IDisposable
     private bool WantsCamera => rests.Count == 0 && (IsOn || Practises);
     /// Until he switches it on nothing on the PC is touched.
     private bool OnlyTries => !IsOn;
-    private readonly DispatcherTimer guards, looks;
+    private readonly DispatcherTimer guards, looks, frees;
     private double? beganAt;
     private double seenAt, againAt = -100;
     private bool greeted;
@@ -155,7 +161,25 @@ internal sealed class HandControl : IDisposable
     {
         if (begins ? !rests.Add(why) : !rests.Remove(why)) return;
         if (begins) targets.CallOff();
-        _ = Look();
+        _ = Look(again: !begins);
+        if (!begins && rests.Count == 0) LetGo();
+    }
+
+    // Windows may refuse what lets go of a button: on the lock screen, or while it asks for permission. It is tried until it is taken.
+    private void OnStuck() => thread.BeginInvoke(frees.Start);
+    private void LetGo()
+    {
+        if (!HandActs.HoldsSomething) { frees.Stop(); return; }
+        if (carried is not { IsDown: true }) Do(HandActs.Release);
+    }
+
+    /// The camera went away by itself, which the ones on a cable do after sleep: once more from the beginning, before he is bothered.
+    private bool Again()
+    {
+        if (Now - againAt <= 60) return false;
+        againAt = Now;
+        _ = Look(again: true);
+        return true;
     }
 
     public void Toggle() => Turn(!IsOn);
@@ -187,6 +211,9 @@ internal sealed class HandControl : IDisposable
     }
 
     private int turns;
+    /// How long is waited for a camera that isn't there yet, or that another app still holds.
+    internal static TimeSpan Patience { get; set; } = TimeSpan.FromSeconds(2.5);
+    /// `again`: it was on before, and comes back by itself.
     private async Task Look(bool again = false)
     {
         var mine = ++turns;
@@ -208,7 +235,13 @@ internal sealed class HandControl : IDisposable
         try
         {
             if (!HandModels.AreHere) throw new FileNotFoundException();
-            await eyes.Start();
+            for (var tries = again ? 2 : 0; ; tries--)
+                try { await eyes.Start(); break; }
+                catch (Exception e) when (tries > 0 && mine == turns && e is not CameraException { Why: CameraTrouble.NotAllowed })
+                {
+                    await Task.Delay(Patience);
+                    if (mine != turns) return;
+                }
             if (mine != turns) return;
             if (!WantsCamera) { eyes.Stop(); return; }
             beganAt = Now;
@@ -231,21 +264,21 @@ internal sealed class HandControl : IDisposable
     private void PutAway()
     {
         LetFall();
-        overlay.Away(); ears.Drop(); line.Ask("free");
+        overlay.Away(); ears.Drop(); line.Tell("free");
         pinches++;
         (current, scrolls, isHeld, held, holding, armed) = (null, false, false, null, null, false);
     }
 
     /// Esc twice: whatever the hand is doing ends, as if it had gone away.
-    public void CallOff() { targets.CallOff(); PutAway(); line.Ask("reset"); }
+    public void CallOff() { targets.CallOff(); PutAway(); line.Tell("reset"); }
 
     private void Guard()
     {
-        if ((armed || carried is not null) && Now - seenAt > 1) { PutAway(); line.Ask("reset"); }
+        if ((armed || carried is not null) && Now - seenAt > 1) { PutAway(); line.Tell("reset"); }
         // A camera that sends nothing more says no goodbye.
         if (!WantsCamera || beganAt is not { } began || Now - Math.Max(began, seenAt) <= 3) return;
         // Once more from the beginning, before he is bothered with it.
-        if (Now - againAt > 60) { againAt = Now; _ = Look(again: true); return; }
+        if (Again()) return;
         Failed(L("The camera sends no picture. See that nothing covers it and no other app holds it, and try again.", "الكاميرا مش بتبعت صورة. اتأكد إن مفيش حاجة مغطياها أو برنامج تاني ماسكها، وجرّب تاني."));
     }
 
@@ -261,7 +294,8 @@ internal sealed class HandControl : IDisposable
         eyes.Stop();
         ReleaseVoice();
         Seen?.Invoke(null);
-        if (!eyes.IsWatched) link.ShowPage();
+        // It worked until now, and he is busy with something else: a word on the screen, and no window that takes his keys.
+        if (!eyes.IsWatched) { if (greeted) overlay.Say(why.Split('\n')[0], "warning", 8); else link.ShowPage(); }
         Changed?.Invoke();
     }
 
@@ -271,7 +305,7 @@ internal sealed class HandControl : IDisposable
     public void Tune()
     {
         var screen = Native.MonitorRect(Native.MonitorFromPoint(default, 1));
-        line.Ask("rules", new()
+        line.Tell("rules", new()
         {
             ["off"] = new JsonArray([.. settings.HandOff.Select(o => (JsonNode)o)]), ["screen"] = new JsonArray(screen.Width / Scale, screen.Height / Scale),
             // Quicker is less way for the hand.
@@ -501,7 +535,7 @@ internal sealed class HandControl : IDisposable
                 Learnt("point");
                 armed = true;
                 overlay.Point(at, holds: false);
-                if (IsOn && settings.HandVoice) { Prepare(); Task.Run(ears.Open); }
+                if (IsOn && settings.HandVoice) { Prepare(); ears.Begin(); }
                 break;
             case "moved":
                 pointer = at;
@@ -515,7 +549,7 @@ internal sealed class HandControl : IDisposable
                     var box = found?.Frame is { } f ? new JsonArray(f.Left / Scale, f.Top / Scale, f.Width / Scale, f.Height / Scale) : null;
                     if ((bool?)line.Ask("look", new() { ["box"] = box, ["x"] = pointer.X / Scale, ["y"] = pointer.Y / Scale, ["at"] = Now })?["takes"] == true) current = found;
                     currentAt = Now;
-                    if (current is { } on) { var mark = on.Target.Json(); (mark["key"], mark["at"]) = (targets.Mark(on), Now); line.Ask("mark", mark); }
+                    if (current is { } on) { var mark = on.Target.Json(); (mark["key"], mark["at"]) = (targets.Mark(on), Now); line.Tell("mark", mark); }
                     overlay.Glow(current?.Frame, current?.Target.Name ?? "");
                 }));
                 break;
@@ -558,7 +592,7 @@ internal sealed class HandControl : IDisposable
             case "dropped":
                 var landed = Carry(at, drops: true);
                 (isHeld, held, holding, current) = (false, null, null, null);
-                line.Ask("free");
+                line.Tell("free");
                 overlay.Point(at, holds: false);
                 if (landed || OnlyTries) overlay.Say(L("Left here", "سيبتها هنا"), "palm", 1.4);
                 break;
@@ -607,7 +641,7 @@ internal sealed class HandControl : IDisposable
                 break;
             case "scrollEnded": (scrolls, isHeld, held) = (false, false, null); break;
             case "disarmed":
-                overlay.Away(); line.Ask("free");
+                overlay.Away(); line.Tell("free");
                 pinches++;
                 (current, armed, isHeld, held, holding) = (null, false, false, null, null);
                 ears.Close();
@@ -641,7 +675,8 @@ internal sealed class HandControl : IDisposable
 
     private static readonly HashSet<string> grows = ["win.msedge", "win.chrome", "win.firefox", "win.brave", "win.opera", "win.vivaldi", "win.arc", "win.chatgpt atlas", "win.photos", "win.microsoft.photos", "win.maps", "win.code", "win.slack", "win.ms-teams", "win.claude", "win.acrobat", "win.acrord32", "win.sumatrapdf"];
     /// Ctrl+W closes a page there, and not all of them.
-    private static readonly HashSet<string> tabbed = ["win.msedge", "win.chrome", "win.firefox", "win.brave", "win.opera", "win.vivaldi", "win.arc", "win.chatgpt atlas", "win.windowsterminal", "win.explorer", "win.notepad"];
+    private static readonly HashSet<string> tabbed = ["win.msedge", "win.chrome", "win.firefox", "win.brave", "win.opera", "win.vivaldi", "win.arc", "win.chatgpt atlas", Terminal, "win.explorer", "win.notepad"];
+    private const string Terminal = "win.windowsterminal"; // there Ctrl+W is the shell's, and deletes a word
 
     public void Wrong()
     {
@@ -731,7 +766,7 @@ internal sealed class HandControl : IDisposable
                         Apps.Activate(window);
                         Thread.Sleep(200);
                         if (!isWanted() || Native.GetForegroundWindow() != window) return false;
-                        HandActs.Press(0x57, control: true);
+                        HandActs.Press(0x57, control: true, shift: found.Bundle == Terminal);
                         var how = HandTargets.IsGone(window, 700, () => Native.Text(window) != before);
                         (asks, isSure) = (how == WindowClosed.Asks, how != WindowClosed.No);
                         return true;

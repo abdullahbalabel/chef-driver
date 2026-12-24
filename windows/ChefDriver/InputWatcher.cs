@@ -4,7 +4,8 @@ using System.Runtime.InteropServices;
 namespace ChefDriver;
 
 /// Notices the person at the computer taking the mouse or keyboard while Chef works, and Escape pressed twice.
-/// Listens only while `Active` (he works, or the hand in front of the camera is on); input made by programs (Chef's own included) doesn't count. What is typed is not kept.
+/// Listens only while `Active` (he works, or the hand in front of the camera is on). Input made by programs (Chef's own included) doesn't count, but what the hand in front of
+/// the camera does is the person's own doing. What is typed is not kept.
 internal sealed class InputWatcher
 {
     public required Action TookOver { get; init; }
@@ -35,11 +36,14 @@ internal sealed class InputWatcher
         thread = ready.Task.Result;
     }
 
-    /// Milliseconds since the person last touched the mouse or keyboard, as far as this has been listening.
-    public long Untouched => Volatile.Read(ref touchedAt) is var at && at == 0 ? long.MaxValue : Environment.TickCount64 - at;
-    private long touchedAt, pressedAt;
+    /// Milliseconds since the person last touched the mouse or keyboard, or had the hand in front of the camera do it, as far as this has been listening.
+    public long Untouched => Math.Min(Since(ref touchedAt), Since(ref handAt));
+    private long touchedAt, pressedAt, handAt, handPressedAt, chefAt;
+    private static long Since(ref long when) => Volatile.Read(ref when) is var at && at == 0 ? long.MaxValue : Environment.TickCount64 - at;
+    /// The mouse or the keyboard is in use, by the person or by Chef: a hand in the air would only come in between. What the hand itself does is no reason to stop it.
+    public bool InUse => Since(ref touchedAt) < 700 || Since(ref chefAt) < 700;
     /// The same for clicks, the wheel and keys.
-    public long Unpressed => Volatile.Read(ref pressedAt) is var at && at == 0 ? long.MaxValue : Environment.TickCount64 - at;
+    public long Unpressed => Math.Min(Since(ref pressedAt), Since(ref handPressedAt));
 
     public bool Active
     {
@@ -76,20 +80,38 @@ internal sealed class InputWatcher
         if (code >= 0 && w is 0x100 or 0x104)
         {
             var info = Marshal.PtrToStructure<KeyInfo>(l);
-            if ((info.flags & 0x10) == 0 || IsTest(info.extra)) // not injected
-            {
-                Volatile.Write(ref touchedAt, Environment.TickCount64);
-                Volatile.Write(ref pressedAt, Environment.TickCount64);
-                var now = clock.ElapsedMilliseconds;
-                if (info.vk == 0x1B)
-                {
-                    if (now - lastEscape < 1000) { lastEscape = long.MinValue / 2; Task.Run(DoubleEscape); }
-                    else lastEscape = now;
-                }
-                else if (Native.Pid(Native.GetForegroundWindow()) != Environment.ProcessId) Take();
-            }
+            Keyed(info.vk, (info.flags & 0x10) != 0, info.extra);
         }
         return Native.CallNextHookEx(0, code, w, l);
+    }
+
+    internal void Keyed(uint vk, bool isInjected, nint extra)
+    {
+        if (isInjected && Sent(extra, isPress: true)) return;
+        if (!isInjected || IsTest(extra))
+        {
+            Volatile.Write(ref touchedAt, Environment.TickCount64);
+            Volatile.Write(ref pressedAt, Environment.TickCount64);
+            var now = clock.ElapsedMilliseconds;
+            if (vk == 0x1B)
+            {
+                if (now - lastEscape < 1000) { lastEscape = long.MinValue / 2; Task.Run(DoubleEscape); }
+                else lastEscape = now;
+            }
+            else if (Native.Pid(Native.GetForegroundWindow()) != Environment.ProcessId) Take();
+        }
+    }
+
+    /// Whether it came from Chef, or from the hand in front of the camera.
+    private bool Sent(nint extra, bool isPress)
+    {
+        if (extra == Native.InputTag) { Volatile.Write(ref chefAt, Environment.TickCount64); return true; }
+        if (extra != HandActs.Mark) return false;
+        // Its Escape is no half of an Escape twice, and it doesn't make the hand count for nothing.
+        Volatile.Write(ref handAt, Environment.TickCount64);
+        if (isPress) Volatile.Write(ref handPressedAt, Environment.TickCount64);
+        Take();
+        return true;
     }
 
     private nint Mouse(int code, nint w, nint l)
@@ -97,22 +119,28 @@ internal sealed class InputWatcher
         if (code >= 0)
         {
             var info = Marshal.PtrToStructure<MouseInfo>(l);
-            if ((info.flags & 1) == 0 || IsTest(info.extra))
-            {
-                Volatile.Write(ref touchedAt, Environment.TickCount64);
-                var now = clock.ElapsedMilliseconds;
-                if (w == 0x200)
-                {
-                    if (now - lastMove > 500) travel = 0;
-                    if (lastX != int.MinValue) travel += Math.Abs(info.x - lastX) + Math.Abs(info.y - lastY);
-                    (lastX, lastY, lastMove) = (info.x, info.y, now);
-                    if (travel > 12 || taken) Take();
-                }
-                else { Volatile.Write(ref pressedAt, Environment.TickCount64); Take(); }
-            }
-            else if (w == 0x200) (lastX, lastY) = (info.x, info.y);
+            Moused(w, info.x, info.y, (info.flags & 1) != 0, info.extra);
         }
         return Native.CallNextHookEx(0, code, w, l);
+    }
+
+    internal void Moused(nint w, int x, int y, bool isInjected, nint extra)
+    {
+        if (isInjected && Sent(extra, isPress: w != 0x200)) { (lastX, lastY) = (x, y); return; }
+        if (!isInjected || IsTest(extra))
+        {
+            Volatile.Write(ref touchedAt, Environment.TickCount64);
+            var now = clock.ElapsedMilliseconds;
+            if (w == 0x200)
+            {
+                if (now - lastMove > 500) travel = 0;
+                if (lastX != int.MinValue) travel += Math.Abs(x - lastX) + Math.Abs(y - lastY);
+                (lastX, lastY, lastMove) = (x, y, now);
+                if (travel > 12 || taken) Take();
+            }
+            else { Volatile.Write(ref pressedAt, Environment.TickCount64); Take(); }
+        }
+        else if (w == 0x200) (lastX, lastY) = (x, y);
     }
 
     /// Tests stand in for a person's hands: input with this mark counts, only where a test started the app.

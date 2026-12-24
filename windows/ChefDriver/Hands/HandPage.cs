@@ -99,7 +99,11 @@ internal sealed class HandPage : StackPanel
         hand.Seen += Saw;
         hand.Pictured += Show;
         IsVisibleChanged += (_, _) => Watched();
-        Loaded += (_, _) => Watched();
+        Loaded += (_, _) =>
+        {
+            if (window is null && Window.GetWindow(this) is { } mine) (window = mine).StateChanged += OnState;
+            Watched();
+        };
         Refresh();
     }
 
@@ -113,10 +117,14 @@ internal sealed class HandPage : StackPanel
         hand.Changed -= Refresh;
         hand.Seen -= Saw;
         hand.Pictured -= Show;
+        if (window is not null) window.StateChanged -= OnState;
         hand.PageIsSeen(false, isThere: false);
     }
 
-    private void Watched() { if (!left) hand?.PageIsSeen(IsVisible, isThere: true); }
+    private Window? window;
+    private void OnState(object? sender, EventArgs e) => Watched();
+    /// A window that is put down is still "visible" to WPF. Nobody sees the page then, so nothing is tried and the camera is off.
+    private void Watched() { if (!left) { var isDown = window?.WindowState == WindowState.Minimized; hand?.PageIsSeen(IsVisible && !isDown, isThere: !isDown); } }
 
     private void Film(string id) => cover(new HandTutorial(id, settings.HandScrollsBack, settings.CalmMotion, () => cover(null)));
 
@@ -176,8 +184,9 @@ internal sealed class HandPage : StackPanel
         wrong!.IsEnabled = count > 0;
         wrong.Opacity = count > 0 ? 1 : 0.5;
         var bad = hand.Today.GetValueOrDefault("wrong");
-        today.Text = L($"Today: {count} gestures, {bad} wrong", $"النهارده: {count} إشارة، {bad} غلط");
-        privacy.Text = L("The picture of the camera is read on this PC as it comes, and is neither kept nor sent.", "صورة الكاميرا بتتحلل على جهازك لحظة بلحظة، وما بتتحفظش ولا بتتبعت.") + (hand.IsOn ? "" : L(" While you try, nothing is pressed on your PC.", " وفي التجربة مفيش حاجة بتتضغط في جهازك."));
+        today.Text = L($"Today: {count} {(count == 1 ? "gesture" : "gestures")}, {bad} wrong", $"النهارده: {Counted(count, "", "إشارة واحدة", "إشارتين", "إشارات", "إشارة")}، {bad} غلط");
+        privacy.Text = L("The picture of the camera is read on this PC as it comes, and is neither kept nor sent.", "صورة الكاميرا بتتحلل على جهازك لحظة بلحظة، وما بتتحفظش ولا بتتبعت.") + (hand.IsOn ? "" : L(" While you try, nothing is pressed on your PC.", " وفي التجربة مفيش حاجة بتتضغط في جهازك."))
+            + (hand.HasCameraAlone ? L(" This camera is Chef's alone meanwhile: turn the hand off before a video call.", " الكاميرا دي بتبقى مع شيف لوحده وقتها: اقفل الإيد قبل مكالمة الفيديو.") : "");
 
         var isLive = hand.IsOn || hand.Practises;
         trouble.Children.Clear();
