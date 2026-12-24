@@ -549,7 +549,10 @@ extension ActuationAX {
         guard wantsDefault || LiveKeyCheck.needsContainerText(key: key, focused: focused, defaultButton: nil) else {
             return LiveKeyCheck.Target(focused: focused, defaultButton: nil)
         }
-        if container == nil, !budget.isSpent, let app = focusedApplication(frontmostPID: context.frontmostPID, preferFront: context.pinned) {
+        // Chef may have come to the front since the first look: his own windows are never asked from here.
+        var asked: pid_t = 0
+        if container == nil, !budget.isSpent, let app = focusedApplication(frontmostPID: context.frontmostPID, preferFront: context.pinned),
+           AXUIElementGetPid(app, &asked) != .success || asked != context.ownPID {
             container = attributeElement(app, kAXFocusedWindowAttribute)
         }
         guard var container, !budget.isSpent else { return LiveKeyCheck.Target(focused: focused, defaultButton: nil) }

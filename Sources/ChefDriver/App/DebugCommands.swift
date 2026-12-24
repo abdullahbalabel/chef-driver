@@ -6,7 +6,7 @@ struct DebugOptions {
     /// The flags that start a debug mode instead of the app. They read the screen, act on it, use saved
     /// keys or write files, so only debug builds accept them (see `AppDelegate`).
     static let modeFlags = ["--bench", "--list-models", "--dry-run", "--run-task", "--team", "--submit", "--show-settings", "--show-setup", "--dump-screen", "--panel-snapshot",
-                            "--transcribe-bench", "--hands-look", "--hands-draw", "--hands-rehearse"]
+                            "--transcribe-bench", "--hands-look", "--hands-draw", "--hands-rehearse", "--hands-beside"]
 
     /// `--model <id>`: "haiku" / "sonnet" / "opus" or "<preset>/<model>" (e.g. "openrouter/moonshotai/kimi-k3").
     var modelID: String?

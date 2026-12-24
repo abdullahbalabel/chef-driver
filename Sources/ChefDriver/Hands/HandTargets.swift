@@ -241,38 +241,72 @@ final class HandTargets {
         return Found(frame: nil, target: .init(kind: "place", name: "", app: owner.app, window: owner.window, x: Int(point.x), y: Int(point.y)))
     }
 
-    /// The app whose window is on top there.
-    private func owner(of point: CGPoint) -> (pid: pid_t, app: String, window: String)? {
-        for one in CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? [] {
-            guard let pid = one[kCGWindowOwnerPID as String] as? pid_t, one[kCGWindowAlpha as String] as? Double ?? 1 > 0.05,
-                  // Up to the menu bar, and open menus (101). What is above lies over everything and only shows something, like Chef's bar.
-                  let layer = one[kCGWindowLayer as String] as? Int, layer < 26 || layer == 101, let box = one[kCGWindowBounds as String] as? NSDictionary, let frame = CGRect(dictionaryRepresentation: box), frame.contains(point) else { continue }
-            if pid == getpid() { return nil }
-            return (pid, one[kCGWindowOwnerName as String] as? String ?? "", one[kCGWindowName as String] as? String ?? "")
+    private struct Layer { var pid: pid_t, level: Int, app: String, window: String }
+    /// The windows that are there, from the top. Up to the menu bar, and open menus (101): what is above lies over everything and only shows
+    /// something, like the ring of the hand.
+    private func layers(at point: CGPoint) -> [Layer] {
+        (CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []).compactMap { one in
+            guard let pid = one[kCGWindowOwnerPID as String] as? pid_t, let level = one[kCGWindowLayer as String] as? Int, level < 26 || level == 101,
+                  pid == getpid() || one[kCGWindowAlpha as String] as? Double ?? 1 > 0.05,
+                  let frame = (one[kCGWindowBounds as String] as? NSDictionary).flatMap({ CGRect(dictionaryRepresentation: $0) }), frame.contains(point) else { return nil }
+            return Layer(pid: pid, level: level, app: one[kCGWindowOwnerName as String] as? String ?? "", window: one[kCGWindowName as String] as? String ?? "")
         }
-        return nil
+    }
+    /// The Dock has a clear window over the whole screen, and the menu bar is one of the system: neither is what somebody works in.
+    private static func isCover(_ one: Layer) -> Bool { NSRunningApplication(processIdentifier: one.pid).map { $0.bundleIdentifier == "com.apple.dock" } ?? true }
+
+    /// The app whose window is on top there. None on this app's own.
+    private func owner(of point: CGPoint) -> Layer? { layers(at: point).first { !Self.isCover($0) }.flatMap { $0.pid == getpid() ? nil : $0 } }
+    private func isOwn(_ point: CGPoint) -> Bool { layers(at: point).first { !Self.isCover($0) }?.pid == getpid() }
+
+    private func ask(_ pid: pid_t, _ point: CGPoint) -> (found: AXUIElement?, isSlow: Bool) {
+        // This app never asks itself from here: its windows are locked while they are drawn, and both sides would wait for each other for good.
+        guard pid != getpid() else { return (nil, false) }
+        if apps[pid] == nil {
+            let app = AXUIElementCreateApplication(pid)
+            AXUIElementSetMessagingTimeout(app, 0.15)
+            AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString, kCFBooleanTrue)
+            apps[pid] = app
+        }
+        var found: AXUIElement?
+        let r = AXUIElementCopyElementAtPosition(apps[pid]!, Float(point.x), Float(point.y), &found)
+        return (r == .success ? found : nil, r == .cannotComplete)
     }
 
-    private func isOwn(_ point: CGPoint) -> Bool {
-        (CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []).contains { one in
-            one[kCGWindowOwnerPID as String] as? pid_t == getpid() && (one[kCGWindowLayer as String] as? Int).map { $0 < 26 || $0 == 101 } == true && (one[kCGWindowBounds as String] as? NSDictionary).flatMap { CGRect(dictionaryRepresentation: $0) }?.contains(point) == true
+    /// The signs in the menu bar belong to many apps, and one to this app: only the system knows whose they are. It is asked where this app
+    /// draws, and what is this app's own never comes back here.
+    private func inMenuBar(_ point: CGPoint) -> AXUIElement? {
+        guard CACurrentMediaTime() > menuRests else { return nil }
+        let (found, isSlow) = DispatchQueue.main.sync { [system] in
+            var found: AXUIElement?, pid: pid_t = 0
+            let began = CACurrentMediaTime(), r = AXUIElementCopyElementAtPosition(system, Float(point.x), Float(point.y), &found)
+            let isOther = r == .success && found.map { AXUIElementGetPid($0, &pid) == .success && pid != getpid() } == true
+            return (isOther ? found : nil, CACurrentMediaTime() - began > 0.1)
         }
+        // An app that doesn't answer must not hold up this one again and again.
+        if isSlow { menuRests = CACurrentMediaTime() + 2 }
+        return found
     }
+    private var menuRests = 0.0
 
     /// Asked directly, an app answers also where the system as a whole says nothing. Browsers and their like only begin to tell what is in
     /// their pages once somebody wants to know.
     private func hit(_ point: CGPoint) -> AXUIElement? {
-        var found: AXUIElement?
-        if let pid = owner(of: point)?.pid {
-            if apps[pid] == nil {
-                let app = AXUIElementCreateApplication(pid)
-                AXUIElementSetMessagingTimeout(app, 0.15)
-                AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString, kCFBooleanTrue)
-                apps[pid] = app
+        var asked = Set<pid_t>()
+        for one in layers(at: point) {
+            if one.pid == getpid() { return nil }
+            let isCover = Self.isCover(one)
+            if one.level == 24, isCover { return inMenuBar(point) }
+            if asked.insert(one.pid).inserted {
+                let (found, isSlow) = ask(one.pid, point)
+                if let found { return found }
+                if isSlow, !isCover { return nil }
             }
-            if AXUIElementCopyElementAtPosition(apps[pid]!, Float(point.x), Float(point.y), &found) == .success, found != nil { return found }
-        } else if isOwn(point) { return nil }
-        return AXUIElementCopyElementAtPosition(system, Float(point.x), Float(point.y), &found) == .success ? found : nil
+            // An ordinary window that says nothing: what is behind it isn't meant.
+            if one.level <= 0, !isCover { return nil }
+        }
+        // Nothing but the desktop: its files are the Finder's.
+        return NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first.flatMap { ask($0.processIdentifier, point).found }
     }
 
     private static let pressed: Set<String> = [kAXButtonRole, kAXCheckBoxRole, kAXRadioButtonRole, kAXPopUpButtonRole, kAXMenuButtonRole, kAXMenuItemRole, kAXMenuBarItemRole, kAXTextFieldRole, kAXTextAreaRole, kAXComboBoxRole, kAXSliderRole, kAXDisclosureTriangleRole, kAXCellRole, kAXRowRole, kAXImageRole, "AXLink", "AXDockItem", "AXTab"]
