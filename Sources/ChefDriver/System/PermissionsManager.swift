@@ -24,6 +24,8 @@ final class PermissionsManager: PermissionsProviding {
             return Self.state(of: AVCaptureDevice.authorizationStatus(for: .audio))
         case .speechRecognition:
             return Self.state(of: SFSpeechRecognizer.authorizationStatus())
+        case .camera:
+            return Self.state(of: AVCaptureDevice.authorizationStatus(for: .video))
         }
     }
 
@@ -58,6 +60,13 @@ final class PermissionsManager: PermissionsProviding {
                 return .denied
             }
             return Self.state(of: await SystemAuthorization.requestSpeechRecognition())
+
+        case .camera:
+            if AVCaptureDevice.authorizationStatus(for: .video) != .notDetermined {
+                if state(.camera) != .granted { openSystemSettings(.camera) }
+                return state(.camera)
+            }
+            return await AVCaptureDevice.requestAccess(for: .video) ? .granted : .denied
         }
     }
 
@@ -68,6 +77,7 @@ final class PermissionsManager: PermissionsProviding {
         case .accessibility: anchor = "Privacy_Accessibility"
         case .microphone: anchor = "Privacy_Microphone"
         case .speechRecognition: anchor = "Privacy_SpeechRecognition"
+        case .camera: anchor = "Privacy_Camera"
         }
         guard let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(anchor)") else { return }
         NSWorkspace.shared.open(url)

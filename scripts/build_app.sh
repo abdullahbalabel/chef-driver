@@ -126,6 +126,8 @@ cat > "$APP_DIR/Contents/Info.plist" <<PLIST
     <string>Chef uses a model or voice server in your own network when you enter its address in the settings.</string>
     <key>NSMicrophoneUsageDescription</key>
     <string>ChefDriver listens to your voice instructions when you turn on the microphone.</string>
+    <key>NSCameraUsageDescription</key>
+    <string>Chef looks for your hand while you use it in place of the mouse. The picture is not kept and does not leave this Mac. شيف بيشوف إيدك عشان تتحكم في الجهاز بيها. الصورة ما بتتحفظش ولا بتخرج من جهازك.</string>
     <key>NSSpeechRecognitionUsageDescription</key>
     <string>ChefDriver turns your speech into text on your Mac.</string>
     <key>NSAppleEventsUsageDescription</key>

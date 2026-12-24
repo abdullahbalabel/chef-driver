@@ -199,7 +199,7 @@ struct SettingsPageTitle: View {
         case .agents: AgentsTalking()
         case .look: Figure(size: 84, mood: .proud).padding(.trailing, 12)
         case .voice: Speaking().padding(.trailing, 10)
-        case .behavior, .routines, .connections, .permissions:
+        case .behavior, .hands, .routines, .connections, .permissions:
             Image(systemName: tab.symbol)
                 .font(.system(size: 34, weight: .semibold))
                 .foregroundStyle(skin.accent(.top, .bottom))
@@ -246,6 +246,7 @@ extension SettingsTab {
         case .general: return "Which brain to use, and how to wake it up"
         case .look: return "Two looks, one Chef"
         case .behavior: return "How fast, how careful and how polite"
+        case .hands: return "Your hand in front of the camera, in place of the mouse"
         case .routines: return "Jobs he does again when you say their name"
         case .agents: return "How your agents look and work together"
         case .voice: return "Talk to it, and let it talk back"
@@ -260,6 +261,7 @@ extension SettingsTab {
         case .general: return .happy
         case .look: return .proud
         case .behavior, .routines: return .focused
+        case .hands: return .happy
         case .agents: return .proud
         case .voice: return .talking
         case .connections: return .thinking

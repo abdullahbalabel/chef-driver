@@ -73,7 +73,7 @@ enum WindowPlace {
 
     /// Browsers animate a change of their frame, and end up elsewhere, while they think that a screen reader is on (which
     /// `PerceptionAXReader` asks for): it is off for that moment.
-    private static func put(_ window: AXUIElement, _ place: CGRect) {
+    nonisolated static func put(_ window: AXUIElement, _ place: CGRect) {
         var pid: pid_t = 0
         AXUIElementGetPid(window, &pid)
         let program = AXUIElementCreateApplication(pid), reader = "AXEnhancedUserInterface" as CFString
@@ -115,7 +115,7 @@ enum WindowPlace {
         return frame
     }
     private static func children(_ element: AXUIElement) -> [AXUIElement] { value(element, kAXChildrenAttribute) as? [AXUIElement] ?? [] }
-    private static func value(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
+    nonisolated private static func value(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
         var ref: CFTypeRef?
         return AXUIElementCopyAttributeValue(element, name as CFString, &ref) == .success ? ref : nil
     }

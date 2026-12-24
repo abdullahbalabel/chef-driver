@@ -101,7 +101,7 @@ enum CalmWords {
         "Keep": "احتفظ بها", "Open": "افتح", "Best choice": "الأفضل", "Close": "اقفل", "Links": "اللينكات", "Saved in Pictures › Chef": "اتحفظت في الصور › Chef", "Worked out here": "محسوبة هنا",
         "Read from a picture of the screen, so please check": "مقرية من صورة الشاشة، راجعها", "Source": "المصدر",
         "New Conversation": "محادثة جديدة", "Clear the Card and Drawings": "امسح الكارت والرسم", "Say yes or no: “أيوه” أو “لا”": "قول أيوه أو لا",
-        "Open Chef Driver": "افتح شيف", "Stop Task": "وقّف المهمة", "Listen for “Hey Chef”": "اسمع «يا شيف»", "Setup & Permissions…": "التجهيز والأذونات", "Quit Chef Driver": "اقفل شيف",
+        "Open Chef Driver": "افتح شيف", "Stop Task": "وقّف المهمة", "Listen for “Hey Chef”": "اسمع «يا شيف»", "Use My Hand as the Mouse": "إيدي بدل الماوس", "Stop Using My Hand": "وقّف إشارات الإيد", "Setup & Permissions…": "التجهيز والأذونات", "Quit Chef Driver": "اقفل شيف",
     ]
     static func why(_ why: TaskPlace.Interruption, _ isArabic: Bool) -> String {
         switch why {
@@ -301,6 +301,7 @@ struct CalmBarView: View {
         .contextMenu {
             Button(t("New Conversation")) { model.onNewConversation() }
             Button(t("Clear the Card and Drawings")) { model.onClearScreen() }
+            CalmHandItem(isArabic: ar)
             Button(t("Settings…")) { model.onSettings() }
         }
     }
@@ -354,6 +355,7 @@ struct CalmBarView: View {
 
     @ViewBuilder
     private func tools(_ p: CalmPalette) -> some View {
+        CalmHandButton(colour: p.soft, chosen: p.accent, fill: p.fill, isArabic: ar) { EmptyView() }
         CalmTeamButton(colour: p.soft, chosen: p.accent, fill: p.fill, name: t("Work as a team"))
         Menu {
             ForEach(model.modelSections) { section in
@@ -387,7 +389,8 @@ struct CalmBarView: View {
     /// On both sides of the notch, or one small line on a screen without one.
     private func rest(_ p: CalmPalette) -> some View {
         HStack(spacing: 9) {
-            CalmOrb(colour: p.accent, track: p.track, size: 18)
+            // While the hand is the mouse, its sign stands in his place, and a click on it ends that. The bar gets no wider.
+            CalmHandButton(colour: p.soft, chosen: p.accent, fill: p.fill, isArabic: ar) { CalmOrb(colour: p.accent, track: p.track, size: 18) }
             if !isSlim { Text(t("Chef")).font(.system(size: 13, weight: .semibold)).allowsHitTesting(false) }
             if let live = model.live { LiveDot(sign: live, on: p.accent, soft: p.soft).help(live.meaning(ar)) }
             if model.notch.width == 0, let live = model.live {
@@ -744,6 +747,29 @@ private struct CalmTeamButton: View {
     let colour, chosen, fill: Color
     let name: String
     var body: some View { CalmButton(symbol: isOn ? "person.3.fill" : "person.3", colour: isOn ? chosen : colour, fill: fill, name: name) { isOn.toggle() }.accessibilityAddTraits(isOn ? .isSelected : []) }
+}
+
+/// Switches the hand in front of the camera on and off. `rest`: shown instead while it is off, where there is no room for both.
+private struct CalmHandButton<Rest: View>: View {
+    @ObservedObject private var hands = HandModel.shared
+    let colour, chosen, fill: Color
+    let isArabic: Bool
+    let rest: Rest
+
+    init(colour: Color, chosen: Color, fill: Color, isArabic: Bool, @ViewBuilder rest: () -> Rest) { (self.colour, self.chosen, self.fill, self.isArabic, self.rest) = (colour, chosen, fill, isArabic, rest()) }
+
+    var body: some View {
+        if !hands.isOn, Rest.self != EmptyView.self { rest } else {
+            CalmButton(symbol: hands.isOn ? "hand.raised.fill" : "hand.raised", colour: hands.isOn ? chosen : colour, fill: fill, name: CalmWords.of(hands.isOn ? "Stop Using My Hand" : "Use My Hand as the Mouse", isArabic)) { hands.turn(!hands.isOn) }
+                .accessibilityAddTraits(hands.isOn ? .isSelected : [])
+        }
+    }
+}
+
+private struct CalmHandItem: View {
+    @ObservedObject private var hands = HandModel.shared
+    let isArabic: Bool
+    var body: some View { Button(CalmWords.of(hands.isOn ? "Stop Using My Hand" : "Use My Hand as the Mouse", isArabic)) { hands.turn(!hands.isOn) } }
 }
 
 private struct CalmAnswer: View {

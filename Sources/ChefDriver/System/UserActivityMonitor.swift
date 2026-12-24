@@ -178,6 +178,8 @@ final class UserActivityMonitor: UserActivityMonitoring {
     /// fields, never by timing, so real input that arrives mid-batch is always seen.
     private func isSynthetic(_ event: NSEvent) -> Bool {
         guard let cgEvent = event.cgEvent else { return false }
+        // The user's hand in front of the camera is the user.
+        if cgEvent.getIntegerValueField(.eventSourceUserData) == HandActs.mark { return false }
         return cgEvent.getIntegerValueField(.eventSourceUserData) == SyntheticInput.eventTag
             || cgEvent.getIntegerValueField(.eventSourceUnixProcessID) == Self.ownProcessID
     }

@@ -18,6 +18,8 @@ let package = Package(
             name: "ChefCore",
             path: "Sources/ChefCore"
         ),
+        // What a hand in front of the camera means: no camera, no screen, the same on every system.
+        .target(name: "HandCore", path: "Sources/HandCore"),
         // QwenCleo-ASR through llama.cpp, or stand-ins that say it isn't here.
         .target(
             name: "CEars",
@@ -36,7 +38,7 @@ let package = Package(
         // The macOS app: perception (AX + ScreenCaptureKit), actuation (CGEvent), overlay, panel, voice.
         .executableTarget(
             name: "ChefDriver",
-            dependencies: ["ChefCore", "CEars"],
+            dependencies: ["ChefCore", "CEars", "HandCore"],
             path: "Sources/ChefDriver",
             linkerSettings: [
                 .linkedFramework("AppKit"),
@@ -54,6 +56,7 @@ let package = Package(
             path: "Tests/ChefCoreTests",
             exclude: ["Fixtures"]
         ),
+        .testTarget(name: "HandCoreTests", dependencies: ["HandCore"], path: "Tests/HandCoreTests"),
         // Pure command-bar logic in the app target (anchors, surfaces, timing).
         .testTarget(
             name: "ChefDriverUITests",
@@ -67,7 +70,7 @@ let package = Package(
 // C# project in windows/, which starts `chef-engine`. The macOS app needs Apple frameworks.
 #if os(Windows)
 package.products = [.executable(name: "chef-engine", targets: ["ChefEngine"])]
-package.targets = package.targets.filter { ["ChefCore", "ChefCoreTests"].contains($0.name) } + [
+package.targets = package.targets.filter { ["ChefCore", "ChefCoreTests", "HandCore", "HandCoreTests"].contains($0.name) } + [
     .target(name: "ChefEngineKit", dependencies: ["ChefCore"], path: "Sources/ChefEngineKit"),
     .executableTarget(name: "ChefEngine", dependencies: ["ChefEngineKit"], path: "Sources/ChefEngine"),
     .testTarget(name: "ChefEngineTests", dependencies: ["ChefEngineKit", "ChefCore"], path: "Tests/ChefEngineTests"),

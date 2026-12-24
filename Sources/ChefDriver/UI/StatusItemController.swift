@@ -7,6 +7,7 @@ final class StatusItemController {
     private let openItem: StatusMenuItem
     private let stopItem: StatusMenuItem
     private let listenItem: StatusMenuItem
+    private let handsItem: StatusMenuItem
     private var isBusy = false
     private let words = StatusMenuWords()
     private var hotKeyName = ""
@@ -17,6 +18,7 @@ final class StatusItemController {
          onNewConversation: @escaping () -> Void,
          onClearScreen: @escaping () -> Void = {},
          onListen: @escaping () -> Void = {},
+         onHands: @escaping () -> Void = {},
          onSettings: @escaping () -> Void,
          onSetup: @escaping () -> Void,
          onQuit: @escaping () -> Void) {
@@ -26,6 +28,7 @@ final class StatusItemController {
         stopItem.isEnabled = false
         listenItem = StatusMenuItem(title: "Listen for “Hey Chef”", handler: onListen)
         listenItem.state = AgentOptions.alwaysListen ? .on : .off
+        handsItem = StatusMenuItem(title: "Use My Hand as the Mouse", handler: onHands)
         let menu = NSMenu()
         menu.delegate = words
         menu.autoenablesItems = false
@@ -34,6 +37,7 @@ final class StatusItemController {
         menu.addItem(StatusMenuItem(title: "New Conversation", handler: onNewConversation))
         menu.addItem(StatusMenuItem(title: "Clear the Card and Drawings", handler: onClearScreen))
         menu.addItem(listenItem)
+        menu.addItem(handsItem)
         menu.addItem(.separator())
         menu.addItem(StatusMenuItem(title: "Settings…", keyEquivalent: ",", handler: onSettings))
         menu.addItem(StatusMenuItem(title: "Setup & Permissions…", handler: onSetup))
@@ -42,7 +46,7 @@ final class StatusItemController {
         statusItem.menu = menu
 
         updateHotKeyName(hotKeyName)
-        words.renewed = { [weak self] in if let self { self.updateHotKeyName(self.hotKeyName) } }
+        words.renewed = { [weak self] in if let self { self.updateHotKeyName(self.hotKeyName); self.handsItem.state = HandModel.shared.isOn ? .on : .off } }
         applySymbol()
     }
 

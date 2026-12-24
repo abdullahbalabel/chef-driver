@@ -13,14 +13,16 @@ final class GlobalHotKey {
 
     /// Registers `preset`. Returns nil if the shortcut can't be registered, for example because
     /// another app holds it exclusively or this app already registered the same combination.
-    init?(preset: HotKeyPreset, handler: @escaping @MainActor () -> Void) {
+    convenience init?(preset: HotKeyPreset, handler: @escaping @MainActor () -> Void) { self.init(keyCode: preset.keyCode, modifiers: preset.carbonModifiers, handler: handler) }
+
+    init?(keyCode: UInt32, modifiers: UInt32, handler: @escaping @MainActor () -> Void) {
         let registry = GlobalHotKeyRegistry.shared
         guard registry.installEventHandlerIfNeeded() else { return nil }
 
         let identifier = registry.add(handler)
         let hotKeyID = EventHotKeyID(signature: GlobalHotKeyRegistry.signature, id: identifier)
         var ref: EventHotKeyRef?
-        let status = RegisterEventHotKey(preset.keyCode, preset.carbonModifiers, hotKeyID,
+        let status = RegisterEventHotKey(keyCode, modifiers, hotKeyID,
                                          GetApplicationEventTarget(), OptionBits(kEventHotKeyExclusive), &ref)
         guard status == noErr, let ref else {
             registry.remove(identifier)

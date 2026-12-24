@@ -251,7 +251,7 @@ protocol UserActivityMonitoring: AnyObject {
 // MARK: - Permissions
 
 enum PermissionKind: String, CaseIterable, Identifiable {
-    case screenRecording, accessibility, microphone, speechRecognition
+    case screenRecording, accessibility, microphone, speechRecognition, camera
 
     var id: String { rawValue }
 
@@ -261,6 +261,7 @@ enum PermissionKind: String, CaseIterable, Identifiable {
         case .accessibility: return "Accessibility"
         case .microphone: return "Microphone"
         case .speechRecognition: return "Speech Recognition"
+        case .camera: return "Camera"
         }
     }
 
@@ -270,6 +271,7 @@ enum PermissionKind: String, CaseIterable, Identifiable {
         case .accessibility: return "Read app controls, click and type for you."
         case .microphone: return "Hear your voice instructions (optional)."
         case .speechRecognition: return "Turn speech into text on your Mac (optional)."
+        case .camera: return "See your hand while you use it in place of the mouse (optional)."
         }
     }
 

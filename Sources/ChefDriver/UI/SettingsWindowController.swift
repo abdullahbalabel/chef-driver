@@ -103,6 +103,7 @@ private struct SettingsView: View {
     @ObservedObject var claude: UIClaudeStatusModel
     @ObservedObject private var keys = APIKeyStore.shared
     @ObservedObject private var voiceModel = VoiceModelStore.shared
+    private let hands = HandModel.shared
     @StateObject private var providerState = UIProviderSetupState()
     /// Closes the window (Done button, Esc).
     var onDone: () -> Void = {}
@@ -130,6 +131,7 @@ private struct SettingsView: View {
         .textFieldStyle(GlowFieldStyle())
         .buttonStyle(GlowButtonStyle(filled: false))
         .frame(minWidth: 860, minHeight: 560)
+        .onReceive(hands.$wantsPage) { wants in if wants { tab = .hands; DispatchQueue.main.async { hands.wantsPage = false } } }
     }
 
     private var form: some View {
@@ -151,6 +153,8 @@ private struct SettingsView: View {
                 longerTasksSection
                 SettingsCardSection()
                 SettingsMemorySection()
+            case .hands:
+                HandPage()
             case .routines:
                 SettingsRoutinesTab(open: opensRoutines ? Set(RoutineStore.shared.routines.map(\.id)) : [])
             case .agents:

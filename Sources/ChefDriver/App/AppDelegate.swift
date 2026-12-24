@@ -28,6 +28,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var activity: UserActivityMonitor!
     private var hotKey: GlobalHotKey?
     private var statusItem: StatusItemController!
+    private var hands: Hands?
     private var settingsWindow: SettingsWindowController!
     private(set) var onboarding: OnboardingWindowController?
     /// The screen is locked: nothing starts by itself.
@@ -76,6 +77,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         #endif
 
+        #if DEBUG
+        if HandChecks.flags.contains(where: arguments.contains) { return HandChecks.run(arguments) }
+        #endif
         if arguments.contains("--bench") {
             Task { [settings] in
                 let code = await LatencyBench.run(arguments: arguments, settings: settings)
@@ -315,6 +319,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             onNewConversation: { [weak self] in self?.newConversation() },
             onClearScreen: { [weak self] in self?.clearScreen() },
             onListen: { AgentOptions.store.set(!AgentOptions.alwaysListen, forKey: AgentOptions.Key.alwaysListen) },
+            onHands: { [weak self] in self?.hands?.toggle() },
             onSettings: { [weak self] in self?.settingsWindow.show() },
             onSetup: { [weak self] in self?.showOnboarding() },
             onQuit: { NSApp.terminate(nil) }
@@ -364,6 +369,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         speech?.stop()
         speaker?.stop()
         activity?.stop()
+        hands?.quit()
         perception?.stop()
         session?.shutdown()
         hotKey?.unregister()
@@ -746,7 +752,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func startConnector() {
         uiFanout.onReply = { [weak self] text in self?.connectorReply = text }
         uiFanout.onError = { [weak self] text in self?.connectorError = text }
-        connector = ConnectorServer(handlers: ConnectorHandlers(
+        let handlers = ConnectorHandlers(
             submit: { [weak self] task in
                 guard let self, !self.agent.phase.isBusy, self.team == nil else { return nil }
                 self.connectorTaskID += 1
@@ -784,7 +790,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 guard let self, self.panel.answer.isOpen else { return false }
                 self.panel.answer.close()
                 return true
-            }))
+            })
+        connector = ConnectorServer(handlers: handlers)
+        hands = Hands(link: HandLink(chef: handlers, speaks: { [weak self] in self?.speaker.saying != nil }, hearsHimself: { [weak self] in self?.speech.isListening == true }, showSettings: { [weak self] in self?.settingsWindow.show() }))
         NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.applyConnectorSettings() }
         }

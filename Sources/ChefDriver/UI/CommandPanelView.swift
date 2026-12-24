@@ -811,6 +811,7 @@ private struct CommandBarModelMenu: View {
                 Divider()
                 Button("New Conversation") { model.onNewConversation() }
                 Button("Clear the Card and Drawings") { model.onClearScreen() }
+                Button("Use My Hand as the Mouse") { HandModel.shared.turn(!HandModel.shared.isOn) }
                 Button("Settings…") { model.onSettings() }
             } label: {
                 HStack(spacing: 3) {
