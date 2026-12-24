@@ -5,6 +5,7 @@ Everything in detail: every setting, every command, what leaves your computer an
 This guide is written from the Mac's side. Both apps share the same brain, commands and safety rules, so almost all of it is true on Windows too; what differs there is in [On Windows](WINDOWS.md).
 
 - [Using it](#using-it)
+- [Your hand in place of the mouse](#your-hand-in-place-of-the-mouse)
 - [Permissions on the Mac](#permissions-on-the-mac)
 - [Choosing a model](#choosing-a-model)
 - [Latency](#latency)
@@ -23,14 +24,35 @@ This guide is written from the Mac's side. Both apps share the same brain, comma
 
 ## Using it
 
-1. Press **⌃⌥Space** (Control-Option-Space), or hover the Chef icon, to bring up the command bubble. The shortcut can be changed in Settings.
+1. Press **⌃⌥Space** (Control-Option-Space), or point at Chef's bar or icon, to bring up the line to write in. The shortcut can be changed in Settings.
 2. Type an instruction and press Return, or click the microphone (or press ⌘D) and say it.
    - "Open a new Safari tab and go to apple.com"
    - "Reply to Sam's last message in Messages saying I'll be ten minutes late"
    - "Turn on Do Not Disturb"
-3. Chef Driver starts acting as soon as the first command arrives. The agent shows what it is doing in a speech bubble, and its own coloured pointer moves around the screen.
+3. Chef Driver starts acting as soon as the first command arrives. The bar or bubble shows what he is doing, and his own coloured pointer moves around the screen.
+
+Chef has two looks, a calm one and a playful one. Both show the same things and have the same buttons.
+
+### The calm look
+
+<p align="center">
+  <img src="../assets/page/background.webp" alt="The calm look on a Mac: one dark bar around the notch says what Chef does, and a small ring with his name works in a window" width="760">
+</p>
+
+One quiet bar: around the notch or at the top edge on the Mac, and above the taskbar on Windows, where it can be dragged along the lower edge of any screen. At rest it is hardly wider than the notch. It opens while you talk or write, shows the step he is at, asks its questions in the same place, and closes again.
+
+Pick one in Setup or in Settings (Mac: Look & language, Windows: Look). The change shows at once, also while Chef works. With the calm look, the same page has:
+
+- **Agents on the screen**: a small ring (the default), a coloured pointer, or Chef himself, with his fur.
+- **Light**: like the system (the default), dark or light.
+- **See-through bar**: how much of what is behind the bar shows through: off, a little (the default) or more. On the Mac it is blurred. With Reduce Transparency (on Windows: transparency effects off) the bar stays solid.
+- **Language of the app** (Mac: Settings > Look & language, and in Setup): Arabic or English, for everything: windows, menus, bar, messages and hints. In Arabic all of it runs from right to left. The two are never mixed; only names (Claude, Excel, a file) stay as they are. It begins as the language of your Mac. Chef answers in the language you speak or write to him, whatever this is set to. On Windows it is still "Words in the bar", for the bar alone.
+
+Movements are short and soft, and with Reduce Motion (on Windows: animation effects off) they are left out.
 
 ### The Chef icon
+
+This is the playful look, which you get unless you pick the other one.
 
 At rest there is just a small, fluffy green Chef icon on your screen, with no bar and no clutter. Hover it and a bubble opens with a field, a model menu and a microphone. It grows while you type, talk or while a task runs, and shrinks back afterwards. It follows the system's light or dark appearance, and with Reduce Motion on it fades instead of bouncing.
 
@@ -41,19 +63,6 @@ At rest there is just a small, fluffy green Chef icon on your screen, with no ba
 - **Confirmations.** The question appears as a card with Cancel and Continue. Chef Driver never takes the keyboard to ask, so a Return you meant for another app can't approve it. Click Continue, or focus the bubble and press Return on the empty field (a Return that arrives in the first 0.4 seconds is ignored). Typing something else declines and sends your words as a new instruction. Escape declines.
 - **Errors.** An error that ended a task shows in full, with Try Again (which repeats your original instruction, without later steers) and Settings….
 - **Finished.** The final reply stays for a reading time based on its length (8 to 30 seconds, paused while the pointer is on it), then it goes away.
-
-### The calm look
-
-Chef has two looks. The playful one, described above, is what you get unless you pick the other. The calm one is a quiet bar: above the taskbar on Windows, where it can be dragged along the lower edge of any screen, and around the notch or at the top edge on the Mac. It shows the same things and has the same buttons.
-
-Pick one in Setup or in Settings > Look. The change shows at once, also while Chef works. With the calm look, the same page has:
-
-- **Agents on the screen**: a small ring (the default), a coloured pointer, or Chef himself, with his fur.
-- **Light**: like the system (the default), dark or light.
-- **See-through bar**: how much of what is behind the bar shows through: off, a little (the default) or more. On the Mac it is blurred. With Reduce Transparency (on Windows: transparency effects off) the bar stays solid.
-- **Language of the app** (Mac: Settings > Look & language, and in Setup): Arabic or English, for everything: windows, menus, bar, messages and hints. In Arabic all of it runs from right to left. The two are never mixed; only names (Claude, Excel, a file) stay as they are. It begins as the language of your Mac. Chef answers in the language you speak or write to him, whatever this is set to. On Windows it is still "Words in the bar", for the bar alone.
-
-Movements are short and soft, and with Reduce Motion (on Windows: animation effects off) they are left out.
 
 ### Open conversation
 
@@ -74,6 +83,10 @@ Settings > Behavior > "Take the short way" (on by default) lets Chef work on fil
 
 ### Longer tasks
 
+<p align="center">
+  <img src="../assets/page/long.webp" alt="A plan of four steps with Start and Cancel, and a card that says: Stopped at step 3 of 4, with Continue and Leave it" width="700">
+</p>
+
 A task with several stages begins with a short plan: Chef shows the steps, and by default asks whether to start. Say "start" (ابدأ), or say what to change. The bar then shows the step he is at ("2 of 4").
 
 After each step he writes down where he is. When the connection is lost, the computer sleeps or Chef Driver closes, he stops and tells you at which step. "Go on" (كمّل) continues from there, "leave it" (سيبها) drops it. Before he goes on he looks at the screen, and what you approved in the unfinished step is checked first, so nothing is sent or paid twice. A small task in between doesn't lose the waiting one.
@@ -91,6 +104,10 @@ Settings > Routines has a card for each one: its name and steps, an on/off switc
 
 ### Answers to look at
 
+<p align="center">
+  <img src="../assets/page/answers.webp" alt="A chart with two totals and its source, and a table with the note that its numbers were read from a picture" width="700">
+</p>
+
 When an answer is easier to see than to hear, Chef shows a panel next to his words: a chart, a table, cards, steps or a simple drawing. Ask him to change it ("make it a table") and the same panel changes. "Close it" (اقفلها) or three minutes without a word take it away; "save it" (احفظها) keeps it there and as a picture in Pictures > Chef, or in the folder you choose in Settings under "Cards and drawings on the screen".
 
 The model only sends data; the app draws it. Each number has to be in something Chef has read in this conversation, or the app works it out itself, and the panel names the source. A number read from a screenshot can't be checked, so the panel says so. Turn panels off in Settings > Behavior.
@@ -105,13 +122,50 @@ The model only sends data; the app draws it. Each number has to be in something 
 | Escape | Command bar | Decline a confirmation; otherwise clear the field, dismiss an error, or hide an idle bar. |
 | ⌘D | Command bar | Switch between voice and typing. What you have typed stays in the field. |
 
+## Your hand in place of the mouse
+
+*On the Mac. Planned for Windows.*
+
+<p align="center">
+  <img src="../assets/page/hand.webp" alt="A hand points beside a Mac. A green ring on the screen follows the finger, and the button under it lights up." width="760">
+</p>
+
+Turn it on in Settings > Hand, with the hand in Chef's bar, or with Control + Option + H; the same turns it off. "Try it here first" on that page shows what the camera sees and what each movement would do, and presses nothing. macOS asks for the camera the first time.
+
+A green ring follows your finger, and what is under it lights up with its name. A shape has to be held for a moment before it counts, so talking with your hands rarely does anything.
+
+| Gesture | What it does |
+| --- | --- |
+| Raise a finger | It is the pointer. The rest of the hand is closed. |
+| Pinch to click | Bring thumb and forefinger together and open them at once. |
+| Pinch and move | Keep the pinch closed and move your hand up or down to scroll. |
+| Open palm | Half a second while Chef works, and he stops. |
+| Finger on your lips | The sound of the Mac goes off, and on again when you repeat it. |
+| Push up or down | An open hand, from the wrist or with the arm: the page turns. The direction can be turned around. |
+| Open your fist | Open it wide and hold for a second: the window fills the screen. Close it before that and nothing happens. |
+| Close your palm | Make a fist and hold for a second: the window goes down to the Dock. Open it right away and it comes back. |
+| Take and carry | Pinch, hold half a second, move, and open your fingers where you want it. |
+| Two fingers | While you point, stretch the second finger beside the first: the menu of choices opens. |
+| Zoom with both hands | Pinch with both, then move them apart, or together to zoom out. |
+| Thumb up or down | Yes or no when Chef asks about his plan. |
+| A nod | The same with your head: nod for yes, shake it for no. |
+| Push sideways | Closes Chef's card, and turns the slides while you present. |
+| Hand beside your ear | Chef starts to listen, in place of "Hey Chef". |
+| You left and came back | If you leave while Chef works, he tells you how far he is when you are back. |
+
+- **Switches.** The first five belong together; every other gesture has its own switch. Pointer speed and steadiness can be set.
+- **Risky steps.** A thumb, a nod or a pinch never approves a risky step such as sending, paying or deleting. A thumb down can refuse it; yes takes your voice or the mouse. The hand is a mouse, though: what you click with it in your other apps yourself is your own click.
+- **While you type or use the mouse** only the open palm counts.
+- **Listen while I point** (a switch on the page): point at something and say "open this". Your words and the name of that thing go to Chef.
+- **The camera** is on only while you use your hand or try it on that page. See [Privacy](#privacy).
+
 ## Permissions on the Mac
 
 <p align="center">
-  <img src="../assets/setup.jpg" alt="The six setup steps: hello, pick a model, Screen Recording, Accessibility, voice, ready" width="760">
+  <img src="../assets/setup.jpg" alt="Setup in the playful look: hello, pick a model, Screen Recording, Accessibility, voice, ready" width="760">
 </p>
 
-The first launch opens a six-step setup where Chef walks you through picking a model and granting each permission, and shows you which switch to turn on. You can skip a step and come back to it later. macOS asks for each permission the first time Chef Driver needs it, and you can review them later in System Settings > Privacy & Security.
+The first launch opens a short setup where Chef walks you through picking a look and a model and granting each permission, and shows you which switch to turn on. You can skip a step and come back to it later. macOS asks for each permission the first time Chef Driver needs it, and you can review them later in System Settings > Privacy & Security.
 
 | Permission | Required | Why |
 | --- | --- | --- |
@@ -159,6 +213,10 @@ After a batch, Chef Driver looks at the screen a short moment later (120 ms by d
 You can measure your own setup with `--bench` (see [Development](#development)). [docs/ARCHITECTURE.md](ARCHITECTURE.md) explains where the time goes.
 
 ## A team of agents
+
+<p align="center">
+  <img src="../assets/page/team.webp" alt="Three agents at work: Basil reads a page about a tower, Pepper fills in a table and Mango writes a sentence" width="700">
+</p>
 
 Chef works alone, unless you ask for a team: start with "as a team" (كفريق, اشتغلوا فريق, بالفريق), or switch the team on with the three-people button in the bar. On the Mac the button and Settings > Agents > "Work as a team" are one switch, which stays as you leave it; on Windows the button counts for your next task only. Then a task that can be split goes to two to four agents at once, each in its own app:
 
@@ -220,7 +278,7 @@ This is what the model writes. Every line is one command, and each line runs as 
 | `remember` | `remember "Reports go in Excel"` | Keep a note for later tasks, only when you ask for it. |
 | `forget` | `forget "Reports go in Excel"` | Drop a note. |
 | `file` | `file list "Downloads"`, `file find "invoice" "Documents"`, `file read "Documents/plan.docx"`, `file write "Desktop/notes.txt" "…"`, `file add`, `file copy "from" "to"`, `file move`, `file folder "Desktop/March"`, `file trash "Downloads/old.zip"` | Work on files without a window (with the short way on). |
-| `excel` | `excel read "costs.xlsx" "Sheet1!A1:D20"`, `excel write "costs.xlsx" "B2" "12\t30"` | Read and fill cells (Windows only). |
+| `excel` | `excel read "costs.xlsx" "Sheet1!A1:D20"`, `excel write "costs.xlsx" "B2" "12\t30"` | Read and fill cells, with Microsoft Excel installed. |
 | `plan` | `plan "Get the invoices" "Put them in a table"` | The steps of a longer task. |
 | `finished` | `finished 1 "6 invoices"` | A step is done, and what came of it. |
 | `show` | `show {"title":"…","parts":[…],"sources":[…]}` | Show an answer in the panel. |
@@ -232,16 +290,17 @@ Drawings accept a color name or hex value at the end: `circle #4 "here" red`.
 ## Settings
 
 <p align="center">
-  <img src="../assets/settings-agents.jpg" alt="The Agents page in Settings" width="620">
+  <img src="../assets/settings-agents.jpg" alt="The Agents page in Settings, in the playful look" width="620">
 </p>
 
-Settings has eight pages: General, Look, Behavior, Routines, Agents, Voice, Connections and Permissions. Changes are saved as you go.
+Settings has nine pages on the Mac: General, Look & language, Behavior, Hand, Routines, Agents, Voice, Connections and Permissions. On Windows there is no Hand page yet. Changes are saved as you go.
 
 - **AI provider**: Claude Code or one of the API and local providers above, with its API key, model, base URL (for custom and local servers), **Refresh models** and **Test connection**. Test connection sends one tiny request and reports the time to the first token, or the same error a real task would show. To remove a saved key, click **Remove key** next to "Saved in your Keychain".
 - **Image input** (API providers): Automatic sends screenshots unless the model is marked text-only; On always sends them, even to a model marked text-only; Off never does.
 - **Model**: for Claude Code, Fastest (Haiku), Balanced (Sonnet), Smartest (Opus), always the newest of each, and the other current models. The list comes from your Claude Code, so new models appear by themselves; **Custom model** takes any name. The command bar's model menu switches between these and your configured API models.
 - **Effort**: how much thinking Claude Code does per turn. Low by default.
-- **Look**: playful or calm. See [The calm look](#the-calm-look).
+- **Look**: calm or playful. See [The calm look](#the-calm-look).
+- **Hand** (Mac): see [Your hand in place of the mouse](#your-hand-in-place-of-the-mouse).
 - **Mouse speed**: how quickly the pointer glides before a click, from Instant to Deliberate.
 - **Screenshots**: Auto (when the element list isn't enough, or the model asks), Always or Never, and the screenshot width (1024, 1280 or 1568 pixels).
 - **Max steps per task**: a safety limit on how many rounds one task may take (40 by default).
@@ -508,4 +567,4 @@ The provider ids are listed in [docs/PROVIDERS.md](PROVIDERS.md#presets). Don't 
 
 Other notes: `scripts/make_icon.swift` draws the app icon (delete `build/cache` to regenerate it). If the Mac's DNS fails, `HTTPS_PROXY` can point the model call at a local CONNECT proxy. Screen capture calls have a time limit, and a timeout is logged as `[capture] ... timed out`.
 
-The pictures in the README come from the real app: `CHEF_ART=<folder> dotnet test windows\ChefDriver.Tests` draws Chef frame by frame, and the bubbles and windows with example data.
+The pictures in the README (`assets/page`) are drawn from the measures and colours in `CalmLook.swift` and `AnswerPanelView.swift`, with example data. Pictures of the real windows come from `--panel-snapshot` on the Mac, and from `CHEF_ART=<folder> dotnet test windows\ChefDriver.Tests`, which draws the playful Chef frame by frame.

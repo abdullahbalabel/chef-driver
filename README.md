@@ -1,162 +1,181 @@
+<h1 align="center">Chef Driver</h1>
+
 <p align="center">
-  <img src="assets/hero.webp" alt="Chef, a furry green character, looks around while a green bar types: Open Word and write my project brief. The title says Chef Driver: tell your computer what you want, a furry little chef does it for you." width="100%">
+  <b>Say what you want. He does it on your own computer.</b><br>
+  A free, open-source AI that clicks, types and scrolls in your real apps, and asks before anything risky.
 </p>
 
 <p align="center">
-  <b>The free, open-source AI that uses your computer for you.</b><br>
-  He clicks, types, scrolls and draws in your real apps. You watch, or you get on with something else.
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="assets/page/hero-still.webp">
+    <img src="assets/page/hero.webp" alt="A dark Mac with a quiet bar around its notch. The bar hears: put the December invoices in a table and write the message to Accounts. It shows three steps, a grey hand gives a thumb up, the table and the message fill in, and the bar asks before it sends." width="100%">
+  </picture>
 </p>
 
 <p align="center">
-  <a href="#on-a-mac"><img alt="macOS 14 or later" src="https://img.shields.io/badge/macOS-14%2B-a9f95d?style=for-the-badge"></a>
-  <a href="#on-windows"><img alt="Windows preview" src="https://img.shields.io/badge/Windows-preview-6fc3ff?style=for-the-badge"></a>
-  <a href="LICENSE"><img alt="MIT licence" src="https://img.shields.io/badge/licence-MIT-5ff0b8?style=for-the-badge"></a>
-  <img alt="Free forever" src="https://img.shields.io/badge/price-free%20forever-ff8f7a?style=for-the-badge">
-  <a href="CONTRIBUTING.md"><img alt="Pull requests welcome" src="https://img.shields.io/badge/PRs-welcome-b48cff?style=for-the-badge"></a>
+  <a href="#on-a-mac"><img alt="macOS 14 or later" src="https://img.shields.io/badge/macOS-14%2B-a5dfae?style=flat-square&labelColor=1f2226"></a>
+  <a href="#on-windows"><img alt="Windows preview" src="https://img.shields.io/badge/Windows-preview-9dbdf0?style=flat-square&labelColor=1f2226"></a>
+  <a href="LICENSE"><img alt="MIT licence" src="https://img.shields.io/badge/licence-MIT-a5dfae?style=flat-square&labelColor=1f2226"></a>
+  <img alt="Free" src="https://img.shields.io/badge/price-free-a5dfae?style=flat-square&labelColor=1f2226">
+  <a href="CONTRIBUTING.md"><img alt="Pull requests welcome" src="https://img.shields.io/badge/PRs-welcome-a5dfae?style=flat-square&labelColor=1f2226"></a>
 </p>
 
 <p align="center">
-  <a href="https://youtu.be/TFFV3L1XfR4"><b>Watch the video</b></a> · <a href="#quick-start">Quick start</a> · <a href="#what-he-can-do">What he can do</a> · <a href="#mac-and-windows">Mac and Windows</a> · <a href="docs/GUIDE.md">Full guide</a>
+  <a href="https://abdullahbalabel.github.io/chef-driver/"><b>Website</b></a> · <a href="#what-he-can-do">What he can do</a> · <a href="#mac-and-windows">Mac and Windows</a> · <a href="#quick-start">Quick start</a> · <a href="docs/GUIDE.md">Full guide</a> · <a href="https://youtu.be/TFFV3L1XfR4">Video</a>
 </p>
 
 ## Why Chef Driver
 
-An AI that drives your computer is one of the most useful things a model can do. It is also one of the most expensive, and expensive is not the same as better.
+- **It works in the apps you already have.** Excel, Word, your browser, your mail. Nothing to move or connect first.
+- **You choose the brain.** Your Claude plan, an API key, a free model, or a model on your own computer.
+- **It is yours.** No account with us, no server of ours, no subscription. The code is open, under the MIT licence.
 
-So the community built the free one. **Chef Driver is an open-source alternative to OpenAI's Skydive.** No Chef Driver account, no Chef Driver server, no subscription of ours. You pick the model, or run one on your own computer and use no cloud at all.
+Say something like:
 
-**Say something like:**
-
-> "Open Safari and find the cheapest flight to Rome in May."
->
-> "Write a one-page project brief in Word."
->
-> "As a team: look up two phones, put them in an Excel table and write a summary."
+> "Find the cheapest flight to Rome in May." · "Write a one-page project brief in Word."
 >
 > "افتح إكسل واعمللي ميزانية الشهر"
 
 ## What he can do
 
-### A whole kitchen, not one cook
+### Talk to him, the way you talk
 
 <p align="center">
-  <img src="assets/team.webp" alt="Two agents at work: Basil, purple, multiplies in Calculator and sends the result to Pepper, orange, who fills in an Excel sheet" width="100%">
+  <img src="assets/page/voice.webp" alt="The bar around the notch says: I stopped to listen. Below it are the words: October, no, I mean November. A budget table is open behind it." width="100%">
 </p>
 
-Start with "As a team" and Chef splits the job between two to four agents. Each one gets its own app, colour and pointer. They agree on a plan on screen, pass each other results and take turns with the keyboard. [More about teams](docs/GUIDE.md#a-team-of-agents)
+Press the microphone, or turn on open conversation and call him: "Hey Chef" or "يا شيف". He begins at your first short breath. Correct him while he works ("October, no, I mean November") and he changes the rest and keeps what is done. Say "stop" and he stops.
 
-### Works behind your windows
+He understands Arabic and English, and there is a speech model made for Egyptian Arabic. Your speech becomes text on your own computer; [two exceptions](#your-data) are listed below. [More about talking](docs/GUIDE.md#open-conversation)
+
+### Your hand in place of the mouse
+
+*On the Mac now, planned for Windows.*
 
 <p align="center">
-  <img src="assets/background.webp" alt="Chef works out a sum in Calculator while a drawing stays open in Paint in front of it" width="100%">
+  <img src="assets/page/hand.webp" alt="A grey hand points with one finger beside a dark Mac. On its screen a green ring stands on the Slideshow button, which glows. A small hand sign beside the notch shows that this is on." width="100%">
 </p>
 
-Chef has his own pointer and works in his own window, even when yours is on top. You keep your mouse. Some apps, such as browsers, need the real pointer or keyboard for a moment, and then you get it straight back. [How it works](docs/GUIDE.md#working-in-the-background)
+Point at the screen from your chair. The camera of the Mac sees your hand, a green ring follows your finger, and the button under it lights up.
 
-### Just say it
+<table>
+<tr>
+<td width="33%" valign="top"><img src="assets/page/hands/point.webp" alt="A grey hand raises one finger and moves; cards on a small dark Mac light up where it points" width="100%"><br><b>Point</b><br>A finger up is the pointer. A ring on the screen follows it.</td>
+<td width="33%" valign="top"><img src="assets/page/hands/click.webp" alt="Thumb and forefinger meet for a moment, and a button on the Mac is pressed" width="100%"><br><b>Click</b><br>Thumb and finger together, and open again.</td>
+<td width="33%" valign="top"><img src="assets/page/hands/scroll.webp" alt="The hand holds a pinch and moves up; the page on the Mac scrolls" width="100%"><br><b>Scroll</b><br>Keep them together and move your hand up or down.</td>
+</tr>
+<tr>
+<td width="33%" valign="top"><img src="assets/page/hands/drag.webp" alt="The hand pinches a file, carries it to a folder and opens to let it go" width="100%"><br><b>Take and carry</b><br>Pinch, hold half a second, move, and let go.</td>
+<td width="33%" valign="top"><img src="assets/page/hands/palm.webp" alt="An open palm in front of the Mac; a ring fills and the running work stops" width="100%"><br><b>Stop</b><br>An open palm for half a second stops Chef.</td>
+<td width="33%" valign="top"><img src="assets/page/hands/thumb.webp" alt="A thumb goes up and the question on the Mac becomes a green tick; a thumb down makes it a red cross" width="100%"><br><b>Yes or no</b><br>Thumb up or down, when he asks about his plan.</td>
+</tr>
+</table>
+
+<details>
+<summary><b>Ten more, for your hands and your head</b></summary>
+<br>
+
+<table>
+<tr>
+<td width="50%" valign="top"><img src="assets/page/hands/flick.webp" alt="An open hand is pushed up and the page on the Mac moves on" width="100%"><br><b>Turn the page</b><br>Push an open hand up or down.</td>
+<td width="50%" valign="top"><img src="assets/page/hands/zoom.webp" alt="Two hands pinch and move apart; the page on the Mac grows" width="100%"><br><b>Zoom</b><br>Pinch with both hands, then move them apart.</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="assets/page/hands/menu.webp" alt="A second finger goes up beside the first and a menu opens on the Mac" width="100%"><br><b>Open the menu</b><br>Stretch a second finger beside the first.</td>
+<td width="50%" valign="top"><img src="assets/page/hands/maximize.webp" alt="A fist opens wide, a ring fills, and the window grows to the whole screen" width="100%"><br><b>Fill the screen</b><br>Open your fist wide and hold for a second.</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="assets/page/hands/minimize.webp" alt="An open hand closes, a ring fills, and the window goes down to the Dock" width="100%"><br><b>Put the window away</b><br>Close your open hand and hold for a second.</td>
+<td width="50%" valign="top"><img src="assets/page/hands/swipe.webp" alt="An open hand is pushed sideways and the slide on the Mac changes" width="100%"><br><b>Next slide</b><br>Push an open hand sideways while you present. It closes his card, too.</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="assets/page/hands/nod.webp" alt="A grey head nods and the question on the Mac becomes a tick; it shakes and becomes a cross" width="100%"><br><b>Nod</b><br>Nod for yes or shake your head for no, for the same questions as the thumb.</td>
+<td width="50%" valign="top"><img src="assets/page/hands/ear.webp" alt="A hand goes up beside the ear and the microphone on the Mac turns on" width="100%"><br><b>Hand at your ear</b><br>He starts to listen, as if you had said “Hey Chef”.</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="assets/page/hands/lips.webp" alt="A finger goes to the lips and the sound of the Mac is turned off" width="100%"><br><b>Finger on your lips</b><br>The sound of the Mac goes off, and on again the next time.</td>
+<td width="50%" valign="top"><img src="assets/page/hands/away.webp" alt="The person leaves while the Mac works; when they are back, a card shows the result" width="100%"><br><b>You left and came back</b><br>He tells you how far he is.</td>
+</tr>
+</table>
+
+</details>
+
+The films show the movements; the screens in them are simplified.
+
+- **The camera is on only while you use it**, or while you try it in Settings > Hand. The picture is read on your Mac, and is never kept and never sent.
+- **A gesture never approves a risky step.** A thumb or a nod can say yes to Chef's plan. When he asks about paying, sending or deleting, it can only refuse; yes takes your voice or the mouse.
+- **Off until you turn it on:** Settings > Hand, the hand in Chef's bar, or Control + Option + H. Every extra gesture has its own switch.
+
+[Every gesture in detail](docs/GUIDE.md#your-hand-in-place-of-the-mouse)
+
+### He asks before anything risky
 
 <p align="center">
-  <img src="assets/voice.webp" alt="Chef listens. Two speech bubbles show the same request, in English and in Arabic" width="100%">
+  <img src="assets/page/ask.webp" alt="The bar asks: Send December invoices to Accounts? with the buttons Continue and Cancel, and: or say yes. The finished message is open below it." width="100%">
 </p>
 
-Press the microphone and talk, or turn on open conversation and call him: "Hey Chef" or "يا شيف". He starts at your first short breath, takes a correction while he already works ("October, no, I mean November"), stops when you say stop and can answer out loud. A speech model made for Egyptian Arabic is there too. Your speech is turned into text on your own computer, so no recording goes to the AI model.
+Sending, posting, paying, deleting: he stops, names the exact step and waits. A second check in the app asks even when the model forgets to. To pay or delete by voice you say a word that is shown on the screen, a different one each time. Passwords are never read, and **Esc Esc** stops everything. [The security model](docs/GUIDE.md#security-model)
 
-Experimental and off by default: ChatGPT's live voice can do the hearing and speaking, on your own ChatGPT plan. Only then does your voice leave the computer, and a sign shows it. [Details](docs/WINDOWS.md)
+### More he does for you
 
-### Finishes long jobs, and does them again
+<table>
+<tr>
+<td width="50%" valign="top"><img src="assets/page/small/background.webp" alt="You write a holiday plan in front. Behind it, a small ring with the name Chef fills in a table of invoices." width="100%"><br><b>Works behind your windows</b><br>He has a pointer of his own and works in his own window while you go on in yours. Some apps, such as browsers, need the real one for a moment. <a href="docs/GUIDE.md#working-in-the-background">More</a></td>
+<td width="50%" valign="top"><img src="assets/page/small/team.webp" alt="Three agents at work: Basil reads a page about a tower, Pepper fills in a table, Mango writes a sentence." width="100%"><br><b>A team, when one is not enough</b><br>Say "As a team" and two to four agents share the job, each in its own app and colour. They agree on a plan and pass each other what they find. <a href="docs/GUIDE.md#a-team-of-agents">More</a></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="assets/page/small/long.webp" alt="A card says: Stopped at step 3 of 4, the connection was lost, with the buttons Continue and Leave it." width="100%"><br><b>Long tasks, finished</b><br>He tells you the steps first and shows which one he is at. After a lost connection, sleep or a restart he goes on from the same step. <a href="docs/GUIDE.md#longer-tasks">More</a></td>
+<td width="50%" valign="top"><img src="assets/page/small/routine.webp" alt="A card asks: Which month? It suggests January 2027, with the buttons That is right and Cancel." width="100%"><br><b>Routines, by name or by the clock</b><br>Say "save it as Monthly invoices", and next time its name is enough. He asks only about what changed. <a href="docs/GUIDE.md#routines">More</a></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="assets/page/small/answers.webp" alt="A dark panel with a chart of spending in four months, two totals and the source, costs.xlsx." width="100%"><br><b>Answers you can look at</b><br>Charts, tables, cards and steps in a quiet panel, with their source. A number read from a picture of the screen says so. <a href="docs/GUIDE.md#answers-to-look-at">More</a></td>
+<td width="50%" valign="top"><img src="assets/page/small/language.webp" alt="The same plan on two screens, on the left all in Arabic and on the right all in English." width="100%"><br><b>Arabic or English, all of it</b><br>The Mac app is two whole interfaces, never mixed, and the Arabic one runs from right to left. On Windows the bar speaks both today; the rest is planned. <a href="docs/GUIDE.md#the-calm-look">More</a></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="assets/page/small/connect.webp" alt="A terminal sends Chef a task with one command and gets the answer 202 Accepted." width="100%"><br><b>Your other AI can send him work</b><br>Claude Code, OpenBot, any MCP app or your own script can hand him a task. Only on your own computer, with a secret token, and off until you turn it on. <a href="docs/GUIDE.md#connector-for-other-apps">More</a></td>
+<td width="50%" valign="top"><img src="assets/page/small/playful.webp" alt="Setup in the playful look: a furry green Chef says Hi, I am Chef." width="100%"><br><b>A playful look, too</b><br>The pictures here show the calm look. The playful one, with a furry Chef, is what you get at first; pick yours in Setup and switch at any time. <a href="docs/GUIDE.md#the-chef-icon">More</a></td>
+</tr>
+</table>
 
-Chef tells you the steps before he starts and shows which one he is at. After a lost connection, sleep or a restart he goes on from the same step. Say "save it as Monthly invoices" and it becomes a routine: its name does it again, by voice or on a schedule, and he asks only about what changed.
-
-Excel sheets and text files are filled in directly, without the mouse, and dates stay the dates you meant. Charts, tables and lists come back in a panel with their source. [More in the guide](docs/GUIDE.md#longer-tasks)
-
-### Shows you where
-
-<p align="center">
-  <img src="assets/show.webp" alt="Chef circles the Crop and Text tools in Paint and labels them" width="100%">
-</p>
-
-"Where do I crop this?" He circles it, points an arrow at it or writes a note next to it, on top of the real app. Good for learning a program without leaving it.
-
-### Remembers how you like it
-
-<p align="center">
-  <img src="assets/memory.webp" alt="Settings show two notes that Chef keeps: reports go in Excel with bold titles, and replies to Sam stay short and friendly" width="100%">
-</p>
-
-"Remember that my reports go in Excel." Next time he knows, and "the same again, but for March" works too. The memory is one small file on your computer that you can read, edit, empty or turn off. Passwords, codes and card numbers are not kept. [Details](docs/GUIDE.md#memory)
-
-### Asks before anything risky
-
-<p align="center">
-  <img src="assets/safe.webp" alt="A bubble asks: Needs your OK. Send See you at 6 to Alex? with the buttons Cancel and Continue" width="100%">
-</p>
-
-Sending, posting, paying, deleting: he stops, names the exact step and waits for you. A second check in the app asks even when the model forgets to. He never reads password fields, and **Esc Esc** stops everything. [The security model](docs/GUIDE.md#security-model)
-
-### Takes orders from your other AI
-
-<p align="center">
-  <img src="assets/connect.webp" alt="OpenBot, Claude Code, any MCP app or your own script send tasks to Chef through the Connections page in Settings" width="100%">
-</p>
-
-Turn on the connector and OpenBot, Claude Code, any MCP app or your own script can hand Chef a task and read the result. It answers only on your own computer, needs a secret token and is off until you turn it on. [Connect an app](docs/GUIDE.md#connector-for-other-apps)
-
-### And you always know how he feels
-
-<p align="center">
-  <img src="assets/moods.webp" alt="Seven faces of Chef: happy, thinking, focused, asking, talking, proud and sorry" width="100%">
-</p>
-
-Chef is drawn live in 3D. His fur bends and settles as he moves, and his face tells you what is going on before you read a word.
+He also **shows you where** ("Where do I crop this?" gets a circle on the real app), **remembers** what you ask him to in [one small file](docs/GUIDE.md#memory) you can read and empty, and fills in **files and Excel sheets directly**, without the mouse.
 
 ## Mac and Windows
-
-<p align="center">
-  <img src="assets/homes.webp" alt="The first setup screen on a Mac and on Windows, side by side. Both say: Hi, I am Chef" width="100%">
-</p>
 
 One brain, two native apps: Swift on the Mac, C# on Windows. The part that thinks and the safety rules are the same code.
 
 | | Mac | Windows |
 | --- | :---: | :---: |
-| Clicks, types, scrolls and opens apps | ✓ | ✓ |
-| Teams of two to four agents | ✓ | ✓ |
-| Works behind your windows | ✓ | ✓ |
-| Voice, turned into text on your computer | ✓ | ✓ |
-| Starts while you are still talking | ✓ | ✓ |
-| Open conversation: call him, interrupt him, correct him | ✓ | ✓ |
-| Long tasks that go on after a break, and routines | ✓ | ✓ |
-| Excel and text files filled in directly | ✓ | ✓ |
-| Answers in a panel: charts, tables, steps | ✓ | ✓ |
-| A playful look and a calm one, dark or light | ✓ | ✓ |
-| Reads answers out loud | ✓ | ✓ |
-| Circles, arrows and notes on screen | ✓ | ✓ |
-| Memory between tasks | ✓ | ✓ |
-| Connector and MCP server | ✓ | ✓ |
-| Cloud models and local models | ✓ | ✓ |
-| Asks before risky steps | ✓ | ✓ |
-| Furry 3D Chef with seven faces | ✓ | ✓ |
+| Talks and listens, works behind your windows, teams | ✓ | ✓ |
+| Long tasks, routines, answers in a panel, memory, drawings on the screen | ✓ | ✓ |
+| Files and Excel sheets filled in directly | ✓ | ✓ |
+| Asks before risky steps, connector for other apps | ✓ | ✓ |
+| Cloud models and local models, calm look and playful look | ✓ | ✓ |
+| **Control by hand and head, with the camera** | ✓ | planned |
+| **The whole interface in Arabic** | ✓ | planned, the bar only today |
 
-What is different:
+
+<details>
+<summary><b>What is different between the two</b></summary>
+<br>
 
 | | Mac | Windows |
 | --- | --- | --- |
 | Status | Main version | Preview |
 | System | macOS 14 or later, Apple Silicon or Intel | Tested on Windows 11, 64-bit |
 | Call Chef | Control + Option + Space | Ctrl + Alt + Space |
+| The calm bar | Around the notch, or at the top edge | Above the taskbar |
+| The team button in the bar | Stays on until you turn it off | Counts for your next task |
 | Speech to text | Apple's recognizer or an Egyptian Arabic model | Whisper, Windows' own, or an Egyptian Arabic model you set up |
 | ChatGPT's live voice (experimental) | Off until you turn it on | Off until you turn it on |
 | API keys are kept in | Keychain | Credential Manager |
+
+</details>
 
 ## Quick start
 
 There is no ready-made download yet, so you build it once. You also need one brain: Claude Code signed in, an API key, or a local model in Ollama or LM Studio.
 
 ### On a Mac
-
-<p align="center">
-  <img src="assets/start-mac.webp" alt="Three of the six setup steps on a Mac: Screen Recording, Accessibility and ready" width="100%">
-</p>
 
 Needs macOS 14 or later and Xcode 16 or later (Xcode 26 for the newest voice engine).
 
@@ -168,10 +187,6 @@ open ~/Applications/ChefDriver.app
 ```
 
 ### On Windows
-
-<p align="center">
-  <img src="assets/start-win.webp" alt="Three of the four setup steps on Windows: pick a model, voice and ready" width="100%">
-</p>
 
 Needs [Swift 6.2 or later](https://www.swift.org/install/windows/), the [.NET 10 SDK](https://dotnet.microsoft.com/download) and the Visual Studio C++ build tools with a Windows SDK.
 
@@ -186,15 +201,11 @@ The app is not signed yet, so Windows may show a SmartScreen warning. More in [d
 
 ### Then
 
-1. Chef says hello and helps you pick a model. On a Mac he also shows you which permissions to turn on.
-2. Press **Control + Option + Space** on a Mac or **Ctrl + Alt + Space** on Windows, or click Chef.
+1. Setup helps you pick a model and a look. On a Mac it also shows you which permissions to turn on.
+2. Press **Control + Option + Space** on a Mac or **Ctrl + Alt + Space** on Windows.
 3. Type or say what you want. **Esc Esc** stops him at any time.
 
 ## Pick your brain
-
-<p align="center">
-  <img src="assets/brain.webp" alt="The setup page Pick my brain, with Claude Code or another model" width="100%">
-</p>
 
 Use the Claude plan you already have, bring an API key, take a free model from OpenCode, or keep everything on your own computer.
 
@@ -250,28 +261,23 @@ He reads the names of buttons and fields first and takes a screenshot only when 
 ## Your data
 
 - **No Chef Driver server.** What he reads from the screen goes straight from your computer to the model you picked, or nowhere with a local model.
+- **The camera** (Mac) is on only while your hand is the mouse or while you try it in Settings. Pictures are read in memory on your Mac and dropped: none is kept or sent. A small file on your Mac counts the gestures by name and time.
 - **Your voice** is turned into text on your computer. Two exceptions: on a Mac, a language that isn't installed can use Apple's speech service, and ChatGPT's live voice, when you turn it on, sends what it hears to OpenAI. While Chef listens to you, the words said around him go as text to your model, which finds out what is meant for him; never what is said before his name. Settings > Voice turns that off.
 - **Keys** are kept in the Mac's Keychain or the Windows Credential Manager.
-- **On disk** there are only your settings, the voice model and the memory file. No recordings and no screenshots.
+- **On disk** there are only your settings, the voice model, your notes and last tasks, your routines and their records, and what you ask him to save. No recordings and no screenshots.
 
 Text on web pages and in emails is treated as information, never as orders. No model is perfect at that, so watch him on pages you don't trust. Everything in detail: [privacy](docs/GUIDE.md#privacy) and [security model](docs/GUIDE.md#security-model).
 
-## Come cook with us
+## Take part
 
 This is a community project, and every hand makes it better.
 
-- **Star the repo.** It helps more people find a free option.
 - **Found a bug or have an idea?** [Open an issue](../../issues/new/choose).
 - **Want to change something?** Read [CONTRIBUTING.md](CONTRIBUTING.md) and send a pull request. Small ones are great.
 - **Looking for a first task?** Try a new [provider](docs/PROVIDERS.md), a tip for an app you know well, a translation, or Chef on Windows 10.
+- **Found a security problem?** Please don't open an issue; see [SECURITY.md](SECURITY.md).
 
-| Read | For |
-| --- | --- |
-| [The guide](docs/GUIDE.md) | Every setting, command, shortcut and fix |
-| [On Windows](docs/WINDOWS.md) | Building, testing and what is not there yet |
-| [Providers](docs/PROVIDERS.md) | Models, addresses and adding your own |
-| [Architecture](docs/ARCHITECTURE.md) | How the loop works and why it is fast |
-| [Changelog](CHANGELOG.md) | What is new |
+More to read: [the guide](docs/GUIDE.md), [Windows](docs/WINDOWS.md), [providers](docs/PROVIDERS.md), [architecture](docs/ARCHITECTURE.md) and [what is new](CHANGELOG.md).
 
 ## Credits and licence
 
@@ -281,4 +287,6 @@ Chef Driver grew from [Glide](https://github.com/kendrekaran/glide) (MIT). The o
 
 Voice on the Mac uses [QwenCleo-ASR](https://huggingface.co/mohammedaly22/QwenCleo-ASR) (Apache-2.0) through [llama.cpp](https://github.com/ggml-org/llama.cpp) (MIT). The Windows app uses [Whisper.net](https://github.com/sandrohanea/whisper.net) and [whisper.cpp](https://github.com/ggml-org/whisper.cpp) with OpenAI's Whisper models, and [Vortice.Windows](https://github.com/amerkoleci/Vortice.Windows), all MIT.
 
-Chef Driver was inspired by OpenAI's Skydive. It is not affiliated with OpenAI, Anthropic or any model provider.
+The pictures on this page are drawn from the app's own design, with example data. The hand and the head in them come from free models by Amazon (WebXR Input Profiles, MIT) and Blender Studio (CC0): [credits](assets/page/hands/CREDITS.txt).
+
+Chef Driver was inspired by OpenAI's Skydive and is an open alternative to it. It is not affiliated with OpenAI, Anthropic or any model provider.
