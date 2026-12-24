@@ -199,6 +199,35 @@ final class HandTests: XCTestCase {
         XCTAssertEqual(ways(play([(.palm, here, 0.3), (.palm, Spot(1.1, 0.45), 0.2), (.palm, Spot(1.1, 0.45), 0.3)], mind: &mind)), [], "while there is something to stop")
     }
 
+    func testAHandThatWentAwayInTheMiddleBeginsAgain() {
+        // Taken away while the ring runs, and there again later.
+        for (a, b) in [(HandShape.other, HandShape.palm), (.palm, .other)] {
+            var mind = HandMind()
+            let events = play([(a, here, 0.4), (b, here, 0.5), (nil, here, 2), (b, here, 0.3)], mind: &mind)
+            XCTAssertFalse(names(events).contains("maximize")); XCTAssertFalse(names(events).contains("minimize"))
+        }
+        // Taken down, and raised again a minute later.
+        var mind = HandMind()
+        let out = Spot(1.1, 1.4), before = play([(.palm, here, 0.6), (.palm, out, 0.4), (nil, out, 1)], mind: &mind)
+        XCTAssertEqual(ways(before), [])
+        XCTAssertEqual(ways(play([(.palm, here, 1)], mind: &mind, from: 60)), [])
+        // The way down ends as a fist.
+        mind = HandMind()
+        XCTAssertEqual(ways(play([(.palm, here, 0.6), (.palm, Spot(1.1, 1.0), 0.15), (.other, Spot(1.1, 1.1), 0.5), (.palm, Spot(1.1, 1.1), 0.5)], mind: &mind)), [])
+    }
+
+    func testAnOpenHandAlwaysStopsHim() {
+        // Waved at him while he works.
+        var mind = HandMind(); mind.stopsFirst = true
+        XCTAssertEqual(names(play([(.palm, here, 0.2), (.palm, Spot(1.5, 0.68), 0.25), (.palm, Spot(1.5, 0.68), 0.7)], mind: &mind)), ["stop"])
+        // Up already when he begins: after a push, a window, or nothing at all.
+        for first in [[(HandShape?.some(.palm), here, 0.3), (.palm, Spot(1.1, 0.45), 0.2), (.palm, Spot(1.1, 0.45), 0.3)], [(.other, here, 0.6), (.palm, here, 1.4)], [(.palm, here, 1)]] {
+            mind = HandMind()
+            _ = play(first, mind: &mind); mind.stopsFirst = true
+            XCTAssertEqual(play([(.palm, first.last!.1, 2)], mind: &mind, from: 3), [.stop])
+        }
+    }
+
     func testThumbs() {
         for (shape, name) in [(HandShape.thumbUp, "yes"), (.thumbDown, "no")] {
             var mind = HandMind()

@@ -28,8 +28,6 @@ final class HandTargets {
     }
     func found(_ target: Pointing.Target) -> Found? { lately.last { $0.target == target } }
 
-    init() { AXUIElementSetMessagingTimeout(system, 0.15) }
-
     static func isAllowed(asks: Bool) -> Bool { AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: asks] as CFDictionary) }
 
     /// `point`: from the top left of the main screen. Skipped while the last look isn't done, unless it `matters`.
@@ -148,7 +146,8 @@ final class HandTargets {
 
     /// The window he works in: the one in front, or, when that program has none on the screen, the topmost one of another.
     private func inFront() -> AXUIElement? {
-        func isThere(_ window: AXUIElement) -> Bool { text(window, kAXRoleAttribute) == kAXWindowRole && value(window, kAXMinimizedAttribute) as? Bool != true }
+        // A program that is slow to answer still does what it is asked.
+        func isThere(_ window: AXUIElement) -> Bool { AXUIElementSetMessagingTimeout(window, 1.5); return text(window, kAXRoleAttribute) == kAXWindowRole && value(window, kAXMinimizedAttribute) as? Bool != true }
         if let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier, pid != getpid() {
             let app = AXUIElementCreateApplication(pid)
             AXUIElementSetMessagingTimeout(app, 0.5)
@@ -172,7 +171,8 @@ final class HandTargets {
         guard let window = inFront(), let before = frame(window) else { return .none }
         let middle = CGPoint(x: before.midX, y: before.midY)
         guard let free = (screens.first { $0.whole.contains(middle) } ?? screens.first)?.free else { return .none }
-        if value(window, "AXFullScreen") as? Bool == true || Self.isSame(before, free) { return .already }
+        // Some windows only have whole lines of text, and end a little earlier.
+        if value(window, "AXFullScreen") as? Bool == true || abs(before.minX - free.minX) < 6 && abs(before.minY - free.minY) < 6 && abs(before.width - free.width) < 30 && abs(before.height - free.height) < 30 { return .already }
         WindowPlace.put(window, free)
         for _ in 0..<8 { usleep(60000); if let now = frame(window), !Self.isSame(now, before) { return .done } }
         return .fixed
@@ -187,14 +187,14 @@ final class HandTargets {
             for _ in 0..<30 where value(window, "AXFullScreen") as? Bool == true { usleep(80000) }
             usleep(700_000) // it is still on its way out
         }
-        if AXUIElementSetAttributeValue(window, kAXMinimizedAttribute as CFString, kCFBooleanTrue) != .success { _ = pressButton(kAXMinimizeButtonAttribute, of: window) }
+        if ![.success, .cannotComplete].contains(AXUIElementSetAttributeValue(window, kAXMinimizedAttribute as CFString, kCFBooleanTrue)) { _ = pressButton(kAXMinimizeButtonAttribute, of: window) }
         for _ in 0..<14 { if isDown() { return (.done, window) }; usleep(80000) }
         return (.fixed, nil)
     }
 
     /// False: it isn't there any more, or he brought it back himself.
     func bringBack(_ window: AXUIElement) -> Bool {
-        guard value(window, kAXMinimizedAttribute) as? Bool == true, AXUIElementSetAttributeValue(window, kAXMinimizedAttribute as CFString, kCFBooleanFalse) == .success else { return false }
+        guard value(window, kAXMinimizedAttribute) as? Bool == true, [.success, .cannotComplete].contains(AXUIElementSetAttributeValue(window, kAXMinimizedAttribute as CFString, kCFBooleanFalse)) else { return false }
         raise(window)
         return true
     }

@@ -277,6 +277,8 @@ final class CommandPanelController: PanelPresenting {
         }
         model.onConfirm = { [weak self] approved in
             guard let self else { return }
+            // What is sent, paid or deleted is never agreed to with a gesture, and a pinch on the button is one.
+            if approved, self.asks == "risk", HandActs.isHand(NSApp.currentEvent) { Hands.shared?.refuseRisk(); return }
             guard self.asksValue else { return self.resolveConfirmation(approved) }
             // Without a guess there is nothing to agree to: it has to be written or said.
             if approved, self.model.guess?.isEmpty != false { self.focusInput() } else { self.giveValue(approved ? self.model.guess : nil) }

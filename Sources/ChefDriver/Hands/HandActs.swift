@@ -5,6 +5,7 @@ import HandCore
 enum HandActs {
     /// Stamped on every event of the hand: it is the user's own doing, and no work of an agent (`UserActivityMonitor`).
     static let mark: Int64 = 0x4841_4E44 // "HAND"
+    static func isHand(_ event: NSEvent?) -> Bool { event?.cgEvent?.getIntegerValueField(.eventSourceUserData) == mark }
     private static func post(_ event: CGEvent?) { event?.setIntegerValueField(.eventSourceUserData, value: mark); event?.post(tap: .cgSessionEventTap) }
 
     static func click(at point: CGPoint, times: Int = 1, right: Bool = false) {

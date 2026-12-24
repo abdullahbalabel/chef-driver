@@ -119,6 +119,7 @@ The first launch opens a six-step setup where Chef walks you through picking a m
 | Automation (Microsoft Excel) | No | Read and fill in Excel sheets directly. macOS asks the first time; without it Chef uses the mouse in Excel. |
 | Screen Recording | Yes | Take a screenshot when the controls alone are not enough, for example in games, canvases or apps with poor accessibility support. |
 | Microphone | Only for voice | Hear your instructions while the microphone is on. |
+| Camera | Only for your hand as the mouse (Mac) | See your hand while that is switched on, or while you try it in Settings > Hand. |
 | Speech Recognition | Only for voice | Turn your speech into text. macOS does this on your Mac when the language model for your language is installed. Chef Driver's own voice model (see [Settings](#settings)) also runs on your Mac. |
 
 
@@ -310,6 +311,8 @@ Chef Driver has no server. What it sends, and where, depends only on the provide
 | MiniMax, DeepSeek, Kimi, OpenRouter, Anthropic API, OpenAI, Gemini, Groq | That provider, over HTTPS, directly from your Mac. OpenRouter forwards requests to the model's vendor. Each provider's own data policy applies. |
 | Ollama, LM Studio | Nobody. The server runs on your Mac and the data stays there (unless you point the base URL at another machine). |
 | Custom endpoints | Whatever server you entered. If you change a custom provider's base URL later, the saved key goes to the new server. |
+
+**The camera** (Mac, Settings > Hand) is on only while your hand is the mouse or while you try it on that page; macOS shows its green light. Pictures are looked at in memory on your Mac and dropped: none is kept or sent. `~/Library/Application Support/ChefDriver/Hands` keeps times and names of gestures, to count the wrong ones.
 
 **Speech** is turned into text on your Mac wherever possible. On macOS 26 and later the live words come from Apple's on-device SpeechAnalyzer (macOS downloads its model for your language once, from Apple). On earlier versions, or for a language SpeechAnalyzer doesn't support, they come from Apple's older recognizer, which works on your Mac when the language is installed and otherwise uses Apple's speech service. With the Egyptian model chosen, the final text comes from QwenCleo-ASR, which runs on your Mac: its files (2.5 GB, Apache-2.0) are downloaded once from Hugging Face (`bluewake-labs/QwenCleo-ASR-GGUF`, made from `mohammedaly22/QwenCleo-ASR`) to `~/Library/Application Support/ChefDriver/Models/QwenCleo-ASR` when you ask for it, and no audio or text is sent anywhere to transcribe. Chef Driver keeps the last 35 seconds of microphone audio in memory while the microphone is on, only to transcribe the utterance you just finished; it is never written to disk. Audio is never sent to a model provider.
 

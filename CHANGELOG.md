@@ -6,6 +6,7 @@ All notable changes to Chef Driver are listed here. The format follows [Keep a C
 
 ### Added
 
+- Mac: your hand in front of the camera in place of the mouse (Settings > Hand, the hand in Chef's bar, or Control+Option+H). A finger points, thumb and finger click, scroll and take things along, an open palm stops Chef, a thumb up says yes to his plan (never to paying or deleting). A fist that opens wide fills the screen with the window, an open hand that closes puts it down to the Dock; both take one second, and going back within it is no. An open hand pushed up or down turns the page. The camera is on only while you use it or try it on that page; the picture is never kept and stays on the Mac.
 - The live voice is a line in Chef's own bar, in both looks: a red point while your voice leaves the computer, and the time used today. It was a window of its own that covered the bar.
 - The live voice reads a little slower, without getting deeper.
 - Addresses are not read aloud: they stay on the screen. The live voice spelled one, and the voice of the computer said the rest. When it does say something else than it was given, it gets a new line and says it again; the other voice comes only when that goes wrong as well.

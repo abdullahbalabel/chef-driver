@@ -91,7 +91,9 @@ struct HandPage: View {
             } header: { Text("المؤشر والصوت") }
         }
         .environment(\.layoutDirection, .rightToLeft)
-        .onDisappear { model.practise(false) }
+        // A moment later the camera's view has its window, or has none any more.
+        .onAppear { DispatchQueue.main.async { Hands.shared?.pageMoved() } }
+        .onDisappear { model.practise(false); DispatchQueue.main.async { Hands.shared?.pageMoved() } }
     }
 
     private var camera: some View {

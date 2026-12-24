@@ -42,12 +42,12 @@ final class Hands: NSObject {
         ears.said = { [weak self] text, from, to in DispatchQueue.main.async { self?.heard(text, from, to) } }
         ears.voice = { [weak self] speaks in DispatchQueue.main.async { self?.overlay.voice(speaks) } }
         // The model goes some time after he pointed last, unless Chef listens with it.
-        ears.hears = { [weak self] hears in DispatchQueue.main.async { if !hears, self?.link.hearsHimself() == false { VoiceModelStore.shared.releaseLater() } } }
+        ears.hears = { [weak self] hears in DispatchQueue.main.async { if !hears { self?.releaseModel() } } }
         ears.fate = { [weak self] what, loudest, room, seconds in DispatchQueue.main.async {
             HandDiary.note(["heard": what.rawValue, "loudest": String(format: "%.4f", loudest), "room": String(format: "%.4f", room), "seconds": String(format: "%.1f", seconds)])
             guard let self, self.model.isOn, self.rests.isEmpty else { return }
             if what == .unsure, seconds > 0.4, loudest > room * 6 { self.overlay.say("سمعتك بس الكلام مش واضح. قولها تاني", sign: "ear", seconds: 3) }
-            if what == .noModel || what == .late { self.overlay.say("السمع كان لسه بيجهز. قولها تاني", sign: "ear", seconds: 3) }
+            if what == .noModel || what == .late, seconds > 0.4, loudest > room * 6 { self.overlay.say("السمع كان لسه بيجهز. قولها تاني", sign: "ear", seconds: 3) }
         } }
         for name in Self.reasons.keys {
             NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(changed), name: name, object: nil)
@@ -57,7 +57,7 @@ final class Hands: NSObject {
         NotificationCenter.default.addObserver(forName: .AVCaptureSessionRuntimeError, object: eyes.session, queue: .main) { [weak self] _ in MainActor.assumeIsolated { if let self, self.wantsCamera { self.failed("الكاميرا وقفت. جرّب تاني.") } } }
         for name in [NSWindow.willCloseNotification, NSWindow.didChangeOcclusionStateNotification, NSWindow.didMiniaturizeNotification, NSWindow.didDeminiaturizeNotification] { NotificationCenter.default.addObserver(self, selector: #selector(pageChanged), name: name, object: nil) }
         // Also when the system ends it: no button of the mouse stays down.
-        signal(SIGTERM, SIG_IGN)
+        signal(SIGTERM) { _ in } // caught and not ignored: what Chef starts would inherit that, and couldn't be ended
         ends = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
         ends?.setEventHandler { [weak self] in MainActor.assumeIsolated { self?.quit() }; signal(SIGTERM, SIG_DFL); kill(getpid(), SIGTERM) }
         ends?.resume()
@@ -138,7 +138,7 @@ final class Hands: NSObject {
         guard model.isOn || model.practises else { guards?.invalidate(); looks?.invalidate(); (guards, looks) = (nil, nil); lookAtChef(); return }
         guard guards == nil else { return }
         // A camera that sends nothing more says no goodbye.
-        guards = .scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in MainActor.assumeIsolated {
+        let guards = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in MainActor.assumeIsolated {
             guard let self else { return }
             let now = CACurrentMediaTime()
             if self.armed || self.carried != nil, now - self.seenAt > 1 { self.putAway(); self.eyes.forget() }
@@ -148,7 +148,10 @@ final class Hands: NSObject {
                 self.failed("الكاميرا مش بتبعت صورة. اتأكد إن مفيش حاجة مغطياها أو برنامج تاني ماسكها، وجرّب تاني.")
             }
         } }
-        looks = .scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.lookAtChef() } }
+        let looks = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.lookAtChef() } }
+        // Also while one of Chef's own menus or sliders is held.
+        for timer in [guards, looks] { RunLoop.main.add(timer, forMode: .common) }
+        (self.guards, self.looks) = (guards, looks)
     }
 
     /// Without a window the Mac would slow this app down.
@@ -168,7 +171,7 @@ final class Hands: NSObject {
         targets.callOff()
         (model.isOn, model.practises, model.trouble) = (false, false, why)
         model.help = help.map { help in (help.title, { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?\(help.page)")!) }) }
-        putAway(); model.mirror.show(nil); model.sight = nil; eyes.stop(); stayAwake(); watch()
+        putAway(); model.mirror.show(nil); model.sight = nil; eyes.stop(); stayAwake(); watch(); releaseModel()
         if !pageIsSeen { model.wantsPage = true; link.showSettings() }
     }
 
@@ -195,13 +198,16 @@ final class Hands: NSObject {
         }
         (model.isOn, model.practises, model.trouble, model.help, greeted, lowered) = (on, false, nil, nil, false, nil)
         if on, model.usesVoice { VoiceModelStore.shared.prepare() }
-        if !on { targets.callOff() }
+        if !on { targets.callOff(); releaseModel() }
         look()
         if !on { overlay.say(model.hasKeys ? "الإشارات وقفت. \(Self.keys) يشغّلها تاني" : "الإشارات وقفت", sign: "hand.raised.slash.fill", seconds: 3) }
     }
 
+    /// The speech model goes after a while, unless Chef listens with it himself.
+    private func releaseModel() { if !link.hearsHimself() { VoiceModelStore.shared.releaseLater() } }
+
     private func voice(_ on: Bool) {
-        guard on else { model.usesVoice = false; kept.set(false, forKey: "usesVoice"); ears.drop(); return }
+        guard on else { model.usesVoice = false; kept.set(false, forKey: "usesVoice"); ears.drop(); releaseModel(); return }
         guard HandEars.isReady else { model.trouble = "موديل السمع لسه مش على الجهاز.\nنزّله من صفحة Voice هنا في الإعدادات."; return }
         Task {
             let may = await HandEars.allowed()
@@ -232,7 +238,7 @@ final class Hands: NSObject {
         question = chef.asks
         eyes.asksHead = !question.isEmpty
         if question == "plan", !model.off.contains("thumb") || !model.off.contains("nod") { overlay.say("موافق على الخطة؟ إبهام لفوق أو هزّ راسك", sign: "hand.thumbsup.fill", seconds: 4.5) }
-        if question == "risk", !model.off.contains("thumb") { overlay.say("شيف بيسألك. الموافقة بصوتك أو من الزرار، وإبهام لتحت يلغيها", sign: "hand.thumbsdown.fill", seconds: 4.5) }
+        if question == "risk", !model.off.contains("thumb") { overlay.say("شيف بيسألك. الموافقة بصوتك أو بالماوس، وإبهام لتحت يلغيها", sign: "hand.thumbsdown.fill", seconds: 4.5) }
     }
 
     /// The question that has its answer: a thumb and a nod together are one.
@@ -243,7 +249,7 @@ final class Hands: NSObject {
         // The question he saw, by its number: another one may have come since.
         guard model.isOn, !chef.asks.isEmpty else { return }
         // What can't be undone is never agreed to with a gesture. Called off, it can be.
-        guard chef.asks == "plan" || chef.asks == "risk" && !yes else { return overlay.say("دي خطوة مهمة: وافق عليها بصوتك أو من الزرار", sign: "hand.raised.fill", seconds: 3.5) }
+        guard chef.asks == "plan" || chef.asks == "risk" && !yes else { return overlay.say("دي خطوة مهمة: وافق عليها بصوتك أو بالماوس", sign: "hand.raised.fill", seconds: 3.5) }
         let id = chef.id
         (answered, question, chef.asks, eyes.asksHead) = (id, "", "", false)
         guard link.chef.answer(yes, id) else { answered = ""; return overlay.say("شيف ما استلمش الرد. قوله بصوتك أو من الزرار", sign: "exclamationmark.triangle.fill", seconds: 3) }
@@ -317,6 +323,9 @@ final class Hands: NSObject {
             one[kCGWindowOwnerPID as String] as? pid_t == front.processIdentifier && (one[kCGWindowBounds as String] as? NSDictionary).flatMap { CGRect(dictionaryRepresentation: $0) }.map { $0.width >= screen.width && $0.height >= screen.height } == true
         }
     }
+
+    /// A pinch on the button of a risky step: that button is for the mouse. A finger in the air may have meant something else.
+    func refuseRisk() { overlay.say("دي خطوة مهمة: وافق عليها بصوتك أو بالماوس", sign: "hand.raised.fill", seconds: 3.5) }
 
     // MARK: Taking something along
 

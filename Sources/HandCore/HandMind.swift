@@ -87,6 +87,9 @@ public struct HandMind {
 
     private var since: (shape: Hold, at: Double)?
     private var fired: (hold: Hold, seen: Double)?
+    /// The open hand that has done something counts no more, unless something comes that it can stop.
+    private var stillStops = false
+    private mutating func spend(at now: Double) { (fired, stillStops) = ((.palm, now), true) }
     private var lastGood = -1.0, lastPlace: (spot: Spot, at: Double)?, speed = 0.0
     private var pointer = Spot(0.5, 0.5), aim = Aim()
     private var trail: [(spot: Spot, at: Double)] = []
@@ -131,6 +134,8 @@ public struct HandMind {
         guard let hand, let place = hand.middle else {
             (shape, since, progress, holding, two) = (.other, nil, 0, nil, nil)
             if now - lastGood > rules.forgives { putAway(&events) }
+            // Gone for longer than a blink: what it was about to do is over.
+            if now - (lastPlace?.at ?? -9) > 0.25 { (turning, stand, falling, lifts) = (nil, nil, nil, []) }
             return events
         }
         if let last = lastPlace, now > last.at, now - last.at < 0.4 {
@@ -140,11 +145,11 @@ public struct HandMind {
         lastPlace = (place, now)
         shape = hand.shape(pinched: pinch != nil, follows: isArmed)
 
-        if let done = window(hand, place, isBusy: isBusy, at: now, &events) { fired = (.palm, now); events.append(done); return events }
-        if turning != nil { fired = (.palm, now); return events }
-        if let way = flick(hand, place, isBusy: isBusy, at: now) { (fired, stand) = ((.palm, now), nil); events.append(.flick(way)); return events }
+        if let done = window(hand, place, isBusy: isBusy, at: now, &events) { spend(at: now); events.append(done); return events }
+        if turning != nil { spend(at: now); return events }
+        if let way = flick(hand, place, isBusy: isBusy, at: now) { spend(at: now); stand = nil; events.append(.flick(way)); return events }
         // The hand that pushed is still open: neither the way back nor a stop is meant.
-        if let way = push(hand, at: now), !isArmed, !isBusy { (fired, stand) = ((.palm, now), nil); events.append(.swipe(way)); return events }
+        if let way = push(hand, at: now), !isArmed, !isBusy { spend(at: now); stand = nil; events.append(.swipe(way)); return events }
         let isOnLips = shape == .point && !isBusy && face.map { face in
             guard let a = hand[.indexTip], let b = hand[.indexPIP] else { return false }
             return face.mouth.away(from: a, to: b) < face.width * 0.2
@@ -153,6 +158,8 @@ public struct HandMind {
         // Which of them is being held, and for how long already.
         let holds: Hold? = isOnLips ? .lips : isAtEar && !isArmed && !isBusy ? .ear : shape == .palm ? .palm : shape == .point && !isArmed && !isBusy ? .point
             : shape == .thumbUp && !isBusy && !off.contains(.thumb) ? .thumbUp : shape == .thumbDown && !isBusy && !off.contains(.thumb) ? .thumbDown : nil
+        // An open hand that did something else, or was only there: once there is something to stop, it stops that all the same.
+        if stopsFirst, stillStops, fired?.hold == .palm { (fired, stillStops) = (nil, false) }
         // The finger may hide the mouth for a moment: it is still the same "hush".
         if let fired, holds == fired.hold || fired.hold == .lips && shape == .point || fired.hold == .ear && isAtEar { self.fired!.seen = now }
         let isStill = speed < (holds == .point ? rules.stillPoint : rules.stillPalm)
@@ -175,7 +182,7 @@ public struct HandMind {
                 case .ear: ear?.isDone = true; events.append(.listen)
                 case .two, .grab, .maximize, .minimize: break
                 }
-                fired = (holds, now)
+                fired = (holds, now); stillStops = holds == .palm && !stopsFirst
             }
         } else { (since, progress, holding) = (nil, 0, nil) }
 
@@ -185,7 +192,7 @@ public struct HandMind {
             if let thumb = hand[.thumbTip], let index = hand[.indexTip], thumb.away(from: index) > hand.size * 0.42 {
                 opened = opened ?? now
                 lastGood = now
-                if now - opened! >= 0.09 { letGo(&events, at: now); (opened, fired, stand, windowRests) = (nil, (.palm, now), nil, now + 1) }
+                if now - opened! >= 0.09 { letGo(&events, at: now); (opened, fired, stand, windowRests) = (nil, (.palm, now), nil, now + 1); stillStops = false }
             } else { opened = nil; if now - lastGood > rules.forgives { putAway(&events) } }
             return events
         }
@@ -255,9 +262,10 @@ public struct HandMind {
         guard !isBusy, !stopsFirst, pinch == nil, bothSince == nil, now >= windowRests else { (stand, turning) = (nil, nil); return nil }
         let isOpen: Bool? = shape == .palm ? true : hand.isFist ? false : nil
         if let turn = turning {
+            let wasAway = now - turn.seen
             if isOpen == turn.isOpen { turning!.seen = now }
             let isBack = isOpen == !turn.isOpen
-            guard !isBack, now - turning!.seen <= 0.25, place.away(from: turn.at) < hand.size * 1.2 else {
+            guard !isBack, wasAway <= 0.25, place.away(from: turn.at) < hand.size * 1.2 else {
                 (turning, stand, windowRests, progress, holding) = (nil, nil, now + (isBack ? 0.8 : 0.3), 0, nil)
                 return nil
             }
@@ -280,14 +288,17 @@ public struct HandMind {
     /// An open hand pushed up or down. Again and again the same way, as on a trackpad: the way back between them doesn't count.
     private mutating func flick(_ hand: Hand, _ place: Spot, isBusy: Bool, at now: Double) -> Int? {
         guard !off.contains(.flick), !stopsFirst, !isBusy, !isArmed, now >= windowRests, hand.isOpen || shape == .palm else {
-            if let last = lifts.last, now - last.at > 0.12 { (lifts, rested, falling) = ([], nil, nil) }
+            falling = nil
+            if let last = lifts.last, now - last.at > 0.12 { (lifts, rested) = ([], nil) }
             return nil
         }
         // A hand that is taken down doesn't stop on its way: only one that ends its push still open has pushed.
         if let down = falling {
-            if speed < 1.8 { (falling, flicked) = (nil, (-1, down.from, now, false)); return -1 }
-            if now - down.since > 0.4 { falling = nil }
-            return nil
+            if now - down.since <= 0.4 {
+                if speed < 1.8 { (falling, flicked) = (nil, (-1, down.from, now, false)); return -1 }
+                return nil
+            }
+            falling = nil
         }
         if speed < 1.2 { rested = rested.map { now - $0.seen < 0.12 ? ($0.since, now) : (now, now) } ?? (now, now) }
         let stood = rested.map { now - $0.seen < 0.5 ? $0.seen - $0.since : 0 } ?? 0
@@ -378,7 +389,7 @@ public struct HandMind {
     }
 
     private mutating func push(_ hand: Hand, at now: Double) -> Int? {
-        guard !off.contains(.swipe), fired == nil, now - swiped > 0.9, hand.isOpen || hand.shape() == .palm, let place = hand.middle else {
+        guard !off.contains(.swipe), !stopsFirst, fired == nil, now - swiped > 0.9, hand.isOpen || hand.shape() == .palm, let place = hand.middle else {
             if let last = pushes.last, now - last.at > 0.12 || fired != nil { pushes = [] }
             return nil
         }
