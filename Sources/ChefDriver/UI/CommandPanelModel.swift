@@ -337,7 +337,7 @@ final class CommandPanelModel: ObservableObject {
     /// What the confirm card of the first look says: the question, with the plan or the guess it is about.
     var question: String? {
         guard let confirmation else { return nil }
-        if asksAboutPlan, let place { return CalmWords.of(confirmation, isArabic) + "\n" + place.steps.enumerated().map { "\($0 + 1). \(isArabic ? InArabic.named($1.text) : $1.text)" }.joined(separator: "\n") }
+        if asksAboutPlan, let place { return CalmWords.of(confirmation, isArabic) + "\n" + place.steps.indices.map { "\($0 + 1). \(place.shown($0))" }.joined(separator: "\n") }
         return confirmation + (guess.map { $0.isEmpty ? "" : "\n\($0)" } ?? "")
     }
 
@@ -453,15 +453,10 @@ final class CommandPanelModel: ObservableObject {
             return (outcome == .stopped ? L("Stopped", "وقفت") : L("Done", "خلصت"), true)
         default:
             if phase == .paused { return (L("Paused while you use the mouse", "مستني لحد ما تخلّص"), false) }
-            if hasSteps, let place { return ("\(min(place.current + 1, place.steps.count))/\(place.steps.count)  " + (displayActivity.map { CalmWords.step($0, CalmLook.isArabic) } ?? shownStep(place)), true) }
+            if hasSteps, let place { return ("\(min(place.current + 1, place.steps.count))/\(place.steps.count)  " + (displayActivity.map { CalmWords.step($0, CalmLook.isArabic) } ?? place.shown(min(place.current, place.steps.count - 1))), true) }
             if let activity = displayActivity { return (CalmWords.step(activity, CalmLook.isArabic), true) }
             return (phase == .starting ? L("Starting…", "ببدأ") : L("Thinking…", "بفكّر"), false)
         }
-    }
-
-    private func shownStep(_ place: TaskPlace) -> String {
-        let text = place.steps[min(place.current, place.steps.count - 1)].text
-        return CalmLook.isArabic ? InArabic.named(text) : text
     }
 
     /// Whether the history (rather than a single reply) shows under the rows.

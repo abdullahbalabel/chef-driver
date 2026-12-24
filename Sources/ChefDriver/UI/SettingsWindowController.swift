@@ -348,7 +348,7 @@ private struct SettingsView: View {
             LabeledContent(L("Location", "مكان تاني")) {
                 TextField(L("CLI path", "مكان البرنامج"), text: $settings.claudePath, prompt: Text(L("Found by itself", "بيلاقيه لوحده")))
                     .labelsHidden()
-                    .font(.system(size: 12, design: .monospaced))
+                    .font(.system(size: 12, design: settings.claudePath.isEmpty ? .default : .monospaced))
                     .frame(maxWidth: 300)
                     .onSubmit { claude.recheck() }
             }

@@ -19,6 +19,11 @@ func shownProblem(_ text: String) -> String { CalmLook.isArabic ? InArabic.probl
 /// An agent's name on the screen.
 func shownName(_ name: String) -> String { CalmLook.isArabic ? InArabic.name(name) : name }
 
+extension TaskPlace {
+    /// A step for the screen. Those of a team begin with who does it.
+    func shown(_ i: Int) -> String { team != nil && CalmLook.isArabic ? InArabic.named(steps[i].text) : steps[i].text }
+}
+
 /// The formats of days and times.
 var interfaceLocale: Locale { Locale(identifier: CalmLook.isArabic ? "ar_EG@numbers=latn" : "en_US_POSIX") }
 

@@ -673,7 +673,7 @@ final class CommandPanelController: PanelPresenting {
                     try? await Task.sleep(for: .seconds(5))
                     if !Task.isCancelled { self?.model.showsPlan = false }
                 }
-            } else if let place { model.append(.agent, place.steps.enumerated().map { "\($0 + 1). \(model.isArabic ? InArabic.named($1.text) : $1.text)" }.joined(separator: "\n")) }
+            } else if let place { model.append(.agent, place.steps.indices.map { "\($0 + 1). \(place.shown($0))" }.joined(separator: "\n")) }
         }
         // The answer to a small task in between is read first: then the collapse timer shows it.
         if place?.interrupted != nil, model.messages.last?.role != .agent { showBreak() }

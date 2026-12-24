@@ -700,7 +700,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self.agent.teamOver(text, result: result)
                 AgentOptions.memory?.finished(text, result: result)
                 self.desk.finishedByTeam(text, result)
-                self.uiFanout.agentSaid(result)
+                self.uiFanout.agentSaid(CalmLook.isArabic ? InArabic.named(result) : result)
                 self.agent.showResult(result, of: text)
                 self.panel.agentPhaseChanged(.idle)
             case let .failed(problem):

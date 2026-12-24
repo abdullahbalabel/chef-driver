@@ -352,7 +352,7 @@ struct CalmBarView: View {
     // MARK: Pieces
 
     private func line(_ text: String, _ size: CGFloat, _ colour: Color, bold: Bool = false, lines: Int? = nil, copied: Bool = false) -> some View {
-        Text(InArabic.sided(ar ? InArabic.named(text) : text, otherwise: ar, whole: !copied)).font(.system(size: size, weight: bold ? .semibold : .regular)).foregroundStyle(colour).lineLimit(lines).lineSpacing(3)
+        Text(InArabic.sided(text, otherwise: ar, whole: !copied)).font(.system(size: size, weight: bold ? .semibold : .regular)).foregroundStyle(colour).lineLimit(lines).lineSpacing(3)
             .contentTransition(.opacity).animation(.easeOut(duration: 0.2), value: text)
             .frame(maxWidth: .infinity, alignment: .leading).fixedSize(horizontal: false, vertical: lines != 1).allowsHitTesting(false)
     }
@@ -445,7 +445,7 @@ struct CalmBarView: View {
         return VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 10) {
                 CalmOrb(colour: p.accent, track: p.track, spins: true)
-                line(model.phase == .paused ? doing : place?.steps[at].text ?? doing, 14.5, p.ink, bold: true, lines: 1)
+                line(model.phase == .paused ? doing : place?.shown(at) ?? doing, 14.5, p.ink, bold: true, lines: 1)
                 if let place { Text(ar ? "\(at + 1) من \(place.steps.count)" : "\(at + 1) of \(place.steps.count)").font(.system(size: 12.5).monospacedDigit()).foregroundStyle(p.soft).fixedSize() } else { clock(p) }
                 mic(p)
                 stop(p)
@@ -461,10 +461,10 @@ struct CalmBarView: View {
         let steps = model.place?.steps ?? [], asks = model.confirmation != nil
         return VStack(alignment: .leading, spacing: 7) {
             HStack { line(CalmWords.planTitle(steps.count, ar), 14.5, p.ink, bold: true, lines: 1); if !asks { stop(p) } }
-            ForEach(Array(steps.enumerated()), id: \.offset) { i, step in
+            ForEach(steps.indices, id: \.self) { i in
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     Text("\(i + 1)").font(.system(size: 13).monospacedDigit()).foregroundStyle(p.soft)
-                    line(step.text, 13.5, p.ink, lines: 2)
+                    line(model.place?.shown(i) ?? steps[i].text, 13.5, p.ink, lines: 2)
                 }
                 .modifier(CalmArrives(delay: 0.16 + Double(i) * 0.11))
             }

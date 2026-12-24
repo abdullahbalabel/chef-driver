@@ -66,7 +66,7 @@ final class InArabicTests: XCTestCase {
 
     func testTheMacsQuestionsAndTheSettingsAnswersHaveArabicToo() {
         for text in ["Quit Safari (⌘Q)?", "Log out of your Mac (⇧⌘Q)?", "Log out of your Mac immediately (⌥⇧⌘Q)?", "Lock the screen (⌃⌘Q)?", "Open the Force Quit window (⌥⌘⎋)?", "Move the selected items to the Trash (⌘⌫)?", "Empty the Trash (⇧⌘⌫)?",
-                     "Empty the Trash without asking (⌥⇧⌘⌫)?", "Move “a.txt”, “b.txt” and 4 more to the Trash (⌘⌫)?", "Go on with this step?", "Open ~/Downloads/setup.pkg?", "Fill password field “PIN”", "Type into the focused field", "Middle-click “Home”"] {
+                     "Empty the Trash without asking (⌥⇧⌘⌫)?", "Move “a.txt”, “b.txt” and 4 more to the Trash (⌘⌫)?", "Go on with this step?", "Open ~/Downloads/setup.pkg?", "Open ~/Downloads/My Setup.pkg?", "Open https://example.com/a?", "Fill password field “PIN”", "Type into the focused field", "Middle-click “Home”"] {
             XCTAssertTrue(InArabic.of(text).map(InArabic.isArabic) == true, text)
         }
         XCTAssertEqual(InArabic.of("Move “a.txt” to the Trash (⌘⌫)?"), "أنقل “a.txt” لسلة المهملات؟")
@@ -78,8 +78,10 @@ final class InArabicTests: XCTestCase {
         XCTAssertEqual(InArabic.of("Click “OK” in Notes? The dialog says “Delete 12 notes? You can't undo this.”."), "أدوس على “OK” في Notes؟ مكتوب قدامي: “Delete 12 notes? You can't undo this.”")
         XCTAssertEqual(InArabic.of("Press “OK” in Notes? The dialog says “Delete 12 notes?”."), "أدوس على “OK” في Notes؟ مكتوب قدامي: “Delete 12 notes?”")
         XCTAssertEqual(InArabic.of("Type “see you” in Messages? Return sends the message."), "أكتب “see you” في Messages؟ وبعدها الرسالة بتتبعت.")
-        XCTAssertEqual([InArabic.of("Basil stopped before finishing"), InArabic.of("Basil couldn't start"), InArabic.of("Basil → Pepper: 45")], ["ريحان وقف قبل ما يخلّص", "ريحان ما اشتغلش", "ريحان بيقول لـ فلفل: 45"])
+        XCTAssertEqual([InArabic.of("Basil stopped before finishing"), InArabic.of("Basil couldn't start"), InArabic.of("Basil → Pepper: is it 45?"), InArabic.of("Olive → all: 45"), InArabic.of("Basil ✓ خلصت"), InArabic.of("Basil · Safari: بيدوّر")],
+                       ["ريحان وقف قبل ما يخلّص", "ريحان ما اشتغلش", "ريحان بيقول لـ فلفل: is it 45?", "زيتون بيقول للكل: 45", "ريحان خلّص: خلصت", "ريحان في Safari: بيدوّر"])
         XCTAssertEqual(InArabic.named("Basil: خلصت\nPepper: 45\nالباقي بكرة"), "ريحان: خلصت\nفلفل: 45\nالباقي بكرة")
+        XCTAssertEqual(InArabic.problem("Kimi returned an error (HTTP 418). Details: teapot"), "Kimi رجّع خطأ رقم 418. التفاصيل: teapot")
         XCTAssertEqual(InArabic.of("Pepper: Continue?"), "فلفل: أكمّل؟")
         XCTAssertEqual(InArabic.of("Wait for Basil"), "مستني ريحان")
         for name in TeamPlan.names { XCTAssertNotEqual(InArabic.name(name), name) }
@@ -87,7 +89,7 @@ final class InArabicTests: XCTestCase {
                      "Enter the address of the server, for example http://127.0.0.1:8000/v1", "Nothing answers at this address. Is the server on, and this computer in the same network?", "Couldn't download the voice model: you're offline. Connect to the internet and retry.",
                      "The Kimi base URL isn't valid. Check it in Chef Driver Settings.", "The Kimi base URL uses http://, which would send your API key unencrypted. Use https:// (or remove the key for a server that doesn't need one) in Chef Driver Settings.", "x.com needs an https:// base URL. Fix it in Chef Driver Settings.",
                      "Kimi redirected the request to another server (x.com). Chef Driver doesn't follow that, so your API key and screen stay private. Check the base URL in Chef Driver Settings.", "Kimi sent a reply Chef Driver couldn't read. Check the base URL in Chef Driver Settings.",
-                     "Kimi rejected the request (400). Details: bad", "Kimi returned an error (HTTP 418). Details: teapot", "Kimi reported an error.", "Kimi doesn't offer a model list at /v1/models (404). Type the model name instead.", "Ollama couldn't run qwen3.6:27b. Details: no memory",
+                     "Kimi rejected the request (400).", "Kimi returned an error (HTTP 418).", "Kimi reported an error.", "Kimi doesn't offer a model list at /v1/models (404). Type the model name instead.", "Ollama couldn't run qwen3.6:27b. Details: no memory",
                      "The server at 127.0.0.1:11434 doesn't look like Ollama (no /api/chat). Check the Ollama URL in Chef Driver Settings.", "Couldn't check the sign-in status (claude auth status timed out).", "Found Claude Code at /usr/bin/claude, but it didn't run. Try reinstalling it.",
                      "OpenCode didn't accept the message: no", "I couldn't plan this: the model didn't answer", "Choose a model provider and add its API key in Chef Driver Settings.",
                      "Couldn't download the voice model: it needs 2.5 GB of free space.", "Couldn't download the voice model: the server answered 500.", "The voice model didn't start. Apple's speech recognition is used.", "Speech recognition stopped: no idea"] {

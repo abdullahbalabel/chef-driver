@@ -59,7 +59,7 @@ final class HandModel: ObservableObject {
     /// What was wrong was said in the other language: it is found again with the next try.
     private var words: Any?
     private init() {
-        words = NotificationCenter.default.addObserver(forName: CalmLook.languageChanged, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { (self?.trouble, self?.help) = (nil, nil) } }
+        words = NotificationCenter.default.addObserver(forName: CalmLook.languageChanged, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.trouble = nil; self?.help = nil } }
     }
     var changed: () -> Void = {}
     var turn: (Bool) -> Void = { _ in }, practise: (Bool) -> Void = { _ in }, voice: (Bool) -> Void = { _ in }, wrong: () -> Void = {}

@@ -286,7 +286,7 @@ public enum LiveWords {
     }
 
     /// Only the names of his agents: "Not sent: …" is no name.
-    private static let label = LivePattern(#"^\s*(?:Basil|Pepper|Mango|Olive|Chef):\s+"#)
+    private static let label = LivePattern(#"^\s*(?:Basil|Pepper|Mango|Olive|Chef|ريحان|فلفل|مانجا|زيتون|شيف):\s+"#)
     /// "Basil: the table is ready": without who says it.
     static func withoutLabel(_ text: String) -> String { label.replace(text) { _ in "" } }
 

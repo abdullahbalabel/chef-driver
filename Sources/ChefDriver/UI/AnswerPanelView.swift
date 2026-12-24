@@ -167,6 +167,7 @@ struct AnswerPanelCard: View {
     /// Small, medium or large: everything in it grows together, and stays sharp.
     private var k: Double { isPicture ? 1 : model.scale }
     @AppStorage(CalmLook.Key.seeThrough, store: AgentOptions.store) private var seeThrough = "little"
+    @AppStorage(CalmLook.Key.language, store: AgentOptions.store) private var language = "" // a change writes its words again
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     private var isSolid: Bool { isPicture || reduceTransparency || CalmGlass.cover(seeThrough, dark: scheme == .dark) == 1 }
     private var p: CalmPalette { CalmPalette(dark: scheme == .dark, aroundNotch: false) }
@@ -204,7 +205,7 @@ struct AnswerPanelCard: View {
                 }
                 if let about = panel.about { text(about, 12, p.soft).padding(.top, 3 * k) }
                 ForEach(Array(panel.parts.enumerated()), id: \.offset) { _, part in
-                    if let title = part.title, !title.isEmpty { text(title, 12.5, p.soft).padding(.top, 12 * k).padding(.bottom, -4 * k) }
+                    if let title = part.title, !title.isEmpty { text(panel.isResult ? shownName(title) : title, 12.5, p.soft).padding(.top, 12 * k).padding(.bottom, -4 * k) }
                     body(of: part).padding(.top, 12 * k)
                 }
                 if !panel.isResult || !panel.sources.isEmpty { sources(panel).padding(.top, 14 * k) }
@@ -218,7 +219,7 @@ struct AnswerPanelCard: View {
 
     /// A text on its own side: Arabic from the right, English from the left, whatever the panel's language.
     private func text(_ text: String, _ size: CGFloat, _ colour: Color, bold: Bool = false) -> some View {
-        Text(InArabic.sided(ar ? InArabic.named(text) : text, otherwise: ar))
+        Text(InArabic.sided(text, otherwise: ar))
             .font(.system(size: size * k, weight: bold ? .semibold : .regular)).foregroundStyle(colour).lineSpacing(3 * k)
             .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
     }

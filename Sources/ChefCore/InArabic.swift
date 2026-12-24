@@ -113,6 +113,7 @@ public enum InArabic {
         // "Click #12 “Send”": the number is only for the model.
         let text = text.replacing(#/#\d+\s*(?=“)/#, with: "")
         // A question must never read as if he was doing it already.
+        for (pattern, arabic) in team { if let whole = filled(pattern, arabic, text) { return whole } } // it may tell what a teammate asks another
         let asks = text.contains(#/\?(\s|$)/#)
         for (pattern, arabic) in asks ? questions : replies + steps { if let whole = filled(pattern, arabic, text) { return whole } }
         // "Pepper: Delete …?" from a teammate, "Couldn't click “Save”: …"
@@ -124,13 +125,13 @@ public enum InArabic {
     }
 
     /// Chef and his teammates have a name in Arabic too, for the screen. The model keeps calling them by the English one.
-    public static func name(_ english: String) -> String { ["Chef": "شيف", "Basil": "ريحان", "Pepper": "فلفل", "Mango": "مانجا", "Olive": "زيتون", "all": "الكل"][english] ?? english }
+    public static func name(_ english: String) -> String { ["Chef": "شيف", "Basil": "ريحان", "Pepper": "فلفل", "Mango": "مانجا", "Olive": "زيتون"][english] ?? english }
 
-    /// The heading of a teammate's part, and "Pepper: writes the letter".
+    /// "Pepper: writes the letter", line by line. Only for what a team says: "Mango: 12" can stand in any list of prices.
     public static func named(_ text: String) -> String {
         text.split(separator: "\n", omittingEmptySubsequences: false).map { line in
             let part = line.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false)
-            return part.count == 2 ? name(String(part[0])) + ":" + part[1] : name(String(line))
+            return part.count == 2 ? name(String(part[0])) + ":" + part[1] : String(line)
         }.joined(separator: "\n")
     }
 
@@ -160,6 +161,7 @@ public enum InArabic {
         (#"The (.+?) base URL isn't valid\.[\s\S]*"#, "عنوان $1 مش مظبوط. راجعه من إعدادات شيف."), (#"The (.+?) base URL uses http://[\s\S]*"#, "عنوان $1 بيبدأ بـ http، وده بيبعت مفتاحك من غير تشفير. اكتبه بـ https من إعدادات شيف."),
         (#"(.+?) needs an https:// base URL\.[\s\S]*"#, "$1 محتاج عنوان بيبدأ بـ https. عدّله من إعدادات شيف."), (#"(.+?) redirected the request to another server[\s\S]*"#, "$1 حوّل الطلب لسيرفر تاني، وشيف ما كمّلش عشان مفتاحك وشاشتك يفضلوا في أمان. راجع العنوان من إعدادات شيف."),
         (#"(.+?) sent a reply Chef Driver couldn't read\.[\s\S]*"#, "رد $1 مش مفهوم لشيف. راجع العنوان من إعدادات شيف."), (#"Chef Driver couldn't build the request for (.+?)\.[\s\S]*"#, "ما عرفتش أجهّز الطلب لـ $1. راجع إعدادات الموديل."),
+        (#"(.+?) rejected the request \(400\)\. Details: ([\s\S]+)"#, "$1 رفض الطلب. التفاصيل: $2"), (#"(.+?) returned an error \(HTTP (\d+)\)\. Details: ([\s\S]+)"#, "$1 رجّع خطأ رقم $2. التفاصيل: $3"), (#"(.+?) reported an error\. Details: ([\s\S]+)"#, "$1 رجّع خطأ. التفاصيل: $2"),
         (#"(.+?) rejected the request \(400\)\.[\s\S]*"#, "$1 رفض الطلب. جرّب تاني، أو اختار موديل تاني من إعدادات شيف."), (#"(.+?) returned an error \(HTTP (\d+)\)\.[\s\S]*"#, "$1 رجّع خطأ رقم $2. جرّب تاني."), (#"(.+?) reported an error\.[\s\S]*"#, "$1 رجّع خطأ. جرّب تاني."),
         (#"(.+?) used up its .+ output tokens without replying\.[\s\S]*"#, "$1 خلّص المساحة بتاعته من غير ما يرد. جرّب تاني."), (#"The request to (.+?) was cancelled\."#, "الطلب لـ $1 اتلغى."),
         (#"(.+?) doesn't offer a model list at [\s\S]*"#, "$1 معندوش قايمة موديلات. اكتب اسم الموديل بنفسك."), (#"Ollama couldn't list its models[\s\S]*|The server at .+ doesn't look like Ollama[\s\S]*"#, "السيرفر ده ما ردش زي Ollama. راجع العنوان من إعدادات شيف."),
@@ -214,6 +216,14 @@ public enum InArabic {
         (#"(?:Codex|OpenCode): ([\s\S]+)"#, "الموديل رجّع خطأ. التفاصيل: $1"),
     ])
 
+    /// A team, as it works.
+    private static let team = compiled([
+        (#"(Basil|Pepper|Mango|Olive) stopped before finishing"#, "$1 وقف قبل ما يخلّص"), (#"(Basil|Pepper|Mango|Olive) couldn't start"#, "$1 ما اشتغلش"),
+        (#"(Basil|Pepper|Mango|Olive) stopped: ([\s\S]*)"#, "$1 وقف: $2"), (#"(Basil|Pepper|Mango|Olive) ✓ ([\s\S]*)"#, "$1 خلّص: $2"), (#"(Basil|Pepper|Mango|Olive) · (.+?): ([\s\S]*)"#, "$1 في $2: $3"),
+        (#"(Basil|Pepper|Mango|Olive) → all: ([\s\S]*)"#, "$1 بيقول للكل: $2"), (#"(Basil|Pepper|Mango|Olive) → (\S+): ([\s\S]*)"#, "$1 بيقول لـ $2: $3"),
+        (#"→ all: ([\s\S]*)"#, "بيقول للكل: $1"), (#"→ (\S+): ([\s\S]*)"#, "بيقول لـ $1: $2"),
+    ])
+
     private static let steps = compiled([
         (#"(?:Double-|Right-|Triple-)?[Cc]lick (?:#\d+|-?\d+,-?\d+).*"#, "بدوس على الشاشة"), (#"(?:Move to|Drag|Set) (?:#\d+|-?\d+,-?\d+)[^“]*"#, "بشتغل على الشاشة"), (#"Set (?:#\d+) to (“.*”)"#, "بكتب $1"),
         (#"Fill password field .+|Type into a password field"#, "بكتب في خانة كلمة السر"), (#"Type into the focused field"#, "بكتب في الخانة"), (#"Middle-click (.+)"#, "بدوس بالزرار الأوسط على $1"),
@@ -222,8 +232,6 @@ public enum InArabic {
         (#"Scroll down .*"#, "بنزل في الصفحة"), (#"Scroll up .*"#, "بطلع في الصفحة"), (#"Scroll (?:left|right) .*"#, "بتحرك في الصفحة بالعرض"),
         (#"Type (“.*”)"#, "بكتب $1"), (#"Set (.+) to (“.*”)"#, "بكتب $2 في $1"), (#"Press (.+)"#, "بدوس $1"), (#"Open (.+)"#, "بفتح $1"),
         (#"Waiting for the model's server, then it goes on by itself"#, "مستني سيرفر الموديل، وهكمّل لوحدي"), (#"Wait \d+ ms"#, "مستني لحظة"), (#"Take a screenshot"#, "باخد صورة للشاشة"), (#"Look at the screen"#, "ببص على الشاشة"), (#"Draw .+"#, "برسم لك على الشاشة"), (#"Clear drawings"#, "بمسح الرسم"),
-        // A team, as it works.
-        (#"(\S+) stopped before finishing"#, "$1 وقف قبل ما يخلّص"), (#"(\S+) couldn't start"#, "$1 ما اشتغلش"), (#"(\S+) → (\S+): ([\s\S]*)"#, "$1 بيقول لـ $2: $3"), (#"→ (\S+): ([\s\S]*)"#, "بيقول لـ $1: $2"),
         (#"Tell (.+?): (.*)"#, "بقول لـ $1: $2"), (#"Wait for a teammate"#, "مستني زميلي"), (#"Wait for (.+)"#, "مستني $1"), (#"Remember: (.*)"#, "بحفظ: $1"), (#"Forget: (.*)"#, "بنسى: $1"),
         (#"Look into (“.+”)"#, "ببص في $1"), (#"Search (“.+”) for (“.+”)"#, "بدوّر في $1 على $2"), (#"Read (“.+”) in Excel"#, "بقرا $1 في الإكسيل"), (#"Fill in (“.+”) in Excel"#, "بملا $1 في الإكسيل"),
         (#"Read (“.+”)"#, "بقرا $1"), (#"Write (“.+”)"#, "بكتب الملف $1"), (#"Add to (“.+”)"#, "بزوّد على $1"), (#"Copy (“.+”) to (“.+”)"#, "بنسخ $1 في $2"), (#"Move (“.+”) to (“.+”)"#, "بنقل $1 إلى $2"),
@@ -251,6 +259,6 @@ public enum InArabic {
         (#"Quit (.+) \(⌘Q\)\?"#, "أقفل $1؟"), (#"Log out of your Mac immediately(?: \([^)\s]*\))?\?"#, "أخرج من حسابك على الجهاز فورًا، من غير ما البرامج تسألك تحفظ شغلك؟"), (#"Log out of your Mac(?: \([^)\s]*\))?\?"#, "أخرج من حسابك على الجهاز؟"), (#"Lock the screen(?: \([^)\s]*\))?\?"#, "أقفل شاشة الجهاز؟"), (#"Open the Force Quit window(?: \([^)\s]*\))?\?"#, "أفتح شباك الإغلاق بالقوة؟"),
         (#"Move the selected items to the Trash(?: \([^)\s]*\))?\?"#, "أنقل اللي متحدد لسلة المهملات؟"), (#"Move (“.+”) and (\d+) more to the Trash(?: \([^)\s]*\))?\?"#, "أنقل $1 و$2 كمان لسلة المهملات؟"), (#"Move (“.+”) to the Trash(?: \([^)\s]*\))?\?"#, "أنقل $1 لسلة المهملات؟"),
         (#"Empty the Trash without asking(?: \([^)\s]*\))?\?"#, "أفضّي سلة المهملات من غير ما الجهاز يسأل؟"), (#"Empty the Trash(?: \([^)\s]*\))?\?"#, "أفضّي سلة المهملات؟"), (#"Go on with this step\?"#, "أكمّل الخطوة دي؟"),
-        (#"Open Task Manager .*\?"#, "أفتح Task Manager؟"), (#"Run (“.+”)\?"#, "أشغّل $1؟"), (#"Open (“.+”)\? .+"#, "أفتح $1؟"), (#"Open ((?:~?/|[A-Za-z][A-Za-z0-9+.-]*:)\S*)\?"#, "أفتح $1؟"),
+        (#"Open Task Manager .*\?"#, "أفتح Task Manager؟"), (#"Run (“.+”)\?"#, "أشغّل $1؟"), (#"Open (“.+”)\? .+"#, "أفتح $1؟"), (#"Open (~?/.*|[A-Za-z][A-Za-z0-9+.-]*:\S*)\?"#, "أفتح $1؟"),
     ])
 }
