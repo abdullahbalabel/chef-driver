@@ -12,7 +12,8 @@ private final class FakeHost: DesktopHost {
         calls.append((method, params))
         return answers[method]?(params) ?? [:]
     }
-    func notify(_ event: String, _ params: [String: Any]) {}
+    var told: [(event: String, params: [String: Any])] = []
+    func notify(_ event: String, _ params: [String: Any]) { told.append((event, params)) }
     var methods: [String] { calls.map(\.method) }
     var typed: [String] { calls.filter { $0.method == "type" }.compactMap { $0.params["text"] as? String } }
 }
@@ -233,6 +234,16 @@ final class EngineTests: XCTestCase {
         selection(["old.txt", "taxes.pdf"])
         _ = await run(.confirm("Delete old.txt?"), keys("delete"))
         XCTAssertEqual(asker.questions, ["Delete old.txt?", "Move 2 items to the Recycle Bin: “old.txt”, “taxes.pdf”?"])
+    }
+
+    /// The app shows one language only: whatever goes wrong comes in both.
+    func testTroubleIsToldInBothLanguages() {
+        let host = FakeHost()
+        Engine(host: host).agentError("Claude Code isn't signed in.")
+        let told = host.told.last { $0.event == "error" }?.params
+        XCTAssertEqual(told?["text"] as? String, "Claude Code isn't signed in.")
+        let arabic = told?["arabic"] as? String ?? ""
+        XCTAssertTrue(arabic.unicodeScalars.contains { (0x600...0x6FF).contains($0.value) }, arabic)
     }
 
     func testDeleteInTextDoesNotAsk() async {

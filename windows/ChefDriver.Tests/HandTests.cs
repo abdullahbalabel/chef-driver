@@ -512,6 +512,21 @@ public class HandTests
         }
     }
 
+    /// A finger that points out of a fist is one in every picture. Read once, this one was taken for a closed hand in every other picture.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AFingerThatPointsStaysOne(bool turned)
+    {
+        using var models = new HandModels();
+        using var line = new HandLine(Part);
+        var looker = new HandLooker(models);
+        var frame = Frame("pointing", turned);
+        List<string> shapes = [];
+        for (var i = 0; i < 40; i++) shapes.Add((string)line.See(looker.Look(frame, 1 + i / 30.0, false, false), frame.Width / (double)frame.Height, false, false, 1 + i / 30.0, 1)!["shape"]!);
+        Assert.True(shapes.Skip(4).All(s => s == "point"), string.Join(" ", shapes));
+    }
+
     /// From the pictures of a camera to a click in Windows, with everything between them real.
     [Fact]
     public void AFilmOfAPinchIsAClick() => With((room, hand, _, sent) =>

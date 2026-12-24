@@ -150,8 +150,8 @@ One brain, two native apps: Swift on the Mac, C# on Windows. The part that think
 | Files and Excel sheets filled in directly | ✓ | ✓ |
 | Asks before risky steps, connector for other apps | ✓ | ✓ |
 | Cloud models and local models, calm look and playful look | ✓ | ✓ |
-| **Control by hand and head, with the camera** | ✓ | planned |
-| **The whole interface in Arabic** | ✓ | planned, the bar only today |
+| **Control by hand and head, with the camera** | ✓ | ✓ |
+| **The whole interface in Arabic** | ✓ | ✓ |
 
 
 <details>
@@ -285,7 +285,7 @@ MIT. See [LICENSE](LICENSE).
 
 Chef Driver grew from [Glide](https://github.com/kendrekaran/glide) (MIT). The original licence and copyright notice stay in `LICENSE`, and we are grateful to its author. The icon is "Play" from [Icons8](https://icons8.com).
 
-Voice on the Mac uses [QwenCleo-ASR](https://huggingface.co/mohammedaly22/QwenCleo-ASR) (Apache-2.0) through [llama.cpp](https://github.com/ggml-org/llama.cpp) (MIT). The Windows app uses [Whisper.net](https://github.com/sandrohanea/whisper.net) and [whisper.cpp](https://github.com/ggml-org/whisper.cpp) with OpenAI's Whisper models, and [Vortice.Windows](https://github.com/amerkoleci/Vortice.Windows), all MIT.
+Voice on the Mac uses [QwenCleo-ASR](https://huggingface.co/mohammedaly22/QwenCleo-ASR) (Apache-2.0) through [llama.cpp](https://github.com/ggml-org/llama.cpp) (MIT). The Windows app uses [Whisper.net](https://github.com/sandrohanea/whisper.net) and [whisper.cpp](https://github.com/ggml-org/whisper.cpp) with OpenAI's Whisper models, and [Vortice.Windows](https://github.com/amerkoleci/Vortice.Windows), all MIT. There it sees your hand with Google's MediaPipe models (Apache-2.0) and [YuNet](https://github.com/opencv/opencv_zoo) (MIT) through [ONNX Runtime](https://github.com/microsoft/onnxruntime) (MIT).
 
 The pictures on this page are drawn from the app's own design, with example data. The hand and the head in them come from free models by Amazon (WebXR Input Profiles, MIT) and Blender Studio (CC0): [credits](assets/page/hands/CREDITS.txt).
 

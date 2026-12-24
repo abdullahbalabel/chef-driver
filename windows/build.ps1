@@ -8,8 +8,11 @@ $out = Join-Path $PSScriptRoot $(if ($Trial) { 'dist\ChefDriverTrial' } else { '
 
 function Assert-Success([string]$What) { if ($LASTEXITCODE -ne 0) { throw "$What failed ($LASTEXITCODE)" } }
 
-swift build -c release --product chef-engine --package-path $root --scratch-path $Scratch
-Assert-Success 'swift build'
+# The engine, and what a hand in front of the camera means: two processes, one runtime.
+foreach ($product in 'chef-engine', 'chef-hands') {
+    swift build -c release --product $product --package-path $root --scratch-path $Scratch
+    Assert-Success "swift build $product"
+}
 $bin = swift build -c release --product chef-engine --package-path $root --scratch-path $Scratch --show-bin-path
 Assert-Success 'swift build --show-bin-path'
 $engine = Join-Path $bin 'chef-engine.exe'
@@ -22,7 +25,7 @@ if (Test-Path $out) { Remove-Item $out -Recurse -Force }
 dotnet publish "$PSScriptRoot\ChefDriver\ChefDriver.csproj" -c Release -r win-x64 --self-contained true -p:DebugType=none -o $out --nologo -v q
 Assert-Success 'dotnet publish'
 $target = New-Item -ItemType Directory -Force (Join-Path $out 'engine')
-Copy-Item $engine $target
+Copy-Item $engine, (Join-Path $bin 'chef-hands.exe') $target
 Get-ChildItem $runtime -Filter *.dll | Where-Object Name -notin 'swiftRemoteMirror.dll', 'swiftDistributed.dll', 'swift_Differentiation.dll', 'vccorlib140.dll', 'concrt140.dll' | Copy-Item -Destination $target
 Copy-Item "$root\LICENSE" $out -ErrorAction SilentlyContinue
 

@@ -37,7 +37,7 @@ internal sealed class HandLooker(HandModels models)
         var seen = new HandSeen();
         looks++;
         var found = new List<((double x, double y)[] spots, Calm calm)>();
-        foreach (var hand in hands) { var (spots, sure) = models.Read(frame, hand.at); if (sure >= Sure && !found.Any(f => IsSame(f.spots, spots))) found.Add((spots, hand.calm)); }
+        foreach (var hand in hands) { var (spots, sure) = Read(frame, hand.at); if (sure >= Sure && !found.Any(f => IsSame(f.spots, spots))) found.Add((spots, hand.calm)); }
         // New ones: always while there is none, or while there were two a moment ago; otherwise now and then.
         if (found.Count == 0 || found.Count == 1 && (now - pairAt < 1 || looks % 4 == 0))
             // The whole picture, and in turn its left, its right and its middle: there a small hand is large enough.
@@ -48,7 +48,7 @@ internal sealed class HandLooker(HandModels models)
                 var (spots, sure) = models.Read(frame, square);
                 if (sure < Sure || found.Any(f => IsSame(f.spots, spots))) continue;
                 // Once more, from what it saw: the second look is the better one.
-                var (again, surer) = models.Read(frame, HandModels.Next(spots));
+                var (again, surer) = Read(frame, HandModels.Next(spots));
                 if (surer >= Sure) found.Add((again, new Calm()));
             }
         if (found.Count == 2) pairAt = now;
@@ -92,6 +92,27 @@ internal sealed class HandLooker(HandModels models)
         }
         if (now - faceAt <= 0.6) seen.Face = face;
         return seen;
+    }
+
+    /// One look, and for a hand that seems to be closed a second one from further away. The square is as large as the palm wants it, so the finger that
+    /// points out of a fist ends near its edge, and is taken for one of the rolled in ones in every other picture. Only a finger that is
+    /// clearly straight and alone counts from there: for everything else the closer look is the better one.
+    internal static bool LooksTwice { get; set; } = true; // only the measurements turn it off
+    private ((double x, double y)[] spots, double sure) Read(HandFrame frame, HandSquare at)
+    {
+        var (spots, sure) = models.Read(frame, at);
+        if (!LooksTwice || sure < Sure || !IsClosed(spots)) return (spots, sure);
+        var up = at.Side * 0.1;
+        var (wide, surer) = models.Read(frame, new(at.X + up * Math.Sin(at.Turn), at.Y - up * Math.Cos(at.Turn), at.Side * 1.35, at.Turn));
+        return surer >= Sure && IsSame(spots, wide) && Points(wide) ? (wide, surer) : (spots, sure);
+    }
+    private static bool IsClosed((double x, double y)[] s) => Enumerable.Range(2, 4).All(f => Away(s[0], s[f * 4]) < Size(s) * 1.5);
+    private static bool Points((double x, double y)[] s)
+    {
+        var size = Size(s);
+        // The finger is straight from its root to its tip, the thumb isn't at it, and the other three are rolled in.
+        return Away(s[0], s[8]) > size * 1.6 && Away(s[5], s[8]) > (Away(s[5], s[6]) + Away(s[6], s[7]) + Away(s[7], s[8])) * 0.96 && Away(s[4], s[8]) > size * 0.6
+            && Enumerable.Range(3, 3).All(f => Away(s[0], s[f * 4]) < size * 1.35);
     }
 
     private IEnumerable<(HandSquare, double)> Closer(HandFrame frame)

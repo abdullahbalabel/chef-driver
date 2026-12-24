@@ -173,7 +173,7 @@ The first launch opens a short setup where Chef walks you through picking a look
 | Automation (Microsoft Excel) | No | Read and fill in Excel sheets directly. macOS asks the first time; without it Chef uses the mouse in Excel. |
 | Screen Recording | Yes | Take a screenshot when the controls alone are not enough, for example in games, canvases or apps with poor accessibility support. |
 | Microphone | Only for voice | Hear your instructions while the microphone is on. |
-| Camera | Only for your hand as the mouse (Mac) | See your hand while that is switched on, or while you try it in Settings > Hand. |
+| Camera | Only for your hand as the mouse | See your hand while that is switched on, or while you try it in Settings > Hand. |
 | Speech Recognition | Only for voice | Turn your speech into text. macOS does this on your Mac when the language model for your language is installed. Chef Driver's own voice model (see [Settings](#settings)) also runs on your Mac. |
 
 
@@ -212,13 +212,27 @@ After a batch, Chef Driver looks at the screen a short moment later (120 ms by d
 
 You can measure your own setup with `--bench` (see [Development](#development)). [docs/ARCHITECTURE.md](ARCHITECTURE.md) explains where the time goes.
 
+## Your hand in place of the mouse
+
+Turn it on in Settings > Hand, with the hand in Chef's bar, or with Control+Option+H (Windows: Ctrl+Alt+H). "Try it here first" on that page
+shows what he sees and presses nothing. The page lists every gesture, has a switch for each of the extra ones, and a short film of each
+(Windows for now).
+
+- **Point** with one finger, **pinch** to click, pinch and move to scroll, pinch and hold to take something along, two fingers for the menu.
+- **Open palm** while Chef works: he stops. It always works, and so do Escape twice and the shortcut.
+- **Finger on your lips**: sound off, and on again.
+- **Open palm pushed up or down**, from the wrist or with the arm: the page turns. Sideways: his card closes, and slides turn.
+- **Fist that opens wide**: the window fills the screen. **Open hand that closes**: it goes down. Both take a second; going back is no.
+- **Thumb up or down, or a nod**, answer his plan. Paying, deleting and the like can only be refused with them.
+- **Hand beside your ear**: he listens. **You left and came back**: he says how far he is.
+
 ## A team of agents
 
 <p align="center">
   <img src="../assets/page/team.webp" alt="Three agents at work: Basil reads a page about a tower, Pepper fills in a table and Mango writes a sentence" width="700">
 </p>
 
-Chef works alone, unless you ask for a team: start with "as a team" (كفريق, اشتغلوا فريق, بالفريق), or switch the team on with the three-people button in the bar. On the Mac the button and Settings > Agents > "Work as a team" are one switch, which stays as you leave it; on Windows the button counts for your next task only. Then a task that can be split goes to two to four agents at once, each in its own app:
+Chef works alone, unless you ask for a team: start with "as a team" (كفريق, اشتغلوا فريق, بالفريق), or switch the team on with the three-people button in the bar. The button and Settings > Agents > "Work as a team" are one switch, which stays as you leave it. Then a task that can be split goes to two to four agents at once, each in its own app:
 
 > As a team: find the heights of two towers on Wikipedia in Safari, put them in an Excel table and write one sentence comparing them in TextEdit.
 
@@ -371,7 +385,7 @@ Chef Driver has no server. What it sends, and where, depends only on the provide
 | Ollama, LM Studio | Nobody. The server runs on your Mac and the data stays there (unless you point the base URL at another machine). |
 | Custom endpoints | Whatever server you entered. If you change a custom provider's base URL later, the saved key goes to the new server. |
 
-**The camera** (Mac, Settings > Hand) is on only while your hand is the mouse or while you try it on that page; macOS shows its green light. Pictures are looked at in memory on your Mac and dropped: none is kept or sent. `~/Library/Application Support/ChefDriver/Hands` keeps times and names of gestures, to count the wrong ones.
+**The camera** (Settings > Hand) is on only while your hand is the mouse or while you try it on that page; its light and a sign in Chef's bar show it. Pictures are looked at in memory on your computer and dropped: none is kept or sent. `~/Library/Application Support/ChefDriver/Hands` (Windows: `%APPDATA%\Chef Driver\Hands`) keeps times and names of gestures, to count the wrong ones.
 
 **Speech** is turned into text on your Mac wherever possible. On macOS 26 and later the live words come from Apple's on-device SpeechAnalyzer (macOS downloads its model for your language once, from Apple). On earlier versions, or for a language SpeechAnalyzer doesn't support, they come from Apple's older recognizer, which works on your Mac when the language is installed and otherwise uses Apple's speech service. With the Egyptian model chosen, the final text comes from QwenCleo-ASR, which runs on your Mac: its files (2.5 GB, Apache-2.0) are downloaded once from Hugging Face (`bluewake-labs/QwenCleo-ASR-GGUF`, made from `mohammedaly22/QwenCleo-ASR`) to `~/Library/Application Support/ChefDriver/Models/QwenCleo-ASR` when you ask for it, and no audio or text is sent anywhere to transcribe. Chef Driver keeps the last 35 seconds of microphone audio in memory while the microphone is on, only to transcribe the utterance you just finished; it is never written to disk. Audio is never sent to a model provider.
 

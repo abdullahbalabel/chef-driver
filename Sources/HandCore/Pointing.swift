@@ -45,7 +45,7 @@ public enum Pointing {
             let what = kind.isEmpty ? title.isEmpty ? (arabic ? "المكان" : "the place") : title : (arabic ? kind : "the \(kind)") + (title.isEmpty ? "" : " " + title)
             return [what, app.isEmpty ? "" : (arabic ? "في " : "in ") + app, window.isEmpty || window == name || window == app ? "" : arabic ? "(شباك «\(window.prefix(80))»)" : "(window “\(window.prefix(80))”)", (arabic ? "عند " : "at ") + "\(x),\(y)"].filter { !$0.isEmpty }.joined(separator: " ")
         }
-        private static let kinds = ["button": "زرار", "item": "عنصر", "row": "صف", "field": "خانة", "text": "نص", "picture": "صورة", "link": "لينك", "Dock icon": "أيقونة في الـ Dock", "menu item": "اختيار في القايمة", "menu": "قايمة", "checkbox": "علامة صح", "menu button": "زرار قايمة", "tab or choice": "اختيار", "place": "المكان"]
+        private static let kinds = ["button": "زرار", "item": "عنصر", "row": "صف", "field": "خانة", "text": "نص", "picture": "صورة", "link": "لينك", "Dock icon": "أيقونة في الـ Dock", "taskbar icon": "أيقونة في شريط المهام", "menu item": "اختيار في القايمة", "menu": "قايمة", "checkbox": "علامة صح", "menu button": "زرار قايمة", "tab or choice": "اختيار", "place": "المكان"]
     }
 
     /// What was pointed at when a word was said: where the finger stayed longest around that moment.

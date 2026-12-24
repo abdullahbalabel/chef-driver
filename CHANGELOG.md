@@ -6,6 +6,11 @@ All notable changes to Chef Driver are listed here. The format follows [Keep a C
 
 ### Added
 
+- Windows: your hand in front of the camera in place of the mouse, with the same gestures, times and safety as on the Mac (Settings > Hand, the hand in Chef's bar, the tray menu, or Ctrl+Alt+H). Pointing, clicking, scrolling, taking along, stopping with the palm, answering his plan with a thumb or a nod (never paying or deleting), filling the screen with a window or putting it down, turning pages and the rest; each extra one has its own switch. Seeing the hand happens on this PC, on the processor, with small free models that come with the app (10 MB). The camera is on only while you use or try it, a sign shows it, and no picture is kept or sent. Off until you turn it on.
+- Windows: short films show every gesture (Settings > Hand > "Show me how").
+- Windows: two whole interfaces, Arabic from right to left and English, for Setup, Settings, both looks, menus, questions, errors and hints, and never both at once. It was only the bar.
+- Windows: the three-people button in the bar and "Work as a team" in Settings are one switch now, which stays as you leave it.
+- The connector on Windows knows the addresses for answering a question, listening and closing the card, as on the Mac.
 - Mac: two whole interfaces, one in Arabic, from right to left, and one in English (Settings > Look & language, or Setup). Windows, menus, both bars, questions, errors and hints are in the one you choose, and never in both.
 - Mac: the three-people button in the bar and "Work as a team" in Settings are one switch now. One could be on while the other was off.
 - Mac: your hand in front of the camera in place of the mouse (Settings > Hand, the hand in Chef's bar, or Control+Option+H). A finger points, thumb and finger click, scroll and take things along, an open palm stops Chef, a thumb up says yes to his plan (never to paying or deleting). A fist that opens wide fills the screen with the window, an open hand that closes puts it down to the Dock; both take one second, and going back within it is no. An open hand pushed up or down turns the page. The camera is on only while you use it or try it on that page; the picture is never kept and stays on the Mac.

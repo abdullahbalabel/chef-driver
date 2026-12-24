@@ -77,6 +77,6 @@ package.targets = package.targets.filter { ["ChefCore", "ChefCoreTests", "HandCo
     // What a hand in front of the camera means, as a process of its own: a palm stops Chef also while his engine is busy.
     .target(name: "ChefHandsKit", dependencies: ["HandCore"], path: "Sources/ChefHandsKit"),
     .executableTarget(name: "ChefHands", dependencies: ["ChefHandsKit"], path: "Sources/ChefHands"),
-    .testTarget(name: "ChefHandsTests", dependencies: ["ChefHandsKit", "HandCore"], path: "Tests/ChefHandsTests"),
+    .testTarget(name: "ChefHandsTests", dependencies: ["ChefHandsKit", "HandCore"], path: "Tests/ChefHandsTests", exclude: ["Films", "Pictures"]),
 ]
 #endif

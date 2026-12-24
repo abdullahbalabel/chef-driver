@@ -5,6 +5,9 @@ Status: preview. The brain is the same Swift code as on the Mac; the app around 
 ```
 ChefDriver.exe  (C#, WPF, windows/ChefDriver)          chef-engine.exe  (Swift, Sources/ChefEngineKit + ChefCore)
 reads the screen, moves, types, draws Chef   <-- JSON lines over stdin/stdout -->   talks to the model, decides, checks every step
+
+                                                       chef-hands.exe   (Swift, Sources/ChefHandsKit + HandCore)
+sees a hand in the camera, does what it means <-- JSON lines, numbers only -->      says what the hand means; only while it is on
 ```
 
 All safety rules live in the engine: questions before risky buttons, keys and programs, password checks, live checks of a
@@ -24,8 +27,12 @@ Tests:
 ```powershell
 swift test                                             # the shared brain and the engine
 $env:CHEF_ENGINE = '<path to chef-engine.exe>'
+$env:CHEF_HANDS = '<path to chef-hands.exe>'
 dotnet test windows\ChefDriver.Tests                   # the desktop side, and the real engine with a fake model
 ```
+
+The tests of the hand need no camera: `Tests/ChefHandsTests/Films` has rendered films as numbers, and `Pictures` a few rendered hands
+for the models. Some of the C# tests show windows for a moment; run them on a desktop of their own when somebody uses the PC.
 
 `CHEF_RENDER=<folder>` makes the tests save pictures of the windows. `ChefDriver.exe --run-task "…" --log <file>` runs one task
 and exits; questions still need a click.
@@ -39,12 +46,16 @@ and exits; questions still need a click.
 Click the icon, or press Ctrl+Alt+Space (Settings has other shortcuts). Press Esc twice to stop. Setup and Settings look and work
 like on the Mac.
 
-- **Two looks.** Playful, or a calm bar above the taskbar: Setup or Settings > Look, at any time. See [the guide](GUIDE.md#the-calm-look).
+- **Two looks.** Playful, or a calm bar above the taskbar: Setup or Settings > Look & language, at any time. See [the guide](GUIDE.md#the-calm-look).
+- **Two languages.** Everything is in Arabic, from right to left, or in English, and never in both: Setup or Settings > Look & language.
+  Texts are written as `L("English", "Arabic")` (`Words.cs`), and the engine sends its messages in both.
+- **Your hand in place of the mouse.** Settings > Hand, the hand in the bar, the tray menu or Ctrl+Alt+H. See [below](#the-hand) and
+  [the guide](GUIDE.md#your-hand-in-place-of-the-mouse).
 - **In the background.** Chef works in his own window, also behind yours, and borrows the keyboard and pointer only for a moment, when
   your hands are still. Then your window and pointer go back to where you had them. Browsers stop drawing a page nobody can see, so a
   fully covered browser comes to the front for a moment when Chef needs a picture of it. With Settings > Agents > Work in the
   background off, he uses the window in front and waits while you use the mouse or keyboard.
-- **Teams.** "As a team: …", or the button in the bubble for the next task. Each agent has its own engine, app, colour and pointer;
+- **Teams.** "As a team: …", or the button in the bar, which is the same switch as Settings > Agents > "Work as a team". Each agent has its own engine, app, colour and pointer;
   they share the screen in columns and pass results with `tell` and `hear`.
 - **Voice.** The microphone button. Whisper runs on this PC (Whisper.net, with Vulkan when there is a graphics card), and the model is
   downloaded once to `%LOCALAPPDATA%\Chef Driver\voice` and checked. No audio leaves the PC, unless you choose the live voice below. Replies can be read out with the voices of
@@ -68,6 +79,33 @@ API keys are kept in the Windows Credential Manager. The app is not signed yet, 
 
 Not there yet: apps that run as administrator, and working behind the lock screen
 (Chef refuses, so that nothing is ever typed into the PIN field).
+
+## The hand
+
+`Hands\HandCamera.cs` opens the camera (Media Foundation through WinRT, pictures in memory only) and `HandLooker.cs` finds the hands and
+the face in each picture with ONNX Runtime, on the processor: about 6 ms for a picture with one hand, 13 ms when the head counts too.
+What they mean is decided by `HandCore`, the same Swift code with the same times and distances as on the Mac, in `chef-hands.exe`. It is a
+process of its own, so that a palm stops Chef also while the engine is busy or starts again, and it gets numbers, never a picture.
+`HandControl.cs` does what comes back: pointer, clicks, windows, sound, Chef.
+
+| Model (`windows/ChefDriver/Hands/models`) | From | Licence | Size |
+| --- | --- | --- | --- |
+| `palm.onnx`, `hand.onnx`: where a hand is, and its 21 joints | MediaPipe Hands, "Full" | Apache-2.0 | 7.4 MB |
+| `mesh.onnx`: which way the head looks, for the nod | MediaPipe Face Mesh | Apache-2.0 | 2.3 MB |
+| `face.onnx`: whether there is a face, and where the mouth is | YuNet | MIT | 0.2 MB |
+
+`scripts/hand_models.py` writes Google's files down as ONNX with the same weights and says where they come from. `CREDITS.txt` beside them has
+the addresses and checksums.
+
+- The camera is on only while the hand is used or tried, never because of a setting: after a restart it is off. The hand in the bar turns
+  green, Chef's icon and the tray icon get a green point, and the light of the camera is on too.
+- It rests while the PC is locked or sleeps, and is off with Ctrl+Alt+H. Esc twice ends whatever the hand is doing, and Chef's work.
+- `%APPDATA%\Chef Driver\Hands` keeps times and names of gestures, to count the wrong ones. No picture, no place of a hand.
+- A click by hand never approves something risky, not even on the button itself; a thumb and a nod answer only his plan.
+- A push down from the wrist that the camera sees far from the side can be read as one up.
+
+One JSON object a line, one answer with the same `id`: `rules`, `see` (`at`, `width`, `hands`, `face`, `turn`, `busy`, `stops`), `reset`, and the
+smaller ones that `Sources/ChefHandsKit/HandLine.swift` lists.
 
 ## The protocol
 
@@ -96,7 +134,7 @@ which must always be answered:
 | `frontApp` | also says `fresh` when the window was opened for an agent and is still empty: his first page needs no new tab |
 | `confirm` | the user's yes or no; anything but `approved: true` is a no |
 
-`activity` and `confirm` carry their `text`, and `arabic` with the same in Arabic when the engine has words for it.
+`activity`, `confirm`, `error`, `testResult`, `claudeStatus`, `models` and `plan` (when something went wrong) carry their text, and `arabic` with the same in Arabic when the engine has words for it.
 
 A team's task has a place too. The lead's engine keeps who has finished and what was told; each agent's engine (`teamName`) keeps what
 it did in `task-<name>.json` beside it. `teamGoesOn` (`text`) asks the host to start the team again: it sends `plan` with `goesOn`, and
