@@ -23,7 +23,10 @@ public class HandTests
         /// How long it takes to go off.
         public int Slow;
         public bool IsAlone { get; init; }
-        public Task Start() { if (Trouble is { } t) throw new CameraException(t); IsOn = true; return Task.CompletedTask; }
+        public Room? Room;
+        /// Another one was still on when this one began.
+        public bool WasTwo;
+        public Task Start() { if (Trouble is { } t) throw new CameraException(t); WasTwo = Room?.Cameras.Any(c => c != this && c.IsOn) == true; IsOn = true; return Task.CompletedTask; }
         public void Dispose() { Thread.Sleep(Slow); IsOn = false; }
     }
 
@@ -44,7 +47,10 @@ public class HandTests
     {
         Now = () => room.Chef, Stop = () => room.Did.Add("stop"), Answer = (yes, id) => { room.Did.Add($"{(yes ? "yes" : "no")} {id}"); return room.Takes; }, Submit = t => { room.Did.Add("task " + t); return room.Takes; },
         Listen = () => { room.Did.Add("listen"); return true; }, CloseCard = () => { room.Did.Add("card"); return true; }, ShowPage = () => room.Did.Add("page"),
-    }, Part, () => { var one = new FakeCamera { Trouble = room.Trouble, IsAlone = room.IsAlone }; room.Cameras.Add(one); return one; }, _ => Task.FromResult<string?>(""), isRehearsal: true);
+    }, Part, () => { var one = new FakeCamera { Trouble = room.Trouble, IsAlone = room.IsAlone, Room = room }; room.Cameras.Add(one); return one; }, _ => Task.FromResult<string?>(""), isRehearsal: true);
+
+    /// A camera waits for the models, and they take longer the first time on a PC that has other things to do.
+    private static void Until(Func<bool> isSo) { for (var i = 0; i < 100 && !isSo(); i++) LookTests.Pump(50); }
 
     private static void Pressed(HashSet<int> down, Native.INPUT i)
     {
@@ -84,7 +90,7 @@ public class HandTests
         LookTests.Pump(50);
         Assert.Empty(room.Cameras); // switched off until somebody switches it on
         hand.Turn(true);
-        LookTests.Pump(300);
+        Until(() => room.On is not null);
         Assert.True(hand.IsOn && room.On is not null);
         hand.Rest("lock", true); // the password screen, sleep, a dark display
         LookTests.Pump(50);
@@ -94,7 +100,7 @@ public class HandTests
         LookTests.Pump(50);
         Assert.Null(room.On); // each reason ends by itself
         hand.Rest("screen", false);
-        LookTests.Pump(300);
+        Until(() => room.On is not null);
         Assert.True(hand.IsOn && room.On is not null);
         hand.Turn(false);
         LookTests.Pump(50);
@@ -103,7 +109,7 @@ public class HandTests
         hand.PageIsSeen(true, isThere: true);
         Assert.Null(room.On);
         hand.Practise(true);
-        LookTests.Pump(300);
+        Until(() => room.On is not null);
         Assert.True(hand.Practises && !hand.IsOn && room.On is not null);
         hand.PageIsSeen(false, isThere: false);
         LookTests.Pump(50);
@@ -131,7 +137,7 @@ public class HandTests
         // It ends by itself: a cable, or another program. Once it comes back alone.
         room.Did.Clear();
         room.On!.Ended();
-        LookTests.Pump(200);
+        Until(() => room.On is not null);
         Assert.True(hand.IsOn && room.On is not null);
         room.On!.Ended();
         LookTests.Pump(100);
@@ -156,7 +162,7 @@ public class HandTests
         LookTests.Pump(100);
         Assert.True(hand.IsOn && hand.Trouble is null);
         room.Trouble = null;
-        LookTests.Pump(400);
+        Until(() => room.On is not null);
         Assert.True(hand.IsOn && room.On is not null);
         // One that never comes: three times, and then it is off and says so, without a window of its own.
         hand.Rest("sleep", true);
@@ -181,10 +187,8 @@ public class HandTests
         hand.Turn(false);
         hand.Turn(true);
         Assert.True(clock.ElapsedMilliseconds < 400, $"{clock.ElapsedMilliseconds} ms");
-        LookTests.Pump(300);
-        Assert.False(room.Cameras[^1].IsOn); // the next one waits until the first has let go
-        LookTests.Pump(1000);
-        Assert.True(room.Cameras[^1].IsOn && !room.Cameras[^2].IsOn);
+        Until(() => room.Cameras[^1].IsOn);
+        Assert.True(room.Cameras[^1].IsOn && !room.Cameras[^2].IsOn && !room.Cameras[^1].WasTwo); // the next one waits until the first has let go
     });
 
     /// The first line may take long, the others may not.
