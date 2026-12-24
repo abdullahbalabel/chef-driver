@@ -44,6 +44,9 @@ public partial class LanguageTests
         return Latin().Matches(bare).Select(m => m.Value).Count(w => !names.Contains(w)) > 0;
     })];
 
+    /// Long enough for a picture, when pictures are wanted: what comes in is there by then.
+    private static int Moment => Environment.GetEnvironmentVariable("CHEF_RENDER") is { Length: > 0 } ? 600 : 60;
+
     private static void Prepare()
     {
         Environment.SetEnvironmentVariable("CHEF_SETTINGS_DIR", Path.Combine(Path.GetTempPath(), "chef-language-tests-" + Environment.ProcessId));
@@ -155,9 +158,12 @@ public partial class LanguageTests
             foreach (var id in HandLesson.Ids)
             {
                 All(withHand.Window).OfType<Button>().First(b => AutomationProperties.GetName(b) is { } n && n.EndsWith(": " + HandLesson.All(false).First(l => l.Id == id).Title)).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
-                LookTests.Pump(160);
+                LookTests.Pump(Moment);
                 Check(withHand.Window, "film " + id);
-                All(withHand.Window).OfType<Button>().Last(b => AutomationProperties.GetName(b) == L("Close", "اقفل") && b.Content is Border { Child: TextBlock }).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                var film = Assert.Single(All(withHand.Window).OfType<HandTutorial>());
+                Assert.Equal((HandLesson.All(false).First(l => l.Id == id).Title, true), (film.Title, film.IsVisible));
+                All(film).OfType<Button>().Single(b => AutomationProperties.GetName(b) == L("Close", "اقفل")).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                Assert.True(withHand.Window.IsVisible);
                 Assert.DoesNotContain(All(withHand.Window), o => o is HandTutorial);
             }
             withHand.Window.Close();
@@ -186,12 +192,12 @@ public partial class LanguageTests
             (bar.Talk, bar.Team, bar.ModelTitle, bar.Hand) = (() => { }, _ => { }, "Claude Opus", () => { });
             void Look(string name)
             {
-                LookTests.Pump(60);
+                LookTests.Pump(Moment);
                 foreach (var window in Application.Current.Windows.Cast<Window>().Skip(before).ToList())
                 {
                     // What was there a moment ago fades away.
                     foreach (var text in Foreign(All(window).OfType<FrameworkElement>().Where(e => e.IsVisible).SelectMany(e => new[] { e is TextBlock t ? t.Text : e is TextBox x ? x.Text : "", AutomationProperties.GetName(e) ?? "", e.ToolTip as string ?? "" }).Where(t => t.Length > 0), arabic)) faults.Add($"{name}: “{text}”");
-                    if (Environment.GetEnvironmentVariable("CHEF_RENDER") is { Length: > 0 } && window.Content is FrameworkElement { ActualWidth: > 200 }) Save(window, $"bar-{(arabic ? "ar" : "en")}-{style}-{name}".Replace(' ', '-'));
+                    if (Environment.GetEnvironmentVariable("CHEF_RENDER") is { Length: > 0 } && window.Content is FrameworkElement { ActualWidth: > 200 } && All(window).OfType<TextBlock>().Any()) Save(window, $"bar-{(arabic ? "ar" : "en")}-{style}-{name}".Replace(' ', '-'));
                 }
             }
             bar.Open(focus: false);
