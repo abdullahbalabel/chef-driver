@@ -274,7 +274,7 @@ final class Hands: NSObject {
 
     /// The page goes with the hand, as on a phone: pushed up it goes on, and the other way around for whoever likes that.
     private func turnPage(_ way: Int) {
-        let isDown = way > 0 != model.scrollsBack
+        let isDown = (way > 0) != model.scrollsBack
         overlay.say(isDown ? "لتحت" : "لفوق", sign: isDown ? "arrow.down" : "arrow.up", seconds: 0.8)
         guard !practises, model.isOn, rests.isEmpty, !Self.shows else { return }
         // Where the mouse is, when that is on the window in front, or else its middle.
@@ -586,7 +586,7 @@ final class Hands: NSObject {
     }
 
     /// The middle of a button. In something large, like a text or a row of a table, the place in it that was meant.
-    static func press(_ frame: CGRect, near point: CGPoint) -> CGPoint {
+    nonisolated static func press(_ frame: CGRect, near point: CGPoint) -> CGPoint {
         func inside(_ v: CGFloat, _ from: CGFloat, _ to: CGFloat) -> CGFloat { to - from < 160 ? (from + to) / 2 : max(from + 12, min(to - 12, v)) }
         return CGPoint(x: inside(point.x, frame.minX, frame.maxX), y: inside(point.y, frame.minY, frame.maxY))
     }

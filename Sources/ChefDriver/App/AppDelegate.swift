@@ -1229,6 +1229,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         setvbuf(stdout, nil, _IOLBF, 0)
         let settle = 0.7
+        if CommandLine.arguments.contains("--hand-on") { HandModel.shared.isOn = true }
         CalmLook.preview = [:] // neither read nor write what the user chose
         if CommandLine.arguments.contains("--looks-only") {
             await lookPictures(save)
@@ -1607,7 +1608,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             for tab in SettingsTab.allCases {
                 SettingsStagger.reset()
                 let window = SettingsWindowController(settings: scratch, claudeStatus: status, permissions: shown, autosavesFrame: false, tab: tab)
-                window.debugHeight(tab == .behavior || tab == .routines ? 1500 : tab == .look || tab == .permissions ? 720 : 1000)
+                window.debugHeight(tab == .hands ? 2050 : tab == .behavior || tab == .routines ? 1500 : tab == .look || tab == .permissions ? 720 : 1000)
                 window.debugShowUnseen()
                 try? await Task.sleep(for: .seconds(1.2))
                 save("settings-\(name)-\(tab.rawValue)") { window.debugSnapshot(to: $0) }
