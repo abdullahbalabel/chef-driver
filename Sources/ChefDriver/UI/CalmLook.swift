@@ -133,9 +133,11 @@ enum CalmMoment: Equatable {
     /// The steps he is going to take; one value he needs; a task that was interrupted.
     case told, value, broken
 
-    func width(notch: CGFloat) -> CGFloat {
+    /// `isLive`: the live voice is on, and says beside or below the notch how it is.
+    func width(notch: CGFloat, isLive: Bool = false) -> CGFloat {
         switch self {
-        case .rest: return notch > 0 ? notch + 170 : 232
+        // Only as wide as his sign and the microphone need: the icons of the menu bar begin right beside the notch.
+        case .rest: return notch > 0 ? notch + (isLive ? 170 : 84) : 232
         case .type, .listen, .team: return max(410, notch + 170)
         case .value: return max(360, notch + 170)
         case .steer: return max(350, notch + 170)
@@ -254,6 +256,8 @@ struct CalmBarView: View {
 
     private var ar: Bool { model.isArabic }
     private func t(_ text: String) -> String { CalmWords.of(text, ar) }
+    /// At rest around the notch, with nothing to say.
+    private var isSlim: Bool { model.notch.width > 0 && model.live == nil }
 
     var body: some View {
         let palette = CalmPalette(dark: scheme == .dark)
@@ -267,7 +271,7 @@ struct CalmBarView: View {
                     content(moment, palette)
                     if let live = model.live, moment != .rest || saysWhy { LiveLine(sign: live, isArabic: ar, ink: palette.ink, soft: palette.soft, on: palette.accent).padding(.top, moment == .rest ? 3 : 9) }
                 }
-                    .padding(.horizontal, 16)
+                    .padding(.horizontal, moment == .rest && isSlim ? 9 : 16)
                     .padding(.top, moment == .rest ? 0 : model.notch.height + 10)
                     .padding(.bottom, moment == .rest ? saysWhy ? 10 : 0 : 13)
                     .frame(width: model.width)
@@ -384,7 +388,7 @@ struct CalmBarView: View {
     private func rest(_ p: CalmPalette) -> some View {
         HStack(spacing: 9) {
             CalmOrb(colour: p.accent, track: p.track, size: 18)
-            Text(t("Chef")).font(.system(size: 13, weight: .semibold)).allowsHitTesting(false)
+            if !isSlim { Text(t("Chef")).font(.system(size: 13, weight: .semibold)).allowsHitTesting(false) }
             if let live = model.live { LiveDot(sign: live, on: p.accent, soft: p.soft).help(live.meaning(ar)) }
             if model.notch.width == 0, let live = model.live {
                 Text([live.words(ar), live.time(ar)].filter { !$0.isEmpty }.joined(separator: "  ·  ")).font(.system(size: 11.5)).foregroundStyle(p.soft).lineLimit(1).minimumScaleFactor(0.8).allowsHitTesting(false)

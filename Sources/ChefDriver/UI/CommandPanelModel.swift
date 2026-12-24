@@ -479,7 +479,7 @@ final class CommandPanelModel: ObservableObject {
     /// Kept for snapshot printing.
     var hasDetails: Bool { sheetIsVisible }
 
-    var width: CGFloat { min(isCalm ? calmMoment.width(notch: notch.width) : surface.width, maxWidth) }
+    var width: CGFloat { min(isCalm ? calmMoment.width(notch: notch.width, isLive: live != nil) : surface.width, maxWidth) }
     var minimumHeight: CGFloat { isCalm ? 34 + Island.glowMargin : CommandPanelView.minimumHeight(for: surface) }
 
     private func refreshSurface() {
