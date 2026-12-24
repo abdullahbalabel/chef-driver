@@ -71,7 +71,7 @@ final class HandLineTests: XCTestCase {
             ("ear", ["listen"]),
             ("maximize", ["maximize"]), ("skin0-maximize", ["maximize"]), ("skin2-maximize", ["maximize"]), ("skin3-maximize", ["maximize"]),
             ("minimize", ["stop", "minimize"]),
-            ("swipe", ["swipe+"]), ("more-swipel", ["swipe+"]),
+            ("swipe", ["swipe+"]), ("swipe-rested", ["stop", "swipe+"]), ("more-swipel", ["swipe+"]),
         ]
         for (film, events) in films { XCTAssertEqual(try play(film), events, film) }
     }

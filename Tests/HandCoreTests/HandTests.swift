@@ -577,6 +577,27 @@ final class HandTests: XCTestCase {
         XCTAssertNil(fist.whole(like: nil)[.wrist])
     }
 
+    /// Who holds the open hand up a little longer, and then pushes it, meant the push. Who stopped Chef with it, or only rests, takes it away.
+    func testAPalmThatRestedCanStillPush() {
+        for way in [1.0, -1] {
+            for rest in [0.6, 1.0, 1.8] {
+                var mind = HandMind()
+                let there = Spot(1.1 + 0.4 * way, 0.7)
+                XCTAssertEqual(play([(.palm, here, rest), (.palm, there, 0.25), (.palm, there, 0.3), (.palm, here, 0.3), (.palm, here, 0.3)], mind: &mind), [.stop, .swipe(Int(way))], "\(rest)")
+            }
+            var mind = HandMind()
+            XCTAssertEqual(play([(.palm, here, 3.5), (.palm, Spot(1.1 + 0.4 * way, 0.7), 0.25), (.palm, Spot(1.1 + 0.4 * way, 0.7), 0.4)], mind: &mind), [.stop], "a long rest")
+            mind = HandMind()
+            XCTAssertEqual(play([(.palm, here, 0.7), (.palm, Spot(1.1 + 0.4 * way, 0.7), 0.9), (.palm, Spot(1.1 + 0.4 * way, 0.7), 0.4)], mind: &mind), [.stop], "slowly")
+            // It stopped Chef: then nothing else happens, also once there is nothing to stop any more.
+            mind = HandMind()
+            mind.stopsFirst = true
+            XCTAssertEqual(play([(.palm, here, 0.7)], mind: &mind), [.stop])
+            mind.stopsFirst = false
+            XCTAssertEqual(play([(.palm, here, 0.2), (.palm, Spot(1.1 + 0.4 * way, 0.7), 0.25), (.palm, Spot(1.1 + 0.4 * way, 0.7), 0.4)], mind: &mind, from: 0.7), [])
+        }
+    }
+
     func testAPushIsASwipeAndTalkIsNone() {
         for way in [1.0, -1] {
             var mind = HandMind()
@@ -587,6 +608,8 @@ final class HandTests: XCTestCase {
         XCTAssertEqual(play([(.palm, here, 0.2), (.palm, Spot(1.2, 0.3), 0.25), (nil, here, 0.4)], mind: &mind), [.flick(1)], "up is no swipe")
         mind = HandMind()
         XCTAssertEqual(play([(.palm, here, 0.7), (.palm, Spot(1.5, 0.7), 0.25)], mind: &mind), [.stop], "a palm that goes away")
+        mind = HandMind()
+        XCTAssertEqual(play([(.palm, here, 0.7), (.palm, Spot(1.5, 0.7), 0.25), (nil, here, 1)], mind: &mind), [.stop], "and out of the picture")
         mind = HandMind()
         XCTAssertEqual(play([(.other, here, 0.2), (.other, Spot(1.5, 0.7), 0.25)], mind: &mind), [], "a fist")
     }

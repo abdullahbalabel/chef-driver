@@ -93,7 +93,9 @@ public struct HandMind {
     private var fired: (hold: Hold, seen: Double)?
     /// The open hand that has done something counts no more, unless something comes that it can stop.
     private var stillStops = false, droppedAt: Double?
-    private mutating func spend(at now: Double) { (fired, stillStops) = ((.palm, now), true) }
+    private mutating func spend(at now: Double) { (fired, stillStops, restedAt) = ((.palm, now), true, nil) }
+    /// An open hand that was held up while there was nothing to stop, and a push of it that is still on its way.
+    private var restedAt: Double?, leaving: (way: Int, at: Double)?
     private var lastGood = -1.0, lastPlace: (spot: Spot, at: Double)?, speed = 0.0
     private var pointer = Spot(0.5, 0.5), aim = Aim()
     private var trail: [(spot: Spot, at: Double)] = []
@@ -199,7 +201,7 @@ public struct HandMind {
                 case .ear: ear?.isDone = true; events.append(.listen)
                 case .two, .grab, .maximize, .minimize: break
                 }
-                fired = (holds, now); stillStops = holds == .palm && !stopsFirst
+                fired = (holds, now); stillStops = holds == .palm && !stopsFirst; restedAt = stillStops ? now : nil
             }
         } else { (since, progress, holding) = (nil, 0, nil) }
 
@@ -209,7 +211,7 @@ public struct HandMind {
             if let thumb = hand[.thumbTip], let index = hand[.indexTip], thumb.away(from: index) > hand.size * 0.42 {
                 opened = opened ?? now
                 lastGood = now
-                if now - opened! >= 0.09 { letGo(&events, at: now); (opened, fired, stand, windowRests) = (nil, (.palm, now), nil, now + 1); (stillStops, droppedAt) = (false, now) }
+                if now - opened! >= 0.09 { letGo(&events, at: now); (opened, fired, stand, windowRests) = (nil, (.palm, now), nil, now + 1); (stillStops, droppedAt, restedAt) = (false, now, nil) }
             } else { opened = nil; if now - lastGood > rules.forgives { putAway(&events) } }
             return events
         }
@@ -442,9 +444,19 @@ public struct HandMind {
     }
 
     private mutating func push(_ hand: Hand, at now: Double) -> Int? {
-        guard !off.contains(.swipe), !stopsFirst, fired == nil, now - swiped > 0.9, hand.isOpen || hand.shape() == .palm, let place = hand.middle else {
-            if let last = pushes.last, now - last.at > 0.12 || fired != nil { pushes = [] }
+        // One that was only held up before may still push, but not after a longer rest.
+        let hasRested = fired?.hold == .palm && restedAt.map { now - $0 < 2 } == true
+        guard !off.contains(.swipe), !stopsFirst, fired == nil || hasRested || leaving != nil, now - swiped > 0.9, hand.isOpen || hand.shape() == .palm, let place = hand.middle else {
+            if let last = pushes.last, now - last.at > 0.12 || fired != nil && !hasRested { pushes = [] }
+            leaving = nil
             return nil
+        }
+        // A hand that rested and is taken away goes sideways too. It has pushed only when it stops there, still open and in the picture.
+        if let push = leaving {
+            guard now - push.at < 0.5 else { leaving = nil; return nil }
+            guard speed < 1.6 else { return nil }
+            (leaving, pushes, swiped, since) = (nil, [], now, nil)
+            return push.way
         }
         // Raised first and then pushed: a hand that only flies by in talk never stood anywhere.
         if speed < 1.6, pushes.count >= 2 { stood = now }
@@ -453,8 +465,10 @@ public struct HandMind {
         guard now - stood < 0.6, pushes.count >= 4, let first = pushes.first, now - first.at >= 0.09 else { return nil }
         let gone = (place - first.spot) * (1 / hand.size)
         guard abs(gone.x) >= rules.swipeFrom, abs(gone.y) < abs(gone.x) * 0.5 else { return nil }
+        let way = gone.x > 0 ? 1 : -1
+        if hasRested { (leaving, pushes) = ((way, now), []); return nil }
         (pushes, swiped, since) = ([], now, nil)
-        return gone.x > 0 ? 1 : -1
+        return way
     }
 
     /// An open hand that has just come to the ear. One that is leant on, or that stays there, isn't meant.
