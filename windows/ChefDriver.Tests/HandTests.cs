@@ -46,6 +46,12 @@ public class HandTests
         Listen = () => { room.Did.Add("listen"); return true; }, CloseCard = () => { room.Did.Add("card"); return true; }, ShowPage = () => room.Did.Add("page"),
     }, Part, () => { var one = new FakeCamera { Trouble = room.Trouble, IsAlone = room.IsAlone }; room.Cameras.Add(one); return one; }, _ => Task.FromResult<string?>(""), isRehearsal: true);
 
+    private static void Pressed(HashSet<int> down, Native.INPUT i)
+    {
+        if (i.type == 1) { if ((i.u.ki.dwFlags & 2) == 0) down.Add(i.u.ki.wVk); else down.Remove(i.u.ki.wVk); }
+        foreach (var (key, on, off) in new[] { (1, 2u, 4u), (2, 8u, 16u) }) if (i.type == 0) { if ((i.u.mi.dwFlags & on) != 0) down.Add(key); if ((i.u.mi.dwFlags & off) != 0) down.Remove(key); }
+    }
+
     internal static HandControl Rehearsal(out List<string> did, SettingsStore settings) { var room = new Room(); did = room.Did; return Rehearse(room, settings); }
 
     /// On the thread of the windows, with everything caught that would go to Windows.
@@ -57,11 +63,14 @@ public class HandTests
         {
             var sent = new List<Native.INPUT>();
             HandControl.Patience = TimeSpan.FromMilliseconds(150);
-            HandActs.Instead = all => { lock (sent) sent.AddRange(all); };
+            // The buttons and keys as Windows would have them.
+            var down = new HashSet<int>();
+            HandActs.IsDown = key => { lock (sent) return down.Contains(key); };
+            HandActs.Instead = all => { lock (sent) { sent.AddRange(all); foreach (var i in all) Pressed(down, i); } };
             var (room, settings) = (new Room(), new SettingsStore { ReduceMotion = true });
             var hand = Rehearse(room, settings);
             try { test(room, hand, settings, sent); }
-            finally { hand.Dispose(); HandActs.Instead = null; }
+            finally { hand.Dispose(); (HandActs.Instead, HandActs.IsDown) = (null, HandActs.Really); }
         });
     }
 
@@ -302,6 +311,91 @@ public class HandTests
         }
         LookTests.Pump(700);
         lock (sent) Assert.Equal(3, sent.Count);
+    });
+
+    /// The user pressed and let go of the button himself meanwhile: it is up, and nothing is sent.
+    [Fact]
+    public void AButtonThatIsUpIsLeftAlone() => With((_, hand, _, sent) =>
+    {
+        HandActs.Take(new() { X = 5, Y = 5 });
+        HandActs.Refused = true;
+        try { HandActs.Drop(new() { X = 9, Y = 9 }); } finally { HandActs.Refused = false; }
+        lock (sent) sent.Clear();
+        // The lock screen: nobody can tell, so it is remembered.
+        HandActs.IsDown = _ => null;
+        HandActs.Release();
+        Assert.True(HandActs.HoldsSomething);
+        HandActs.IsDown = _ => false;
+        HandActs.Release();
+        Assert.False(HandActs.HoldsSomething);
+        LookTests.Pump(700);
+        lock (sent) Assert.Empty(sent);
+    });
+
+    /// Windows says that it took it, and the button is down all the same.
+    [Fact]
+    public void AButtonIsLetGoOfUntilItIsUp() => With((_, hand, _, sent) =>
+    {
+        HandActs.Take(new() { X = 5, Y = 5 });
+        HandActs.IsDown = _ => true;
+        HandActs.Release();
+        Assert.True(HandActs.HoldsSomething);
+        var asked = 0;
+        HandActs.IsDown = _ => ++asked == 1;
+        lock (sent) sent.Clear();
+        HandActs.Release();
+        Assert.False(HandActs.HoldsSomething);
+        lock (sent) Assert.Equal(1, sent.Count(s => s.type == 0 && s.u.mi.dwFlags == 0x0004));
+    });
+
+    /// A task that begins while the user still has the mouse: whoever was told to wait is told to go on.
+    [Fact]
+    public void ANewTaskDoesntWaitForGood()
+    {
+        List<string> did = [];
+        var watcher = Watcher(did);
+        watcher.Renew();
+        Thread.Sleep(150);
+        lock (did) Assert.Empty(did);
+        watcher.Moused(0x201, 10, 10, isInjected: false, 0);
+        watcher.Renew();
+        Thread.Sleep(250);
+        lock (did) Assert.Equal(["idle", "took"], did.Order());
+        Thread.Sleep(1600);
+        lock (did) Assert.Equal(2, did.Count); // and only once
+    }
+
+    /// The hand that stopped Chef goes away sideways: that is no push.
+    [Fact]
+    public void TheHandThatStoppedChefClosesNoCard() => With((room, hand, _, _) =>
+    {
+        hand.Turn(true);
+        LookTests.Pump(200);
+        room.Chef = new(IsBusy: true);
+        hand.See(Sight(new HandEvent("stop")));
+        room.Chef = new();
+        hand.See(Sight(new HandEvent("swipe", 1)));
+        Assert.Equal(["stop"], room.Did);
+        LookTests.Pump(3100);
+        hand.See(Sight(new HandEvent("swipe", 1)));
+        Assert.Equal(["stop", "card"], room.Did);
+    });
+
+    /// Chef Driver is closed while a camera is still waited for: it is asked for no more.
+    [Fact]
+    public void NoCameraComesAfterTheEnd() => With((room, hand, _, _) =>
+    {
+        hand.Turn(true);
+        LookTests.Pump(200);
+        hand.Rest("sleep", true);
+        room.Trouble = CameraTrouble.None;
+        hand.Rest("sleep", false);
+        LookTests.Pump(60);
+        var before = room.Cameras.Count;
+        room.Trouble = null;
+        hand.Dispose();
+        LookTests.Pump(500);
+        Assert.Equal(before, room.Cameras.Count);
     });
 
     /// In a terminal Ctrl+W belongs to the shell: a tab is closed with Shift as well.

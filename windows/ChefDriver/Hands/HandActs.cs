@@ -46,11 +46,41 @@ internal static class HandActs
     {
         lock (one)
         {
-            if (held.Count == 0) return;
+            // What is up already was let go of by somebody else: another click of it now would be one that nobody made. While Windows shows a screen of
+            // its own nobody can tell, and then it waits.
+            foreach (var what in held.Keys.ToList())
+            {
+                if (IsDown(KeyOf(what)) is not { } isDown) return;
+                if (!isDown) held.Remove(what);
+            }
+            holds = held.Count;
+            var carried = carries && held.ContainsKey(Left);
+            carries = carried;
+            if (holds == 0) return;
             // Escape ends a move of files or of a window.
-            if (carries) { Press(0x1B); Thread.Sleep(30); }
-            foreach (var up in held.Values.ToList()) Send(up);
+            if (carried) { Press(0x1B); Thread.Sleep(30); }
+            foreach (var (what, up) in held.ToList())
+            {
+                Send(up);
+                Thread.Sleep(10);
+                // Taken, and still it is down: once more the next time.
+                if (IsDown(KeyOf(what)) != false) held[what] = up;
+            }
+            (holds, carries) = (held.Count, carried && held.ContainsKey(Left));
         }
+    }
+    private static readonly (uint, uint) Left = (0, 1);
+    private static int KeyOf((uint type, uint what) one) => (int)one.what; // 1 and 2 are the buttons of the mouse there too
+    [DllImport("user32.dll")] private static extern nint OpenInputDesktop(uint flags, bool inherit, uint access);
+    [DllImport("user32.dll")] private static extern bool CloseDesktop(nint desktop);
+    /// Whether a key or a button is down; null while the lock screen or a question of Windows has the keys.
+    internal static Func<int, bool?> IsDown { get; set; } = Really;
+    internal static bool? Really(int key)
+    {
+        var desktop = OpenInputDesktop(0, false, 1);
+        if (desktop == 0) return null;
+        CloseDesktop(desktop);
+        return Native.GetAsyncKeyState(key) < 0;
     }
     private static Native.INPUT Mouse(uint flags, int data = 0, int x = 0, int y = 0) => new() { type = 0, u = new() { mi = new() { dx = x, dy = y, dwFlags = flags, mouseData = unchecked((uint)data), dwExtraInfo = Mark } } };
     private static Native.INPUT Key(ushort vk, bool down) => new() { type = 1, u = new() { ki = new() { wVk = vk, dwFlags = (down ? 0u : 2u) | (vk is >= 0x21 and <= 0x28 ? 1u : 0u), dwExtraInfo = Mark } } };

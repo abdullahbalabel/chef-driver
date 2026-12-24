@@ -73,7 +73,14 @@ internal sealed class InputWatcher
     }
 
     /// A task begins while this listens already (the hand is on): what the person did before counts no more.
-    public void Renew() => thread.BeginInvoke(() => { (taken, travel, lastX) = (false, 0, int.MinValue); idle.Change(Timeout.Infinite, Timeout.Infinite); });
+    public void Renew() => thread.BeginInvoke(() =>
+    {
+        var was = taken;
+        (taken, travel, lastX) = (false, 0, int.MinValue);
+        idle.Change(Timeout.Infinite, Timeout.Infinite);
+        // Whoever was told that he took over hears the end of it too, or Chef would wait for good.
+        if (was) Idle();
+    });
 
     private nint Key(int code, nint w, nint l)
     {

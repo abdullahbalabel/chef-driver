@@ -102,6 +102,7 @@ internal sealed class HandControl : IDisposable
     {
         LanguageChanged -= Reworded;
         (IsOn, Practises) = (false, false);
+        turns++; // a camera that is still waited for isn't wanted any more
         PutAway();
         Settled();
         guards.Stop(); looks.Stop(); frees.Stop();
@@ -240,7 +241,7 @@ internal sealed class HandControl : IDisposable
                 catch (Exception e) when (tries > 0 && mine == turns && e is not CameraException { Why: CameraTrouble.NotAllowed })
                 {
                     await Task.Delay(Patience);
-                    if (mine != turns) return;
+                    if (mine != turns || !WantsCamera) return;
                 }
             if (mine != turns) return;
             if (!WantsCamera) { eyes.Stop(); return; }
@@ -501,7 +502,7 @@ internal sealed class HandControl : IDisposable
     private bool isHeld, armed, scrolls, zooms;
     private Action? holding;
     private int pinches;
-    private double lookedAt, currentAt, grown;
+    private double lookedAt, currentAt, grown, stoppedAt = -9;
     private Native.POINT pointer;
 
     private static Native.POINT Place(double x, double y) { var s = Native.MonitorRect(Native.MonitorFromPoint(default, 1)); return new() { X = s.Left + (int)Math.Round(x * (s.Width - 1)), Y = s.Top + (int)Math.Round(y * (s.Height - 1)) }; }
@@ -626,7 +627,11 @@ internal sealed class HandControl : IDisposable
                 Note("thumb", "thumb");
                 Answer(e.Name == "yes", withHead: false);
                 break;
-            case "swipe": Learnt("swipe"); Pushed((int)e.A); break;
+            case "swipe":
+                // The hand that stopped him goes away: it closes no card and turns no slide. HandCore can't always know that it did.
+                if (Now - stoppedAt < 3) break;
+                Learnt("swipe"); Pushed((int)e.A);
+                break;
             case "flick": Note("flick", "flick"); TurnPage((int)e.A); break;
             case "maximize" or "minimize": Note(e.Name, e.Name); MoveWindow(e.Name == "maximize"); break;
             case "listen":
@@ -655,6 +660,7 @@ internal sealed class HandControl : IDisposable
                 if (!link.Now().CanStop) break;
                 Note("stop", "palm");
                 link.Stop();
+                stoppedAt = Now;
                 overlay.Say(L("Chef is stopped", "وقّفت شيف"), "palm");
                 break;
             case "hush":
