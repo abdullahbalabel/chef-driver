@@ -16,7 +16,7 @@ final class InArabicTests: XCTestCase {
         XCTAssertEqual(InArabic.of("Type into a field that may be a password field?"), "مش قادر أقرا الخانة دي، ممكن تكون باسورد. أكتب فيها؟")
         XCTAssertEqual(InArabic.of("Click “Pay” in Edge?"), "أدوس على “Pay” في Edge؟")
         XCTAssertEqual(InArabic.of("Press Return in WhatsApp? It sends the message."), "أبعت الرسالة في WhatsApp؟")
-        XCTAssertEqual(InArabic.of("Pepper: Delete “old.zip” from Downloads? It goes to the Recycle Bin."), "Pepper: أحذف “old.zip” من Downloads؟ هيروح سلة المهملات.")
+        XCTAssertEqual(InArabic.of("Pepper: Delete “old.zip” from Downloads? It goes to the Recycle Bin."), "فلفل: أحذف “old.zip” من Downloads؟ هيروح سلة المهملات.")
     }
 
     /// A question he doesn't know stays whole: nothing of it may get lost.
@@ -64,6 +64,38 @@ final class InArabicTests: XCTestCase {
         XCTAssertEqual(InArabic.sided("على Desktop. Edge مفتوح", whole: false), "على Desktop.\u{200F} Edge مفتوح")
     }
 
+    func testTheMacsQuestionsAndTheSettingsAnswersHaveArabicToo() {
+        for text in ["Quit Safari (⌘Q)?", "Log out of your Mac (⇧⌘Q)?", "Log out of your Mac immediately (⌥⇧⌘Q)?", "Lock the screen (⌃⌘Q)?", "Open the Force Quit window (⌥⌘⎋)?", "Move the selected items to the Trash (⌘⌫)?", "Empty the Trash (⇧⌘⌫)?",
+                     "Empty the Trash without asking (⌥⇧⌘⌫)?", "Move “a.txt”, “b.txt” and 4 more to the Trash (⌘⌫)?", "Go on with this step?", "Open ~/Downloads/setup.pkg?", "Fill password field “PIN”", "Type into the focused field", "Middle-click “Home”"] {
+            XCTAssertTrue(InArabic.of(text).map(InArabic.isArabic) == true, text)
+        }
+        XCTAssertEqual(InArabic.of("Move “a.txt” to the Trash (⌘⌫)?"), "أنقل “a.txt” لسلة المهملات؟")
+        XCTAssertEqual(InArabic.of("Empty the Trash (⇧⌘⌫)? The agent says: “the user asked for it”"), "أفضّي سلة المهملات؟ الوكيل بيقول: “the user asked for it”")
+        // What the model asks in its own words is never cut to the part that is known.
+        for text in ["Move all the photos to the Trash and empty it?", "Empty the Trash and delete the backup?", "Lock the screen and log out?", "Open the settings and delete the account?"] { XCTAssertNil(InArabic.of(text), text) }
+        XCTAssertNotEqual(InArabic.of("Log out of your Mac immediately (⌥⇧⌘Q)?"), InArabic.of("Log out of your Mac (⇧⌘Q)?"))
+        // The warning on the screen is told with it.
+        XCTAssertEqual(InArabic.of("Click “OK” in Notes? The dialog says “Delete 12 notes? You can't undo this.”."), "أدوس على “OK” في Notes؟ مكتوب قدامي: “Delete 12 notes? You can't undo this.”")
+        XCTAssertEqual(InArabic.of("Press “OK” in Notes? The dialog says “Delete 12 notes?”."), "أدوس على “OK” في Notes؟ مكتوب قدامي: “Delete 12 notes?”")
+        XCTAssertEqual(InArabic.of("Type “see you” in Messages? Return sends the message."), "أكتب “see you” في Messages؟ وبعدها الرسالة بتتبعت.")
+        XCTAssertEqual([InArabic.of("Basil stopped before finishing"), InArabic.of("Basil couldn't start"), InArabic.of("Basil → Pepper: 45")], ["ريحان وقف قبل ما يخلّص", "ريحان ما اشتغلش", "ريحان بيقول لـ فلفل: 45"])
+        XCTAssertEqual(InArabic.named("Basil: خلصت\nPepper: 45\nالباقي بكرة"), "ريحان: خلصت\nفلفل: 45\nالباقي بكرة")
+        XCTAssertEqual(InArabic.of("Pepper: Continue?"), "فلفل: أكمّل؟")
+        XCTAssertEqual(InArabic.of("Wait for Basil"), "مستني ريحان")
+        for name in TeamPlan.names { XCTAssertNotEqual(InArabic.name(name), name) }
+        for text in ["Connected to Kimi (k2). First token in 420 ms.", "Connected to Kimi (k2), but the reply was empty.", "Works: first reply after 2.1 s (includes starting OpenCode).", "Codex is signed in with ChatGPT.",
+                     "Enter the address of the server, for example http://127.0.0.1:8000/v1", "Nothing answers at this address. Is the server on, and this computer in the same network?", "Couldn't download the voice model: you're offline. Connect to the internet and retry.",
+                     "The Kimi base URL isn't valid. Check it in Chef Driver Settings.", "The Kimi base URL uses http://, which would send your API key unencrypted. Use https:// (or remove the key for a server that doesn't need one) in Chef Driver Settings.", "x.com needs an https:// base URL. Fix it in Chef Driver Settings.",
+                     "Kimi redirected the request to another server (x.com). Chef Driver doesn't follow that, so your API key and screen stay private. Check the base URL in Chef Driver Settings.", "Kimi sent a reply Chef Driver couldn't read. Check the base URL in Chef Driver Settings.",
+                     "Kimi rejected the request (400). Details: bad", "Kimi returned an error (HTTP 418). Details: teapot", "Kimi reported an error.", "Kimi doesn't offer a model list at /v1/models (404). Type the model name instead.", "Ollama couldn't run qwen3.6:27b. Details: no memory",
+                     "The server at 127.0.0.1:11434 doesn't look like Ollama (no /api/chat). Check the Ollama URL in Chef Driver Settings.", "Couldn't check the sign-in status (claude auth status timed out).", "Found Claude Code at /usr/bin/claude, but it didn't run. Try reinstalling it.",
+                     "OpenCode didn't accept the message: no", "I couldn't plan this: the model didn't answer", "Choose a model provider and add its API key in Chef Driver Settings.",
+                     "Couldn't download the voice model: it needs 2.5 GB of free space.", "Couldn't download the voice model: the server answered 500.", "The voice model didn't start. Apple's speech recognition is used.", "Speech recognition stopped: no idea"] {
+            let shown = InArabic.problem(text)
+            XCTAssertTrue(InArabic.isArabic(shown) && !shown.contains("التفاصيل"), shown)
+        }
+    }
+
     func testWhatHeSaysOfHimselfAndWhatWentWrongIsInArabic() {
         for text in ["Okay, I stopped there.", "I stopped: commands kept failing. The last one, “click #4”, failed: no such element", "I stopped: the same steps kept repeating without changing anything.", "I don't keep passwords, codes or card numbers.",
                      "I couldn't turn Claude's reply into commands, so I stopped.", "I paused after 40 steps. Say \"keep going\" to continue.", "The AI model lost track of the real screen, so I stopped. Please check what was done, or try a smarter model.", "I'm not certain the last step worked."] {
@@ -75,10 +107,11 @@ final class InArabicTests: XCTestCase {
             XCTAssertTrue(InArabic.isArabic(shown), text)
             XCTAssertFalse(shown.contains("بجرّب طريقة تانية") || shown.contains("$"), shown)
         }
-        XCTAssertEqual(InArabic.problem("Couldn't connect to api.kimi.com. Check your internet connection and the base URL in Chef Driver Settings."), "ما عرفتش أوصل لـ api.kimi.com. راجع النت والعنوان في إعدادات Chef.")
+        XCTAssertEqual(InArabic.problem("Couldn't connect to api.kimi.com. Check your internet connection and the base URL in Chef Driver Settings."), "ما عرفتش أوصل لـ api.kimi.com. راجع النت والعنوان في إعدادات شيف.")
         XCTAssertEqual(InArabic.problem("The connection to Kimi was lost. Try again."), "الاتصال بـ Kimi قطع. جرّب تاني.")
         XCTAssertEqual(InArabic.problem("Something nobody knows"), "حصلت مشكلة. التفاصيل: Something nobody knows")
         XCTAssertEqual(InArabic.problem("النت قطع."), "النت قطع.")
+        XCTAssertEqual(InArabic.problem("OpenCode مش موجود على الجهاز. نزّله من opencode.ai."), "OpenCode مش موجود على الجهاز. نزّله من opencode.ai.", "Arabic already, though it begins with a name")
         let long = InArabic.problem("The base URL uses http and that would send your key where anybody can read it")
         XCTAssertEqual(InArabic.problem(long), long, "not told twice")
         XCTAssertEqual(InArabic.problem("I couldn't plan this: You're offline. Check your internet connection and try again."), "ما عرفتش أحط خطة للشغل ده. النت مقطوع. راجعه وجرّب تاني.")

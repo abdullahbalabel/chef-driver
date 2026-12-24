@@ -144,7 +144,7 @@ final class TeamLink {
     func ask(_ question: String) async -> Bool {
         let note = TeamNote(kind: .ask, from: name, to: TeamScript.lead, text: question)
         board.post(note)
-        overlay?.speak(question, for: 6)
+        overlay?.speak(CalmWords.of(question, CalmLook.isArabic), for: 6)
         while answers[note.id] == nil {
             do { try await Task.sleep(for: .milliseconds(80)) } catch { return false }
         }

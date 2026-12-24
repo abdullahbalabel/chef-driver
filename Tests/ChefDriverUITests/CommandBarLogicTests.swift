@@ -233,6 +233,10 @@ final class CommandBarTimingTests: XCTestCase {
 
 @MainActor
 final class CommandPanelModelTests: XCTestCase {
+    // The words of the English interface, whatever the user of this Mac has chosen.
+    override func setUp() async throws { await MainActor.run { CalmLook.preview = [CalmLook.Key.language: "en"] } }
+    override func tearDown() async throws { await MainActor.run { CalmLook.preview = nil } }
+
     func testElementIDsAreStrippedBeforeQuotedNames() {
         XCTAssertEqual(CommandPanelModel.strippingElementIDs("Click #12 “Send”"), "Click “Send”")
         XCTAssertEqual(CommandPanelModel.strippingElementIDs("Type #8 “See you at 6”"), "Type “See you at 6”")

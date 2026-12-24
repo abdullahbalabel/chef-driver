@@ -20,10 +20,10 @@ enum MouseSpeed: String, CaseIterable, Identifiable {
 
     var displayName: String {
         switch self {
-        case .instant: return "Instant"
-        case .fast: return "Fast"
-        case .balanced: return "Balanced"
-        case .deliberate: return "Deliberate"
+        case .instant: return L("Instant", "فوري")
+        case .fast: return L("Fast", "سريع")
+        case .balanced: return L("Balanced", "متوازن")
+        case .deliberate: return L("Deliberate", "على مهله")
         }
     }
 }
@@ -49,10 +49,10 @@ enum HotKeyPreset: String, CaseIterable, Identifiable {
 
     var displayName: String {
         switch self {
-        case .controlOptionSpace: return "⌃⌥Space"
-        case .controlSpace: return "⌃Space"
-        case .optionSpace: return "⌥Space"
-        case .commandShiftSpace: return "⇧⌘Space"
+        case .controlOptionSpace: return L("⌃⌥Space", "⌃⌥مسافة")
+        case .controlSpace: return L("⌃Space", "⌃مسافة")
+        case .optionSpace: return L("⌥Space", "⌥مسافة")
+        case .commandShiftSpace: return L("⇧⌘Space", "⇧⌘مسافة")
         }
     }
 }
@@ -70,20 +70,20 @@ struct ModelChoice: Identifiable, Hashable {
     static func claude(including selected: String? = nil) -> [ModelChoice] {
         ClaudeModels.choices(selected: selected).map { model in
             switch model.id {
-            case "haiku": ModelChoice(id: model.id, name: "Fastest", detail: "\(model.title) — lowest latency")
-            case "sonnet": ModelChoice(id: model.id, name: "Balanced", detail: "\(model.title) — smarter, still quick")
-            case "opus": ModelChoice(id: model.id, name: "Smartest", detail: "\(model.title) — best for hard tasks")
+            case "haiku": ModelChoice(id: model.id, name: L("Fastest", "الأسرع"), detail: L("\(model.title) — lowest latency", "\(model.title) — أسرع رد"))
+            case "sonnet": ModelChoice(id: model.id, name: L("Balanced", "متوازن"), detail: L("\(model.title) — smarter, still quick", "\(model.title) — أذكى، ولسه سريع"))
+            case "opus": ModelChoice(id: model.id, name: L("Smartest", "الأذكى"), detail: L("\(model.title) — best for hard tasks", "\(model.title) — الأحسن للمهام الصعبة"))
             default: ModelChoice(id: model.id, name: model.title, detail: model.title)
             }
         }
     }
 
     /// API models with a friendlier name than their model id.
-    private static let friendly: [ModelChoice] = [
-        ModelChoice(id: "minimax/DeepSeek-Flash", name: "DeepSeek Flash", detail: "DeepSeek V4.1 Flash on MiniMax — fast, uses your API key"),
-        ModelChoice(id: "minimax/MiniMax-M3.1-Flash", name: "MiniMax Flash", detail: "MiniMax M3.1 Flash — uses your API key"),
-        ModelChoice(id: "minimax/MiniMax-M3", name: "MiniMax M3", detail: "MiniMax M3 — uses your API key"),
-    ]
+    private static var friendly: [ModelChoice] { [
+        ModelChoice(id: "minimax/DeepSeek-Flash", name: "DeepSeek Flash", detail: L("DeepSeek V4.1 Flash on MiniMax — fast, uses your API key", "DeepSeek V4.1 Flash على MiniMax — سريع، وبمفتاحك")),
+        ModelChoice(id: "minimax/MiniMax-M3.1-Flash", name: "MiniMax Flash", detail: L("MiniMax M3.1 Flash — uses your API key", "MiniMax M3.1 Flash — بمفتاحك")),
+        ModelChoice(id: "minimax/MiniMax-M3", name: "MiniMax M3", detail: L("MiniMax M3 — uses your API key", "MiniMax M3 — بمفتاحك")),
+    ] }
 
     /// The id of an API model.
     static func apiID(preset: ModelPreset, model: String) -> String { "\(preset.id)/\(model)" }
@@ -93,10 +93,10 @@ struct ModelChoice: Identifiable, Hashable {
         if let preset = apiPreset(for: id) {
             let model = apiModel(for: id)
             let cost = preset.backend == .openCode
-                ? (model.hasSuffix("-free") ? "free through OpenCode" : "through OpenCode")
-                : preset.backend == .codex ? "part of your ChatGPT plan" : preset.isLocal ? "runs on this Mac" : "uses your API key"
+                ? (model.hasSuffix("-free") ? L("free through OpenCode", "مجاني عن طريق OpenCode") : L("through OpenCode", "عن طريق OpenCode"))
+                : preset.backend == .codex ? L("part of your ChatGPT plan", "من اشتراكك في ChatGPT") : preset.isLocal ? L("runs on this Mac", "شغال على الجهاز ده") : L("uses your API key", "بمفتاحك")
             return ModelChoice(id: id, name: shortName(model: model, preset: preset),
-                               detail: "\(model.isEmpty ? "No model chosen" : model) on \(preset.title) — \(cost)")
+                               detail: L("\(model.isEmpty ? "No model chosen" : model) on \(preset.title) — \(cost)", "\(model.isEmpty ? "مفيش موديل" : model) على \(preset.shownTitle) — \(cost)"))
         }
         let title = ClaudeModels.title(id)
         return ModelChoice(id: id, name: title, detail: title)
@@ -130,7 +130,7 @@ struct ModelChoice: Identifiable, Hashable {
     /// ("deepseek/deepseek-v4.1-flash" → "deepseek-v4.1-flash"), at most 24 characters.
     static func shortName(model: String, preset: ModelPreset) -> String {
         let trimmed = model.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return preset.title }
+        guard !trimmed.isEmpty else { return preset.shownTitle }
         let last = trimmed.split(separator: "/").last.map(String.init) ?? trimmed
         return last.count > 24 ? String(last.prefix(23)) + "…" : last
     }
@@ -161,9 +161,9 @@ enum ProviderImageMode: String, CaseIterable, Identifiable {
 
     var displayName: String {
         switch self {
-        case .automatic: return "Automatic"
-        case .always: return "On"
-        case .never: return "Off"
+        case .automatic: return L("Automatic", "لوحده")
+        case .always: return L("On", "شغال")
+        case .never: return L("Off", "مقفول")
         }
     }
 }
@@ -297,7 +297,7 @@ final class AppSettings: ObservableObject {
     /// The speech locale: the chosen one, else Arabic for whoever uses Arabic with Chef, else the system's.
     var speechLocale: Locale {
         let identifier = voiceLocale.trimmingCharacters(in: .whitespacesAndNewlines)
-        return identifier.isEmpty ? Locale(identifier: SpeechLanguage.automatic(current: Locale.current.identifier, usesArabic: CalmLook.isArabic)) : Locale(identifier: identifier)
+        return identifier.isEmpty ? Locale(identifier: SpeechLanguage.automatic(current: Locale.current.identifier, usesArabic: CalmLook.speaksArabic)) : Locale(identifier: identifier)
     }
 
     /// The speech locale's language when the Egyptian model reads it; nil when Apple's text is used
@@ -317,6 +317,16 @@ final class AppSettings: ObservableObject {
     }
 
     /// How long the model may think before it answers. `chosen` may be one that was set by hand.
+    static func effortName(_ effort: String) -> String {
+        switch effort {
+        case "low": return L("Low", "خفيف")
+        case "medium": return L("Medium", "وسط")
+        case "high": return L("High", "عميق")
+        case "xhigh": return L("Very high", "عميق جدًا")
+        case "max": return L("Maximum", "أقصى حاجة")
+        default: return effort.capitalized
+        }
+    }
     static func efforts(with chosen: String) -> [String] { ["low", "medium", "high"].contains(chosen) ? ["low", "medium", "high"] : ["low", "medium", "high", chosen] }
 
     /// The snapshot the agent loop reads at the start of every turn.
@@ -415,14 +425,14 @@ final class AppSettings: ObservableObject {
     /// Checks only local state (base URL, key, model); never the network.
     func providerSetupProblem(_ preset: ModelPreset, model: String, hasKey: Bool) -> String? {
         if needsBaseURL(preset) {
-            return "Enter the base URL for \(preset.title) in Chef Driver Settings."
+            return L("Enter the base URL for \(preset.title) in Chef Driver Settings.", "اكتب عنوان \(preset.shownTitle) من إعدادات شيف درايفر.")
         }
         let name = preset.makeConfig(model: model, systemPrompt: "", baseURL: baseURL(for: preset)).providerName
         if requiresAPIKey(preset) && !hasKey {
-            return "Add your \(name) API key in Chef Driver Settings."
+            return L("Add your \(name) API key in Chef Driver Settings.", "ضيف مفتاح \(name) من إعدادات شيف درايفر.")
         }
         if model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            return "Choose a model for \(name) in Chef Driver Settings."
+            return L("Choose a model for \(name) in Chef Driver Settings.", "اختار موديل لـ \(name) من إعدادات شيف درايفر.")
         }
         return nil
     }

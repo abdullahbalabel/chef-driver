@@ -360,8 +360,8 @@ struct UICommandSnippet: View {
                     .frame(width: 14, height: 14)
             }
             .buttonStyle(.borderless)
-            .help(copied ? "Copied" : "Copy command")
-            .accessibilityLabel(copied ? "Copied" : "Copy \(command)")
+            .help(copied ? L("Copied", "اتنسخ") : L("Copy command", "انسخ الأمر"))
+            .accessibilityLabel(copied ? L("Copied", "اتنسخ") : L("Copy \(command)", "انسخ \(command)"))
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
@@ -389,16 +389,16 @@ struct UIPermissionRow: View {
             }
             Spacer(minLength: 8)
             if state == .granted {
-                Text("Allowed").font(.system(size: 12, weight: .medium, design: skin.design)).foregroundStyle(.secondary)
+                Text(L("Allowed", "مسموح")).font(.system(size: 12, weight: .medium, design: skin.design)).foregroundStyle(.secondary)
             } else {
                 HStack(spacing: 6) {
-                    LinkButton(title: "Open System Settings", action: onOpenSettings)
+                    LinkButton(title: L("Open System Settings", "افتح إعدادات الجهاز"), action: onOpenSettings)
                         .font(.system(size: 11.5))
                     Button(action: onGrant) {
                         if isRequesting {
                             ProgressView().controlSize(.small)
                         } else {
-                            Text("Allow")
+                            Text(L("Allow", "اسمح"))
                         }
                     }
                     .buttonStyle(GlowButtonStyle())
@@ -427,7 +427,7 @@ struct UIStateIcon: View {
         }
         .font(.system(size: 15))
         .frame(width: 18)
-        .accessibilityLabel(state == .granted ? "Granted" : state == .denied ? "Not granted" : "Not set up")
+        .accessibilityLabel(state == .granted ? L("Granted", "مسموح") : state == .denied ? L("Not granted", "مش مسموح") : L("Not set up", "لسه ما اتحددش"))
     }
 }
 

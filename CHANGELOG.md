@@ -6,6 +6,8 @@ All notable changes to Chef Driver are listed here. The format follows [Keep a C
 
 ### Added
 
+- Mac: two whole interfaces, one in Arabic, from right to left, and one in English (Settings > Look & language, or Setup). Windows, menus, both bars, questions, errors and hints are in the one you choose, and never in both.
+- Mac: the three-people button in the bar and "Work as a team" in Settings are one switch now. One could be on while the other was off.
 - Mac: your hand in front of the camera in place of the mouse (Settings > Hand, the hand in Chef's bar, or Control+Option+H). A finger points, thumb and finger click, scroll and take things along, an open palm stops Chef, a thumb up says yes to his plan (never to paying or deleting). A fist that opens wide fills the screen with the window, an open hand that closes puts it down to the Dock; both take one second, and going back within it is no. An open hand pushed up or down turns the page. The camera is on only while you use it or try it on that page; the picture is never kept and stays on the Mac.
 - The live voice is a line in Chef's own bar, in both looks: a red point while your voice leaves the computer, and the time used today. It was a window of its own that covered the bar.
 - The live voice reads a little slower, without getting deeper.

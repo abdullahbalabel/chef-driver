@@ -23,7 +23,6 @@ enum AgentOptions {
         static let followScreen = "barFollowScreen"
         // "teamMode" was the old name: the button switched it on for good.
         static let splitsAlone = "teamSplitsAlone"
-        static let teamNext = "teamForNextTask"
         static let memory = "keepsMemory"
         static let startEarly = "voiceStartEarly"
         static let alwaysListen = "voiceAlwaysListen"
@@ -78,16 +77,9 @@ enum AgentOptions {
     /// The bar moves to the screen the pointer is on.
     static var followScreen: Bool { flag(Key.followScreen) }
 
-    /// A task that can be split may go to several agents without being asked for.
+    /// A task that can be split goes to several agents without being asked for. One setting: the three-people button in
+    /// the bar and the switch in Settings both show it and both change it.
     static var splitsAlone: Bool { flag(Key.splitsAlone, default: false) }
-
-    /// The team button: only the next task.
-    static var teamNext: Bool {
-        get { flag(Key.teamNext, default: false) }
-        set { if newValue != teamNext { store.set(newValue, forKey: Key.teamNext) } }
-    }
-    /// A task begins: whether the button was pressed for it. It goes off again.
-    static func takeTeamNext() -> Bool { defer { teamNext = false }; return teamNext }
 
     /// What he remembers, the task he is at and the routines. Tests use a folder of their own.
     static let folder = ProcessInfo.processInfo.environment["CHEF_DATA_DIR"].map { URL(fileURLWithPath: $0, isDirectory: true) }

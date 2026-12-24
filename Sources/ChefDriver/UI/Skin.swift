@@ -78,6 +78,7 @@ struct Dressed<Content: View>: View {
     @AppStorage(CalmLook.Key.style, store: AgentOptions.store) private var style = "classic"
     @AppStorage(CalmLook.Key.tone, store: AgentOptions.store) private var tone = "system"
     @AppStorage(CalmLook.Key.form, store: AgentOptions.store) private var form = "ring"
+    @AppStorage(CalmLook.Key.language, store: AgentOptions.store) private var language = ""
     @ObservedObject private var watch = LookWatch.shared
 
     init(isDarkInClassic: Bool = false, @ViewBuilder content: () -> Content) {
@@ -86,7 +87,7 @@ struct Dressed<Content: View>: View {
     }
 
     var body: some View {
-        let _ = (style, tone, form) // a change of any of them comes here; `CalmLook` knows what counts
+        let _ = (style, tone, form, language) // a change of any of them comes here; `CalmLook` knows what counts
         let isCalm = CalmLook.isOn
         let isDark = isCalm ? CalmLook.appearance?.uiIsDark ?? watch.isDark : isDarkInClassic || watch.isDark
         let skin = isCalm ? Skin.calm(dark: isDark, form: CalmLook.form) : Skin.classic
@@ -94,6 +95,9 @@ struct Dressed<Content: View>: View {
         let second = skin.calm.map { AnyShapeStyle($0.soft) } ?? AnyShapeStyle(HierarchicalShapeStyle.secondary)
         let third = skin.calm.map { AnyShapeStyle($0.soft) } ?? AnyShapeStyle(HierarchicalShapeStyle.tertiary)
         content
+            // Another language: every word on the page is written again. The page itself is kept outside of it (`Place`).
+            .id(CalmLook.isArabic)
+            .environment(\.layoutDirection, CalmLook.isArabic ? .rightToLeft : .leftToRight)
             .foregroundStyle(first, second, third)
             .tint(skin.tint)
             .environment(\.skin, skin)
@@ -101,6 +105,13 @@ struct Dressed<Content: View>: View {
             // Text cursors and menus belong to AppKit, which asks the window.
             .background(WindowTone(name: isCalm ? CalmLook.appearance?.name : isDarkInClassic ? .darkAqua : nil))
     }
+}
+
+/// Which page of a window is open: it outlives a change of the language.
+@MainActor
+final class Place<Page>: ObservableObject {
+    @Published var page: Page
+    init(_ page: Page) { self.page = page }
 }
 
 /// Makes the window around it dark or light, or as the Mac is (nil).

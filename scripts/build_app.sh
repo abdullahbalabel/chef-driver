@@ -127,7 +127,7 @@ cat > "$APP_DIR/Contents/Info.plist" <<PLIST
     <key>NSMicrophoneUsageDescription</key>
     <string>ChefDriver listens to your voice instructions when you turn on the microphone.</string>
     <key>NSCameraUsageDescription</key>
-    <string>Chef looks for your hand while you use it in place of the mouse. The picture is not kept and does not leave this Mac. شيف بيشوف إيدك عشان تتحكم في الجهاز بيها. الصورة ما بتتحفظش ولا بتخرج من جهازك.</string>
+    <string>Chef looks for your hand while you use it in place of the mouse. The picture is not kept and does not leave this Mac.</string>
     <key>NSSpeechRecognitionUsageDescription</key>
     <string>ChefDriver turns your speech into text on your Mac.</string>
     <key>NSAppleEventsUsageDescription</key>
@@ -136,6 +136,19 @@ cat > "$APP_DIR/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 plutil -lint -s "$APP_DIR/Contents/Info.plist"
+
+# What macOS asks for Chef, on a Mac that is set to Arabic: all of it in Arabic, like the app itself.
+mkdir -p "$APP_DIR/Contents/Resources/en.lproj" "$APP_DIR/Contents/Resources/ar.lproj"
+echo '"CFBundleDisplayName" = "Chef Driver";' > "$APP_DIR/Contents/Resources/en.lproj/InfoPlist.strings"
+cat > "$APP_DIR/Contents/Resources/ar.lproj/InfoPlist.strings" <<'STRINGS'
+"CFBundleDisplayName" = "شيف درايفر";
+"NSLocalNetworkUsageDescription" = "شيف بيستخدم موديل أو سيرفر صوت على شبكتك لما تكتب عنوانه في الإعدادات.";
+"NSMicrophoneUsageDescription" = "شيف بيسمع كلامك لما تشغّل الميكروفون.";
+"NSCameraUsageDescription" = "شيف بيشوف إيدك وإنت بتستخدمها بدل الماوس. الصورة ما بتتحفظش ولا بتخرج من الجهاز.";
+"NSSpeechRecognitionUsageDescription" = "شيف بيحوّل كلامك لكتابة على جهازك.";
+"NSAppleEventsUsageDescription" = "شيف بيقرا جداول الإكسيل ويملاها مباشرة، من غير ما ياخد الماوس.";
+STRINGS
+plutil -lint -s "$APP_DIR"/Contents/Resources/*.lproj/InfoPlist.strings
 
 # --- Sign ------------------------------------------------------------------------------
 

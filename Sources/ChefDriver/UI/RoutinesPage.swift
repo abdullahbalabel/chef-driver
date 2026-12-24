@@ -36,9 +36,8 @@ struct SettingsRoutinesTab: View {
     var body: some View {
         if store.routines.isEmpty {
             Section {
-                Text("No routines yet").font(.system(size: 15, weight: .semibold, design: skin.design))
-                note("When Chef has finished a task well, say “save it as Monthly invoices”. Later “Hey Chef, monthly invoices” does it again, and he asks only about what changed, such as the month.")
-                own("بعد مهمة ناجحة قول «احفظها باسم فواتير الشهر». وبعدها «يا شيف، فواتير الشهر».", 12).foregroundStyle(.secondary)
+                Text(L("No routines yet", "مفيش روتين لسه")).font(.system(size: 15, weight: .semibold, design: skin.design))
+                note(L("When Chef has finished a task well, say “save it as Monthly invoices”. Later “Hey Chef, monthly invoices” does it again, and he asks only about what changed, such as the month.", "لما شيف يخلّص مهمة كويس، قول «احفظها باسم فواتير الشهر». وبعد كده «يا شيف، فواتير الشهر» يعملها تاني، وهيسألك بس عن اللي اتغيّر، زي الشهر."))
             }
             .onAppear { store.load() }
         } else {
@@ -54,7 +53,7 @@ private func note(_ text: String) -> some View { Text(text).font(.system(size: 1
 /// The user's own words, on their own side.
 private func own(_ text: String, _ size: CGFloat) -> some View {
     let isArabic = CalmWords.isArabic(text)
-    return Text(InArabic.sided(text, whole: false)).font(.system(size: size)).fixedSize(horizontal: false, vertical: true).multilineTextAlignment(isArabic ? .trailing : .leading).frame(maxWidth: .infinity, alignment: isArabic ? .trailing : .leading).textSelection(.enabled)
+    return Text(InArabic.sided(text, whole: false)).font(.system(size: size)).fixedSize(horizontal: false, vertical: true).multilineTextAlignment(isArabic == CalmLook.isArabic ? .leading : .trailing).frame(maxWidth: .infinity, alignment: isArabic == CalmLook.isArabic ? .leading : .trailing).textSelection(.enabled)
 }
 
 private struct RoutineCard: View {
@@ -74,40 +73,44 @@ private struct RoutineCard: View {
 
     private static func when(_ date: Date) -> String {
         let format = DateFormatter()
-        format.locale = Locale(identifier: "en_US_POSIX")
-        format.dateFormat = Calendar.current.isDateInToday(date) ? "'today' HH:mm" : "EEE d MMM, HH:mm"
+        format.locale = interfaceLocale
+        format.dateFormat = Calendar.current.isDateInToday(date) ? L("'today' HH:mm", "'النهارده' HH:mm") : L("EEE d MMM, HH:mm", "EEEE d MMM، HH:mm")
         return format.string(from: date)
     }
     private static func ending(_ run: RoutineRun) -> String {
         switch run.end {
-        case .done?: return "done"
-        case .failed?: return "didn't work"
-        case .stopped?: return "stopped"
-        case .missed?: return "missed, the Mac was off"
-        case nil: return "not finished"
+        case .done?: return L("done", "خلص")
+        case .failed?: return L("didn't work", "ما نفعش")
+        case .stopped?: return L("stopped", "وقف")
+        case .missed?: return L("missed, the Mac was off", "فات، الجهاز كان مقفول")
+        case nil: return L("not finished", "ما خلصش")
         }
     }
 
+    /// What changes from time to time stands in it as the question he asks: "{month}" is only for him.
+    private var shownTask: String { routine.asks.reduce(routine.task) { $0.replacingOccurrences(of: "{\($1.name)}", with: "(\($1.question))") } }
+
     private var summary: String {
         let next = routine.isOn ? routine.schedule?.next(after: Date()) : nil
-        return (next.map { "Next: " + Self.when($0) } ?? "When you ask for it") + (runs.first.map { "   ·   Last: \(Self.when($0.started)), \(Self.ending($0))" } ?? "")
+        return (next.map { L("Next: ", "الجاية: ") + Self.when($0) } ?? L("When you ask for it", "لما تطلبه")) + (runs.first.map { L("   ·   Last: \(Self.when($0.started)), \(Self.ending($0))", "   ·   آخر مرة: \(Self.when($0.started))، \(Self.ending($0))") } ?? "")
     }
 
     var body: some View {
         Section {
             SettingsToggleRow(title: routine.name, detail: summary, isOn: part(\.isOn))
             HStack(spacing: 8) {
-                Button("Run now") { store.run(routine) }
-                Button(isOpen ? "Close" : "Open") { withAnimation(.easeOut(duration: 0.2)) { isOpen.toggle() } }
-                if isOpen { Button("Delete") { asksToDelete = true } }
+                Button(L("Run now", "شغّله دلوقتي")) { store.run(routine) }
+                Button(isOpen ? L("Close", "اقفل") : L("Open", "افتح")) { withAnimation(.easeOut(duration: 0.2)) { isOpen.toggle() } }
+                if isOpen { Button(L("Delete", "احذف")) { asksToDelete = true } }
             }
             if isOpen { details }
         }
         .onAppear(perform: fill)
         .onChange(of: routine) { fill() }
-        .confirmationDialog("Delete “\(routine.name)”?", isPresented: $asksToDelete) {
-            Button("Delete", role: .destructive) { store.desk.remove(routine.id) }
-        } message: { Text("The routine and its records are deleted from this Mac.") }
+        .confirmationDialog(L("Delete “\(routine.name)”?", "أحذف «\(routine.name)»؟"), isPresented: $asksToDelete) {
+            Button(L("Delete", "احذف"), role: .destructive) { store.desk.remove(routine.id) }
+            Button(L("Cancel", "إلغاء"), role: .cancel) {}
+        } message: { Text(L("The routine and its records are deleted from this Mac.", "الروتين وسجلاته هيتحذفوا من الجهاز ده.")) }
     }
 
     private func fill() {
@@ -120,37 +123,37 @@ private struct RoutineCard: View {
     private func title(_ text: String) -> some View { Text(text).font(.system(size: 13, weight: .semibold, design: skin.design)).foregroundStyle(.secondary).padding(.top, 6) }
 
     @ViewBuilder private var details: some View {
-        title("What it does")
-        LabeledContent("Name") { TextField("Name", text: $name).labelsHidden().frame(width: 280).onSubmit(rename) }
+        title(L("What it does", "بيعمل إيه"))
+        LabeledContent(L("Name", "الاسم")) { TextField(L("Name", "الاسم"), text: $name).labelsHidden().frame(width: 280).onSubmit(rename) }
         VStack(alignment: .leading, spacing: 6) {
-            own(routine.task, 13)
+            own(shownTask, 13)
             ForEach(Array(routine.steps.enumerated()), id: \.offset) { i, step in own("\(i + 1).  \(step)", 13).foregroundStyle(.secondary) }
-            ForEach(Array(routine.asks.enumerated()), id: \.offset) { _, ask in note("Asks each time: \(ask.question)" + (ask.last.isEmpty ? "" : "   (last time: \(ask.last))")) }
+            ForEach(Array(routine.asks.enumerated()), id: \.offset) { _, ask in note(L("Asks each time: \(ask.question)", "بيسأل كل مرة: \(ask.question)") + (ask.last.isEmpty ? "" : L("   (last time: \(ask.last))", "   (آخر مرة: \(ask.last))"))) }
         }
-        title("When")
-        GlowChoice(title: "Repeat", selection: Binding(get: { routine.schedule?.every }, set: { every in change { r in if let every { r.schedule = r.schedule ?? .init(every: every, hour: 9, minute: 0); r.schedule?.every = every } else { r.schedule = nil } } }),
-                   options: [(nil, "Only when I ask"), (.day, "Daily"), (.week, "Weekly"), (.month, "Monthly")])
+        title(L("When", "إمتى"))
+        GlowChoice(title: L("Repeat", "التكرار"), selection: Binding(get: { routine.schedule?.every }, set: { every in change { r in if let every { r.schedule = r.schedule ?? .init(every: every, hour: 9, minute: 0); r.schedule?.every = every } else { r.schedule = nil } } }),
+                   options: [(nil, L("Only when I ask", "لما أطلبه بس")), (.day, L("Daily", "كل يوم")), (.week, L("Weekly", "كل أسبوع")), (.month, L("Monthly", "كل شهر"))])
         if let schedule = routine.schedule {
             if schedule.every == .week {
-                GlowMenu(title: "Day", selection: Binding(get: { schedule.weekday }, set: { day in change { $0.schedule?.weekday = day } }), options: ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"].enumerated().map { ($0 + 1, $1) })
+                GlowMenu(title: L("Day", "اليوم"), selection: Binding(get: { schedule.weekday }, set: { day in change { $0.schedule?.weekday = day } }), options: [L("Sunday", "الأحد"), L("Monday", "الاتنين"), L("Tuesday", "التلات"), L("Wednesday", "الأربع"), L("Thursday", "الخميس"), L("Friday", "الجمعة"), L("Saturday", "السبت")].enumerated().map { ($0 + 1, $1) })
             }
             if schedule.every == .month {
-                GlowMenu(title: "Day of the month", selection: Binding(get: { schedule.day }, set: { day in change { $0.schedule?.day = day } }), options: (1...31).map { ($0, $0 == 31 ? "Last day" : "\($0)") })
+                GlowMenu(title: L("Day of the month", "يوم كام في الشهر"), selection: Binding(get: { schedule.day }, set: { day in change { $0.schedule?.day = day } }), options: (1...31).map { ($0, $0 == 31 ? L("Last day", "آخر يوم") : "\($0)") })
             }
-            LabeledContent("Time") { TextField("Time", text: $time, prompt: Text("9:00")).labelsHidden().frame(width: 90).onSubmit(setTime) }
-            note("Chef Driver has to be open. A time that passed while the Mac was off is made up for within 12 hours. What he has to ask waits on the screen.")
+            LabeledContent(L("Time", "الساعة")) { TextField(L("Time", "الساعة"), text: $time, prompt: Text("9:00")).labelsHidden().frame(width: 90).onSubmit(setTime) }
+            note(L("Chef Driver has to be open. A time that passed while the Mac was off is made up for within 12 hours. What he has to ask waits on the screen.", "لازم شيف درايفر يكون مفتوح. لو المعاد فات والجهاز مقفول، بيعوّضه خلال 12 ساعة. واللي محتاج يسألك عليه بيستناك على الشاشة."))
         }
-        title("Sending and paying")
-        GlowChoice(title: "Before he sends or pays", selection: part(\.approval), options: [(.ask, "Stop and ask me"), (.limits, "Go ahead within limits")])
+        title(L("Sending and paying", "الإرسال والدفع"))
+        GlowChoice(title: L("Before he sends or pays", "قبل ما يبعت أو يدفع"), selection: part(\.approval), options: [(.ask, L("Stop and ask me", "يقف ويسألني")), (.limits, L("Go ahead within limits", "يكمّل في حدود"))])
         if routine.approval == .limits {
-            LabeledContent("Only to") { TextField("Allowed recipients", text: $who, prompt: Text("name@company.com, Sam Green")).labelsHidden().frame(width: 280).onSubmit(setLimits) }
-            LabeledContent("Pay at most") { TextField("Pay at most", text: $most, prompt: Text("never")).labelsHidden().frame(width: 110).onSubmit(setLimits) }
-            GlowMenu(title: "Currency", selection: Binding(get: { routine.currency.isEmpty ? "SAR" : routine.currency }, set: { c in change { $0.currency = c } }), options: ["SAR", "EGP", "USD", "EUR", "AED", "GBP"].map { ($0, $0) })
-            HStack { note("He checks the recipient and the total on the screen itself. Anyone else, a higher amount, or something he can't read there: he stops and asks. Deleting and passwords always ask."); Spacer(minLength: 8) }
+            LabeledContent(L("Only to", "لناس معينة بس")) { TextField(L("Allowed recipients", "المسموح يتبعت لهم"), text: $who, prompt: Text(L("name@company.com, Sam Green", "أحمد علي، name@company.com"))).labelsHidden().frame(width: 280).onSubmit(setLimits) }
+            LabeledContent(L("Pay at most", "أقصى مبلغ يدفعه")) { TextField(L("Pay at most", "أقصى مبلغ يدفعه"), text: $most, prompt: Text(L("never", "ولا حاجة"))).labelsHidden().frame(width: 110).onSubmit(setLimits) }
+            GlowMenu(title: L("Currency", "العملة"), selection: Binding(get: { routine.currency.isEmpty ? "SAR" : routine.currency }, set: { c in change { $0.currency = c } }), options: [("SAR", L("SAR", "ريال سعودي")), ("EGP", L("EGP", "جنيه مصري")), ("USD", L("USD", "دولار")), ("EUR", L("EUR", "يورو")), ("AED", L("AED", "درهم إماراتي")), ("GBP", L("GBP", "جنيه إسترليني"))])
+            HStack { note(L("He checks the recipient and the total on the screen itself. Anyone else, a higher amount, or something he can't read there: he stops and asks. Deleting and passwords always ask.", "بيراجع الشخص والإجمالي من الشاشة نفسها. لو حد تاني، أو مبلغ أكبر، أو حاجة مش قادر يقراها، بيقف ويسألك. الحذف وكلمات السر بيسألك عليهم دايمًا.")); Spacer(minLength: 8) }
         }
-        if hasUnsaved { Button("Save changes") { rename(); setTime(); setLimits() } }
-        title("Records")
-        if runs.isEmpty { note("It hasn't run yet.") }
+        if hasUnsaved { Button(L("Save changes", "احفظ التعديلات")) { rename(); setTime(); setLimits() } }
+        title(L("Records", "السجل"))
+        if runs.isEmpty { note(L("It hasn't run yet.", "لسه ما اشتغلش.")) }
         ForEach(runs.prefix(12)) { run in record(run) }
     }
 
@@ -178,11 +181,11 @@ private struct RoutineCard: View {
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: run.end == .done ? "checkmark.circle.fill" : run.end == nil ? "pause.circle.fill" : "exclamationmark.circle.fill").foregroundStyle(run.end == .done ? (skin.isCalm ? skin.accentWords : Look.mint) : skin.warning).font(.system(size: 13))
             VStack(alignment: .leading, spacing: 3) {
-                Text("\(Self.when(run.started))   ·   \(Self.ending(run))" + (run.bySchedule ? "   ·   by itself" : "")).font(.system(size: 13, weight: .semibold, design: skin.design))
+                Text("\(Self.when(run.started))   ·   \(Self.ending(run))" + (run.bySchedule ? L("   ·   by itself", "   ·   لوحده") : "")).font(.system(size: 13, weight: .semibold, design: skin.design))
                 if !run.values.isEmpty { own(run.values.values.sorted().joined(separator: ", "), 12.5).foregroundStyle(.secondary) }
                 ForEach(Array(run.steps.enumerated()), id: \.offset) { _, step in own("• \(step)", 12.5).foregroundStyle(.secondary) }
                 if !run.result.isEmpty { own(run.result, 12.5) }
-                ForEach(Array(run.approved.enumerated()), id: \.offset) { _, ok in own((ok.inAdvance ? "Within the limits: " : "You said yes: ") + ok.question, 12).foregroundStyle(.secondary) }
+                ForEach(Array(run.approved.enumerated()), id: \.offset) { _, ok in own((ok.inAdvance ? L("Within the limits: ", "في الحدود: ") : L("You said yes: ", "إنت وافقت: ")) + ok.question, 12).foregroundStyle(.secondary) }
             }
         }
     }

@@ -377,9 +377,11 @@ final class LiveTalkTests: XCTestCase {
         codex.answers["account/rateLimits/read"] = { _ in ["rateLimits": ["secondary": ["usedPercent": 12]]] }
         let account = await LiveAccount.look { self.codex }
         XCTAssertEqual(account.voices.map(\.id), ["noor", "orbit"])
-        XCTAssertEqual(account.line, "Codex is ready, signed in with ChatGPT Plus. 12% of its limit is used.")
+        XCTAssertEqual(account.line(false), "Codex is ready, signed in with ChatGPT Plus. 12% of its limit is used.")
+        XCTAssertEqual(account.line(true), "Codex جاهز، ومسجل دخول بحساب ChatGPT Plus، واستخدمت 12% من حده.")
         XCTAssertTrue(codex.isStopped)
         let none = await LiveAccount.look { throw LiveProblem(.noCodex) }
         XCTAssertEqual(none.missing, .noCodex)
+        XCTAssertEqual([none.line(false), none.line(true)].map(InArabic.isArabic), [false, true], "one language, never both")
     }
 }

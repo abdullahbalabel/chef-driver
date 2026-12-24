@@ -100,8 +100,8 @@ struct SettingsSidebar: View {
             HStack(spacing: 14) {
                 Figure(size: 46, mood: mood)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("Chef Driver").font(skin.isCalm ? .system(size: 16, weight: .semibold) : Look.title(17))
-                    Text("Settings").font(.system(size: 12, weight: .medium, design: skin.design)).foregroundStyle(.secondary)
+                    Text(L("Chef Driver", "شيف درايفر")).font(skin.isCalm ? .system(size: 16, weight: .semibold) : Look.title(17))
+                    Text(L("Settings", "الإعدادات")).font(.system(size: 12, weight: .medium, design: skin.design)).foregroundStyle(.secondary)
                 }
             }
             .padding(.horizontal, 10)
@@ -120,9 +120,9 @@ struct SettingsSidebar: View {
             }
             Spacer()
             HStack {
-                Text("Saved as you go").font(.system(size: 11, weight: .medium, design: skin.design)).foregroundStyle(.tertiary)
+                Text(L("Saved as you go", "بيتحفظ لوحده")).font(.system(size: 11, weight: .medium, design: skin.design)).foregroundStyle(.tertiary)
                 Spacer()
-                Button("Done", action: onDone)
+                Button(L("Done", "تمام"), action: onDone)
                     .buttonStyle(GlowButtonStyle(filled: false))
                     .keyboardShortcut(.cancelAction)
             }
@@ -243,15 +243,15 @@ struct AgentsTalking: View {
 extension SettingsTab {
     var tagline: String {
         switch self {
-        case .general: return "Which brain to use, and how to wake it up"
-        case .look: return "Two looks, one Chef"
-        case .behavior: return "How fast, how careful and how polite"
-        case .hands: return "Your hand in front of the camera, in place of the mouse"
-        case .routines: return "Jobs he does again when you say their name"
-        case .agents: return "How your agents look and work together"
-        case .voice: return "Talk to it, and let it talk back"
-        case .connections: return "Let other apps send it work"
-        case .permissions: return "What macOS lets it see and touch"
+        case .general: return L("Which brain to use, and how to wake it up", "يفكّر بإيه، وتنادي عليه إزاي")
+        case .look: return L("Two looks, one Chef", "شكلين، وشيف واحد")
+        case .behavior: return L("How fast, how careful and how polite", "سرعته وحرصه وذوقه")
+        case .hands: return L("Your hand in front of the camera, in place of the mouse", "إيدك قدام الكاميرا بدل الماوس")
+        case .routines: return L("Jobs he does again when you say their name", "شغل بيكرره لما تقول اسمه")
+        case .agents: return L("How your agents look and work together", "شكل الوكلاء، وشغلهم مع بعض")
+        case .voice: return L("Talk to it, and let it talk back", "كلّمه، وخلّيه يرد عليك")
+        case .connections: return L("Let other apps send it work", "خلّي برامج تانية تبعت له شغل")
+        case .permissions: return L("What macOS lets it see and touch", "اللي الماك بيسمح له يشوفه ويلمسه")
         }
     }
 

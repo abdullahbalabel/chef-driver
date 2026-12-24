@@ -37,7 +37,7 @@ extension AppSettings {
             let extra = [ModelChoice.apiID(preset: preset, model: lastModel(for: preset))] + (selected ? [model] : [])
             let choices = ModelChoice.choices(for: preset, including: extra)
             guard !choices.isEmpty else { continue }
-            sections.append(ModelMenuSection(id: preset.id, title: preset.title, choices: choices))
+            sections.append(ModelMenuSection(id: preset.id, title: preset.shownTitle, choices: choices))
         }
         return sections
     }

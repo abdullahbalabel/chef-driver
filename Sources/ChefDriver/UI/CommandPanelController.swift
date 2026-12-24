@@ -110,13 +110,15 @@ final class CommandPanelController: PanelPresenting {
             settings.$model.map { _ in () }.eraseToAnyPublisher(),
             settings.$providerBaseURLs.map { _ in () }.eraseToAnyPublisher(),
             settings.$claudeModels.map { _ in () }.eraseToAnyPublisher(),
-            APIKeyStore.shared.$revision.map { _ in () }.eraseToAnyPublisher()
+            APIKeyStore.shared.$revision.map { _ in () }.eraseToAnyPublisher(),
+            NotificationCenter.default.publisher(for: CalmLook.languageChanged).map { _ in () }.eraseToAnyPublisher()
         )
         .receive(on: DispatchQueue.main)
         .sink { [weak self, weak settings] in
             guard let self, let settings else { return }
             let sections = settings.modelMenuSections(keys: APIKeyStore.shared)
             if self.model.modelSections != sections { self.model.modelSections = sections }
+            if self.model.hotKeyName != settings.hotKey.displayName { self.model.hotKeyName = settings.hotKey.displayName }
         }
         .store(in: &subscriptions)
 
@@ -653,7 +655,7 @@ final class CommandPanelController: PanelPresenting {
     }
 
     func agentError(_ text: String) {
-        model.append(.error, CalmLook.speaksArabic && model.isCalm ? InArabic.problem(text) : text)
+        model.append(.error, shownProblem(text))
     }
 
     // MARK: - Longer tasks, routines and answers to look at
@@ -671,7 +673,7 @@ final class CommandPanelController: PanelPresenting {
                     try? await Task.sleep(for: .seconds(5))
                     if !Task.isCancelled { self?.model.showsPlan = false }
                 }
-            } else if let place { model.append(.agent, place.steps.enumerated().map { "\($0 + 1). \($1.text)" }.joined(separator: "\n")) }
+            } else if let place { model.append(.agent, place.steps.enumerated().map { "\($0 + 1). \(model.isArabic ? InArabic.named($1.text) : $1.text)" }.joined(separator: "\n")) }
         }
         // The answer to a small task in between is read first: then the collapse timer shows it.
         if place?.interrupted != nil, model.messages.last?.role != .agent { showBreak() }

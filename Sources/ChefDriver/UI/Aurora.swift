@@ -184,7 +184,7 @@ struct GlowToggleStyle: ToggleStyle {
                 .onEnded { if abs($0.translation.height) < 24 { configuration.isOn.toggle() } })
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isToggle)
-            .accessibilityValue(configuration.isOn ? "On" : "Off")
+            .accessibilityValue(configuration.isOn ? L("On", "شغال") : L("Off", "مقفول"))
             .accessibilityAction { configuration.isOn.toggle() }
         }
     }
@@ -255,6 +255,7 @@ struct Keycaps: View {
                     .animation(.spring(response: 0.22, dampingFraction: 0.6).delay(Double(i) * 0.09), value: down)
             }
         }
+        .environment(\.layoutDirection, .leftToRight) // as they stand on the keyboard
         .task {
             guard !reduceMotion else { return }
             while !Task.isCancelled {
@@ -389,7 +390,7 @@ struct GlowMenu<Value: Hashable>: View {
                 }
             } label: {
                 HStack(spacing: 8) {
-                    Text(options.first { $0.value == selection }?.name ?? "Choose…").lineLimit(1)
+                    Text(options.first { $0.value == selection }?.name ?? L("Choose…", "اختار…")).lineLimit(1)
                     Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .bold)).foregroundStyle(.secondary)
                 }
                 .font(.system(size: 13, weight: .medium, design: skin.design))

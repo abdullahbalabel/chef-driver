@@ -146,8 +146,8 @@ struct VoiceAnswerHint: Equatable {
     /// Shown large; never spoken.
     var word: String?
 
-    /// Both words are heard; somebody who speaks Arabic only reads his own.
-    @MainActor static func shown(_ word: (arabic: String, english: String)) -> String { CalmLook.speaksArabic ? word.arabic : "\(word.arabic)  ·  \(word.english)" }
+    /// Both words are heard; the one of the interface is shown.
+    static func shown(_ word: (arabic: String, english: String)) -> String { L(word.english, word.arabic) }
 
     /// Not the word: he shows what he heard, so it is clear whether it was the word or his ears.
     static let heardStart = "I heard: ", heardEnd = ". The word is:"
@@ -257,21 +257,21 @@ enum PermissionKind: String, CaseIterable, Identifiable {
 
     var displayName: String {
         switch self {
-        case .screenRecording: return "Screen Recording"
-        case .accessibility: return "Accessibility"
-        case .microphone: return "Microphone"
-        case .speechRecognition: return "Speech Recognition"
-        case .camera: return "Camera"
+        case .screenRecording: return L("Screen Recording", "تسجيل الشاشة")
+        case .accessibility: return L("Accessibility", "تسهيلات الاستخدام")
+        case .microphone: return L("Microphone", "الميكروفون")
+        case .speechRecognition: return L("Speech Recognition", "التعرف على الكلام")
+        case .camera: return L("Camera", "الكاميرا")
         }
     }
 
     var purpose: String {
         switch self {
-        case .screenRecording: return "See your screen (screenshots for the model)."
-        case .accessibility: return "Read app controls, click and type for you."
-        case .microphone: return "Hear your voice instructions (optional)."
-        case .speechRecognition: return "Turn speech into text on your Mac (optional)."
-        case .camera: return "See your hand while you use it in place of the mouse (optional)."
+        case .screenRecording: return L("See your screen (screenshots for the model).", "يشوف شاشتك (صور للموديل).")
+        case .accessibility: return L("Read app controls, click and type for you.", "يقرا زراير البرامج، ويدوس ويكتب بدالك.")
+        case .microphone: return L("Hear your voice instructions (optional).", "يسمع كلامك (اختياري).")
+        case .speechRecognition: return L("Turn speech into text on your Mac (optional).", "يحوّل الكلام لكتابة على جهازك (اختياري).")
+        case .camera: return L("See your hand while you use it in place of the mouse (optional).", "يشوف إيدك وإنت بتستخدمها بدل الماوس (اختياري).")
         }
     }
 

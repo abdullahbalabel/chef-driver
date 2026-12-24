@@ -1657,14 +1657,14 @@ private final class OverlayScreenLayers {
         badge.addSublayer(pointer)
 
         let font = NSFont.systemFont(ofSize: 11.5, weight: .semibold)
-        let textSize = (AgentIdentity.name as NSString).size(withAttributes: [.font: font])
+        let textSize = (shownName(AgentIdentity.name) as NSString).size(withAttributes: [.font: font])
         let lineHeight = ceil(font.ascender - font.descender + font.leading)
         let size = CGSize(width: ceil(textSize.width) + 18, height: lineHeight + 8)
         let pill = CALayer()
         pill.name = "pill"
         pill.frame = CGRect(x: 15, y: 9, width: size.width, height: size.height)
         (pill.backgroundColor, pill.cornerRadius, pill.borderColor, pill.borderWidth) = (bar.cgColor, 8, NSColor(white: dark ? 1 : 0.08, alpha: 0.13).cgColor, 1)
-        let label = OverlayDrawing.textLayer(AgentIdentity.name, font: font, color: dark ? NSColor(white: 0.95, alpha: 1) : NSColor(white: 0.11, alpha: 1), wrapped: false, scale: scale)
+        let label = OverlayDrawing.textLayer(shownName(AgentIdentity.name), font: font, color: dark ? NSColor(white: 0.95, alpha: 1) : NSColor(white: 0.11, alpha: 1), wrapped: false, scale: scale)
         label.alignmentMode = .center
         label.frame = CGRect(x: 0, y: (size.height - lineHeight) / 2, width: size.width, height: lineHeight)
         pill.addSublayer(label)
@@ -1716,7 +1716,7 @@ private final class OverlayScreenLayers {
         pointer.addSublayer(aim)
         badge.addSublayer(pointer)
 
-        let text = AgentIdentity.name
+        let text = shownName(AgentIdentity.name)
         let font = NSFont.systemFont(ofSize: 14.5, weight: .bold)
         let textSize = (text as NSString).size(withAttributes: [.font: font])
         let lineHeight = ceil(font.ascender - font.descender + font.leading)
@@ -1822,7 +1822,7 @@ private final class OverlayScreenLayers {
         pointer.insertSublayer(aura, at: 0)
         badge.addSublayer(pointer)
 
-        let text = AgentIdentity.name // the agent name under the cursor: --agent-name, default "Chef"
+        let text = shownName(AgentIdentity.name) // the agent name under the cursor: --agent-name, default "Chef"
         let font = NSFont.systemFont(ofSize: 14.5, weight: .bold)
         let textSize = (text as NSString).size(withAttributes: [.font: font])
         let lineHeight = ceil(font.ascender - font.descender + font.leading)
@@ -1970,8 +1970,8 @@ private struct OverlayDismissButton: View {
         }
         .buttonStyle(.plain)
         .frame(width: 22, height: 22)
-        .help("Remove drawing")
-        .accessibilityLabel("Remove drawing")
+        .help(L("Remove drawing", "امسح الرسم"))
+        .accessibilityLabel(L("Remove drawing", "امسح الرسم"))
     }
 }
 

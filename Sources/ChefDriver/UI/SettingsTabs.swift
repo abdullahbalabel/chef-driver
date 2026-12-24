@@ -12,15 +12,15 @@ enum SettingsTab: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .general: return "General"
-        case .look: return "Look"
-        case .behavior: return "Behavior"
-        case .hands: return "Hand · الإيد"
-        case .routines: return "Routines"
-        case .agents: return "Agents"
-        case .voice: return "Voice"
-        case .connections: return "Connections"
-        case .permissions: return "Permissions"
+        case .general: return L("General", "عام")
+        case .look: return L("Look & language", "الشكل واللغة")
+        case .behavior: return L("Behavior", "طريقة الشغل")
+        case .hands: return L("Hand", "الإيد")
+        case .routines: return L("Routines", "الروتين")
+        case .agents: return L("Agents", "الوكلاء")
+        case .voice: return L("Voice", "الصوت")
+        case .connections: return L("Connections", "الربط")
+        case .permissions: return L("Permissions", "الأذونات")
         }
     }
 
@@ -82,8 +82,9 @@ struct SettingsCodeBlock: View {
                 Image(systemName: copied ? "checkmark" : "doc.on.doc").font(.system(size: 11, weight: .medium))
             }
             .buttonStyle(.borderless)
-            .help("Copy")
+            .help(L("Copy", "انسخ"))
         }
+        .environment(\.layoutDirection, .leftToRight) // code
         .padding(10)
         .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.primary.opacity(0.06)))
     }
@@ -98,43 +99,44 @@ struct SettingsMemorySection: View {
     @State private var confirmClear = false
 
     var body: some View {
-        Section("Memory") {
+        Section(L("Memory", "الذاكرة")) {
             SettingsToggleRow(
-                title: "Remember between tasks",
-                detail: "Chef keeps what you ask him to remember, and your last tasks, so “the same as last time” works. It stays in a file on this Mac and goes to your AI model with a task. Passwords and codes are never kept.",
+                title: L("Remember between tasks", "افتكر من مهمة للتانية"),
+                detail: L("Chef keeps what you ask him to remember, and your last tasks, so “the same as last time” works. It stays in a file on this Mac and goes to your AI model with a task. Passwords and codes are never kept.", "شيف بيحفظ اللي تطلب منه يفتكره، وآخر مهامك، عشان «زي المرة اللي فاتت» تنفع. ده بيفضل في ملف على جهازك، وبيروح للموديل مع المهمة. كلمات السر والأكواد عمرها ما بتتحفظ."),
                 isOn: $isOn)
             ForEach(Array(content.notes.enumerated()), id: \.offset) { _, note in
                 HStack(spacing: 10) {
-                    Text(InArabic.sided(note.text)).font(.system(size: 12.5)).multilineTextAlignment(InArabic.isArabic(note.text) ? .trailing : .leading).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: InArabic.isArabic(note.text) ? .trailing : .leading)
+                    Text(InArabic.sided(note.text)).font(.system(size: 12.5)).multilineTextAlignment(InArabic.isArabic(note.text) == CalmLook.isArabic ? .leading : .trailing).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: InArabic.isArabic(note.text) == CalmLook.isArabic ? .leading : .trailing)
                     Button {
                         AgentOptions.memoryFile.remove(note)
                         content = AgentOptions.memoryFile.load()
                     } label: { Image(systemName: "xmark").font(.system(size: 10, weight: .semibold)) }
                         .buttonStyle(.borderless)
-                        .help("Forget this")
-                        .accessibilityLabel("Forget: \(note.text)")
+                        .help(L("Forget this", "انسى دي"))
+                        .accessibilityLabel(L("Forget: \(note.text)", "انسى: \(note.text)"))
                 }
             }
             HStack {
                 Text(summary).font(.system(size: 11.5)).foregroundStyle(.secondary)
                 Spacer()
-                if !content.notes.isEmpty || !content.tasks.isEmpty { Button("Forget everything") { confirmClear = true } }
+                if !content.notes.isEmpty || !content.tasks.isEmpty { Button(L("Forget everything", "انسى كل حاجة")) { confirmClear = true } }
             }
         }
         .onAppear { content = AgentOptions.memoryFile.load() }
-        .confirmationDialog("Forget everything?", isPresented: $confirmClear) {
-            Button("Forget everything", role: .destructive) {
+        .confirmationDialog(L("Forget everything?", "أنسى كل حاجة؟"), isPresented: $confirmClear) {
+            Button(L("Forget everything", "انسى كل حاجة"), role: .destructive) {
                 AgentOptions.memoryFile.clear()
                 content = AgentOptions.memoryFile.load()
             }
+            Button(L("Cancel", "إلغاء"), role: .cancel) {}
         } message: {
-            Text("Chef's notes and your last tasks are deleted from this Mac.")
+            Text(L("Chef's notes and your last tasks are deleted from this Mac.", "ملاحظات شيف وآخر مهامك هتتحذف من الجهاز ده."))
         }
     }
 
     private var summary: String {
-        if content.notes.isEmpty && content.tasks.isEmpty { return "Nothing yet. Say for example “remember that my reports go in Excel”." }
-        return content.tasks.isEmpty ? "" : content.tasks.count == 1 ? "And your last task with its result." : "And your last \(content.tasks.count) tasks with their results."
+        if content.notes.isEmpty && content.tasks.isEmpty { return L("Nothing yet. Say for example “remember that my reports go in Excel”.", "مفيش حاجة لسه. قول مثلًا «افتكر إن تقاريري بتتكتب في الإكسيل».") }
+        return content.tasks.isEmpty ? "" : content.tasks.count == 1 ? L("And your last task with its result.", "ومعاهم آخر مهمة ليك ونتيجتها.") : L("And your last \(content.tasks.count) tasks with their results.", "ومعاهم آخر \(counted(content.tasks.count, "", one: "مهمة", two: "مهمتين", few: "مهام", many: "مهمة")) ليك ونتايجها.")
     }
 }
 
@@ -144,6 +146,7 @@ struct SettingsCardSection: View {
     private func chooseFolder() {
         let ask = NSOpenPanel()
         (ask.canChooseFiles, ask.canChooseDirectories, ask.canCreateDirectories, ask.directoryURL) = (false, true, true, AgentOptions.cardFolder)
+        (ask.prompt, ask.message) = (L("Choose", "اختار"), L("Kept cards are saved in this folder.", "الكروت اللي تحتفظ بيها هتتحفظ في الفولدر ده."))
         if ask.runModal() == .OK, let folder = ask.url { cardFolder = folder.path }
     }
     /// The folder only exists once something was kept.
@@ -165,42 +168,42 @@ struct SettingsCardSection: View {
     @AppStorage(AgentOptions.Key.drawingsStay, store: AgentOptions.store) private var drawingsStay = AgentOptions.drawingsStayBefore(AgentOptions.store)
 
     var body: some View {
-        Section("Cards and drawings on the screen") {
-            SettingsToggleRow(title: "Always show the result in a card",
-                              detail: "When Chef or his team is done, what they found or did comes up in a card, with its links to click on.",
+        Section(L("Cards and drawings on the screen", "الكروت والرسم على الشاشة")) {
+            SettingsToggleRow(title: L("Always show the result in a card", "ورّيني النتيجة في كارت دايمًا"),
+                              detail: L("When Chef or his team is done, what they found or did comes up in a card, with its links to click on.", "لما شيف أو فريقه يخلّص، اللي لقاه أو عمله بيظهر في كارت، ومعاه لينكاته تدوس عليها."),
                               isOn: $showsResults)
             if showsResults {
-                SettingsToggleRow(title: "Also after small tasks",
-                                  detail: "A card also for “I opened Safari”. Off: only when there is something to read.",
+                SettingsToggleRow(title: L("Also after small tasks", "وبعد المهام الصغيرة كمان"),
+                                  detail: L("A card also for “I opened Safari”. Off: only when there is something to read.", "كارت حتى لو قال «فتحت البرنامج». لو مقفول: بيظهر بس لما يكون فيه حاجة تتقري."),
                                   isOn: $showsSmallResults)
-                SettingsToggleRow(title: "Keep the words in the bubble, too",
-                                  detail: "Off: the speech bubble goes when the card comes, so the same words don't stand twice on the screen.",
+                SettingsToggleRow(title: L("Keep the words in the bubble, too", "سيب الكلام في الفقاعة كمان"),
+                                  detail: L("Off: the speech bubble goes when the card comes, so the same words don't stand twice on the screen.", "لو مقفول: الفقاعة بتختفي لما الكارت يظهر، عشان نفس الكلام ما يبقاش مرتين على الشاشة."),
                                   isOn: $resultsInBubble)
             }
-            SettingsToggleRow(title: "Show answers as charts and tables",
-                              detail: "When an answer is easier to see, Chef shows a chart, a table, numbers, steps or a drawing next to his words. Every number says where it is from.",
+            SettingsToggleRow(title: L("Show answers as charts and tables", "ورّيني الإجابات في رسوم وجداول"),
+                              detail: L("When an answer is easier to see, Chef shows a chart, a table, numbers, steps or a drawing next to his words. Every number says where it is from.", "لما الإجابة تتفهم أسهل بالعين، شيف بيوريك رسم بياني أو جدول أو أرقام أو خطوات جنب كلامه. وكل رقم مكتوب جه منين."),
                               isOn: $showsCard)
             if showsCard || showsResults {
-                GlowChoice(title: "The card stays", selection: $cardStays, options: [(30, "30 s"), (60, "1 min"), (180, "3 min"), (0, "Until I close it")])
-                GlowChoice(title: "Size", selection: $cardSize, options: [("small", "Small"), ("medium", "Medium"), ("large", "Large")])
-                GlowChoice(title: "Place", selection: $cardPlace, options: [("left", "Left"), ("middle", "Middle"), ("right", "Right")])
-                LabeledContent("Kept cards are saved in") {
+                GlowChoice(title: L("The card stays", "الكارت بيفضل"), selection: $cardStays, options: [(30, L("30 s", "30 ثانية")), (60, L("1 min", "دقيقة")), (180, L("3 min", "3 دقايق")), (0, L("Until I close it", "لحد ما أقفله"))])
+                GlowChoice(title: L("Size", "الحجم"), selection: $cardSize, options: [("small", L("Small", "صغير")), ("medium", L("Medium", "وسط")), ("large", L("Large", "كبير"))])
+                GlowChoice(title: L("Place", "المكان"), selection: $cardPlace, options: [("left", L("Left", "شمال")), ("middle", L("Middle", "في النص")), ("right", L("Right", "يمين"))])
+                LabeledContent(L("Kept cards are saved in", "الكروت اللي تحتفظ بيها بتتحفظ في")) {
                     HStack(spacing: 8) {
-                        Text(cardFolder.isEmpty ? "Pictures › Chef" : (cardFolder as NSString).abbreviatingWithTildeInPath).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle).help(AgentOptions.cardFolder.path)
-                        Button("Choose…", action: chooseFolder)
-                        if !cardFolder.isEmpty { Button("Reset") { cardFolder = "" } }
-                        Button("Show") { showFolder() }
+                        Text(cardFolder.isEmpty ? L("Pictures › Chef", "الصور، فولدر Chef") : "\u{200E}" + (cardFolder as NSString).abbreviatingWithTildeInPath).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle).help(AgentOptions.cardFolder.path)
+                        Button(L("Choose…", "اختار…"), action: chooseFolder)
+                        if !cardFolder.isEmpty { Button(L("Reset", "رجّعه")) { cardFolder = "" } }
+                        Button(L("Show", "ورّيني")) { showFolder() }
                     }
                 }
-                small("The time starts again when you point at the card or ask about it. “Keep” also saves it as a picture. It is as see-through as the calm bar.")
+                small(L("The time starts again when you point at the card or ask about it. “Keep” also saves it as a picture. It is as see-through as the calm bar.", "الوقت بيبدأ من الأول لما تقف على الكارت أو تسأل عنه. «احتفظ بها» بتحفظه صورة كمان. وشفافيته زي شفافية الشريط الهادي."))
             }
-            SettingsToggleRow(title: "Draw on the screen",
-                              detail: "Chef may circle something or point at it with an arrow.",
+            SettingsToggleRow(title: L("Draw on the screen", "ارسم على الشاشة"),
+                              detail: L("Chef may circle something or point at it with an arrow.", "شيف ممكن يحط دايرة على حاجة أو يشاور عليها بسهم."),
                               isOn: $showDrawings)
             if showDrawings {
-                GlowChoice(title: "Drawings stay", selection: $drawingsStay, options: [(10, "10 s"), (30, "30 s"), (0, "Until I clear them")])
+                GlowChoice(title: L("Drawings stay", "الرسم بيفضل"), selection: $drawingsStay, options: [(10, L("10 s", "10 ثواني")), (30, L("30 s", "30 ثانية")), (0, L("Until I clear them", "لحد ما أمسحه"))])
             }
-            small("To clear the card and the drawings, choose “Clear the Card and Drawings” in Chef's menu at the top of the screen. A new task clears the drawings as well.")
+            small(L("To clear the card and the drawings, choose “Clear the Card and Drawings” in Chef's menu at the top of the screen. A new task clears the drawings as well.", "عشان تمسح الكارت والرسم، اختار «امسح الكارت والرسم» من قايمة شيف فوق الشاشة. ومع كل مهمة جديدة الرسم بيتمسح لوحده."))
         }
     }
 
@@ -224,42 +227,42 @@ struct SettingsAgentsTab: View {
     var body: some View {
         Section {
             SettingsToggleRow(
-                title: "Split work without asking",
-                detail: "Off: one agent does your task, and a team starts only when you say “as a team” or press the three-people button, which counts for the next task only. On: a task that needs several apps may go to several agents by itself.",
+                title: L("Work as a team", "اشتغلوا فريق"),
+                detail: L("On: a task that needs several apps goes to several agents by itself. Off: one agent does your task, unless you say “as a team”. It is the same switch as the three-people button in the bar: change it here or there.", "لو شغال: المهمة اللي محتاجة كذا برنامج بتتوزع على كذا وكيل لوحدها. لو مقفول: وكيل واحد بيعمل شغلك، إلا لو قلت «كفريق». ده هو نفس زرار التلات أشخاص اللي في الشريط: اللي تغيّره هنا بيتغيّر هناك."),
                 isOn: $splitsAlone)
             SettingsToggleRow(
-                title: "Share the screen between agents",
-                detail: "When two or more agents work at the same time, each one gets its own part of the screen (halves for two, quarters for four) using macOS window tiling, so they never get in each other's way. Turn off to let every agent use the whole screen.",
+                title: L("Share the screen between agents", "قسّم الشاشة بين الوكلاء"),
+                detail: L("When two or more agents work at the same time, each one gets its own part of the screen (halves for two, quarters for four) using macOS window tiling, so they never get in each other's way. Turn off to let every agent use the whole screen.", "لما وكيلين أو أكتر يشتغلوا مع بعض، كل واحد بياخد جزء من الشاشة (نص لاتنين، وربع لأربعة)، عشان محدش يعطّل التاني. اقفله لو عايز كل وكيل ياخد الشاشة كلها."),
                 isOn: $splitScreen)
             SettingsToggleRow(
-                title: "Work in the background",
-                detail: "Agents drive their own app without taking over your mouse and keyboard, so with “Pause when I use the mouse or keyboard” off you can keep working. A Save or Open window still needs the real keyboard for a moment.",
+                title: L("Work in the background", "اشتغلوا في الخلفية"),
+                detail: L("Agents drive their own app without taking over your mouse and keyboard, so with “Pause when I use the mouse or keyboard” off you can keep working. A Save or Open window still needs the real keyboard for a moment.", "كل وكيل بيشتغل في برنامجه من غير ما ياخد منك الماوس والكيبورد. فلو «استنى لما أستخدم الماوس أو الكيبورد» مقفول، تقدر تكمّل شغلك. شباك الحفظ أو الفتح بس بيحتاج الكيبورد لحظة."),
                 isOn: $background)
         } header: {
-            Text("Working together")
+            Text(L("Working together", "الشغل مع بعض"))
         } footer: {
-            Text("These take effect for the next task.").font(.system(size: 11)).foregroundStyle(.secondary)
+            Text(L("These take effect for the next task.", "دي بتبدأ من المهمة الجاية.")).font(.system(size: 11)).foregroundStyle(.secondary)
         }
-        Section("How agents look") {
+        Section(L("How agents look", "شكل الوكلاء")) {
             SettingsToggleRow(
-                title: "Speech bubbles",
-                detail: "A small comic bubble under the agent shows in writing what it is doing or what it answers you, in the agent's own colour. Whether he also says it aloud is chosen under Voice.",
+                title: L("Speech bubbles", "فقاعات الكلام"),
+                detail: L("A small comic bubble under the agent shows in writing what it is doing or what it answers you, in the agent's own colour. Whether he also says it aloud is chosen under Voice.", "فقاعة صغيرة تحت الوكيل مكتوب فيها بيعمل إيه أو بيرد عليك بإيه، بلونه هو. أما هيقولها بصوته ولا لأ، فده من صفحة الصوت."),
                 isOn: $speechBubbles)
             SettingsToggleRow(
-                title: "Fly into the command bar when done",
-                detail: "When an agent has nothing more to do, its icon crouches, swoops up and is swallowed by the bar at the top of the screen. Turn off and it just fades away.",
+                title: L("Fly into the command bar when done", "يطير للشريط لما يخلّص"),
+                detail: L("When an agent has nothing more to do, its icon crouches, swoops up and is swallowed by the bar at the top of the screen. Turn off and it just fades away.", "لما الوكيل يخلّص شغله، بينط لفوق والشريط اللي فوق الشاشة بيبلعه. لو قفلته بيختفي بهدوء."),
                 isOn: $flyToBar)
             SettingsToggleRow(
-                title: "Playful command bar",
-                detail: "The bar shows the agent's face, a coloured border and a rounded font, bobs while it waits and gulps (squash and stretch, a flash of the agent's colour) when an agent flies in. Turn off for the plain bar.",
+                title: L("Playful command bar", "شريط مرح"),
+                detail: L("The bar shows the agent's face, a coloured border and a rounded font, bobs while it waits and gulps (squash and stretch, a flash of the agent's colour) when an agent flies in. Turn off for the plain bar.", "الشريط عليه وش الوكيل وإطار ملوّن وخط مدوّر، وبيتهز وهو مستني، وبيبلع الوكيل لما يطير له. اقفله لو عايز الشريط العادي."),
                 isOn: $playfulBar)
             SettingsToggleRow(
-                title: "Follow my screen",
-                detail: "With two or more displays the bar jumps to the one your pointer is on, with a little bounce, so it is always where you are looking.",
+                title: L("Follow my screen", "امشي ورا شاشتي"),
+                detail: L("With two or more displays the bar jumps to the one your pointer is on, with a little bounce, so it is always where you are looking.", "لو عندك أكتر من شاشة، الشريط بينط للشاشة اللي الماوس عليها، عشان يبقى دايمًا قدام عينك."),
                 isOn: $followScreen)
             SettingsToggleRow(
-                title: "Glow around the window an agent controls",
-                detail: "A thin, bright frame in the agent's colour appears around the window it is working in, and moves with the window.",
+                title: L("Glow around the window an agent controls", "نور حوالين الشباك اللي الوكيل ماسكه"),
+                detail: L("A thin, bright frame in the agent's colour appears around the window it is working in, and moves with the window.", "إطار رفيع ومنوّر بلون الوكيل بيظهر حوالين الشباك اللي بيشتغل فيه، وبيتحرك معاه."),
                 isOn: $windowGlow)
         }
     }
@@ -279,61 +282,63 @@ struct SettingsConnectionsTab: View {
     var body: some View {
         Section {
             SettingsToggleRow(
-                title: "Let other apps send tasks",
-                detail: "Opens a small door that works on this Mac only. Another app, such as OpenBot or any tool that understands MCP or plain web requests, can then hand Chef Driver a task and read the result. It needs the secret token below. Risky steps (sending, paying, deleting) still ask you on the screen. Off by default.",
+                title: L("Let other apps send tasks", "خلّي برامج تانية تبعت مهام"),
+                detail: L("Opens a small door that works on this Mac only. Another app, such as OpenBot or any tool that understands MCP or plain web requests, can then hand Chef Driver a task and read the result. It needs the secret token below. Risky steps (sending, paying, deleting) still ask you on the screen. Off by default.", "بيفتح باب صغير بيشتغل على الجهاز ده بس. ساعتها برنامج تاني، زي OpenBot، يقدر يدّي شيف درايفر مهمة ويقرا نتيجتها. لازم يكون معاه المفتاح السري اللي تحت. الخطوات الخطرة (الإرسال والدفع والحذف) بتسألك على الشاشة برضه. ومقفول من الأساس."),
                 isOn: $enabled)
             if enabled {
-                LabeledContent("Address") {
+                LabeledContent(L("Address", "العنوان")) {
                     HStack(spacing: 6) {
                         Text("127.0.0.1:")
                             .font(.system(size: 12, design: .monospaced)).foregroundStyle(.secondary)
-                        TextField("Port", value: $port, format: .number.grouping(.never))
+                        TextField(L("Port", "رقم المنفذ"), value: $port, format: .number.grouping(.never))
                             .frame(width: 70)
                             .multilineTextAlignment(.trailing)
                     }
+                    .environment(\.layoutDirection, .leftToRight) // the number stands behind the address
                 }
-                LabeledContent("Secret token") {
+                LabeledContent(L("Secret token", "المفتاح السري")) {
                     HStack(spacing: 8) {
-                        Text(tokenNote.isEmpty ? "hidden" : tokenNote).foregroundStyle(.secondary)
-                        Button("Copy") {
+                        Text(tokenNote.isEmpty ? L("hidden", "مخفي") : tokenNote).foregroundStyle(.secondary)
+                        Button(L("Copy", "انسخ")) {
                             NSPasteboard.general.clearContents()
                             NSPasteboard.general.setString(ConnectorToken.current(), forType: .string)
-                            tokenNote = "copied"
+                            tokenNote = L("copied", "اتنسخ")
                         }
-                        Button("Make a new one") { confirmNewToken = true }
+                        Button(L("Make a new one", "اعمل واحد جديد")) { confirmNewToken = true }
                     }
                 }
             }
         } header: {
-            Text("Connector")
+            Text(L("Connector", "الموصّل"))
         } footer: {
-            Text("The token is a long secret that only apps you give it to can use. Making a new one stops every connected app until you give it the new one.")
+            Text(L("The token is a long secret that only apps you give it to can use. Making a new one stops every connected app until you give it the new one.", "المفتاح ده سر طويل، ومحدش يستخدمه غير البرامج اللي تدّيهولها. لو عملت واحد جديد، كل البرامج المربوطة بتقف لحد ما تاخد الجديد."))
                 .font(.system(size: 11)).foregroundStyle(.secondary)
         }
-        .confirmationDialog("Make a new token?", isPresented: $confirmNewToken) {
-            Button("Make a new token", role: .destructive) {
+        .confirmationDialog(L("Make a new token?", "أعمل مفتاح جديد؟"), isPresented: $confirmNewToken) {
+            Button(L("Make a new token", "اعمل مفتاح جديد"), role: .destructive) {
                 ConnectorToken.regenerate()
-                tokenNote = "new token made"
+                tokenNote = L("new token made", "اتعمل مفتاح جديد")
             }
+            Button(L("Cancel", "إلغاء"), role: .cancel) {}
         } message: {
-            Text("Apps that use the old token will stop working.")
+            Text(L("Apps that use the old token will stop working.", "البرامج اللي معاها المفتاح القديم هتقف."))
         }
         Section {
-            Text("Add Chef Driver as an MCP server in the harness (OpenBot, Claude Code or any other that supports MCP). It gets three tools: run_task, get_status and stop_task.")
+            Text(L("Add Chef Driver as an MCP server in the harness (OpenBot, Claude Code or any other that supports MCP). It gets three tools: run_task, get_status and stop_task.", "انسخ الإعداد ده وحطه في برنامج الوكلاء اللي عندك (زي OpenBot أو Claude Code). بعدها يقدر يبعت لشيف مهمة، ويسأل عن حالتها، ويوقفها."))
                 .font(.system(size: 11.5)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             SettingsCodeBlock(text: "{\n  \"mcpServers\": {\n    \"chef-driver\": {\n      \"command\": \"\(executable)\",\n      \"args\": [\"--mcp-stdio\"]\n    }\n  }\n}")
         } header: {
-            Text("Connect an MCP harness")
+            Text(L("Connect an MCP harness", "اربط برنامج وكلاء"))
         }
         Section {
-            Text("Any program can send a task with a plain web request. The token is read from its file, so it never appears in the command.")
+            Text(L("Any program can send a task with a plain web request. The token is read from its file, so it never appears in the command.", "أي برنامج يقدر يبعت مهمة بطلب ويب عادي. المفتاح بيتقري من ملفه، فمش بيظهر في الأمر."))
                 .font(.system(size: 11.5)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             SettingsCodeBlock(text: "curl -H \"Authorization: Bearer $(cat \"\(tokenFile)\")\" \\\n  -d '{\"task\":\"open Safari\"}' http://127.0.0.1:\(port)/v1/tasks")
             SettingsCodeBlock(text: "curl -H \"Authorization: Bearer $(cat \"\(tokenFile)\")\" \\\n  http://127.0.0.1:\(port)/v1/status")
-            Text("POST /v1/tasks starts a task (one at a time), GET /v1/status shows the state and the reply, POST /v1/stop stops it, and GET /v1/manifest describes all of this for a program.")
+            Text(L("POST /v1/tasks starts a task (one at a time), GET /v1/status shows the state and the reply, POST /v1/stop stops it, and GET /v1/manifest describes all of this for a program.", "الأمر الأول بيبدأ مهمة (واحدة في المرة)، والتاني بيوريك الحالة والرد."))
                 .font(.system(size: 11.5)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         } header: {
-            Text("Connect with a web request")
+            Text(L("Connect with a web request", "اربط بطلب ويب"))
         }
     }
 }

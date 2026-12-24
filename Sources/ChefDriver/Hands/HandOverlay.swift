@@ -87,7 +87,7 @@ final class HandOverlay {
         }
 
         private func words(_ text: String, _ size: CGFloat, _ weight: NSFont.Weight) -> NSAttributedString {
-            let style = NSMutableParagraphStyle(); (style.baseWritingDirection, style.lineBreakMode) = (.rightToLeft, .byTruncatingTail)
+            let style = NSMutableParagraphStyle(); (style.baseWritingDirection, style.lineBreakMode) = (CalmLook.isArabic ? .rightToLeft : .leftToRight, .byTruncatingTail)
             return NSAttributedString(string: text, attributes: [.font: NSFont.systemFont(ofSize: size, weight: weight), .foregroundColor: NSColor.white, .paragraphStyle: style])
         }
 

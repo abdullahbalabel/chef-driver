@@ -10,22 +10,22 @@ enum HandLesson: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     private var words: (sign: String, title: String, how: String) {
         switch self {
-        case .point: ("hand.point.up.left.fill", "ارفع صباعك", "صباع واحد وباقي الإيد مقفولة، واقفة أو نايمة بالعرض. الدايرة هتمشي معاه.")
-        case .click: ("hand.tap.fill", "اقرص عشان تضغط", "لمّ الإبهام على السبابة وافتحهم على طول.")
-        case .scroll: ("arrow.up.and.down", "اقرص وحرّك", "خلّي القرصة مقفولة وطلّع إيدك أو نزّلها.")
-        case .palm: ("hand.raised.fill", "كف مفتوح", "وش إيدك للكاميرا نص ثانية وشيف شغال: يقف.")
-        case .lips: ("speaker.slash.fill", "صباع على البق", "زي «ششش». صوت الجهاز يتقفل، وتكرارها يرجّعه.")
-        case .flick: ("arrow.up.arrow.down.square.fill", "زقة لفوق أو لتحت", "كف مفتوح وزقه لفوق: الصفحة تنزل. زقه لتحت: تطلع. وكررها براحتك.")
-        case .maximize: ("arrow.up.left.and.arrow.down.right", "قبضة وتفتحها", "اقفل إيدك لحظة وافتحها على الآخر واثبت ثانية: الشباك يملا الشاشة. لو رجّعتها قبل الثانية ما يحصلش حاجة.")
-        case .minimize: ("arrow.down.to.line", "كف وتقفله", "افتح إيدك لحظة واقفلها قبضة واثبت ثانية: الشباك ينزل تحت. افتح قبضتك تاني على طول يرجع.")
-        case .drag: ("hand.draw.fill", "امسك وانقل", "اقرص واثبت نص ثانية، وبعدها حرّك إيدك. افتح صوابعك مكان ما تحب.")
-        case .menu: ("contextualmenu.and.cursorarrow", "صباعين", "وإنت بتشاور، افرد الصباع التاني جنبه. تفتح قايمة الاختيارات.")
-        case .zoom: ("plus.magnifyingglass", "كبّر بإيديك الاتنين", "اقرص بالاتنين لحظة، وبعدها بعّدهم عن بعض. قرّبهم عشان تصغّر.")
-        case .thumb: ("hand.thumbsup.fill", "إبهام لفوق أو لتحت", "لما شيف يسألك على الخطة: لفوق موافق، ولتحت لأ. الخطوات المهمة زي المسح تتلغي بيه بس.")
-        case .nod: ("face.smiling", "هزة الراس", "لنفس السؤال: هز راسك أيوه أو لأ.")
-        case .swipe: ("arrow.left.arrow.right", "زقة بالعرض", "كف مفتوح وزقه لليمين أو الشمال. يقفل كارت شيف، ويقلّب الشرايح وإنت بتعرض.")
-        case .ear: ("ear.fill", "إيد جنب الودن", "كف مفرود جنب ودنك: شيف يبدأ يسمعك، بدل «يا شيف».")
-        case .away: ("figure.walk.departure", "قمت ورجعت", "لو قمت من مكانك وشيف شغال، أول ما ترجع يقول لك وصل لفين.")
+        case .point: ("hand.point.up.left.fill", L("Raise a finger", "ارفع صباعك"), L("One finger, the rest of the hand closed, upright or lying across. The circle follows it.", "صباع واحد وباقي الإيد مقفولة، واقفة أو نايمة بالعرض. الدايرة هتمشي معاه."))
+        case .click: ("hand.tap.fill", L("Pinch to click", "اقرص عشان تضغط"), L("Bring thumb and forefinger together and open them at once.", "لمّ الإبهام على السبابة وافتحهم على طول."))
+        case .scroll: ("arrow.up.and.down", L("Pinch and move", "اقرص وحرّك"), L("Keep the pinch closed and move your hand up or down to scroll.", "خلّي القرصة مقفولة وطلّع إيدك أو نزّلها."))
+        case .palm: ("hand.raised.fill", L("Open palm", "كف مفتوح"), L("Show your palm to the camera for half a second while Chef works: he stops.", "وش إيدك للكاميرا نص ثانية وشيف شغال: يقف."))
+        case .lips: ("speaker.slash.fill", L("Finger on your lips", "صباع على البق"), L("Like “shh”. The sound of the Mac goes off, and on again when you repeat it.", "زي «ششش». صوت الجهاز يتقفل، وتكرارها يرجّعه."))
+        case .flick: ("arrow.up.arrow.down.square.fill", L("Push up or down", "زقة لفوق أو لتحت"), L("Push an open palm up: the page goes down. Push it down: it goes up. Repeat as you like.", "كف مفتوح وزقه لفوق: الصفحة تنزل. زقه لتحت: تطلع. وكررها براحتك."))
+        case .maximize: ("arrow.up.left.and.arrow.down.right", L("Open your fist", "قبضة وتفتحها"), L("Close your hand a moment, open it wide and hold a second: the window fills the screen. Close it again before that and nothing happens.", "اقفل إيدك لحظة وافتحها على الآخر واثبت ثانية: الشباك يملا الشاشة. لو رجّعتها قبل الثانية ما يحصلش حاجة."))
+        case .minimize: ("arrow.down.to.line", L("Close your palm", "كف وتقفله"), L("Open your hand a moment, make a fist and hold a second: the window goes down. Open the fist right away and it comes back.", "افتح إيدك لحظة واقفلها قبضة واثبت ثانية: الشباك ينزل تحت. افتح قبضتك تاني على طول يرجع."))
+        case .drag: ("hand.draw.fill", L("Take and carry", "امسك وانقل"), L("Pinch, hold half a second, then move your hand. Open your fingers where you want it.", "اقرص واثبت نص ثانية، وبعدها حرّك إيدك. افتح صوابعك مكان ما تحب."))
+        case .menu: ("contextualmenu.and.cursorarrow", L("Two fingers", "صباعين"), L("While you point, stretch the second finger beside the first. The menu of choices opens.", "وإنت بتشاور، افرد الصباع التاني جنبه. تفتح قايمة الاختيارات."))
+        case .zoom: ("plus.magnifyingglass", L("Zoom with both hands", "كبّر بإيديك الاتنين"), L("Pinch with both a moment, then move them apart. Bring them together to zoom out.", "اقرص بالاتنين لحظة، وبعدها بعّدهم عن بعض. قرّبهم عشان تصغّر."))
+        case .thumb: ("hand.thumbsup.fill", L("Thumb up or down", "إبهام لفوق أو لتحت"), L("When Chef asks about his plan: up is yes, down is no. Risky steps such as deleting can only be refused with it.", "لما شيف يسألك على الخطة: لفوق موافق، ولتحت لأ. الخطوات المهمة زي المسح تتلغي بيه بس."))
+        case .nod: ("face.smiling", L("A nod", "هزة الراس"), L("For the same question: nod for yes, shake your head for no.", "لنفس السؤال: هز راسك أيوه أو لأ."))
+        case .swipe: ("arrow.left.arrow.right", L("Push sideways", "زقة بالعرض"), L("Push an open palm left or right. It closes Chef's card, and turns the slides while you present.", "كف مفتوح وزقه لليمين أو الشمال. يقفل كارت شيف، ويقلّب الشرايح وإنت بتعرض."))
+        case .ear: ("ear.fill", L("Hand beside your ear", "إيد جنب الودن"), L("A flat palm beside your ear: Chef starts to listen, in place of “Hey Chef”.", "كف مفرود جنب ودنك: شيف يبدأ يسمعك، بدل «يا شيف»."))
+        case .away: ("figure.walk.departure", L("You left and came back", "قمت ورجعت"), L("If you leave while Chef works, he tells you how far he is when you are back.", "لو قمت من مكانك وشيف شغال، أول ما ترجع يقول لك وصل لفين."))
         }
     }
     var sign: String { words.sign }
@@ -56,11 +56,16 @@ final class HandModel: ObservableObject {
     @Published var hasKeys = false
     /// The settings show the page of the hand next.
     @Published var wantsPage = false
+    /// What was wrong was said in the other language: it is found again with the next try.
+    private var words: Any?
+    private init() {
+        words = NotificationCenter.default.addObserver(forName: CalmLook.languageChanged, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { (self?.trouble, self?.help) = (nil, nil) } }
+    }
     var changed: () -> Void = {}
     var turn: (Bool) -> Void = { _ in }, practise: (Bool) -> Void = { _ in }, voice: (Bool) -> Void = { _ in }, wrong: () -> Void = {}
 }
 
-/// Settings > الإيد: the camera, what can be tried, and what is switched off.
+/// Settings > Hand: the camera, what can be tried, and what is switched off.
 struct HandPage: View {
     @ObservedObject var model = HandModel.shared
     @Environment(\.skin) private var skin
@@ -69,28 +74,27 @@ struct HandPage: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 24) {
             Section {
-                row("إيدك بدل الماوس", model.isOn ? "شغّالة دلوقتي على الجهاز كله. وإنت بتكتب أو بتحرّك الماوس، الكف بس هو اللي بيتحسب." : "شغّلها من هنا، أو من علامة الإيد في شريط شيف\(model.hasKeys ? "، أو بـ \(Hands.keys)" : "").",
+                row(L("Your hand in place of the mouse", "إيدك بدل الماوس"), model.isOn ? L("On, everywhere on this Mac. While you type or move the mouse, only the open palm counts.", "شغّالة دلوقتي على الجهاز كله. وإنت بتكتب أو بتحرّك الماوس، الكف بس هو اللي بيتحسب.") : L("Turn it on here, or with the hand in Chef's bar\(model.hasKeys ? ", or with \(Hands.keys)" : "").", "شغّلها من هنا، أو من علامة الإيد في شريط شيف\(model.hasKeys ? "، أو بـ \(Hands.keys)" : "")."),
                     Binding(get: { model.isOn }, set: { model.turn($0) }))
                 camera
                 HStack(spacing: 10) {
-                    if !model.isOn { Button(model.practises ? "وقّف التجربة" : "جرّب هنا الأول") { model.practise(!model.practises) } }
-                    Button("آخر إشارة كانت غلط") { model.wrong() }.disabled(count == 0)
+                    if !model.isOn { Button(model.practises ? L("Stop trying", "وقّف التجربة") : L("Try it here first", "جرّب هنا الأول")) { model.practise(!model.practises) } }
+                    Button(L("The last one was wrong", "آخر إشارة كانت غلط")) { model.wrong() }.disabled(count == 0)
                     Spacer()
-                    Text("النهارده: \(count) إشارة، \(model.today["wrong"] ?? 0) غلط").font(.system(size: 12)).foregroundStyle(.secondary)
+                    Text(L("Today: \(count) gestures, \(model.today["wrong"] ?? 0) wrong", "النهارده: \(count) إشارة، \(model.today["wrong"] ?? 0) غلط")).font(.system(size: 12)).foregroundStyle(.secondary)
                 }
-                small("صورة الكاميرا بتتحلل على جهازك لحظة بلحظة، وما بتتحفظش ولا بتتبعت.\(model.isOn ? "" : " وفي التجربة مفيش حاجة بتتضغط في جهازك.")")
+                small(L("The picture of the camera is read on this Mac as it comes, and is neither kept nor sent.\(model.isOn ? "" : " While you try, nothing is pressed on your Mac.")", "صورة الكاميرا بتتحلل على جهازك لحظة بلحظة، وما بتتحفظش ولا بتتبعت.\(model.isOn ? "" : " وفي التجربة مفيش حاجة بتتضغط في جهازك.")"))
             }
             Section {
                 ForEach(HandLesson.allCases) { lesson($0) }
-            } header: { Text("الحركات") }
+            } header: { Text(L("Gestures", "الحركات")) }
             Section {
-                slider("سرعة المؤشر", $model.speed, 0.5...1.8, "أبطأ", "أسرع")
-                slider("ثبات المؤشر", $model.calm, 0.5...2.5, "أخف", "أثبت")
-                row("اعكس زقة فوق وتحت", "زقة لفوق تطلّع الصفحة بدل ما تنزّلها.", Binding(get: { model.scrollsBack }, set: { model.scrollsBack = $0; model.changed() }))
-                row("اسمعني وأنا بشاور", "شاور على حاجة وقول «افتح ده». كلامك واسم الحاجة دي بيروحوا لشيف عشان ينفّذ.", Binding(get: { model.usesVoice }, set: { model.voice($0) }))
-            } header: { Text("المؤشر والصوت") }
+                slider(L("Pointer speed", "سرعة المؤشر"), $model.speed, 0.5...1.8, L("Slower", "أبطأ"), L("Faster", "أسرع"))
+                slider(L("Pointer steadiness", "ثبات المؤشر"), $model.calm, 0.5...2.5, L("Lighter", "أخف"), L("Steadier", "أثبت"))
+                row(L("Turn the push up and down around", "اعكس زقة فوق وتحت"), L("A push up moves the page up instead of down.", "زقة لفوق تطلّع الصفحة بدل ما تنزّلها."), Binding(get: { model.scrollsBack }, set: { model.scrollsBack = $0; model.changed() }))
+                row(L("Listen while I point", "اسمعني وأنا بشاور"), L("Point at something and say “open this”. Your words and the name of that thing go to Chef, who does it.", "شاور على حاجة وقول «افتح ده». كلامك واسم الحاجة دي بيروحوا لشيف عشان ينفّذ."), Binding(get: { model.usesVoice }, set: { model.voice($0) }))
+            } header: { Text(L("Pointer and voice", "المؤشر والصوت")) }
         }
-        .environment(\.layoutDirection, .rightToLeft)
         // A moment later the camera's view has its window, or has none any more.
         .onAppear { DispatchQueue.main.async { Hands.shared?.pageMoved() } }
         .onDisappear { model.practise(false); DispatchQueue.main.async { Hands.shared?.pageMoved() } }
@@ -108,7 +112,7 @@ struct HandPage: View {
                 }
                 .padding(24).foregroundStyle(.white)
             } else if !model.isOn, !model.practises {
-                VStack(spacing: 12) { Image(systemName: "hand.raised.fingers.spread.fill").font(.system(size: 44)).foregroundStyle(green); Text("الكاميرا مقفولة").font(.system(size: 14)).foregroundStyle(.white.opacity(0.7)) }
+                VStack(spacing: 12) { Image(systemName: "hand.raised.fingers.spread.fill").font(.system(size: 44)).foregroundStyle(green); Text(L("The camera is off", "الكاميرا مقفولة")).font(.system(size: 14)).foregroundStyle(.white.opacity(0.7)) }
             } else {
                 VStack { Spacer(); Text(seen).font(.system(size: 14, weight: .semibold)).foregroundStyle(.white).padding(.horizontal, 14).padding(.vertical, 7).background(.black.opacity(0.65), in: Capsule()).padding(12) }
             }
@@ -119,21 +123,21 @@ struct HandPage: View {
     private var count: Int { model.today.filter { $0.key != "wrong" }.values.reduce(0, +) }
 
     private var seen: String {
-        guard let sight = model.sight, sight.hand != nil else { return "مش شايف إيدك" }
+        guard let sight = model.sight, sight.hand != nil else { return L("I don't see your hand", "مش شايف إيدك") }
         switch sight.holding {
-        case .maximize: return "اثبت ثانية: الشباك هيملا الشاشة"
-        case .minimize: return "اثبت ثانية: الشباك هينزل"
-        case .grab: return "اثبت لحظة وهمسكها"
+        case .maximize: return L("Hold a second: the window will fill the screen", "اثبت ثانية: الشباك هيملا الشاشة")
+        case .minimize: return L("Hold a second: the window will go down", "اثبت ثانية: الشباك هينزل")
+        case .grab: return L("Hold a moment and I take it", "اثبت لحظة وهمسكها")
         default: break
         }
         switch sight.shape {
-        case .palm: return "كف"
-        case .point: return sight.isArmed ? "المؤشر معاك" : "صباع"
-        case .pinch: return "قرصة"
-        case .two: return "صباعين"
-        case .thumbUp: return "إبهام لفوق"
-        case .thumbDown: return "إبهام لتحت"
-        case .other: return "شايف إيدك"
+        case .palm: return L("Palm", "كف")
+        case .point: return sight.isArmed ? L("You have the pointer", "المؤشر معاك") : L("One finger", "صباع")
+        case .pinch: return L("Pinch", "قرصة")
+        case .two: return L("Two fingers", "صباعين")
+        case .thumbUp: return L("Thumb up", "إبهام لفوق")
+        case .thumbDown: return L("Thumb down", "إبهام لتحت")
+        case .other: return L("I see your hand", "شايف إيدك")
         }
     }
 
@@ -146,7 +150,7 @@ struct HandPage: View {
         HStack(spacing: 14) { words(title, detail); Spacer(minLength: 8); switchOf(title, isOn) }
     }
     private func switchOf(_ title: String, _ isOn: Binding<Bool>) -> some View {
-        Toggle(title, isOn: isOn).labelsHidden().toggleStyle(.switch).controlSize(.small).tint(skin.colour).environment(\.layoutDirection, .leftToRight)
+        Toggle(title, isOn: isOn).labelsHidden().toggleStyle(.switch).controlSize(.small).tint(skin.colour)
     }
 
     private func slider(_ title: String, _ value: Binding<Double>, _ range: ClosedRange<Double>, _ less: String, _ more: String) -> some View {

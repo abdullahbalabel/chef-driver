@@ -85,8 +85,10 @@ struct CommandPanelView: View {
                         CommandBarSheet(model: model, meter: meter)
                             .transition(.opacity.animation(reduceMotion ? .linear(duration: 0.1) : .easeOut(duration: 0.16)))
                     }
-                    if let live = model.live { LiveLine(sign: live, isArabic: false, ink: .primary, soft: .secondary, on: .secondary).padding(.horizontal, 20).padding(.bottom, 11) }
+                    if let live = model.live { LiveLine(sign: live, isArabic: model.isArabic, ink: .primary, soft: .secondary, on: .secondary).padding(.horizontal, 20).padding(.bottom, 11) }
                 }
+                .id(model.isArabic) // another language: every word is written again
+                .environment(\.layoutDirection, model.isArabic ? .rightToLeft : .leftToRight)
                 .padding(.top, Self.tailHeight)
                 .frame(width: model.width)
                 .background { ZStack { fill; LinearGradient(colors: [Color.white.opacity(0.10), Color.clear], startPoint: .top, endPoint: .bottom) } }
@@ -183,11 +185,11 @@ private struct CommandBarRows: View {
         let idle = !model.phase.isBusy
         switch model.surface {
         case .typing, .conversation:
-            return FieldRow(glyph: .ember, placeholder: "What should I do?", isFirst: true, showsModelMenu: idle)
+            return FieldRow(glyph: .ember, placeholder: L("What should I do?", "أعمل لك إيه؟"), isFirst: true, showsModelMenu: idle)
         case .error where model.panelIsKey:
-            return FieldRow(glyph: .error, placeholder: "What should I do?", isFirst: true, showsModelMenu: false)
+            return FieldRow(glyph: .error, placeholder: L("What should I do?", "أعمل لك إيه؟"), isFirst: true, showsModelMenu: false)
         case .steering:
-            return FieldRow(glyph: .none, placeholder: "Add to the task…", isFirst: false, showsModelMenu: false)
+            return FieldRow(glyph: .none, placeholder: L("Add to the task…", "زوّد على المهمة"), isFirst: false, showsModelMenu: false)
         default:
             return nil
         }
@@ -274,7 +276,7 @@ private struct CommandBarRestingRow: View {
                             .background(Circle().fill(model.isListening ? Color.orange : Color(white: 0.25)))
                             .overlay(Circle().strokeBorder(.white, lineWidth: 1))
                             .offset(x: 3, y: 3)
-                            .accessibilityLabel("The microphone is on")
+                            .accessibilityLabel(L("The microphone is on", "الميكروفون شغال"))
                     }
                 }
                 .shadow(color: .black.opacity(0.25), radius: 0, x: 0, y: 1.5)
@@ -283,7 +285,7 @@ private struct CommandBarRestingRow: View {
             .frame(height: h)
             .background(CommandPanelDragArea(onClick: { model.onRowClicked() }, onDragStarted: { model.onDragStarted() },
                                              onDragEnded: { model.onDragEnded() }))
-            .help("Ask Chef Driver")
+            .help(L("Ask Chef Driver", "اطلب من شيف"))
         } else {
             plainRow
         }
@@ -292,7 +294,7 @@ private struct CommandBarRestingRow: View {
     private var plainRow: some View {
         CommandBarRow(model: model, height: CommandPanelView.restingSize.height,
                       glyph: model.setupHint != nil ? .ring : .ember, allowsMinimize: true, trailingPadding: 6) {
-            Text("Ask Chef Driver")
+            Text(L("Ask Chef Driver", "اطلب من شيف"))
                 .font(AgentOptions.playfulBar ? .system(size: 13, weight: .semibold, design: .rounded) : .system(size: 13))
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
@@ -300,7 +302,7 @@ private struct CommandBarRestingRow: View {
         } trailing: {
             CommandBarMicButton(isListening: false, diameter: 24, meter: nil) { model.onToggleVoice() }
         }
-        .help(model.hotKeyName.isEmpty ? "Ask Chef Driver" : "Ask Chef Driver (\(model.hotKeyName))")
+        .help(model.hotKeyName.isEmpty ? L("Ask Chef Driver", "اطلب من شيف") : L("Ask Chef Driver (\(model.hotKeyName))", "اطلب من شيف (\(model.hotKeyName))"))
     }
 }
 
@@ -318,7 +320,7 @@ private struct CommandBarListeningRow: View {
     }
 }
 
-/// Live words in the text column, newest visible; "Listening…" before any arrive.
+/// Live words in the text column, newest visible; L("Listening…", "بسمعك…") before any arrive.
 private struct CommandBarTranscript: View {
     let text: String?
 
@@ -330,7 +332,7 @@ private struct CommandBarTranscript: View {
                 .lineLimit(1)
                 .truncationMode(.head)
         } else {
-            Text("Listening…")
+            Text(L("Listening…", "بسمعك…"))
                 .font(.system(size: 15))
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
@@ -387,7 +389,7 @@ private struct CommandBarStatusRow: View {
             HStack(alignment: .firstTextBaseline, spacing: 0) {
                 CommandBarHeadline(text: headline.text, emphasized: headline.emphasized, quietStyle: isSteeringTop)
                 if model.surface == .finished, let latency = model.latencyText {
-                    Text(" · \(latency)")
+                    Text(InArabic.sided(" · \(latency)"))
                         .font(.system(size: 11).monospacedDigit())
                         .foregroundStyle(.tertiary)
                         .lineLimit(1)
@@ -444,6 +446,7 @@ private struct CommandBarFieldRow: View {
                     text: $model.input,
                     placeholder: placeholder,
                     fontSize: 15,
+                    rightToLeft: model.isArabic,
                     onReturn: { model.onReturn() },
                     onEscape: { model.onEscape() },
                     onEdit: { model.onTextEdited() },
@@ -517,15 +520,15 @@ private struct CommandBarGlyph: View {
 
     private static func label(for kind: CommandBarGlyphKind) -> String {
         switch kind {
-        case .none, .ember, .ring: return "Ready"
-        case .emberBreathing: return "Thinking"
-        case .arc: return "Working"
-        case .hand: return "Waiting for your OK"
-        case .check: return "Done"
-        case .stopped: return "Stopped"
-        case .error: return "Error"
-        case .pause: return "Paused"
-        case .info: return "Hint"
+        case .none, .ember, .ring: return L("Ready", "جاهز")
+        case .emberBreathing: return L("Thinking", "بيفكّر")
+        case .arc: return L("Working", "شغال")
+        case .hand: return L("Waiting for your OK", "مستني موافقتك")
+        case .check: return L("Done", "خلص")
+        case .stopped: return L("Stopped", "وقف")
+        case .error: return L("Error", "مشكلة")
+        case .pause: return L("Paused", "مستني")
+        case .info: return L("Hint", "ملحوظة")
         }
     }
 }
@@ -594,7 +597,7 @@ private struct CommandBarTranscribingDots: View {
             }
         }
         .frame(width: 88, height: 28)
-        .accessibilityLabel("Sending")
+        .accessibilityLabel(L("Sending", "ببعت"))
     }
 }
 
@@ -625,9 +628,9 @@ private struct CommandBarIconButtonStyle: ButtonStyle {
     }
 }
 
-/// Work as a team: the next task, and only that one, is split between agents that work side by side.
+/// Work as a team: the same switch as in Settings > Agents.
 private struct CommandBarTeamButton: View {
-    @AppStorage(AgentOptions.Key.teamNext, store: AgentOptions.store) private var isOn = false
+    @AppStorage(AgentOptions.Key.splitsAlone, store: AgentOptions.store) private var isOn = false
 
     var body: some View {
         CommandBarHoverReader { hovered in
@@ -639,8 +642,8 @@ private struct CommandBarTeamButton: View {
             }
             .buttonStyle(CommandBarIconButtonStyle(diameter: 28, hovered: hovered || isOn))
         }
-        .help(isOn ? "A team works on your next task" : "Let several agents work on it together")
-        .accessibilityLabel("Work as a team")
+        .help(isOn ? L("The team is on: several agents share a task that can be split", "الفريق شغال: المهام بتتوزع على كذا وكيل") : L("Let several agents work on it together", "خلّي كذا وكيل يشتغلوا مع بعض"))
+        .accessibilityLabel(L("Work as a team", "اشتغلوا فريق"))
         .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 }
@@ -662,8 +665,8 @@ private struct CommandBarMicButton: View {
                 }
                 .buttonStyle(CommandBarIconButtonStyle(diameter: diameter, hovered: hovered))
             }
-            .help("Speak (⌘D)")
-            .accessibilityLabel("Speak")
+            .help(L("Speak (⌘D)", "اتكلم (⌘D)"))
+            .accessibilityLabel(L("Speak", "اتكلم"))
         }
     }
 }
@@ -690,8 +693,8 @@ private struct CommandBarWaveformButton: View {
             .contentShape(Capsule())
         }
         .buttonStyle(CommandBarPressStyle())
-        .help("Stop listening (⌘D)")
-        .accessibilityLabel("Stop listening")
+        .help(L("Stop listening (⌘D)", "بطّل تسمع (⌘D)"))
+        .accessibilityLabel(L("Stop listening", "بطّل تسمع"))
     }
 }
 
@@ -710,13 +713,13 @@ private struct CommandBarStopButton: View {
             Button(action: action) {
                 HStack(spacing: 5) {
                     Image(systemName: "stop.fill").font(.system(size: 8, weight: .bold))
-                    Text("Stop").font(.system(size: 12.5, weight: .semibold))
+                    Text(L("Stop", "وقّف")).font(.system(size: 12.5, weight: .semibold))
                 }
             }
             .buttonStyle(CommandBarStopStyle(hovered: hovered))
         }
-        .help("Stop (Esc Esc)")
-        .accessibilityLabel("Stop task")
+        .help(L("Stop (Esc Esc)", "وقّف (esc مرتين)"))
+        .accessibilityLabel(L("Stop task", "وقّف المهمة"))
     }
 }
 
@@ -755,8 +758,8 @@ private struct CommandBarMinimizeButton: View {
             }
             .buttonStyle(CommandBarPressStyle())
         }
-        .help(hotKeyName.isEmpty ? "Minimize" : "Minimize (\(hotKeyName))")
-        .accessibilityLabel("Minimize")
+        .help(hotKeyName.isEmpty ? L("Minimize", "صغّره") : L("Minimize (\(hotKeyName))", "صغّره (\(hotKeyName))"))
+        .accessibilityLabel(L("Minimize", "صغّره"))
     }
 }
 
@@ -770,7 +773,7 @@ private struct CommandBarElapsed: View {
     var body: some View {
         Group {
             if escapeArmed {
-                Text("Esc again to stop")
+                Text(L("Esc again to stop", "دوس esc كمان مرة عشان يقف"))
                     .foregroundStyle(.secondary)
             } else if let startedAt, !animates {
                 Text(CommandBarTiming.elapsedText(Date().timeIntervalSince(startedAt)))
@@ -809,10 +812,10 @@ private struct CommandBarModelMenu: View {
                     }
                 }
                 Divider()
-                Button("New Conversation") { model.onNewConversation() }
-                Button("Clear the Card and Drawings") { model.onClearScreen() }
-                Button("Use My Hand as the Mouse") { HandModel.shared.turn(!HandModel.shared.isOn) }
-                Button("Settings…") { model.onSettings() }
+                Button(L("New Conversation", "محادثة جديدة")) { model.onNewConversation() }
+                Button(L("Clear the Card and Drawings", "امسح الكارت والرسم")) { model.onClearScreen() }
+                Button(L("Use My Hand as the Mouse", "إيدي بدل الماوس")) { HandModel.shared.turn(!HandModel.shared.isOn) }
+                Button(L("Settings…", "الإعدادات")) { model.onSettings() }
             } label: {
                 HStack(spacing: 3) {
                     Text(Self.label(for: model.modelID))
@@ -832,7 +835,7 @@ private struct CommandBarModelMenu: View {
             .buttonStyle(.plain)
             .menuIndicator(.hidden)
             .fixedSize()
-            .accessibilityLabel("Model")
+            .accessibilityLabel(L("Model", "الموديل"))
             .accessibilityValue(ModelChoice.named(model.modelID).name)
         }
         .help(ModelChoice.named(model.modelID).detail)
@@ -922,7 +925,7 @@ private struct CommandBarSheet: View {
                             if model.panelIsKey {
                                 // Typed words answer the card as a steer (it declines, then sends them).
                                 CommandBarFieldRow(model: model, meter: meter, glyph: .none,
-                                                   placeholder: "Or tell Chef Driver what to do instead…",
+                                                   placeholder: L("Or tell Chef Driver what to do instead…", "أو قول لشيف يعمل إيه بدالها…"),
                                                    isFirst: false, showsModelMenu: false)
                             }
                         }
@@ -958,7 +961,7 @@ private struct CommandBarHint: View {
                 .frame(width: CommandPanelView.glyphWidth)
                 .padding(.leading, CommandPanelView.leadingPadding)
                 .padding(.trailing, CommandPanelView.glyphGap)
-            Text(CommandPanelCommandText.attributed(text, baseSize: 12.5))
+            Text(CommandPanelCommandText.attributed(InArabic.sided(shownProblem(text), whole: false), baseSize: 12.5))
                 .font(.system(size: 12.5))
                 .foregroundStyle(.secondary)
                 .lineSpacing(2)
@@ -1060,12 +1063,12 @@ private struct CommandBarHistoryItem: View {
             Image(systemName: "arrow.turn.down.right")
                 .font(.system(size: 10))
                 .foregroundStyle(.tertiary)
-                .accessibilityLabel("Follow-up")
+                .accessibilityLabel(L("Follow-up", "تكملة"))
         case .error:
             Image(systemName: "exclamationmark.circle.fill")
                 .font(.system(size: 11))
                 .foregroundStyle(Color(nsColor: .systemRed))
-                .accessibilityLabel("Error")
+                .accessibilityLabel(L("Error", "مشكلة"))
         default:
             Color.clear.frame(width: 1, height: 1)
         }
@@ -1097,10 +1100,10 @@ private struct CommandBarErrorButtons: View {
     var body: some View {
         HStack(spacing: CommandPanelView.controlGap) {
             Spacer(minLength: 0)
-            CommandBarTextButton(title: "Settings…", prominent: false) { actions.onSettings() }
+            CommandBarTextButton(title: L("Settings…", "الإعدادات"), prominent: false) { actions.onSettings() }
             if let instruction = actions.retryInstruction {
-                CommandBarTextButton(title: actions.goesOn ? "Continue" : "Try Again", prominent: true) { actions.onRetry() }
-                    .help(actions.goesOn ? "Go on with “\(instruction.truncatedForDisplay(60))”" : "Run “\(instruction.truncatedForDisplay(60))” again")
+                CommandBarTextButton(title: actions.goesOn ? L("Continue", "كمّل") : L("Try Again", "جرّب تاني"), prominent: true) { actions.onRetry() }
+                    .help(actions.goesOn ? L("Go on with “\(instruction.truncatedForDisplay(60))”", "كمّل «\(instruction.truncatedForDisplay(60))»") : L("Run “\(instruction.truncatedForDisplay(60))” again", "نفّذ «\(instruction.truncatedForDisplay(60))» تاني"))
             }
         }
         .padding(.trailing, CommandPanelView.buttonRowTrailing)
@@ -1143,7 +1146,7 @@ private struct CommandBarConfirm: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(InArabic.sided(question))
+            Text(InArabic.sided(CalmWords.of(question, CalmLook.isArabic)))
                 .font(.system(size: 15))
                 .foregroundStyle(.primary)
                 .lineSpacing(2)
@@ -1155,7 +1158,7 @@ private struct CommandBarConfirm: View {
                 .padding(.trailing, CommandPanelView.sheetTextTrailing)
             if let voice {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(voice.text).font(.system(size: 12)).foregroundStyle(.secondary)
+                    Text(CalmWords.of(voice.text, CalmLook.isArabic)).font(.system(size: 12)).foregroundStyle(.secondary)
                     if let word = voice.word { Text(word).font(.system(size: 20, weight: .bold)) }
                 }
                 .padding(.horizontal, 12)
@@ -1168,8 +1171,8 @@ private struct CommandBarConfirm: View {
             }
             HStack(spacing: CommandPanelView.controlGap) {
                 Spacer(minLength: 0)
-                CommandBarTextButton(title: "Cancel", prominent: false, key: showsKeys ? "esc" : nil) { onAnswer(false) }
-                CommandBarTextButton(title: "Continue", prominent: true, key: showsKeys ? "↩" : nil) { onAnswer(true) }
+                CommandBarTextButton(title: L("Cancel", "لأ، استنى"), prominent: false, key: showsKeys ? "esc" : nil) { onAnswer(false) }
+                CommandBarTextButton(title: L("Continue", "كمّل"), prominent: true, key: showsKeys ? "↩" : nil) { onAnswer(true) }
             }
             .padding(.top, 14)
             .padding(.trailing, CommandPanelView.buttonRowTrailing)
@@ -1399,7 +1402,7 @@ struct CommandPanelTextField: NSViewRepresentable {
         field.cell?.wraps = false
         field.cell?.isScrollable = true
         field.lineBreakMode = .byClipping
-        field.setAccessibilityLabel("Instruction")
+        field.setAccessibilityLabel(L("Instruction", "الطلب"))
         field.setContentHuggingPriority(.defaultLow, for: .horizontal)
         field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         field.delegate = context.coordinator
@@ -1572,7 +1575,7 @@ private struct ChefIcon: View {
             }
             .overlay(CommandPanelDragArea(onClick: { model.onRowClicked() }, onDragStarted: { model.onDragStarted() },
                                              onDragEnded: { model.onDragEnded() }))
-            .help("Ask Chef Driver")
+            .help(L("Ask Chef Driver", "اطلب من شيف"))
             .onChange(of: model.hoverOpen) { _, open in
                 if open { perform(hop: 18, tilt: 8, squash: 0.2) }
             }

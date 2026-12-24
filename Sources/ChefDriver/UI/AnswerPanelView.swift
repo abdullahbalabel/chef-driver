@@ -112,7 +112,7 @@ final class AnswerPanelController {
             format.locale = Locale(identifier: "en_US_POSIX")
             format.dateFormat = "yyyy-MM-dd HH-mm-ss"
             try write(to: folder.appendingPathComponent("\(name.isEmpty ? "Chef" : name) \(format.string(from: Date())).png"))
-            model.saved = folder == AgentOptions.usualCardFolder ? CalmWords.of("Saved in Pictures › Chef", model.isArabic) : (model.isArabic ? "اتحفظت في " : "Saved in ") + "“\(folder.lastPathComponent)”"
+            model.saved = folder == AgentOptions.usualCardFolder ? CalmWords.of("Saved in Pictures › Chef", CalmLook.isArabic) : L("Saved in ", "اتحفظت في ") + "“\(folder.lastPathComponent)”"
         } catch { model.saved = error.localizedDescription }
     }
 
@@ -198,8 +198,8 @@ struct AnswerPanelCard: View {
                 HStack(alignment: .top, spacing: 4 * k) {
                     text(panel.title, 16, p.ink, bold: true).padding(.top, 3 * k)
                     if !isPicture {
-                        AnswerButton(symbol: "square.and.arrow.down", name: CalmWords.of("Keep", ar), p: p, k: k) { model.onKeep() }
-                        AnswerButton(symbol: "xmark", name: CalmWords.of("Close", ar), p: p, k: k) { model.onClose() }
+                        AnswerButton(symbol: "square.and.arrow.down", name: CalmWords.of("Keep", CalmLook.isArabic), p: p, k: k) { model.onKeep() }
+                        AnswerButton(symbol: "xmark", name: CalmWords.of("Close", CalmLook.isArabic), p: p, k: k) { model.onClose() }
                     }
                 }
                 if let about = panel.about { text(about, 12, p.soft).padding(.top, 3 * k) }
@@ -218,7 +218,7 @@ struct AnswerPanelCard: View {
 
     /// A text on its own side: Arabic from the right, English from the left, whatever the panel's language.
     private func text(_ text: String, _ size: CGFloat, _ colour: Color, bold: Bool = false) -> some View {
-        Text(InArabic.sided(text, otherwise: ar))
+        Text(InArabic.sided(ar ? InArabic.named(text) : text, otherwise: ar))
             .font(.system(size: size * k, weight: bold ? .semibold : .regular)).foregroundStyle(colour).lineSpacing(3 * k)
             .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -249,12 +249,12 @@ struct AnswerPanelCard: View {
             ForEach(Array(part.items.enumerated()), id: \.offset) { i, item in
                 HStack(alignment: .top, spacing: 11 * k) {
                     VStack(alignment: .leading, spacing: 2 * k) {
-                        if item.isBest { text("★ " + CalmWords.of("Best choice", ar), 11.5, p.accent, bold: true) }
+                        if item.isBest { text("★ " + CalmWords.of("Best choice", CalmLook.isArabic), 11.5, p.accent, bold: true) }
                         text(item.title, 14, p.ink, bold: true)
                         if let detail = item.detail, !detail.isEmpty { text(detail, 13, p.soft) }
                         // A picture opens nothing.
                         if !isPicture, let url = item.url.flatMap(URL.init(string:)), ["http", "https"].contains(url.scheme?.lowercased() ?? "") {
-                            Link(CalmWords.of("Open", ar) + " ↗", destination: url).font(.system(size: 12.5 * k, weight: .semibold)).foregroundStyle(p.accent).padding(.top, 3 * k).help(url.host ?? "")
+                            Link(CalmWords.of("Open", CalmLook.isArabic) + " ↗", destination: url).font(.system(size: 12.5 * k, weight: .semibold)).foregroundStyle(p.accent).padding(.top, 3 * k).help(url.host ?? "")
                         }
                     }
                     if let tag = item.tag, !tag.isEmpty {
@@ -372,17 +372,17 @@ struct AnswerPanelCard: View {
     /// Where the numbers are from, always.
     private func sources(_ panel: AnswerPanel) -> some View {
         var words = AttributedString(ar ? "\u{200F}" : "")
-        if !panel.sources.isEmpty { words += AttributedString(CalmWords.of(panel.isResult ? "Links" : "Source", ar) + ": ") }
+        if !panel.sources.isEmpty { words += AttributedString(CalmWords.of(panel.isResult ? "Links" : "Source", CalmLook.isArabic) + ": ") }
         for (i, source) in panel.sources.enumerated() {
             if i > 0 { words += AttributedString(ar ? "، " : ", ") }
             var name = AttributedString(source.text)
             if let url = source.url.flatMap(URL.init(string:)), ["http", "https"].contains(url.scheme?.lowercased() ?? "") { name.link = url; name.foregroundColor = p.accent }
             words += name
         }
-        if panel.computed { words += AttributedString((panel.sources.isEmpty ? "" : "  ·  ") + CalmWords.of("Worked out here", ar)) }
+        if panel.computed { words += AttributedString((panel.sources.isEmpty ? "" : "  ·  ") + CalmWords.of("Worked out here", CalmLook.isArabic)) }
         return VStack(alignment: .leading, spacing: 2) {
             if words.characters.contains(where: \.isLetter) { Text(words).font(.system(size: 12 * k)).foregroundStyle(p.soft).tint(p.accent).fixedSize(horizontal: false, vertical: true) }
-            if panel.fromPicture { text(CalmWords.of("Read from a picture of the screen, so please check", ar), 12, p.amber) }
+            if panel.fromPicture { text(CalmWords.of("Read from a picture of the screen, so please check", CalmLook.isArabic), 12, p.amber) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }

@@ -46,15 +46,15 @@ final class Hands: NSObject {
         ears.fate = { [weak self] what, loudest, room, seconds in DispatchQueue.main.async {
             HandDiary.note(["heard": what.rawValue, "loudest": String(format: "%.4f", loudest), "room": String(format: "%.4f", room), "seconds": String(format: "%.1f", seconds)])
             guard let self, self.model.isOn, self.rests.isEmpty else { return }
-            if what == .unsure, seconds > 0.4, loudest > room * 6 { self.overlay.say("سمعتك بس الكلام مش واضح. قولها تاني", sign: "ear", seconds: 3) }
-            if what == .noModel || what == .late, seconds > 0.4, loudest > room * 6 { self.overlay.say("السمع كان لسه بيجهز. قولها تاني", sign: "ear", seconds: 3) }
+            if what == .unsure, seconds > 0.4, loudest > room * 6 { self.overlay.say(L("I heard you, but not clearly. Say it again", "سمعتك بس الكلام مش واضح. قولها تاني"), sign: "ear", seconds: 3) }
+            if what == .noModel || what == .late, seconds > 0.4, loudest > room * 6 { self.overlay.say(L("I was still getting ready to listen. Say it again", "السمع كان لسه بيجهز. قولها تاني"), sign: "ear", seconds: 3) }
         } }
         for name in Self.reasons.keys {
             NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(changed), name: name, object: nil)
             if name.rawValue.hasPrefix("com.apple") { DistributedNotificationCenter.default().addObserver(self, selector: #selector(changed), name: name, object: nil, suspensionBehavior: .deliverImmediately) }
         }
         checkLock()
-        NotificationCenter.default.addObserver(forName: .AVCaptureSessionRuntimeError, object: eyes.session, queue: .main) { [weak self] _ in MainActor.assumeIsolated { if let self, self.wantsCamera { self.failed("الكاميرا وقفت. جرّب تاني.") } } }
+        NotificationCenter.default.addObserver(forName: .AVCaptureSessionRuntimeError, object: eyes.session, queue: .main) { [weak self] _ in MainActor.assumeIsolated { if let self, self.wantsCamera { self.failed(L("The camera stopped. Try again.", "الكاميرا وقفت. جرّب تاني.")) } } }
         for name in [NSWindow.willCloseNotification, NSWindow.didChangeOcclusionStateNotification, NSWindow.didMiniaturizeNotification, NSWindow.didDeminiaturizeNotification] { NotificationCenter.default.addObserver(self, selector: #selector(pageChanged), name: name, object: nil) }
         // Also when the system ends it: no button of the mouse stays down.
         signal(SIGTERM) { _ in } // caught and not ignored: what Chef starts would inherit that, and couldn't be ended
@@ -124,11 +124,11 @@ final class Hands: NSObject {
                 guard wantsCamera else { return eyes.stop() }
                 beganAt = CACurrentMediaTime()
                 (model.trouble, model.help) = (nil, nil)
-                if model.isOn, !greeted { greeted = true; overlay.say("إيدك شغّالة. عشان توقفها: \(model.hasKeys ? Self.keys : "علامة الإيد في شريط شيف")", sign: "hand.point.up.left.fill", seconds: 4) }
+                if model.isOn, !greeted { greeted = true; overlay.say(L("Your hand is on. To turn it off: \(model.hasKeys ? Self.keys : "the hand in Chef's bar")", "إيدك شغّالة. عشان توقفها: \(model.hasKeys ? Self.keys : "علامة الإيد في شريط شيف")"), sign: "hand.point.up.left.fill", seconds: 4) }
             }
             catch HandEyes.Trouble.notWanted {}
-            catch HandEyes.Trouble.notAllowed { failed("الكاميرا مقفولة على شيف.\nافتحها من إعدادات النظام: الخصوصية والأمان، ثم الكاميرا.", help: ("افتح الصفحة", "Privacy_Camera")) }
-            catch { failed("مش لاقي كاميرا. لو الـ laptop مقفول، افتحه وجرّب تاني.") }
+            catch HandEyes.Trouble.notAllowed { failed(L("Chef may not use the camera.\nAllow it in System Settings: Privacy & Security, then Camera.", "الكاميرا مقفولة على شيف.\nافتحها من إعدادات النظام: الخصوصية والأمان، ثم الكاميرا."), help: (L("Open the page", "افتح الصفحة"), "Privacy_Camera")) }
+            catch { failed(L("I find no camera. If the laptop is closed, open it and try again.", "مش لاقي كاميرا. لو الجهاز مقفول، افتحه وجرّب تاني.")) }
         }
     }
     private var greeted = false, beganAt: Double?, againAt = -100.0, work: NSObjectProtocol?
@@ -145,7 +145,7 @@ final class Hands: NSObject {
             if self.wantsCamera, let began = self.beganAt, now - max(began, self.seenAt) > 3 {
                 // Once more from the beginning, before he is bothered with it.
                 if now - self.againAt > 60 { self.againAt = now; return self.look(again: true) }
-                self.failed("الكاميرا مش بتبعت صورة. اتأكد إن مفيش حاجة مغطياها أو برنامج تاني ماسكها، وجرّب تاني.")
+                self.failed(L("The camera sends no picture. See that nothing covers it and no other app holds it, and try again.", "الكاميرا مش بتبعت صورة. اتأكد إن مفيش حاجة مغطياها أو برنامج تاني ماسكها، وجرّب تاني."))
             }
         } }
         let looks = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.lookAtChef() } }
@@ -192,7 +192,7 @@ final class Hands: NSObject {
     private func turn(on: Bool) {
         listenForKeys()
         if on {
-            guard HandTargets.isAllowed(asks: false) else { return failed("شيف محتاج إذن التحكم في الجهاز الأول.\nشغّله من صفحة Permissions هنا في الإعدادات.") }
+            guard HandTargets.isAllowed(asks: false) else { return failed(L("Chef needs the Accessibility permission first.\nTurn it on under Permissions here in Settings.", "شيف محتاج إذن التحكم في الجهاز الأول.\nشغّله من صفحة الأذونات هنا في الإعدادات.")) }
             // The trial app from before: two of them would do everything twice.
             NSRunningApplication.runningApplications(withBundleIdentifier: "app.chefdriver.hands").forEach { $0.terminate() }
         }
@@ -200,7 +200,7 @@ final class Hands: NSObject {
         if on, model.usesVoice { VoiceModelStore.shared.prepare() }
         if !on { targets.callOff(); releaseModel() }
         look()
-        if !on { overlay.say(model.hasKeys ? "الإشارات وقفت. \(Self.keys) يشغّلها تاني" : "الإشارات وقفت", sign: "hand.raised.slash.fill", seconds: 3) }
+        if !on { overlay.say(model.hasKeys ? L("Gestures are off. \(Self.keys) turns them on again", "الإشارات وقفت. \(Self.keys) يشغّلها تاني") : L("Gestures are off", "الإشارات وقفت"), sign: "hand.raised.slash.fill", seconds: 3) }
     }
 
     /// The speech model goes after a while, unless Chef listens with it himself.
@@ -208,12 +208,12 @@ final class Hands: NSObject {
 
     private func voice(_ on: Bool) {
         guard on else { model.usesVoice = false; kept.set(false, forKey: "usesVoice"); ears.drop(); releaseModel(); return }
-        guard HandEars.isReady else { model.trouble = "موديل السمع لسه مش على الجهاز.\nنزّله من صفحة Voice هنا في الإعدادات."; return }
+        guard HandEars.isReady else { model.trouble = L("The voice model isn't on this Mac yet.\nDownload it under Voice here in Settings.", "موديل السمع لسه مش على الجهاز.\nنزّله من صفحة الصوت هنا في الإعدادات."); return }
         Task {
             let may = await HandEars.allowed()
             model.usesVoice = may
             kept.set(may, forKey: "usesVoice")
-            if !may { model.trouble = "الميكروفون مقفول على شيف.\nافتحه من إعدادات النظام: الخصوصية والأمان، ثم الميكروفون." } else if model.isOn { VoiceModelStore.shared.prepare() }
+            if !may { model.trouble = L("Chef may not use the microphone.\nAllow it in System Settings: Privacy & Security, then Microphone.", "الميكروفون مقفول على شيف.\nافتحه من إعدادات النظام: الخصوصية والأمان، ثم الميكروفون.") } else if model.isOn { VoiceModelStore.shared.prepare() }
         }
     }
 
@@ -237,23 +237,23 @@ final class Hands: NSObject {
         guard chef.asks != question else { return }
         question = chef.asks
         eyes.asksHead = !question.isEmpty
-        if question == "plan", !model.off.contains("thumb") || !model.off.contains("nod") { overlay.say("موافق على الخطة؟ إبهام لفوق أو هزّ راسك", sign: "hand.thumbsup.fill", seconds: 4.5) }
-        if question == "risk", !model.off.contains("thumb") { overlay.say("شيف بيسألك. الموافقة بصوتك أو بالماوس، وإبهام لتحت يلغيها", sign: "hand.thumbsdown.fill", seconds: 4.5) }
+        if question == "plan", !model.off.contains("thumb") || !model.off.contains("nod") { overlay.say(L("Is the plan right? Thumb up, or nod", "موافق على الخطة؟ إبهام لفوق أو هزّ راسك"), sign: "hand.thumbsup.fill", seconds: 4.5) }
+        if question == "risk", !model.off.contains("thumb") { overlay.say(L("Chef asks you. Approve by voice or mouse; a thumb down refuses", "شيف بيسألك. الموافقة بصوتك أو بالماوس، وإبهام لتحت يلغيها"), sign: "hand.thumbsdown.fill", seconds: 4.5) }
     }
 
     /// The question that has its answer: a thumb and a nod together are one.
     private var answered = ""
 
     private func answer(_ yes: Bool, withHead: Bool) {
-        if practises { return overlay.say(yes ? withHead ? "أيوه: كده توافق" : "إبهام لفوق: كده توافق" : withHead ? "لأ: كده ترفض" : "إبهام لتحت: كده ترفض", sign: yes ? "hand.thumbsup.fill" : "hand.thumbsdown.fill") }
+        if practises { return overlay.say(yes ? withHead ? L("Yes: this approves", "أيوه: كده توافق") : L("Thumb up: this approves", "إبهام لفوق: كده توافق") : withHead ? L("No: this refuses", "لأ: كده ترفض") : L("Thumb down: this refuses", "إبهام لتحت: كده ترفض"), sign: yes ? "hand.thumbsup.fill" : "hand.thumbsdown.fill") }
         // The question he saw, by its number: another one may have come since.
         guard model.isOn, !chef.asks.isEmpty else { return }
         // What can't be undone is never agreed to with a gesture. Called off, it can be.
-        guard chef.asks == "plan" || chef.asks == "risk" && !yes else { return overlay.say("دي خطوة مهمة: وافق عليها بصوتك أو بالماوس", sign: "hand.raised.fill", seconds: 3.5) }
+        guard chef.asks == "plan" || chef.asks == "risk" && !yes else { return overlay.say(L("This step is a risky one: approve it by voice or mouse", "دي خطوة مهمة: وافق عليها بصوتك أو بالماوس"), sign: "hand.raised.fill", seconds: 3.5) }
         let id = chef.id
         (answered, question, chef.asks, eyes.asksHead) = (id, "", "", false)
-        guard link.chef.answer(yes, id) else { answered = ""; return overlay.say("شيف ما استلمش الرد. قوله بصوتك أو من الزرار", sign: "exclamationmark.triangle.fill", seconds: 3) }
-        overlay.say(yes ? "تمام، شيف بدأ" : "تمام، شيف مش هيعملها", sign: yes ? "hand.thumbsup.fill" : "hand.thumbsdown.fill"); HandDiary.note(["answer": yes ? "yes" : "no", "with": withHead ? "head" : "thumb"])
+        guard link.chef.answer(yes, id) else { answered = ""; return overlay.say(L("Chef didn't get the answer. Say it, or use the button", "شيف ما استلمش الرد. قوله بصوتك أو من الزرار"), sign: "exclamationmark.triangle.fill", seconds: 3) }
+        overlay.say(yes ? L("Good, Chef has started", "تمام، شيف بدأ") : L("Good, Chef won't do it", "تمام، شيف مش هيعملها"), sign: yes ? "hand.thumbsup.fill" : "hand.thumbsdown.fill"); HandDiary.note(["answer": yes ? "yes" : "no", "with": withHead ? "head" : "thumb"])
     }
 
     private func gone(_ change: Presence.Change) {
@@ -262,15 +262,15 @@ final class Hands: NSObject {
         guard let busy, busy.at > Clock.now - after - 3 else { return }
         self.busy = nil
         let state = link.state(), name = busy.what.prefix(60)
-        if !state.asks.isEmpty { overlay.say("أهلًا. شيف مستني ردك", sign: "questionmark.circle.fill", seconds: 6) }
-        else if state.isBusy { overlay.say(state.now.isEmpty ? "أهلًا. شيف لسه شغال" : "أهلًا. شيف لسه شغال على: \(state.now.prefix(60))", sign: "clock.fill", seconds: 6) }
-        else { overlay.say(name.isEmpty ? "أهلًا. شيف خلّص" : "أهلًا. شيف خلّص: \(name)", sign: "checkmark.circle.fill", seconds: 7) }
+        if !state.asks.isEmpty { overlay.say(L("Welcome back. Chef waits for your answer", "أهلًا. شيف مستني ردك"), sign: "questionmark.circle.fill", seconds: 6) }
+        else if state.isBusy { overlay.say(state.now.isEmpty ? L("Welcome back. Chef is still working", "أهلًا. شيف لسه شغال") : L("Welcome back. Chef is still at: \(state.now.prefix(60))", "أهلًا. شيف لسه شغال على: \(state.now.prefix(60))"), sign: "clock.fill", seconds: 6) }
+        else { overlay.say(name.isEmpty ? L("Welcome back. Chef is done", "أهلًا. شيف خلّص") : L("Welcome back. Chef is done: \(name)", "أهلًا. شيف خلّص: \(name)"), sign: "checkmark.circle.fill", seconds: 7) }
     }
 
     /// A push through the air: the next slide while something is shown on the whole screen, or else Chef's card goes.
     private func pushed(_ way: Int) {
-        if practises { return overlay.say(way > 0 ? "زقة لليمين" : "زقة للشمال", sign: way > 0 ? "arrow.right" : "arrow.left") }
-        if Self.shows { HandActs.key(way < 0 ? 124 : 123); return overlay.say(way < 0 ? "اللي بعدها" : "اللي قبلها", sign: way < 0 ? "arrow.left" : "arrow.right", seconds: 1) }
+        if practises { return overlay.say(way > 0 ? L("Push to the right", "زقة لليمين") : L("Push to the left", "زقة للشمال"), sign: way > 0 ? "arrow.right" : "arrow.left") }
+        if Self.shows { HandActs.key(way < 0 ? 124 : 123); return overlay.say(way < 0 ? L("Next", "اللي بعدها") : L("Previous", "اللي قبلها"), sign: way < 0 ? "arrow.left" : "arrow.right", seconds: 1) }
         _ = link.chef.closeCard()
     }
 
@@ -281,7 +281,7 @@ final class Hands: NSObject {
     /// The page goes with the hand, as on a phone: pushed up it goes on, and the other way around for whoever likes that.
     private func turnPage(_ way: Int) {
         let isDown = (way > 0) != model.scrollsBack
-        overlay.say(isDown ? "لتحت" : "لفوق", sign: isDown ? "arrow.down" : "arrow.up", seconds: 0.8)
+        overlay.say(isDown ? L("Down", "لتحت") : L("Up", "لفوق"), sign: isDown ? "arrow.down" : "arrow.up", seconds: 0.8)
         guard !practises, model.isOn, rests.isEmpty, !Self.shows else { return }
         // Where the mouse is, when that is on the window in front, or else its middle.
         let mouse = CGEvent(source: nil)?.location ?? .zero, front = NSWorkspace.shared.frontmostApplication?.processIdentifier
@@ -294,7 +294,7 @@ final class Hands: NSObject {
     /// The window that a hand put down last: the opposite brings it back.
     private var lowered: (window: AXUIElement, at: Double)?
     private func window(_ grows: Bool) {
-        guard !practises else { return overlay.say(grows ? "قبضة واتفتحت: كده الشباك يملا الشاشة" : "كف واتقفل: كده الشباك ينزل تحت", sign: grows ? Self.signs.grows : Self.signs.lowers) }
+        guard !practises else { return overlay.say(grows ? L("A fist that opened: this fills the screen with the window", "قبضة واتفتحت: كده الشباك يملا الشاشة") : L("A palm that closed: this puts the window away", "كف واتقفل: كده الشباك ينزل تحت"), sign: grows ? Self.signs.grows : Self.signs.lowers) }
         guard model.isOn, rests.isEmpty, !link.state().canStop else { return }
         let last = lowered.flatMap { CACurrentMediaTime() - $0.at < 20 ? $0.window : nil }
         lowered = nil
@@ -305,12 +305,12 @@ final class Hands: NSObject {
         } then: { [weak self] in
             guard let self else { return }
             if let down { self.lowered = (down, CACurrentMediaTime()) }
-            if isBack { return self.overlay.say("رجّعت الشباك", sign: "arrow.up", seconds: 1.4) }
+            if isBack { return self.overlay.say(L("The window is back", "رجّعت الشباك"), sign: "arrow.up", seconds: 1.4) }
             switch how {
-            case .done: self.overlay.say(grows ? "الشباك ملا الشاشة" : "نزّلت الشباك. افتح قبضتك يرجع", sign: grows ? Self.signs.grows : Self.signs.lowers, seconds: grows ? 1.4 : 2.2)
-            case .already: self.overlay.say("الشباك مالي الشاشة أصلًا", sign: Self.signs.grows, seconds: 1.8)
-            case .fixed: self.overlay.say(grows ? "الشباك ده مقاسه ثابت" : "الشباك ده ما بينزلش", sign: "exclamationmark.triangle.fill", seconds: 2.4)
-            case .none: self.overlay.say("مفيش شباك قدامي. دوس على واحد الأول", sign: "macwindow", seconds: 2.4)
+            case .done: self.overlay.say(grows ? L("The window fills the screen", "الشباك ملا الشاشة") : L("The window is down. Open your fist to bring it back", "نزّلت الشباك. افتح قبضتك يرجع"), sign: grows ? Self.signs.grows : Self.signs.lowers, seconds: grows ? 1.4 : 2.2)
+            case .already: self.overlay.say(L("The window fills the screen already", "الشباك مالي الشاشة أصلًا"), sign: Self.signs.grows, seconds: 1.8)
+            case .fixed: self.overlay.say(grows ? L("This window has a fixed size", "الشباك ده مقاسه ثابت") : L("This window can't be put away", "الشباك ده ما بينزلش"), sign: "exclamationmark.triangle.fill", seconds: 2.4)
+            case .none: self.overlay.say(L("No window is in front. Click one first", "مفيش شباك قدامي. دوس على واحد الأول"), sign: "macwindow", seconds: 2.4)
             }
         }
     }
@@ -325,7 +325,7 @@ final class Hands: NSObject {
     }
 
     /// A pinch on the button of a risky step: that button is for the mouse. A finger in the air may have meant something else.
-    func refuseRisk() { overlay.say("دي خطوة مهمة: وافق عليها بصوتك أو بالماوس", sign: "hand.raised.fill", seconds: 3.5) }
+    func refuseRisk() { overlay.say(L("This step is a risky one: approve it by voice or mouse", "دي خطوة مهمة: وافق عليها بصوتك أو بالماوس"), sign: "hand.raised.fill", seconds: 3.5) }
 
     // MARK: Taking something along
 
@@ -335,8 +335,8 @@ final class Hands: NSObject {
         if !practises, held == nil { holding = { [weak self] in self?.grab(at: point) }; return }
         let thing = held ?? nil
         // Down and up again on a button is a click, and nobody can take a button along.
-        if let kind = thing?.target.kind, ["button", HandTargets.windowButton, "link", "menu item", "menu", "menu button", "checkbox", "tab or choice", "Dock icon"].contains(kind) { return overlay.say("ده زرار، ما بيتنقلش", sign: "hand.raised.slash.fill") }
-        overlay.say("ماسكها. حرّك إيدك وافتح صوابعك مكان ما تحب", sign: "hand.draw.fill", seconds: 2)
+        if let kind = thing?.target.kind, ["button", HandTargets.windowButton, "link", "menu item", "menu", "menu button", "checkbox", "tab or choice", "Dock icon"].contains(kind) { return overlay.say(L("That is a button, it can't be moved", "ده زرار، ما بيتنقلش"), sign: "hand.raised.slash.fill") }
+        overlay.say(L("I have it. Move your hand and open your fingers where you want it", "ماسكها. حرّك إيدك وافتح صوابعك مكان ما تحب"), sign: "hand.draw.fill", seconds: 2)
         guard !practises, model.isOn, rests.isEmpty else { return }
         // A file by its middle; a window or a slider exactly where the finger is.
         let isFile = thing?.bundle == "com.apple.finder" && thing?.frame != nil || ["row", "item", "picture"].contains(thing?.target.kind ?? "")
@@ -373,12 +373,12 @@ final class Hands: NSObject {
         func done(_ what: String, _ sign: String = "bolt.fill") { overlay.say(what, sign: sign, seconds: 1.8); diary.add("said"); model.today = diary.today; HandDiary.note(["said": "done at once", "ms": String(Int((CACurrentMediaTime() - began) * 1000))]) }
         func orChef() { if let target { giveChef(text, [(word: Pointing.parts(of: text).first?.word ?? "ده", target: target)]) } }
         if quick == .handsOff { diary.add("said"); model.today = diary.today; turn(on: false); return true }
-        guard carried == nil else { overlay.say("سيب اللي في إيدك الأول", sign: "hand.draw.fill"); return true }
+        guard carried == nil else { overlay.say(L("Let go of what you hold first", "سيب اللي في إيدك الأول"), sign: "hand.draw.fill"); return true }
         if case .scroll(let way) = quick {
             guard armed else { return false }
             let point = pointer
             DispatchQueue.global(qos: .userInitiated).async { HandActs.page(way, at: point) }
-            done(way > 0 ? "نزلت" : "طلعت", way > 0 ? "arrow.down" : "arrow.up")
+            done(way > 0 ? L("Scrolled down", "نزلت") : L("Scrolled up", "طلعت"), way > 0 ? "arrow.down" : "arrow.up")
             return true
         }
         guard let target, let found = targets.found(target), target.app != "ChefDriver", target.app != "Chef Driver" else { return false }
@@ -386,7 +386,7 @@ final class Hands: NSObject {
         switch quick {
         case .open, .press:
             guard found.element != nil, target.kind != HandTargets.windowButton, !found.hasNoName, found.bundle == "com.apple.finder" && ["item", "row", "picture"].contains(target.kind) || !Quick.isRisky(target.name), quick == .press || found.bundle == "com.apple.finder" || !["text", "field", "place", "checkbox"].contains(target.kind) else { return false }
-            targets.act { [targets] _ in targets.press(found, opens: quick == .open) } then: { $0 ? done(quick == .open ? "فتحت \(name)" : "دوست على \(name)") : orChef() }
+            targets.act { [targets] _ in targets.press(found, opens: quick == .open) } then: { $0 ? done(quick == .open ? L("Opened \(name)", "فتحت \(name)") : L("Clicked \(name)", "دوست على \(name)")) : orChef() }
         case .closeWindow, .minimize:
             guard !["Dock icon", "menu item", "menu", "menu button", "button", "checkbox", "tab or choice"].contains(target.kind) else { return false }
             var asks = false, isSure = true
@@ -413,7 +413,7 @@ final class Hands: NSObject {
                 if how == .no, keys() { how = targets.isGone(window, within: 0.7) }
                 asks = how == .asks
                 return how != .no
-            } then: { $0 ? done(quick == .minimize ? "نزّلت النافذة" : asks ? "البرنامج بيسألك الأول قبل ما يقفل" : isSure ? "قفلتها" : "طلبت قفلها. بص عليها") : orChef() }
+            } then: { $0 ? done(quick == .minimize ? L("The window is down", "نزّلت الشباك") : asks ? L("The app asks you before it closes", "البرنامج بيسألك الأول قبل ما يقفل") : isSure ? L("Closed", "قفلتها") : L("I asked it to close. Have a look", "طلبت قفلها. بص عليها")) : orChef() }
         case .scroll, .handsOff: return false
         }
         return true
@@ -422,9 +422,10 @@ final class Hands: NSObject {
     private static let tabbed: Set<String> = ["com.apple.Safari", "com.google.Chrome", "com.microsoft.edgemac", "org.mozilla.firefox", "company.thebrowser.Browser", "com.brave.Browser", "com.apple.Terminal", "com.googlecode.iterm2", "com.apple.finder", "com.openai.atlas"]
 
     private func wrong() {
-        guard let last = diary.last else { return overlay.say("لسه مفيش إشارة", sign: "hand.raised") }
+        guard let last = diary.last else { return overlay.say(L("No gesture yet", "لسه مفيش إشارة"), sign: "hand.raised") }
         diary.add("wrong"); model.today = diary.today
-        overlay.say("اتسجلت غلط: \(["click": "ضغطة", "scroll": "تمرير", "stop": "كف", "hush": "سكوت", "said": "كلام", "drag": "مسك ونقل", "menu": "صباعين", "zoom": "تكبير", "thumb": "إبهام", "listen": "إيد جنب الودن", "flick": "زقة لفوق أو لتحت", "maximize": "تكبير الشباك", "minimize": "تنزيل الشباك"][last.what] ?? last.what)", sign: "xmark.circle.fill")
+        let names = ["click": L("a click", "ضغطة"), "scroll": L("scrolling", "تمرير"), "stop": L("the palm", "كف"), "hush": L("the sound", "سكوت"), "said": L("words", "كلام"), "drag": L("carrying", "مسك ونقل"), "menu": L("two fingers", "صباعين"), "zoom": L("zoom", "تكبير"), "thumb": L("a thumb", "إبهام"), "listen": L("the hand beside your ear", "إيد جنب الودن"), "flick": L("a push", "زقة لفوق أو لتحت"), "maximize": L("the larger window", "تكبير الشباك"), "minimize": L("the window put away", "تنزيل الشباك")]
+        overlay.say(L("Noted as wrong: \(names[last.what] ?? last.what)", "اتسجلت غلط: \(names[last.what] ?? last.what)"), sign: "xmark.circle.fill")
     }
 
     // MARK: What the hand says
@@ -499,24 +500,24 @@ final class Hands: NSObject {
         case .dropped(let spot):
             let landed = carry(to: place(spot), drops: true)
             (held, holding) = (nil, nil); magnet.letGo(); current = nil
-            overlay.point(place(spot), holds: false); if landed || practises { overlay.say("سيبتها هنا", sign: "hand.raised.fingers.spread.fill", seconds: 1.4) }
-        case .dragLost: holding = nil; if let now = carried { letFall(); if now.isDown { overlay.say("إيدك اختفت، فرجّعتها مكانها", sign: "arrow.uturn.backward", seconds: 3) } }
+            overlay.point(place(spot), holds: false); if landed || practises { overlay.say(L("Left here", "سيبتها هنا"), sign: "hand.raised.fingers.spread.fill", seconds: 1.4) }
+        case .dragLost: holding = nil; if let now = carried { letFall(); if now.isDown { overlay.say(L("Your hand was gone, so I put it back", "إيدك اختفت، فرجّعتها مكانها"), sign: "arrow.uturn.backward", seconds: 3) } }
         case .menu(let spot):
             guard armed else { break }
             note("menu", .menu)
-            guard !practises else { return overlay.say("صباعين: كده تفتح قايمة الاختيارات", sign: "contextualmenu.and.cursorarrow") }
+            guard !practises else { return overlay.say(L("Two fingers: this opens the menu of choices", "صباعين: كده تفتح قايمة الاختيارات"), sign: "contextualmenu.and.cursorarrow") }
             let point = place(spot), at = current?.frame.flatMap { magnet.box != nil ? Self.press($0, near: point) : nil } ?? point
             HandActs.click(at: at, right: true)
         case .zoom(let k):
             // Only where these keys make things larger: in a table, say, they delete a row.
-            guard practises || Self.grows.contains(NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "") else { if !zooms { zooms = true; overlay.say("البرنامج ده ما بيكبرش بالإيد", sign: "plus.magnifyingglass") }; break }
+            guard practises || Self.grows.contains(NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "") else { if !zooms { zooms = true; overlay.say(L("This app can't be zoomed by hand", "البرنامج ده ما بيكبرش بالإيد"), sign: "plus.magnifyingglass") }; break }
             note2("zoom", .zoom)
             grown += log(k)
             let step = log(1.16)
             while abs(grown) >= step {
                 let isLarger = grown > 0
                 grown -= isLarger ? step : -step
-                overlay.say(isLarger ? "بكبّر" : "بصغّر", sign: isLarger ? "plus.magnifyingglass" : "minus.magnifyingglass", seconds: 1)
+                overlay.say(isLarger ? L("Zooming in", "بكبّر") : L("Zooming out", "بصغّر"), sign: isLarger ? "plus.magnifyingglass" : "minus.magnifyingglass", seconds: 1)
                 if !practises { HandActs.key(isLarger ? 24 : 27, .maskCommand) }
             }
         case .zoomEnded: grown = 0; zooms = false
@@ -527,8 +528,8 @@ final class Hands: NSObject {
         case .minimize: note("minimize", .minimize); window(false)
         case .listen:
             note("listen", .ear)
-            guard !practises else { return overlay.say("إيد جنب الودن: كده Chef يسمعك", sign: "ear.fill") }
-            if link.chef.listen() { overlay.say("شيف بيفتح المايك. قول له", sign: "ear.fill", seconds: 3) }
+            guard !practises else { return overlay.say(L("Hand beside your ear: this makes Chef listen", "إيد جنب الودن: كده شيف يسمعك"), sign: "ear.fill") }
+            if link.chef.listen() { overlay.say(L("Chef opens the microphone. Tell him", "شيف بيفتح المايك. قول له"), sign: "ear.fill", seconds: 3) }
         case .scroll(let gone, let spot):
             if !scrolls { scrolls = true; note("scroll", .scroll); overlay.glow(nil, name: ""); if !practises { HandActs.move(to: place(spot)) } }
             if !practises { HandActs.scroll(gone, at: place(spot)) }
@@ -538,19 +539,19 @@ final class Hands: NSObject {
             model.done.insert(.palm)
             targets.callOff()
             ears.drop() // also what he was just saying
-            guard !practises else { return overlay.say("كف: كده شيف يقف", sign: "hand.raised.fill") }
+            guard !practises else { return overlay.say(L("Palm: this stops Chef", "كف: كده شيف يقف"), sign: "hand.raised.fill") }
             // An open hand with nothing to stop is only an open hand.
             guard link.state().canStop else { break }
             note("stop", .palm)
             link.chef.stop()
-            overlay.say("وقّفت شيف", sign: "hand.raised.fill")
+            overlay.say(L("Chef is stopped", "وقّفت شيف"), sign: "hand.raised.fill")
         case .hush:
             note("hush", .lips)
-            guard !practises else { return overlay.say("ششش: كده الصوت يتقفل", sign: "speaker.slash.fill") }
+            guard !practises else { return overlay.say(L("Shh: this turns the sound off", "ششش: كده الصوت يتقفل"), sign: "speaker.slash.fill") }
             switch HandActs.hush() {
-            case true?: overlay.say("الصوت مقفول. كرّرها يرجع", sign: "speaker.slash.fill")
-            case false?: overlay.say("الصوت رجع", sign: "speaker.wave.2.fill")
-            case nil: overlay.say("السماعة دي ما بتتقفلش من هنا", sign: "exclamationmark.triangle.fill")
+            case true?: overlay.say(L("The sound is off. Repeat it to turn it on", "الصوت مقفول. كرّرها يرجع"), sign: "speaker.slash.fill")
+            case false?: overlay.say(L("The sound is on again", "الصوت رجع"), sign: "speaker.wave.2.fill")
+            case nil: overlay.say(L("This speaker can't be turned off from here", "السماعة دي ما بتتقفلش من هنا"), sign: "exclamationmark.triangle.fill")
             }
         }
     }
@@ -574,11 +575,11 @@ final class Hands: NSObject {
         guard !words.isEmpty else {
             HandDiary.note(["said": "no word that points"])
             // What was heard is shown, so that he knows what is missing. A longer talk in the room is none of his business.
-            if text.split(separator: " ").count <= 5 { overlay.say("سمعت «\(text)». قول «ده» أو «هنا» وإنت بتشاور", sign: "ear", seconds: 3.5) }
+            if text.split(separator: " ").count <= 5 { overlay.say(L("I heard “\(text)”. Say “this” or “here” while you point", "سمعت «\(text)». قول «ده» أو «هنا» وإنت بتشاور"), sign: "ear", seconds: 3.5) }
             return
         }
         var found = words.compactMap { word, part in Pointing.target(at: from + (to - from) * part, in: targets.trail).map { (word: word, target: $0) } }
-        guard found.count == words.count else { HandDiary.note(["said": "nothing under the finger"]); return overlay.say("سمعت «\(text.prefix(40))»، بس مش لاقي حاجة تحت صباعك", sign: "questionmark.circle.fill", seconds: 3.5) }
+        guard found.count == words.count else { HandDiary.note(["said": "nothing under the finger"]); return overlay.say(L("I heard “\(text.prefix(40))”, but find nothing under your finger", "سمعت «\(text.prefix(40))»، بس مش لاقي حاجة تحت صباعك"), sign: "questionmark.circle.fill", seconds: 3.5) }
         if let quick, found.count == 1, acts(quick, text, found[0].target) { return }
         // "This" is never one of the three small buttons of a window, but the window.
         found = found.map { $0.target.kind == HandTargets.windowButton ? (word: $0.word, target: .init(kind: "place", name: "", app: $0.target.app, window: $0.target.window, x: $0.target.x, y: $0.target.y + 60)) : $0 }
@@ -588,10 +589,10 @@ final class Hands: NSObject {
     private func giveChef(_ text: String, _ found: [(word: String, target: Pointing.Target)]) {
         diary.add("said"); model.today = diary.today
         let name = found[0].target.name.isEmpty ? found[0].target.app : found[0].target.name
-        overlay.say("«\(text)»، يعني \(name.prefix(40))", sign: "waveform", seconds: 3.5)
+        overlay.say(L("“\(text)”, that is \(name.prefix(40))", "«\(text)»، يعني \(name.prefix(40))"), sign: "waveform", seconds: 3.5)
         let isTaken = link.chef.submit(Pointing.task(text, targets: found)) != nil
         HandDiary.note(["said": "to Chef: \(isTaken ? "done" : "busy")"])
-        if !isTaken { overlay.say("شيف لسه شغال على حاجة تانية", sign: "clock.fill", seconds: 3) }
+        if !isTaken { overlay.say(L("Chef is still busy with something else", "شيف لسه شغال على حاجة تانية"), sign: "clock.fill", seconds: 3) }
     }
 
     /// The middle of a button. In something large, like a text or a row of a table, the place in it that was meant.

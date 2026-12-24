@@ -337,7 +337,7 @@ final class CommandPanelModel: ObservableObject {
     /// What the confirm card of the first look says: the question, with the plan or the guess it is about.
     var question: String? {
         guard let confirmation else { return nil }
-        if asksAboutPlan, let place { return CalmWords.of(confirmation, isArabic) + "\n" + place.steps.enumerated().map { "\($0 + 1). \($1.text)" }.joined(separator: "\n") }
+        if asksAboutPlan, let place { return CalmWords.of(confirmation, isArabic) + "\n" + place.steps.enumerated().map { "\($0 + 1). \(isArabic ? InArabic.named($1.text) : $1.text)" }.joined(separator: "\n") }
         return confirmation + (guess.map { $0.isEmpty ? "" : "\n\($0)" } ?? "")
     }
 
@@ -407,10 +407,10 @@ final class CommandPanelModel: ObservableObject {
 
     var latencyText: String? {
         guard let metrics else { return nil }
-        func seconds(_ ms: Int) -> String { String(format: "%.1f s", Double(ms) / 1000) }
-        if let ms = metrics.firstActionMs { return "first action \(seconds(ms))" }
-        if let ms = metrics.firstTokenMs { return "first token \(seconds(ms))" }
-        if let ms = metrics.turnMs { return "turn \(seconds(ms))" }
+        func seconds(_ ms: Int) -> String { String(format: L("%.1f s", "%.1f ث"), Double(ms) / 1000) }
+        if let ms = metrics.firstActionMs { return L("first action \(seconds(ms))", "أول خطوة \(seconds(ms))") }
+        if let ms = metrics.firstTokenMs { return L("first token \(seconds(ms))", "أول كلمة \(seconds(ms))") }
+        if let ms = metrics.turnMs { return L("turn \(seconds(ms))", "الدور \(seconds(ms))") }
         return nil
     }
 
@@ -446,17 +446,22 @@ final class CommandPanelModel: ObservableObject {
     var headline: (text: String, emphasized: Bool) {
         switch surface {
         case .confirming:
-            return ("Needs your OK", true)
+            return (L("Needs your OK", "مستني موافقتك"), true)
         case .error:
-            return (isBroken ? "Something came in between" : newestError?.id == taskErrorID && taskErrorID != nil ? "Couldn't finish" : "Something needs attention", true)
+            return (isBroken ? L("Something came in between", "حصلت حاجة في النص") : newestError?.id == taskErrorID && taskErrorID != nil ? L("Couldn't finish", "ما عرفتش أكمّل") : L("Something needs attention", "فيه حاجة محتاجاك"), true)
         case .finished:
-            return (outcome == .stopped ? "Stopped" : "Done", true)
+            return (outcome == .stopped ? L("Stopped", "وقفت") : L("Done", "خلصت"), true)
         default:
-            if phase == .paused { return ("Paused while you use the mouse", false) }
-            if hasSteps, let place { return ("\(min(place.current + 1, place.steps.count))/\(place.steps.count)  " + (displayActivity ?? place.steps[min(place.current, place.steps.count - 1)].text), true) }
-            if let activity = displayActivity { return (activity, true) }
-            return (phase == .starting ? "Starting…" : "Thinking…", false)
+            if phase == .paused { return (L("Paused while you use the mouse", "مستني لحد ما تخلّص"), false) }
+            if hasSteps, let place { return ("\(min(place.current + 1, place.steps.count))/\(place.steps.count)  " + (displayActivity.map { CalmWords.step($0, CalmLook.isArabic) } ?? shownStep(place)), true) }
+            if let activity = displayActivity { return (CalmWords.step(activity, CalmLook.isArabic), true) }
+            return (phase == .starting ? L("Starting…", "ببدأ") : L("Thinking…", "بفكّر"), false)
         }
+    }
+
+    private func shownStep(_ place: TaskPlace) -> String {
+        let text = place.steps[min(place.current, place.steps.count - 1)].text
+        return CalmLook.isArabic ? InArabic.named(text) : text
     }
 
     /// Whether the history (rather than a single reply) shows under the rows.

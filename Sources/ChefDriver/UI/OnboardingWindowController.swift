@@ -13,11 +13,13 @@ final class OnboardingWindowController: NSObject, NSWindowDelegate {
     private let window: UIEditableWindow
     private let permissionMonitor: UIPermissionMonitor
     private let claudeStatus: UIClaudeStatusModel
+    private let place: Place<SetupStep>
 
     /// `step`: opens on that page (tests).
     init(settings: AppSettings, claudeStatus: @escaping () async -> ClaudeStatus,
-         permissions: PermissionsProviding, hotKeyName: String, step: Int? = nil) {
+         permissions: PermissionsProviding, step: Int? = nil) {
         self.settings = settings
+        place = Place(step.flatMap(SetupStep.init(rawValue:)) ?? .hello)
         permissionMonitor = UIPermissionMonitor(permissions: permissions)
         self.claudeStatus = UIClaudeStatusModel(fetch: claudeStatus)
         window = UIEditableWindow(
@@ -27,12 +29,13 @@ final class OnboardingWindowController: NSObject, NSWindowDelegate {
             defer: true)
         super.init()
 
-        window.title = "Welcome to Chef Driver"
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.isReleasedWhenClosed = false
         window.isMovableByWindowBackground = true
         window.delegate = self
+        nameWindow()
+        NotificationCenter.default.addObserver(self, selector: #selector(nameWindow), name: CalmLook.languageChanged, object: nil)
         window.appearance = NSAppearance(named: .darkAqua)
         for button in [NSWindow.ButtonType.miniaturizeButton, .zoomButton] { window.standardWindowButton(button)?.isHidden = true }
         let host = NSHostingView(rootView: Dressed(isDarkInClassic: true) { SetupView(
@@ -40,14 +43,15 @@ final class OnboardingWindowController: NSObject, NSWindowDelegate {
             keys: APIKeyStore.shared,
             permissions: permissionMonitor,
             claude: self.claudeStatus,
-            hotKeyName: hotKeyName,
             onFinish: { [weak self] in self?.finish() },
-            step: step.flatMap(SetupStep.init(rawValue:)) ?? .hello) })
+            place: place,
+            provider: UIProviderSetupState()) })
         host.sizingOptions = []
         window.contentView = host
     }
 
     func show() {
+        nameWindow()
         NSApp.activate()
         if !window.isVisible { window.center() }
         window.makeKeyAndOrderFront(nil)
@@ -62,6 +66,8 @@ final class OnboardingWindowController: NSObject, NSWindowDelegate {
 
     /// For pictures: laid out and drawn, but nobody sees it.
     func debugShowUnseen() { window.uiShowUnseen(); claudeStatus.recheck() }
+    @objc private func nameWindow() { window.title = L("Welcome to Chef Driver", "أهلًا بيك في شيف درايفر") }
+
     func close() { window.close() }
 
     private func finish() {
@@ -93,25 +99,25 @@ enum SetupStep: Int, CaseIterable {
 
     var title: String {
         switch self {
-        case .hello: return "Hi, I'm Chef."
-        case .look: return "Pick my look."
-        case .brain: return "Pick my brain."
-        case .eyes: return "Let me see."
-        case .hands: return "Lend me a hand."
-        case .voice: return "Rather talk?"
-        case .ready: return "We're ready."
+        case .hello: return L("Hi, I'm Chef.", "أهلًا، أنا شيف.")
+        case .look: return L("Pick my look.", "اختار شكلي.")
+        case .brain: return L("Pick my brain.", "اختار عقلي.")
+        case .eyes: return L("Let me see.", "خلّيني أشوف.")
+        case .hands: return L("Lend me a hand.", "إديني إيد.")
+        case .voice: return L("Rather talk?", "تحب نتكلم؟")
+        case .ready: return L("We're ready.", "جاهزين.")
         }
     }
 
     var text: String {
         switch self {
-        case .hello: return "Tell me what you want done on your Mac. I click, type and point things out while you watch, and I ask before anything risky."
-        case .look: return "Playful, or calm and out of the way. I work the same in both, and you can switch at any time in Settings."
-        case .brain: return "The AI model that reads your screen and decides the next step. You can change it whenever you like."
-        case .eyes: return "Screen Recording lets me look at the screen when the text on it isn't enough. Pictures go only to the AI model you picked."
-        case .hands: return "Accessibility lets me read buttons and fields, click and type for you. Password fields are always left out."
-        case .voice: return "Hold a conversation instead of typing. Your speech is turned into text on this Mac. You can skip this."
-        case .ready: return "Press the shortcut anywhere and tell me what you need. Press Esc twice to stop me at any moment."
+        case .hello: return L("Tell me what you want done on your Mac. I click, type and point things out while you watch, and I ask before anything risky.", "قول لي عايز إيه يتعمل على جهازك. أنا بدوس وبكتب وبشاور وإنت بتتفرج، وبسألك قبل أي حاجة خطرة.")
+        case .look: return L("Playful, or calm and out of the way. I work the same in both, and you can switch at any time in Settings.", "مرح، أو هادي وبعيد عن شغلك. بشتغل بنفس الطريقة في الاتنين، وتقدر تغيّر في أي وقت من الإعدادات.")
+        case .brain: return L("The AI model that reads your screen and decides the next step. You can change it whenever you like.", "موديل الذكاء الاصطناعي اللي بيقرا شاشتك ويقرر الخطوة الجاية. تقدر تغيّره وقت ما تحب.")
+        case .eyes: return L("Screen Recording lets me look at the screen when the text on it isn't enough. Pictures go only to the AI model you picked.", "إذن تسجيل الشاشة بيخليني أبص على الشاشة لما الكلام اللي عليها ما يكفيش. الصور بتروح للموديل اللي اخترته بس.")
+        case .hands: return L("Accessibility lets me read buttons and fields, click and type for you. Password fields are always left out.", "إذن تسهيلات الاستخدام بيخليني أقرا الزراير والخانات، وأدوس وأكتب بدالك. خانات كلمة السر دايمًا بره.")
+        case .voice: return L("Hold a conversation instead of typing. Your speech is turned into text on this Mac. You can skip this.", "كلّمني بدل ما تكتب. كلامك بيتحول لكتابة على جهازك. وتقدر تعدّي الخطوة دي.")
+        case .ready: return L("Press the shortcut anywhere and tell me what you need. Press Esc twice to stop me at any moment.", "دوس على الاختصار من أي مكان وقول لي عايز إيه. ودوس زرار esc مرتين عشان توقفني في أي لحظة.")
         }
     }
 
@@ -146,13 +152,13 @@ private struct SetupView: View {
     @ObservedObject var keys: APIKeyStore
     @ObservedObject var permissions: UIPermissionMonitor
     @ObservedObject var claude: UIClaudeStatusModel
-    let hotKeyName: String
     let onFinish: () -> Void
-    @State var step: SetupStep
+    @ObservedObject var place: Place<SetupStep>
+    private var step: SetupStep { place.page }
     @State private var isForward = true
     /// Something was just allowed: Chef is happy about it for a moment, then the next page comes.
     @State private var celebrates = false
-    @StateObject private var provider = UIProviderSetupState()
+    @ObservedObject var provider: UIProviderSetupState
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.skin) private var skin
 
@@ -252,13 +258,18 @@ private struct SetupView: View {
         switch step {
         case .hello:
             HStack(spacing: 10) {
-                chip("cursorarrow.click.2", "Clicks")
-                chip("keyboard", "Types")
-                chip("scribble.variable", "Points things out")
+                chip("cursorarrow.click.2", L("Clicks", "بدوس"))
+                chip("keyboard", L("Types", "بكتب"))
+                chip("scribble.variable", L("Points things out", "بشاور لك"))
             }
-        case .look: LookChoice().frame(width: 460)
+        case .look:
+            VStack(alignment: .leading, spacing: 18) {
+                LookChoice()
+                LanguageChoice()
+            }
+            .frame(width: 460)
         case .brain: brain
-        case .eyes, .hands: PermissionScene(name: step == .eyes ? "Screen & System Audio Recording" : "Accessibility", isAllowed: isDone(step))
+        case .eyes, .hands: PermissionScene(name: step == .eyes ? L("Screen & System Audio Recording", "تسجيل الشاشة وصوت النظام") : L("Accessibility", "تسهيلات الاستخدام"), isAllowed: isDone(step))
         case .voice:
             HStack(spacing: 20) {
                 Image(systemName: isDone(.voice) ? "checkmark" : "mic.fill")
@@ -273,11 +284,11 @@ private struct SetupView: View {
             .tilts()
         case .ready:
             VStack(alignment: .leading, spacing: 26) {
-                Keycaps(shortcut: hotKeyName)
+                Keycaps(shortcut: settings.hotKey.displayName)
                 VStack(alignment: .leading, spacing: 9) {
-                    Text("Try one of these").font(.system(size: 12.5, weight: .semibold, design: skin.design)).foregroundStyle(skin.ink(0.5))
-                    idea("Where do I change my wallpaper? Show me")
-                    idea("As a team: compare the heights of two towers in a table")
+                    Text(L("Try one of these", "جرّب واحدة من دول")).font(.system(size: 12.5, weight: .semibold, design: skin.design)).foregroundStyle(skin.ink(0.5))
+                    idea(L("Where do I change my wallpaper? Show me", "أغيّر خلفية الشاشة منين؟ ورّيني"))
+                    idea(L("As a team: compare the heights of two towers in a table", "كفريق: قارنوا طول برجين في جدول"))
                 }
             }
         }
@@ -292,7 +303,7 @@ private struct SetupView: View {
     }
 
     private func idea(_ text: String) -> some View {
-        Text("“\(text)”")
+        Text(L("“\(text)”", "«\(text)»"))
             .font(.system(size: 13.5, weight: .medium, design: skin.design))
             .padding(.horizontal, 15)
             .padding(.vertical, 9)
@@ -307,16 +318,16 @@ private struct SetupView: View {
                 card(isOn: settings.apiPreset == nil, symbol: "sparkles", title: "Claude Code", detail: claudeLine) {
                     settings.selectProvider(AppSettings.claudeProviderID)
                 }
-                card(isOn: settings.apiPreset != nil, symbol: "key.horizontal.fill", title: settings.apiPreset?.title ?? "Another model",
-                     detail: settings.apiPreset == nil ? "Your own key, or a model on this Mac" : aiReady ? "Ready" : "Needs a few details") {
+                card(isOn: settings.apiPreset != nil, symbol: "key.horizontal.fill", title: settings.apiPreset?.shownTitle ?? L("Another model", "موديل تاني"),
+                     detail: settings.apiPreset == nil ? L("Your own key, or a model on this Mac", "بمفتاحك، أو موديل على جهازك") : aiReady ? L("Ready", "جاهز") : L("Needs a few details", "ناقصه كام حاجة")) {
                     if settings.apiPreset == nil, let first = ModelPreset.all.first { settings.selectProvider(first.id) }
                 }
             }
             if let preset = settings.apiPreset {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
-                        GlowMenu(title: "Provider", selection: Binding(get: { settings.providerID }, set: { settings.selectProvider($0) }),
-                                 options: ModelPreset.all.map { ($0.id, $0.title) })
+                        GlowMenu(title: L("Provider", "مقدّم الخدمة"), selection: Binding(get: { settings.providerID }, set: { settings.selectProvider($0) }),
+                                 options: ModelPreset.all.map { ($0.id, $0.shownTitle) })
                         UIProviderSetup(preset: preset, settings: settings, keys: keys, state: provider, compact: true).buttonStyle(CalmOnlyButtonStyle())
                         Text(settings.privacyNote(for: preset))
                             .font(.system(size: 11)).foregroundStyle(.secondary)
@@ -329,10 +340,10 @@ private struct SetupView: View {
                 .glass(18)
             } else if !claude.isReady, !claude.isChecking {
                 HStack(spacing: 12) {
-                    Text(claude.status?.isInstalled == false ? "Install it, then run claude once:" : "Run it once in Terminal and sign in:")
+                    Text(claude.status?.isInstalled == false ? L("Install it, then run claude once:", "نزّله، وبعدها شغّل claude مرة:") : L("Run it once in Terminal and sign in:", "شغّله مرة في Terminal وسجّل دخولك:"))
                         .font(.system(size: 13, design: skin.design)).foregroundStyle(skin.ink(0.7))
                     UICommandSnippet(command: claude.status?.isInstalled == false ? "curl -fsSL https://claude.ai/install.sh | bash" : "claude")
-                    Button("Check again") { claude.recheck() }.buttonStyle(GlowButtonStyle(filled: false))
+                    Button(L("Check again", "راجع تاني")) { claude.recheck() }.buttonStyle(GlowButtonStyle(filled: false))
                 }
                 .fixedSize()
             }
@@ -340,9 +351,9 @@ private struct SetupView: View {
     }
 
     private var claudeLine: String {
-        guard let status = claude.status else { return claude.isChecking ? "Looking for it…" : "Uses your subscription" }
-        if !status.isInstalled { return "Not installed yet" }
-        return status.loggedIn ? "Found, signed in and ready" : "Found, not signed in"
+        guard let status = claude.status else { return claude.isChecking ? L("Looking for it…", "بدوّر عليه…") : L("Uses your subscription", "بيشتغل باشتراكك") }
+        if !status.isInstalled { return L("Not installed yet", "لسه مش متنزّل") }
+        return status.loggedIn ? L("Found, signed in and ready", "موجود ومسجل دخول وجاهز") : L("Found, not signed in", "موجود، بس مش مسجل دخول")
     }
 
     private func card(isOn: Bool, symbol: String, title: String, detail: String, action: @escaping () -> Void) -> some View {
@@ -387,7 +398,7 @@ private struct SetupView: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("Step \(item.rawValue + 1) of \(SetupStep.allCases.count): \(item.title)")
+                    .accessibilityLabel(L("Step \(item.rawValue + 1) of \(SetupStep.allCases.count): \(item.title)", "خطوة \(item.rawValue + 1) من \(SetupStep.allCases.count): \(item.title)"))
                 }
             }
             Spacer()
@@ -414,17 +425,17 @@ private struct SetupView: View {
 
     private var primaryTitle: String {
         switch step {
-        case .hello: return "Let's go"
-        case .look, .brain: return "Continue"
-        case .eyes, .hands, .voice: return isDone(step) ? "Continue" : step.permissions.contains { permissions.state($0) == .denied } ? "Open System Settings" : "Allow"
-        case .ready: return "Start"
+        case .hello: return L("Let's go", "يلا بينا")
+        case .look, .brain: return L("Continue", "كمّل")
+        case .eyes, .hands, .voice: return isDone(step) ? L("Continue", "كمّل") : step.permissions.contains { permissions.state($0) == .denied } ? L("Open System Settings", "افتح إعدادات الجهاز") : L("Allow", "اسمح")
+        case .ready: return L("Start", "ابدأ")
         }
     }
 
     private var skipTitle: String? {
         switch step {
-        case .brain where !aiReady, .eyes where !isDone(.eyes), .hands where !isDone(.hands): return "Later"
-        case .voice where !isDone(.voice): return "Skip"
+        case .brain where !aiReady, .eyes where !isDone(.eyes), .hands where !isDone(.hands): return L("Later", "بعدين")
+        case .voice where !isDone(.voice): return L("Skip", "عدّيها")
         default: return nil
         }
     }
@@ -456,7 +467,7 @@ private struct SetupView: View {
         guard target != step else { return }
         isForward = target.rawValue > step.rawValue
         celebrates = false
-        withAnimation(.spring(response: 0.55, dampingFraction: 0.86)) { step = target }
+        withAnimation(.spring(response: 0.55, dampingFraction: 0.86)) { place.page = target }
     }
 
     private func celebrate() {
@@ -507,9 +518,9 @@ private struct PermissionScene: View {
             }
             .padding(14)
             Rectangle().fill(skin.line(0.08)).frame(height: 1)
-            row("Another app", dim: true) { Image(systemName: "app.fill").font(.system(size: 24)).foregroundStyle(skin.ink(0.3)) } toggle: { GlowSwitch(isOn: false) }
+            row(L("Another app", "برنامج تاني"), dim: true) { Image(systemName: "app.fill").font(.system(size: 24)).foregroundStyle(skin.ink(0.3)) } toggle: { GlowSwitch(isOn: false) }
             Rectangle().fill(skin.line(0.06)).frame(height: 1).padding(.leading, 58)
-            row("Chef Driver", dim: false) { SettingsFace(size: 28) } toggle: {
+            row(L("Chef Driver", "شيف درايفر"), dim: false) { SettingsFace(size: 28) } toggle: {
                 GlowSwitch(isOn: isOn || isAllowed, pressed: pressed)
                     .overlay {
                         if !isAllowed {
@@ -540,7 +551,7 @@ private struct PermissionScene: View {
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(isAllowed ? "\(name) is on for Chef Driver" : "In System Settings, turn on Chef Driver under \(name)")
+        .accessibilityLabel(isAllowed ? L("\(name) is on for Chef Driver", "\(name) شغال لشيف درايفر") : L("In System Settings, turn on Chef Driver under \(name)", "في إعدادات الجهاز، شغّل شيف درايفر تحت \(name)"))
     }
 
     private func row(_ title: String, dim: Bool, @ViewBuilder icon: () -> some View, @ViewBuilder toggle: () -> some View) -> some View {

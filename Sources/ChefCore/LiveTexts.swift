@@ -4,6 +4,7 @@ import Foundation
 public enum LiveTexts {
     public static let privacy = "Experimental. While it is on, the voice of everybody in the room and the text of what Chef says go to OpenAI, and it draws on the Codex limit of your ChatGPT plan."
     public static let privacyArabic = "تجريبي. طول ما هو شغال، صوت كل اللي في الأوضة ونص كلام شيف بيروحوا لـ OpenAI، وبيسحب من حد Codex بتاع اشتراك ChatGPT بتاعك."
+    public static let useArabic = "بيفتح بعد «يا شيف» أو لما تدوس على الميكروفون، وبيقفل بعد سكوت. سطر في شريط شيف بيبيّن إمتى صوتك بيخرج من الجهاز. «وقّف» و«استنى» و«لأ» و«كمّل» بيتسمعوا هنا دايمًا، وكلمة الموافقة على الدفع والحذف كمان."
     public static let use = "It opens after “Hey Chef” or a click on the microphone, and closes after a silence. A line in Chef's bar shows when your voice leaves this Mac. “Stop”, “wait”, “no” and “go on” are always heard here, and so is the word for paying and deleting."
 
     /// What is needed, in one line. `now`: it was in use, and Chef goes on without it.
@@ -128,8 +129,12 @@ public struct LiveAccount: Sendable, Equatable {
     }
 
     /// One line for the settings.
-    public var line: String {
-        if let missing { return LiveTexts.why(missing, arabic: false, now: false) + "\n" + LiveTexts.why(missing, arabic: true, now: false) }
+    public func line(_ arabic: Bool) -> String {
+        if let missing { return LiveTexts.why(missing, arabic: arabic, now: false) }
+        if arabic {
+            let use = used.map { "، واستخدمت \($0)% من حده" + (backAt.map { "، وبيرجع \(LiveTexts.time($0, arabic: true))" } ?? "") } ?? ""
+            return "Codex جاهز، ومسجل دخول بحساب ChatGPT" + (plan.isEmpty ? "" : " " + plan.prefix(1).uppercased() + plan.dropFirst()) + use + "."
+        }
         return "Codex is ready, signed in with ChatGPT" + (plan.isEmpty ? "" : " " + plan.prefix(1).uppercased() + plan.dropFirst()) + (used.map { ". \($0)% of its limit is used" + (backAt.map { ", back at \(LiveTexts.time($0, arabic: false))." } ?? ".") } ?? ".")
     }
 }

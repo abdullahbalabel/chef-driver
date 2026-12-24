@@ -14,9 +14,11 @@ enum CalmLook {
         static let language = "calmLanguage"
         static let wroteArabic = "calmWroteArabic"
     }
+    /// Everything of the app that is open: the windows and the bar are written again.
+    static let languageChanged = Notification.Name("ChefInterfaceLanguage")
 
-    /// For pictures (`--panel-snapshot`): used instead of what the user chose.
-    static var preview: [String: String]? { didSet { LookWatch.shared.objectWillChange.send() } }
+    /// For pictures (`--panel-snapshot`): used instead of what the user chose. (Set on the main thread only.)
+    nonisolated(unsafe) static var preview: [String: String]? { didSet { MainActor.assumeIsolated { LookWatch.shared.objectWillChange.send() } } }
 
     /// The user chose this, or a picture shows it.
     static func choose(_ key: String, _ value: String) {
@@ -24,7 +26,7 @@ enum CalmLook {
     }
     static var tone: String { choice(Key.tone, "system") }
 
-    private static func choice(_ key: String, _ fallback: String) -> String { preview?[key] ?? (preview == nil ? AgentOptions.store.string(forKey: key) : nil) ?? fallback }
+    private nonisolated static func choice(_ key: String, _ fallback: String) -> String { preview?[key] ?? (preview == nil ? AgentOptions.store.string(forKey: key) : nil) ?? fallback }
 
     static var isOn: Bool { choice(Key.style, "classic") == "calm" }
     /// "ring", "arrow" or "chef".
@@ -44,8 +46,9 @@ enum CalmLook {
     }
     static var isDark: Bool { (appearance ?? NSApp.effectiveAppearance).uiIsDark }
 
-    /// The bar's own words: as chosen, or the language the user last used with him.
-    static var isArabic: Bool {
+    /// The one language of everything the app itself writes: windows, menus, bar. Arabic or English, never both. What the user
+    /// or the model says stays in its own.
+    nonisolated static var isArabic: Bool {
         switch choice(Key.language, "auto") {
         case "ar": return true
         case "en": return false
@@ -55,7 +58,18 @@ enum CalmLook {
         }
     }
 
-    /// The language he speaks in: the user's, whatever the words of the bar are set to.
+    /// Not chosen yet: from now on the language that was shown until now, or the Mac's. It never changes by itself again.
+    static func settleLanguage() {
+        guard preview == nil, !["ar", "en"].contains(choice(Key.language, "auto")) else { return }
+        AgentOptions.store.set(isArabic ? "ar" : "en", forKey: Key.language)
+    }
+    static func setLanguage(_ language: String) {
+        guard isArabic != (language == "ar") else { return }
+        choose(Key.language, language)
+        NotificationCenter.default.post(name: languageChanged, object: nil)
+    }
+
+    /// The language he speaks in: the user's, whatever the interface is set to.
     static var speaksArabic: Bool { preview == nil ? AgentOptions.store.object(forKey: Key.wroteArabic) as? Bool ?? isArabic : isArabic }
 
     static func wrote(_ text: String) {
@@ -83,7 +97,7 @@ struct CalmTeammate: Equatable, Identifiable {
     var id: String { name }
 }
 
-/// The bar's words in Arabic.
+/// The bar's words in Arabic, by their English: they also come from the engine, which only writes English.
 enum CalmWords {
     private static let arabic: [String: String] = [
         "Chef": "شيف", "Say “Hey Chef”": "قول «يا شيف»", "Ask me anything": "اطلب مني أي حاجة", "I'm listening": "سامعك", "Tell me what you need": "قول لي عايز إيه",
@@ -98,9 +112,9 @@ enum CalmWords {
         "Start": "ابدأ", "Leave it": "سيبها", "That's right": "تمام", "Say “start”, or change any step": "قول «ابدأ»، أو عدّل أي خطوة", "Say “go on” or “leave it”": "قول «كمّل» أو «سيبها»",
         "Say “yes”, or something else": "قول «أيوه»، أو قول غيرها", "Say it, or write it": "قولها أو اكتبها", "Say “save it as …” and I'll do it again for you": "قول «احفظها باسم …» وأكررها لك",
         "I'll go on by myself in a moment.": "هكمّل لوحدي بعد شوية.", "I'll look at the screen first, so nothing is done twice.": "هبص على الشاشة الأول عشان ما أعملش حاجة مرتين.",
-        "Keep": "احتفظ بها", "Open": "افتح", "Best choice": "الأفضل", "Close": "اقفل", "Links": "اللينكات", "Saved in Pictures › Chef": "اتحفظت في الصور › Chef", "Worked out here": "محسوبة هنا",
+        "Keep": "احتفظ بها", "Open": "افتح", "Best choice": "الأفضل", "Close": "اقفل", "Links": "اللينكات", "Saved in Pictures › Chef": "اتحفظت في الصور، فولدر Chef", "Worked out here": "محسوبة هنا",
         "Read from a picture of the screen, so please check": "مقرية من صورة الشاشة، راجعها", "Source": "المصدر",
-        "New Conversation": "محادثة جديدة", "Clear the Card and Drawings": "امسح الكارت والرسم", "Say yes or no: “أيوه” أو “لا”": "قول أيوه أو لا",
+        "New Conversation": "محادثة جديدة", "Clear the Card and Drawings": "امسح الكارت والرسم", "Say yes or no.": "قول أيوه أو لا",
         "Open Chef Driver": "افتح شيف", "Stop Task": "وقّف المهمة", "Listen for “Hey Chef”": "اسمع «يا شيف»", "Use My Hand as the Mouse": "إيدي بدل الماوس", "Stop Using My Hand": "وقّف إشارات الإيد", "Setup & Permissions…": "التجهيز والأذونات", "Quit Chef Driver": "اقفل شيف",
     ]
     static func why(_ why: TaskPlace.Interruption, _ isArabic: Bool) -> String {
@@ -121,6 +135,11 @@ enum CalmWords {
     static func of(_ text: String, _ isArabic: Bool) -> String {
         if isArabic, text.hasPrefix(VoiceAnswerHint.heardStart), text.hasSuffix(VoiceAnswerHint.heardEnd) { return "سمعت «\(text.dropFirst(VoiceAnswerHint.heardStart.count).dropLast(VoiceAnswerHint.heardEnd.count))». الكلمة هي:" }
         return isArabic ? arabic[text] ?? InArabic.of(text) ?? text : text
+    }
+    /// What he is doing. A step that has no Arabic is shown as work, not in English.
+    static func step(_ text: String, _ isArabic: Bool) -> String {
+        let told = of(text, isArabic)
+        return !isArabic || told != text || InArabic.isArabic(text) || !text.contains(where: \.isLetter) ? told : "شغال على الخطوة دي"
     }
     static func isArabic(_ text: String) -> Bool { InArabic.isArabic(text) }
     static func atWork(_ count: Int, _ isArabic: Bool) -> String { !isArabic ? "\(count) agents at work" : count == 2 ? "وكيلين شغالين" : "\(count) وكلاء شغالين" }
@@ -256,6 +275,7 @@ struct CalmBarView: View {
 
     private var ar: Bool { model.isArabic }
     private func t(_ text: String) -> String { CalmWords.of(text, ar) }
+    private func step(_ text: String) -> String { CalmWords.step(text, ar) }
     /// At rest around the notch, with nothing to say.
     private var isSlim: Bool { model.notch.width > 0 && model.live == nil }
 
@@ -332,7 +352,7 @@ struct CalmBarView: View {
     // MARK: Pieces
 
     private func line(_ text: String, _ size: CGFloat, _ colour: Color, bold: Bool = false, lines: Int? = nil, copied: Bool = false) -> some View {
-        Text(InArabic.sided(text, otherwise: ar, whole: !copied)).font(.system(size: size, weight: bold ? .semibold : .regular)).foregroundStyle(colour).lineLimit(lines).lineSpacing(3)
+        Text(InArabic.sided(ar ? InArabic.named(text) : text, otherwise: ar, whole: !copied)).font(.system(size: size, weight: bold ? .semibold : .regular)).foregroundStyle(colour).lineLimit(lines).lineSpacing(3)
             .contentTransition(.opacity).animation(.easeOut(duration: 0.2), value: text)
             .frame(maxWidth: .infinity, alignment: .leading).fixedSize(horizontal: false, vertical: lines != 1).allowsHitTesting(false)
     }
@@ -366,7 +386,7 @@ struct CalmBarView: View {
         } label: { Image(systemName: "slider.horizontal.3").font(.system(size: 13)).foregroundStyle(p.soft).frame(width: 26, height: 26) }
             .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
             .help(ModelChoice.named(model.modelID).name)
-            .accessibilityLabel("Model: \(ModelChoice.named(model.modelID).name)")
+            .accessibilityLabel(L("Model: \(ModelChoice.named(model.modelID).name)", "الموديل: \(ModelChoice.named(model.modelID).name)"))
     }
 
     private func clock(_ p: CalmPalette) -> some View {
@@ -417,7 +437,7 @@ struct CalmBarView: View {
     }
 
     private func work(_ p: CalmPalette) -> some View {
-        let doing = t(model.phase == .paused ? "Paused while you use the mouse" : model.displayActivity ?? (model.phase == .starting ? "Starting…" : "Thinking…"))
+        let doing = step(model.phase == .paused ? "Paused while you use the mouse" : model.displayActivity ?? (model.phase == .starting ? "Starting…" : "Thinking…"))
         // In a longer task the step is what matters; what he clicks on comes below it.
         let place = model.hasSteps ? model.place : nil
         let at = place.map { min($0.current, $0.steps.count - 1) } ?? 0
@@ -509,7 +529,7 @@ struct CalmBarView: View {
             ForEach(Array(model.crew.enumerated()), id: \.element.id) { i, one in
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     Text("\(i + 1)").font(.system(size: 13).monospacedDigit()).foregroundStyle(p.soft)
-                    line("\(one.name): \(one.job)", 13.5, p.ink, lines: 2)
+                    line("\(shownName(one.name)): \(one.job)", 13.5, p.ink, lines: 2)
                 }
                 .modifier(CalmArrives(delay: 0.16 + Double(i) * 0.11))
             }
@@ -523,8 +543,8 @@ struct CalmBarView: View {
                 let colour = Color(nsColor: CalmLook.accent(hue: one.hue, dark: scheme == .dark))
                 HStack(spacing: 9) {
                     CalmOrb(colour: colour, track: p.track, size: 19, spins: !one.isOver, filled: one.isOver ? 1 : 0)
-                    Text(one.name).font(.system(size: 13, weight: .semibold))
-                    line(t(one.isOver ? (one.failed ? "didn't finish" : "is done") : one.doing.isEmpty ? "Working…" : one.doing), 12.5, p.soft, lines: 1)
+                    Text(shownName(one.name)).font(.system(size: 13, weight: .semibold))
+                    line(step(one.isOver ? (one.failed ? "didn't finish" : "is done") : one.doing.isEmpty ? "Working…" : one.doing), 12.5, p.soft, lines: 1)
                 }
                 .frame(height: 25)
             }
@@ -679,7 +699,7 @@ private struct CalmSteps: View {
         .animation(reduceMotion ? nil : .easeOut(duration: 0.4), value: at)
         .allowsHitTesting(false)
         .accessibilityElement()
-        .accessibilityLabel("Step \(min(at + 1, count)) of \(count)")
+        .accessibilityLabel(L("Step \(min(at + 1, count)) of \(count)", "خطوة \(min(at + 1, count)) من \(count)"))
     }
 }
 
@@ -743,7 +763,7 @@ private struct CalmButton: View {
 }
 
 private struct CalmTeamButton: View {
-    @AppStorage(AgentOptions.Key.teamNext, store: AgentOptions.store) private var isOn = false
+    @AppStorage(AgentOptions.Key.splitsAlone, store: AgentOptions.store) private var isOn = false
     let colour, chosen, fill: Color
     let name: String
     var body: some View { CalmButton(symbol: isOn ? "person.3.fill" : "person.3", colour: isOn ? chosen : colour, fill: fill, name: name) { isOn.toggle() }.accessibilityAddTraits(isOn ? .isSelected : []) }
@@ -797,13 +817,13 @@ struct LookChoice: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 14) {
-            card("classic", "Playful", "Chef sits on your screen and opens a bubble.") {
+            card("classic", L("Playful", "مرح"), L("Chef sits on your screen and opens a bubble.", "شيف قاعد على شاشتك وبيفتح فقاعة.")) {
                 HStack(alignment: .top, spacing: 8) {
                     BubbleShape(tailX: 78, radius: 13, tail: 0).fill(LinearGradient(colors: [Look.lime.opacity(0.85), Look.lime], startPoint: .top, endPoint: .bottom)).frame(width: 90, height: 32).padding(.top, 42)
                     ChefFigure(size: 40, mood: .happy)
                 }
             }
-            card("calm", "Calm", "One quiet bar at the top of the screen.") {
+            card("calm", L("Calm", "هادي"), L("One quiet bar at the top of the screen.", "شريط واحد هادي فوق الشاشة.")) {
                 let p = CalmPalette(dark: true)
                 HStack(spacing: 9) { CalmOrb(colour: p.accent, track: p.track, size: 15, spins: true); Capsule().fill(p.ink.opacity(0.75)).frame(width: 52, height: 5); Capsule().fill(p.soft.opacity(0.7)).frame(width: 14, height: 5) }
                     .padding(.horizontal, 12).frame(height: 30)
@@ -833,27 +853,39 @@ struct LookChoice: View {
     }
 }
 
+/// Arabic or English, for the whole app. Its names are said in the language that is shown, like everything else.
+struct LanguageChoice: View {
+    @AppStorage(CalmLook.Key.language, store: AgentOptions.store) private var language = "" // a change comes here
+    var body: some View {
+        GlowChoice(title: L("Language of the app", "لغة البرنامج"), selection: Binding(get: { CalmLook.isArabic ? "ar" : "en" }, set: { CalmLook.setLanguage($0) }),
+                   options: [("ar", L("Arabic", "العربية")), ("en", L("English", "الإنجليزية"))])
+    }
+}
+
 struct SettingsLookTab: View {
     @Environment(\.skin) private var skin
     @AppStorage(CalmLook.Key.form, store: AgentOptions.store) private var form = "ring"
     @AppStorage(CalmLook.Key.tone, store: AgentOptions.store) private var tone = "system"
-    @AppStorage(CalmLook.Key.language, store: AgentOptions.store) private var language = "auto"
     @AppStorage(CalmLook.Key.seeThrough, store: AgentOptions.store) private var seeThrough = "little"
 
     var body: some View {
         let _ = (form, tone) // a change of either comes here; a picture may show another one than the user's
         let shownForm = CalmLook.form, shownTone = CalmLook.tone
+        Section(L("Language", "اللغة")) {
+            LanguageChoice()
+            Text(L("All of Chef Driver is written in it. He answers you in the language you speak or write to him.", "شيف درايفر كله بيتكتب بيها. وهو بيرد عليك باللغة اللي تكلمه أو تكتب له بيها."))
+                .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
         Section {
             LookChoice()
-        } header: { Text("How Chef looks") } footer: {
-            Text("The change shows at once, also while Chef works.").font(.system(size: 11)).foregroundStyle(.secondary)
+        } header: { Text(L("How Chef looks", "شكل شيف")) } footer: {
+            Text(L("The change shows at once, also while Chef works.", "التغيير بيظهر على طول، حتى وشيف شغال.")).font(.system(size: 11)).foregroundStyle(.secondary)
         }
         if skin.isCalm {
-            Section("The calm look") {
-                GlowChoice(title: "Agents on the screen", selection: Binding(get: { shownForm }, set: { CalmLook.choose(CalmLook.Key.form, $0) }), options: [("ring", "Ring"), ("arrow", "Pointer"), ("chef", "Chef")])
-                GlowChoice(title: "Light", selection: Binding(get: { shownTone }, set: { CalmLook.choose(CalmLook.Key.tone, $0) }), options: [("system", "Like macOS"), ("dark", "Dark"), ("light", "Light")])
-                GlowChoice(title: "See-through bar", selection: $seeThrough, options: [("none", "Off"), ("little", "A little"), ("more", "More")])
-                GlowChoice(title: "Words in the bar", selection: $language, options: [("auto", "As I speak or write"), ("ar", "العربية"), ("en", "English")])
+            Section(L("The calm look", "الشكل الهادي")) {
+                GlowChoice(title: L("Agents on the screen", "الوكلاء على الشاشة"), selection: Binding(get: { shownForm }, set: { CalmLook.choose(CalmLook.Key.form, $0) }), options: [("ring", L("Ring", "حلقة")), ("arrow", L("Pointer", "مؤشر")), ("chef", L("Chef", "شيف"))])
+                GlowChoice(title: L("Light", "الإضاءة"), selection: Binding(get: { shownTone }, set: { CalmLook.choose(CalmLook.Key.tone, $0) }), options: [("system", L("Like macOS", "زي الجهاز")), ("dark", L("Dark", "غامق")), ("light", L("Light", "فاتح"))])
+                GlowChoice(title: L("See-through bar", "شفافية الشريط"), selection: $seeThrough, options: [("none", L("Off", "مقفولة")), ("little", L("A little", "شوية")), ("more", L("More", "أكتر"))])
             }
         }
     }

@@ -46,7 +46,7 @@ final class StatusItemController {
         statusItem.menu = menu
 
         updateHotKeyName(hotKeyName)
-        words.renewed = { [weak self] in if let self { self.updateHotKeyName(self.hotKeyName); self.handsItem.state = HandModel.shared.isOn ? .on : .off } }
+        words.renewed = { [weak self] in if let self { self.updateHotKeyName(self.hotKeyName); self.handsItem.state = HandModel.shared.isOn ? .on : .off; self.applySymbol() } }
         applySymbol()
     }
 
@@ -63,15 +63,15 @@ final class StatusItemController {
     private func applySymbol() {
         guard let button = statusItem.button else { return }
         let image = MascotIcon.image(busy: isBusy)
-        image.accessibilityDescription = isBusy ? "Chef Driver is working" : "Chef Driver"
+        image.accessibilityDescription = isBusy ? L("Chef Driver is working", "شيف درايفر شغال") : L("Chef Driver", "شيف درايفر")
         button.image = image
-        button.toolTip = isBusy ? "Chef Driver is working" : "Chef Driver"
+        button.toolTip = isBusy ? L("Chef Driver is working", "شيف درايفر شغال") : L("Chef Driver", "شيف درايفر")
     }
 
     /// Shows the current global shortcut next to "Open Chef Driver".
     func updateHotKeyName(_ name: String) {
         hotKeyName = name
-        let title = CalmWords.of(openItem.english, CalmLook.isOn && CalmLook.isArabic)
+        let title = CalmWords.of(openItem.english, CalmLook.isArabic)
         guard !name.isEmpty else {
             openItem.attributedTitle = nil
             openItem.title = title
@@ -79,7 +79,8 @@ final class StatusItemController {
         }
         let font = NSFont.menuFont(ofSize: 0)
         let paragraph = NSMutableParagraphStyle()
-        paragraph.tabStops = [NSTextTab(textAlignment: .right, location: 200)]
+        paragraph.baseWritingDirection = CalmLook.isArabic ? .rightToLeft : .leftToRight
+        paragraph.tabStops = [NSTextTab(textAlignment: CalmLook.isArabic ? .left : .right, location: 200)]
         let attributed = NSMutableAttributedString(string: title, attributes: [.font: font, .paragraphStyle: paragraph])
         attributed.append(NSAttributedString(string: "\t\(name)", attributes: [
             .font: font,
@@ -96,7 +97,8 @@ private final class StatusMenuWords: NSObject, NSMenuDelegate {
     var renewed: () -> Void = {}
 
     func menuNeedsUpdate(_ menu: NSMenu) {
-        for case let item as StatusMenuItem in menu.items { item.title = CalmWords.of(item.english, CalmLook.isOn && CalmLook.isArabic) }
+        menu.userInterfaceLayoutDirection = CalmLook.isArabic ? .rightToLeft : .leftToRight
+        for case let item as StatusMenuItem in menu.items { item.title = CalmWords.of(item.english, CalmLook.isArabic) }
         renewed()
     }
 }

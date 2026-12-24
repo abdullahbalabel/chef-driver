@@ -11,7 +11,7 @@ final class VoiceModelStore: ObservableObject {
 
     @Published private(set) var state: VoiceModelState
 
-    nonisolated static let downloadSize = "2.5 GB"
+    nonisolated static var downloadSize: String { L("2.5 GB", "2.5 جيجا") }
     /// How long it stays in memory after the microphone went off.
     private static let keepsFor: Duration = .seconds(600)
 
@@ -147,7 +147,7 @@ private final class EgyptianDownload: NSObject, URLSessionDownloadDelegate, @unc
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let all = EgyptianModel.files.reduce(0) { $0 + $1.bytes }
         if let free = try? folder.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage, free < all + 1_000_000_000 {
-            throw Problem(errorDescription: "it needs \(VoiceModelStore.downloadSize) of free space.")
+            throw Problem(errorDescription: "it needs 2.5 GB of free space.")
         }
         var before: Int64 = 0
         for file in EgyptianModel.files {

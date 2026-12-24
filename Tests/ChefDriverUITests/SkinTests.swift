@@ -100,7 +100,7 @@ final class SkinTests: XCTestCase {
 
     /// The real Settings page: a field that somebody is writing in stays, with its words.
     func testWhatWasTypedStays() throws {
-        CalmLook.preview = [CalmLook.Key.style: "classic"]
+        CalmLook.preview = [CalmLook.Key.style: "classic", CalmLook.Key.language: "en"]
         let suite = "app.chefdriver.tests.skin"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defaults.removePersistentDomain(forName: suite)
@@ -118,7 +118,7 @@ final class SkinTests: XCTestCase {
         field.currentEditor()?.insertText("half a na")
         settle()
         for (style, tone) in [("calm", "dark"), ("classic", "dark"), ("calm", "light"), ("calm", "dark"), ("classic", "light"), ("calm", "light")] {
-            CalmLook.preview = [CalmLook.Key.style: style, CalmLook.Key.tone: tone]
+            CalmLook.preview = [CalmLook.Key.style: style, CalmLook.Key.tone: tone, CalmLook.Key.language: "en"]
             settle()
             XCTAssertTrue(fields(window.contentView!).contains { $0 === field }, "\(style) \(tone)")
             XCTAssertEqual(field.stringValue, "half a na", "\(style) \(tone)")

@@ -274,6 +274,8 @@ public final class AgentController: ActionExecutorDelegate {
 
     /// Whether the user speaks Arabic with him: what he says of himself, and what went wrong, is then in Arabic too.
     private var speaksArabic: Bool?
+    /// What went wrong is told in the language of the interface, where that has one of its own; nil: in the user's.
+    public var problemsInArabic: () -> Bool? = { nil }
     private func mine(_ text: String) -> String { speaksArabic == true ? InArabic.of(text) ?? text : text }
 
     /// A new task when idle; otherwise steers the running task toward the new instruction.
@@ -1972,7 +1974,7 @@ public final class AgentController: ActionExecutorDelegate {
         taskAwaitsCLI = false
         phaseBeforeConfirm = nil
         (heldByVoice, handsAreOn) = (false, false)
-        let shown = speaksArabic == true ? InArabic.problem(message) : message
+        let shown = problemsInArabic() ?? (speaksArabic == true) ? InArabic.problem(message) : message
         ui.agentError(shown)
         phase = .error(shown)
         ui.agentActivity(nil)

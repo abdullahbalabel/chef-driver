@@ -156,7 +156,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let status: () async -> ClaudeStatus = { [settings] in await ClaudeCLI.status(override: settings.claudePath) }
             NSApp.setActivationPolicy(.regular)
             if arguments.contains("--show-setup") {
-                onboarding = OnboardingWindowController(settings: settings, claudeStatus: status, permissions: shown, hotKeyName: settings.hotKey.displayName, step: Int(page))
+                onboarding = OnboardingWindowController(settings: settings, claudeStatus: status, permissions: shown, step: Int(page))
                 onboarding?.onFinish = { exit(0) }
                 onboarding?.show()
             } else {
@@ -272,6 +272,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         agent = AgentController(session: session, perception: perception, executor: executor, ui: uiFanout,
                                 settings: { settings.agentSettings })
         agent.memory = { AgentOptions.memory }
+        agent.problemsInArabic = { CalmLook.isArabic }
         // Instant shortcuts go to the app in front. When that is Chef Driver itself (after Settings), the
         // keys would land here: nil sends the request to the model, which hands activation back first.
         agent.frontmostBundleID = {
@@ -294,6 +295,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Task { await self.runSnapshots(base: base) }
             return
         }
+        CalmLook.settleLanguage()
+        NotificationCenter.default.publisher(for: CalmLook.languageChanged)
+            .sink { [weak self] _ in MainActor.assumeIsolated { if let self { self.statusItem?.updateHotKeyName(self.settings.hotKey.displayName) } } }
+            .store(in: &cancellables)
         // Finding the binary can mean asking a login shell (seconds): do it off the main thread now.
         locateClaudeInBackground()
 
@@ -444,8 +449,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let controller = OnboardingWindowController(
             settings: settings,
             claudeStatus: { [settings] in await ClaudeCLI.status(override: settings.claudePath) },
-            permissions: permissions,
-            hotKeyName: settings.hotKey.displayName
+            permissions: permissions
         )
         controller.onFinish = { [weak self] in
             guard let self else { return }
@@ -463,8 +467,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func refreshClaudeStatus() async {
         if let preset = settings.apiPreset {
             if let problem = settings.apiSetupProblem(keys: apiKeys) {
-                setSetupHint(problem.replacingOccurrences(of: "in Chef Driver Settings.",
-                                                                with: "in Chef Driver Settings (menu bar icon → Settings)."))
+                setSetupHint(problem.replacingOccurrences(of: L("in Chef Driver Settings.", "من إعدادات شيف درايفر."),
+                                                          with: L("in Chef Driver Settings (menu bar icon → Settings).", "من إعدادات شيف درايفر (علامته فوق الشاشة، ثم الإعدادات).")))
                 return
             }
             setSetupHint(nil)
@@ -476,7 +480,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if preset.backend == .openCode {
                 let model = settings.model
                 if await OpenCodeCLI.resolve() == nil, settings.model == model {
-                    setSetupHint("OpenCode isn't installed. Get it from opencode.ai, or pick another provider in Chef Driver Settings.")
+                    setSetupHint(L("OpenCode isn't installed. Get it from opencode.ai, or pick another provider in Chef Driver Settings.", "OpenCode مش موجود على الجهاز. نزّله من opencode.ai، أو اختار خدمة تانية من إعدادات شيف درايفر."))
                 } else if settings.model == model {
                     session.warmUp() // Start OpenCode now: its first launch takes a moment.
                 }
@@ -490,7 +494,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // The lookup can take seconds; a provider picked meanwhile has its own hint.
         guard settings.model == model else { return }
         if !status.isInstalled {
-            setSetupHint("Claude Code isn't installed. Install it from claude.com/claude-code, then run claude in Terminal once to sign in.")
+            setSetupHint(L("Claude Code isn't installed. Install it from claude.com/claude-code, then run claude in Terminal once to sign in.", "برنامج Claude Code مش موجود على الجهاز. نزّله من claude.com/claude-code، وبعدها شغّل claude مرة في Terminal وسجّل دخولك."))
         } else if !status.loggedIn {
             setSetupHint("Claude Code isn't signed in. Run claude in Terminal once and sign in there.")
         } else {
@@ -552,7 +556,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         } catch {
             guard settings.model == model else { return }
             let message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
-            setSetupHint("\(preset.title) isn't reachable: \(message)")
+            setSetupHint(L("\(preset.title) isn't reachable: \(message)", "مش عارف أوصل لـ \(preset.shownTitle). \(shownProblem(message))"))
         }
     }
 
@@ -642,8 +646,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // "No, for Jeddah" means nothing without what they were at.
             else { AgentOptions.memory?.finished(teamWords.text, result: "not finished: the user stopped it to say what comes next") }
         }
-        // One agent, unless a team was asked for: in words, with the button (for one task), or once and for all in Settings.
-        let asked = !agent.phase.isBusy && AgentOptions.takeTeamNext() || asTeam || TeamPlan.isWanted(text)
+        // One agent, unless a team was asked for in words, or is switched on (the button in the bar, the switch in Settings).
+        let asked = asTeam || TeamPlan.isWanted(text)
         if !agent.phase.isBusy, asked || AgentOptions.splitsAlone, InstantCommands.actions(for: text, frontmostBundleID: nil) == nil {
             startTeam(text, source: source, asked: asked)
             return
@@ -1230,7 +1234,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         setvbuf(stdout, nil, _IOLBF, 0)
         let settle = 0.7
         if CommandLine.arguments.contains("--hand-on") { HandModel.shared.isOn = true }
-        CalmLook.preview = [:] // neither read nor write what the user chose
+        // Neither read nor write what the user chose. `--arabic`: the Arabic interface, else the English one.
+        let bare = [CalmLook.Key.language: CommandLine.arguments.contains("--arabic") ? "ar" : "en"]
+        CalmLook.preview = bare
         if CommandLine.arguments.contains("--looks-only") {
             await lookPictures(save)
             exit(0)
@@ -1461,7 +1467,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             panel.agentPhaseChanged(.confirming)
             let asked = Task { await self.panel.agentConfirm("Delete “old.zip” from ~/Downloads? It goes to the Trash.") }
             await pause(0.2)
-            panel.setVoiceAnswer(VoiceAnswerHint(text: "To approve by voice, say this word:", word: "برتقال  ·  orange"))
+            panel.setVoiceAnswer(VoiceAnswerHint(text: "To approve by voice, say this word:", word: L("orange", "برتقال")))
             await shot("asking")
             panel.debugDeclineConfirmation()
             _ = await asked.value
@@ -1498,7 +1504,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 save("calm-\(tone)-agent-\(form)") { OverlayController.debugCursor(name: "Basil", hue: 212, to: $0) }
             }
         }
-        CalmLook.preview = [:]
+        CalmLook.preview = bare
         NSApp.appearance = nil
         panel.debugReset()
         panel.applyLook()
@@ -1526,7 +1532,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             page.close()
         }
         try? FileManager.default.removeItem(at: folder)
-        let pick = OnboardingWindowController(settings: scratch, claudeStatus: status, permissions: permissions, hotKeyName: scratch.hotKey.displayName, step: SetupStep.look.rawValue)
+        let pick = OnboardingWindowController(settings: scratch, claudeStatus: status, permissions: permissions, step: SetupStep.look.rawValue)
         pick.show()
         await pause(1.2)
         save("setup-look") { pick.debugSnapshot(to: $0) }
@@ -1550,7 +1556,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             print("\(item.name) menu: " + menu.joined(separator: " | ") + "; pill: \(ModelChoice.named(scratch.model).name)")
             if item.onboarding {
                 let window = OnboardingWindowController(settings: scratch, claudeStatus: status,
-                                                        permissions: permissions, hotKeyName: scratch.hotKey.displayName)
+                                                        permissions: permissions)
                 window.show()
                 await pause(1.2)
                 save(item.name) { window.debugSnapshot(to: $0) }
@@ -1580,11 +1586,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let scratch = AppSettings(defaults: defaults), shown = DemoPermissions()
         let status: () async -> ClaudeStatus = { [settings] in await ClaudeCLI.status(override: settings.claudePath) }
         func setup(_ step: SetupStep) -> OnboardingWindowController {
-            let window = OnboardingWindowController(settings: scratch, claudeStatus: status, permissions: shown, hotKeyName: scratch.hotKey.displayName, step: step.rawValue)
+            let window = OnboardingWindowController(settings: scratch, claudeStatus: status, permissions: shown, step: step.rawValue)
             window.debugShowUnseen()
             return window
         }
-        func wear(_ look: String, _ tone: String, _ form: String = "ring") { CalmLook.preview = [CalmLook.Key.style: look, CalmLook.Key.tone: tone, CalmLook.Key.form: form] }
+        let language = CalmLook.isArabic ? "ar" : "en"
+        func wear(_ look: String, _ tone: String, _ form: String = "ring", _ words: String? = nil) { CalmLook.preview = [CalmLook.Key.style: look, CalmLook.Key.tone: tone, CalmLook.Key.form: form, CalmLook.Key.language: words ?? language] }
         for (name, look, tone) in [("classic", "classic", "dark"), ("classic-light", "classic", "light"), ("calm-dark", "calm", "dark"), ("calm-light", "calm", "light")] {
             NSApp.appearance = NSAppearance(named: tone == "dark" ? .darkAqua : .aqua)
             wear(look, tone)
@@ -1623,6 +1630,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             try? await Task.sleep(for: .seconds(0.7))
             save("switch-\(i)-\(look)-\(tone)-\(form)") { window.debugSnapshot(to: $0) }
         }
+        // Another language while a window is open: the same page, written again.
+        let page = SettingsWindowController(settings: scratch, claudeStatus: status, permissions: shown, autosavesFrame: false, tab: .look)
+        page.debugShowUnseen()
+        for words in ["en", "ar", "en"] {
+            wear("calm", "dark", "ring", words)
+            try? await Task.sleep(for: .seconds(1))
+            save("switch-to-\(words)") { window.debugSnapshot(to: $0) }
+            save("switch-page-to-\(words)") { page.debugSnapshot(to: $0) }
+        }
+        page.close()
         window.close()
     }
 
@@ -1637,7 +1654,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel.agentPhaseChanged(.confirming)
         let asked = Task { await self.panel.agentConfirm(AgentController.planQuestion) }
         try? await Task.sleep(for: .seconds(0.2))
-        panel.setVoiceAnswer(VoiceAnswerHint(text: "Say yes or no: “أيوه” أو “لا”"))
+        panel.setVoiceAnswer(VoiceAnswerHint(text: "Say yes or no."))
         await shot("steps-asked")
         panel.debugDeclineConfirmation()
         _ = await asked.value
@@ -1815,7 +1832,7 @@ final class AgentUIFanout: AgentUI {
         if let voice {
             await Task.yield() // the card is up now
             panel.setVoiceAnswer(voice.word.map { VoiceAnswerHint(text: "To approve by voice, say this word:", word: VoiceAnswerHint.shown($0)) }
-                                 ?? VoiceAnswerHint(text: "Say yes or no: “أيوه” أو “لا”"))
+                                 ?? VoiceAnswerHint(text: "Say yes or no."))
         }
         let approved = await answer
         if approved { onApproved(question, false) }
