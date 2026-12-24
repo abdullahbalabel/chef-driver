@@ -50,7 +50,7 @@ He understands Arabic and English, and there is a speech model made for Egyptian
 
 ### Your hand in place of the mouse
 
-*On the Mac now, planned for Windows.*
+*On the Mac and on Windows. A PC without a camera can use your phone as one.*
 
 <p align="center">
   <img src="assets/page/hand.webp" alt="A grey hand points with one finger beside a dark Mac. On its screen a green ring stands on the Slideshow button, which glows. A small hand sign beside the notch shows that this is on." width="100%">
@@ -129,7 +129,7 @@ Sending, posting, paying, deleting: he stops, names the exact step and waits. A 
 </tr>
 <tr>
 <td width="50%" valign="top"><img src="assets/page/small/answers.webp" alt="A dark panel with a chart of spending in four months, two totals and the source, costs.xlsx." width="100%"><br><b>Answers you can look at</b><br>Charts, tables, cards and steps in a quiet panel, with their source. A number read from a picture of the screen says so. <a href="docs/GUIDE.md#answers-to-look-at">More</a></td>
-<td width="50%" valign="top"><img src="assets/page/small/language.webp" alt="The same plan on two screens, on the left all in Arabic and on the right all in English." width="100%"><br><b>Arabic or English, all of it</b><br>The Mac app is two whole interfaces, never mixed, and the Arabic one runs from right to left. On Windows the bar speaks both today; the rest is planned. <a href="docs/GUIDE.md#the-calm-look">More</a></td>
+<td width="50%" valign="top"><img src="assets/page/small/language.webp" alt="The same plan on two screens, on the left all in Arabic and on the right all in English." width="100%"><br><b>Arabic or English, all of it</b><br>Two whole interfaces on the Mac and on Windows, never mixed, and the Arabic one runs from right to left. <a href="docs/GUIDE.md#the-calm-look">More</a></td>
 </tr>
 <tr>
 <td width="50%" valign="top"><img src="assets/page/small/connect.webp" alt="A terminal sends Chef a task with one command and gets the answer 202 Accepted." width="100%"><br><b>Your other AI can send him work</b><br>Claude Code, OpenBot, any MCP app or your own script can hand him a task. Only on your own computer, with a secret token, and off until you turn it on. <a href="docs/GUIDE.md#connector-for-other-apps">More</a></td>
@@ -164,7 +164,6 @@ One brain, two native apps: Swift on the Mac, C# on Windows. The part that think
 | System | macOS 14 or later, Apple Silicon or Intel | Tested on Windows 11, 64-bit |
 | Call Chef | Control + Option + Space | Ctrl + Alt + Space |
 | The calm bar | Around the notch, or at the top edge | Above the taskbar |
-| The team button in the bar | Stays on until you turn it off | Counts for your next task |
 | Speech to text | Apple's recognizer or an Egyptian Arabic model | Whisper, Windows' own, or an Egyptian Arabic model you set up |
 | ChatGPT's live voice (experimental) | Off until you turn it on | Off until you turn it on |
 | API keys are kept in | Keychain | Credential Manager |

@@ -41,12 +41,12 @@ Chef has two looks, a calm one and a playful one. Both show the same things and 
 
 One quiet bar: around the notch or at the top edge on the Mac, and above the taskbar on Windows, where it can be dragged along the lower edge of any screen. At rest it is hardly wider than the notch. It opens while you talk or write, shows the step he is at, asks its questions in the same place, and closes again.
 
-Pick one in Setup or in Settings (Mac: Look & language, Windows: Look). The change shows at once, also while Chef works. With the calm look, the same page has:
+Pick one in Setup or in Settings > Look & language. The change shows at once, also while Chef works. With the calm look, the same page has:
 
 - **Agents on the screen**: a small ring (the default), a coloured pointer, or Chef himself, with his fur.
 - **Light**: like the system (the default), dark or light.
 - **See-through bar**: how much of what is behind the bar shows through: off, a little (the default) or more. On the Mac it is blurred. With Reduce Transparency (on Windows: transparency effects off) the bar stays solid.
-- **Language of the app** (Settings > Look & language, and in Setup): Arabic or English, for everything: windows, menus, bar, messages and hints. In Arabic all of it runs from right to left. The two are never mixed; only names (Claude, Excel, a file) stay as they are. It begins as the language of your Mac. Chef answers in the language you speak or write to him, whatever this is set to. On Windows it is still "Words in the bar", for the bar alone.
+- **Language of the app** (Settings > Look & language, and in Setup): Arabic or English, for everything: windows, menus, bar, messages and hints. In Arabic all of it runs from right to left. The two are never mixed; only names (Claude, Excel, a file) stay as they are. It begins as the language of your computer. Chef answers in the language you speak or write to him, whatever this is set to.
 
 Movements are short and soft, and with Reduce Motion (on Windows: animation effects off) they are left out.
 
@@ -124,13 +124,13 @@ The model only sends data; the app draws it. Each number has to be in something 
 
 ## Your hand in place of the mouse
 
-*On the Mac. Planned for Windows.*
+*On the Mac and on Windows. A PC without a camera can use your phone as one, with an app that makes it a webcam.*
 
 <p align="center">
   <img src="../assets/page/hand.webp" alt="A hand points beside a Mac. A green ring on the screen follows the finger, and the button under it lights up." width="760">
 </p>
 
-Turn it on in Settings > Hand, with the hand in Chef's bar, or with Control + Option + H; the same turns it off. "Try it here first" on that page shows what the camera sees and what each movement would do, and presses nothing. macOS asks for the camera the first time.
+Turn it on in Settings > Hand, with the hand in Chef's bar, or with Control + Option + H (Windows: Ctrl + Alt + H); the same turns it off. "Try it here first" on that page shows what the camera sees and what each movement would do, and presses nothing. The page has a short film of every gesture. macOS asks for the camera the first time.
 
 A green ring follows your finger, and what is under it lights up with its name. A shape has to be held for a moment before it counts, so talking with your hands rarely does anything.
 
@@ -140,12 +140,12 @@ A green ring follows your finger, and what is under it lights up with its name. 
 | Pinch to click | Bring thumb and forefinger together and open them at once. |
 | Pinch and move | Keep the pinch closed and move your hand up or down to scroll. |
 | Open palm | Half a second while Chef works, and he stops. |
-| Finger on your lips | The sound of the Mac goes off, and on again when you repeat it. |
+| Finger on your lips | The sound of the computer goes off, and on again when you repeat it. |
 | Push up or down | An open hand, from the wrist or with the arm: the page turns. The direction can be turned around. |
 | Open your fist | Open it wide and hold for a second: the window fills the screen. Close it before that and nothing happens. |
-| Close your palm | Make a fist and hold for a second: the window goes down to the Dock. Open it right away and it comes back. |
+| Close your palm | Make a fist and hold for a second: the window goes down to the Dock or the taskbar. Open it right away and it comes back. |
 | Take and carry | Pinch, hold half a second, move, and open your fingers where you want it. |
-| Two fingers | While you point, stretch the second finger beside the first: the menu of choices opens. |
+| Two fingers | While you point, stretch the second finger too, a little apart from the first: the menu of choices opens. |
 | Zoom with both hands | Pinch with both, then move them apart, or together to zoom out. |
 | Thumb up or down | Yes or no when Chef asks about his plan. |
 | A nod | The same with your head: nod for yes, shake it for no. |
@@ -157,7 +157,7 @@ A green ring follows your finger, and what is under it lights up with its name. 
 - **Risky steps.** A thumb, a nod or a pinch never approves a risky step such as sending, paying or deleting. A thumb down can refuse it; yes takes your voice or the mouse. The hand is a mouse, though: what you click with it in your other apps yourself is your own click.
 - **While you type or use the mouse** only the open palm counts.
 - **Listen while I point** (a switch on the page): point at something and say "open this". Your words and the name of that thing go to Chef.
-- **The camera** is on only while you use your hand or try it on that page. See [Privacy](#privacy).
+- **The camera** is on only while you use your hand or try it on that page. A video call can use it at the same time; when it can't, the page says so. See [Privacy](#privacy).
 
 ## Permissions on the Mac
 
@@ -211,20 +211,6 @@ A request that fails for a passing reason (a dropped connection, a 500, 502, 503
 After a batch, Chef Driver looks at the screen a short moment later (120 ms by default), so a fast app costs nothing extra. If that look still shows the screen the batch acted on, it looks again (after 150, 250 and 500 ms, for at most 1 second, or 1.5 seconds after opening an app) until the change shows, so a slow app isn't reported to the model as unchanged. A `done` after a click, Return or app launch is checked on the same looks. On screens with few accessible elements, the element list and the screenshot come from one pass instead of two.
 
 You can measure your own setup with `--bench` (see [Development](#development)). [docs/ARCHITECTURE.md](ARCHITECTURE.md) explains where the time goes.
-
-## Your hand in place of the mouse
-
-Turn it on in Settings > Hand, with the hand in Chef's bar, or with Control+Option+H (Windows: Ctrl+Alt+H). "Try it here first" on that page
-shows what he sees and presses nothing. The page lists every gesture, has a switch for each of the extra ones, and a short film of each.
-(Windows for now). The camera can be shared with a video call; when it can't, the page says so, and the hand has to be off for the call.
-
-- **Point** with one finger, **pinch** to click, pinch and move to scroll, pinch and hold to take something along, two fingers a little apart for the menu.
-- **Open palm** while Chef works: he stops. It always works, and so do Escape twice and the shortcut.
-- **Finger on your lips**: sound off, and on again.
-- **Open palm pushed up or down**, from the wrist or with the arm: the page turns. Sideways: his card closes, and slides turn.
-- **Fist that opens wide**: the window fills the screen. **Open hand that closes**: it goes down. Both take a second; going back is no.
-- **Thumb up or down, or a nod**, answer his plan. Paying, deleting and the like can only be refused with them.
-- **Hand beside your ear**: he listens. **You left and came back**: he says how far he is.
 
 ## A team of agents
 
