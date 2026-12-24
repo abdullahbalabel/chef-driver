@@ -228,6 +228,12 @@ internal sealed class SettingsWindow
         if (next == Page.General) brain?.AskClaude();
     }
 
+    private static System.Windows.Shapes.Path Sign(string name, double size)
+    {
+        var sign = HandSigns.Make(name, size);
+        return sign.Wear(s => sign.Fill = s.Accent(90));
+    }
+
     /// A small living scene about the page.
     private FrameworkElement Scene(Page p, string glyph)
     {
@@ -237,7 +243,7 @@ internal sealed class SettingsWindow
             Page.Agents => new AgentsTalking(settings.CalmMotion),
             Page.Look => new Figure(92, still: settings.CalmMotion),
             Page.Voice => new Speaking(21, 54, settings.CalmMotion),
-            Page.Hand => Glow.Glass(new Border { Width = 84, Height = 84, Child = HandSigns.Make("palm", 40).Wear(s => { }) }, 26),
+            Page.Hand => Glow.Glass(new Border { Width = 84, Height = 84, Child = Sign("palm", 40) }, 26),
             _ => Glow.Glass(new Border { Width = 84, Height = 84, Child = Glow.Icon(glyph, 34, s => s.Accent(90)) }, 26),
         };
         scene.VerticalAlignment = VerticalAlignment.Center;
@@ -606,11 +612,12 @@ internal sealed class SettingsWindow
             return new DockPanel { Children = { tile, right, new StackPanel { Margin = new(14, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, Children = { Glow.Text(title, 14, FontWeights.SemiBold), Small(detail) } } } };
         }
         static void Open(string page) => Process.Start(new ProcessStartInfo("ms-settings:" + page) { UseShellExecute = true })?.Dispose();
-        var ears = Microphone.Allowed;
+        var (ears, eyes) = (Microphone.Allowed, HandCamera.Allowed);
         yield return Card(L("On this PC", "على الجهاز ده"),
             Line("\uE7B3", L("See the screen", "يشوف الشاشة"), L("Reads the front window, and takes a picture when the text isn't enough.", "بيقرا الشباك اللي قدام، وبياخد صورة لما الكلام اللي عليه ما يكفيش."), L("On", "شغال"), true),
             Line("\uE8B0", L("Mouse and keyboard", "الماوس والكيبورد"), L("Clicks and types for you. Password fields always ask first.", "بيدوس وبيكتب بدالك. خانات كلمة السر بيسألك عليها الأول دايمًا."), L("On", "شغال"), true),
-            Line("\uE720", L("Microphone", "الميكروفون"), settings.AlwaysListen ? L("Always on, waiting for his name. What is said before it never leaves this PC.", "شغال دايمًا ومستني اسمه. الكلام اللي قبل اسمه ما بيخرجش من الجهاز.") : L("Only while you talk to Chef. Your speech is turned into text on this PC.", "وإنت بتكلم شيف بس. كلامك بيتحول لكتابة على جهازك."), ears ? L("On", "شغال") : L("Off", "مقفول"), ears, () => Open("privacy-microphone"), L("Open Settings", "افتح الإعدادات")));
+            Line("\uE720", L("Microphone", "الميكروفون"), settings.AlwaysListen ? L("Always on, waiting for his name. What is said before it never leaves this PC.", "شغال دايمًا ومستني اسمه. الكلام اللي قبل اسمه ما بيخرجش من الجهاز.") : L("Only while you talk to Chef. Your speech is turned into text on this PC.", "وإنت بتكلم شيف بس. كلامك بيتحول لكتابة على جهازك."), ears ? L("On", "شغال") : L("Off", "مقفول"), ears, () => Open("privacy-microphone"), L("Open Settings", "افتح الإعدادات")),
+            Line("\uE722", L("Camera", "الكاميرا"), L("Only while you use or try your hand in place of the mouse. The picture stays in memory and is never kept or sent.", "وإنت بتستخدم إيدك بدل الماوس أو بتجربها بس. الصورة ما بتتحفظش ولا بتتبعت."), eyes ? L("Allowed", "مسموح") : L("Off", "مقفول"), eyes, () => Open("privacy-webcam"), L("Open Settings", "افتح الإعدادات")));
         yield return Card(L("Good to know", "للعلم"), Small(L("Windows doesn't let Chef click in apps that run as administrator, on the lock screen, or in its own permission questions. That is on purpose, and Chef doesn't work around it.", "ويندوز ما بيسمحش لشيف يدوس في البرامج اللي شغالة كمسؤول، ولا على شاشة القفل، ولا في أسئلة الأذونات بتاعته. ده مقصود، وشيف ما بيلفّش حواليه.")));
     }
 

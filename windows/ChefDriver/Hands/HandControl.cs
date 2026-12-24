@@ -10,7 +10,7 @@ namespace ChefDriver;
 internal sealed class HandLink
 {
     /// What he asks right now: `plan` can be answered with a gesture, `risk` only in words or with the button; anything else can't.
-    public readonly record struct State(bool IsBusy = false, string Asks = "", string Id = "", string Doing = "", string Listens = "", bool Speaks = false) { public bool CanStop => IsBusy || Speaks || (Asks ?? "").Length > 0; }
+    public sealed record State(bool IsBusy = false, string Asks = "", string Id = "", string Doing = "", string Listens = "", bool Speaks = false) { public bool CanStop => IsBusy || Speaks || Asks.Length > 0; }
     public Func<State> Now { get; init; } = () => new();
     public Action Stop { get; init; } = () => { };
     /// A yes or no to the question with this number. False: it isn't there any more, or only the user himself may say this.
