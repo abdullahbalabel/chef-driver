@@ -56,7 +56,9 @@ public struct HandMind {
         /// A pinch of a moving hand, or for less than this, is only fingers that touched on the way.
         public var stillPinch = 2.5, shortestClick = 0.05
         /// Sizes of the hand an open hand has to go sideways within `swipeWithin` seconds.
-        public var swipeFrom = 1.4, swipeWithin = 0.4, flickFrom = 1.2
+        public var swipeFrom = 1.4, swipeWithin = 0.4
+        /// And up or down, in one stroke: how far, how fast at its best, and how long the hand stands there before the first one.
+        public var flickFrom = 0.7, flickSpeed = 3.8, flickRest = 0.15
         /// How long a fist or an open hand has to be there before it opens or closes, and how long it is held after that. Back within that time: nothing.
         public var holdBefore = 0.3, holdWindow = 1.0
         public init() {}
@@ -104,7 +106,12 @@ public struct HandMind {
     private var ear: (since: Double, seen: Double, isDone: Bool)?
     /// The open hand or the fist that stands there, and what it is turning into.
     private var stand: (isOpen: Bool, held: Double, seen: Double)?, turning: (isOpen: Bool, since: Double, seen: Double, at: Spot)?, windowRests = -9.0
-    private var lifts: [(spot: Spot, at: Double)] = [], rested: (since: Double, seen: Double)?, flicked: (way: Int, from: Double, at: Double, isBack: Bool)?, falling: (since: Double, from: Double)?
+    private var lifts: [(spot: Spot, at: Double)] = [], rested: (since: Double, seen: Double)?, falling: (since: Double, from: Double, peak: Double)?
+    /// The last push up or down: how fast it was, and whether the hand is back from it. And the way the hand is on now.
+    private var flicked: (way: Int, from: Double, at: Double, peak: Double, isBack: Bool)?
+    private var stroke: (way: Int, from: Spot, rest: Double, peak: Double, isDone: Bool)?, openAt = -9.0, restSize = 0.0
+    /// Where the hand stood before it began to move.
+    private var ready = (at: -9.0, y: 0.0), lost = -9.0
     /// Since when the fingers that hold something are clearly apart.
     private var opened: Double?
 
@@ -135,12 +142,16 @@ public struct HandMind {
             (shape, since, progress, holding, two) = (.other, nil, 0, nil, nil)
             if now - lastGood > rules.forgives { putAway(&events) }
             // Gone for longer than a blink: what it was about to do is over.
-            if now - (lastPlace?.at ?? -9) > 0.25 { (turning, stand, falling, lifts) = (nil, nil, nil, []) }
+            if now - (lastPlace?.at ?? -9) > 0.25 { (turning, stand, falling, lifts, stroke, rested) = (nil, nil, nil, [], nil, nil); lost = lastPlace?.at ?? -9; if let old = flicked, old.isBack { flicked!.at = min(old.at, now - 3) } }
+            // Out at the top and back in is still the way back of a push.
+            if now - (lastPlace?.at ?? -9) > 2 { flicked = nil }
             return events
         }
         if let last = lastPlace, now > last.at, now - last.at < 0.4 {
             let v = place.away(from: last.spot) / hand.size / (now - last.at)
             speed += (v - speed) * 0.5
+            // Another hand, and not this one that moved.
+            if kept == nil, v > 20, place.away(from: last.spot) > max(restSize, hand.size) * 2.2 { (lifts, stroke, falling, rested, flicked) = ([], nil, nil, nil, nil) }
         } else { (speed, pushes) = (0, []) }
         lastPlace = (place, now)
         shape = hand.shape(pinched: pinch != nil, follows: isArmed)
@@ -279,6 +290,8 @@ public struct HandMind {
         }
         guard let isOpen else { if let stand, now - stand.seen > 0.6 { self.stand = nil }; return nil }
         if let old = stand, old.isOpen != isOpen, now - old.seen < 0.6, old.held >= rules.holdBefore, !off.contains(isOpen ? .maximize : .minimize) {
+            // In the middle of a push the fingers may look rolled in: it waits until the hand is calm.
+            guard speed < 2.5 else { return nil }
             putAway(&events)
             (turning, since) = ((isOpen, now, now, place), nil)
         } else if let old = stand, old.isOpen == isOpen, now - old.seen < 0.3 {
@@ -287,38 +300,56 @@ public struct HandMind {
         return nil
     }
 
-    /// An open hand pushed up or down. Again and again the same way, as on a trackpad: the way back between them doesn't count.
+    /// An open hand pushed up or down. What counts is one stroke, from where it began to where the hand turns or rests, however short the time
+    /// between two of them is. The way back of a push is none: it comes at once, or more slowly than the push itself.
     private mutating func flick(_ hand: Hand, _ place: Spot, isBusy: Bool, at now: Double) -> Int? {
-        guard !off.contains(.flick), !stopsFirst, !isBusy, !isArmed, now >= windowRests, hand.isOpen || shape == .palm else {
-            falling = nil
-            if let last = lifts.last, now - last.at > 0.12 { (lifts, rested) = ([], nil) }
+        let isOpen = shape == .palm || hand.isOpen && shape != .pinch
+        if isOpen { openAt = now }
+        // In the middle of a push the fingers may be unclear or out of the picture for a moment.
+        guard !off.contains(.flick), !stopsFirst, !isBusy, !isArmed, now >= windowRests, pinch == nil, stroke != nil || shape != .point, now - openAt <= (stroke == nil ? 0.12 : 0.3) else {
+            (stroke, falling, lifts, rested) = (nil, nil, [], nil)
             return nil
         }
-        // A hand that is taken down doesn't stop on its way: only one that ends its push still open has pushed.
-        if let down = falling {
-            if now - down.since <= 0.4 {
-                if speed < 1.8 { (falling, flicked) = (nil, (-1, down.from, now, false)); return -1 }
-                return nil
-            }
-            falling = nil
-        }
-        if speed < 1.2 { rested = rested.map { now - $0.seen < 0.12 ? ($0.since, now) : (now, now) } ?? (now, now) }
-        let stood = rested.map { now - $0.seen < 0.5 ? $0.seen - $0.since : 0 } ?? 0
-        if let old = flicked, !old.isBack, stood < 0.6, now - old.at > 4 || abs(place.y - old.from) < hand.size * 0.5 { flicked!.isBack = true; lifts = [] }
+        // The hand looks smaller while it swings: the size of the resting hand is the measure.
+        if speed < 1.2 || lifts.isEmpty { restSize = hand.size }
+        let size = max(restSize, hand.size * 0.7)
+        if let last = lifts.last, now - last.at > 0.3 { (stroke, falling, rested) = (nil, nil, nil) }
         lifts.append((place, now))
-        lifts.removeAll { now - $0.at > rules.swipeWithin }
-        guard lifts.count >= 4, let first = lifts.first, now - first.at >= 0.09 else { return nil }
-        let gone = (place - first.spot) * (1 / hand.size)
-        guard abs(gone.y) >= rules.flickFrom, abs(gone.x) < abs(gone.y) * 0.5 else { return nil }
-        let way = gone.y < 0 ? 1 : -1
-        // Still up there after a push up: going down is the way back, unless it stood there first. In a row it needs no rest. And the first one is
-        // by a hand that stood there, not one that is just raised.
-        let needs = flicked.map { old in old.way == -way && !old.isBack ? 0.6 : old.way == way && now - old.at < 2.5 ? 0 : 0.15 } ?? 0.15
-        guard stood >= needs else { return nil }
-        let from = first.spot.y
-        (lifts, since) = ([], nil)
-        if way < 0 { falling = (now, from); return nil }
-        flicked = (way, from, now, false)
+        lifts.removeAll { now - $0.at > 0.3 }
+        guard let old = lifts.last(where: { now - $0.at >= 0.06 }) else { return nil }
+        let v = (old.spot.y - place.y) / size / (now - old.at), way = v > 0 ? 1 : -1, isMoving = abs(v) > 1.4
+        // A hand that is taken down doesn't stop on its way: only one that ends its push still open, and in the picture, has pushed.
+        if let down = falling {
+            if now - down.since > 0.45 { falling = nil } else if v > -1.8, isOpen, place.y < 1 {
+                (falling, flicked) = (nil, (-1, down.from, now, down.peak, false))
+                return -1
+            }
+        }
+        if !isMoving {
+            rested = rested.map { now - $0.seen < 0.12 ? ($0.since, now) : (old.at, now) } ?? (old.at, now)
+            if let rested, now - rested.since > 0.05 { stroke = nil }
+            // Back where the push began, slowly.
+            if let old = flicked, now - old.at > 10 || (place.y - old.from) * Double(old.way) > -size * 0.4 { flicked!.isBack = true }
+            return nil
+        }
+        if stroke?.way != way {
+            // It began at the last place before it moved this way.
+            let from = lifts.filter { now - $0.at < 0.2 }.max { ($0.spot.y - $1.spot.y) * Double(way) < 0 }?.spot ?? old.spot
+            stroke = (way, from, rested.map { now - $0.seen < 0.25 ? $0.seen - $0.since : 0 } ?? 0, 0, false)
+            rested = nil
+            if stroke!.rest >= rules.flickRest { ready = (now, from.y) }
+        }
+        stroke!.peak = max(stroke!.peak, abs(v))
+        guard !hand.isFist, let one = stroke, !one.isDone, one.peak >= rules.flickSpeed else { return nil }
+        let gone = (place - one.from) * (1 / size)
+        guard abs(gone.y) >= rules.flickFrom, abs(gone.x) < abs(gone.y) * 0.6 else { return nil }
+        stroke!.isDone = true
+        if let last = flicked, last.way == -way, !last.isBack, one.rest < 0.33 || one.peak < last.peak * 0.75 { flicked!.isBack = true; return nil }
+        // The first one is by a hand that stood there, not one that is just raised. It may swing back a little before. In a row it needs no rest.
+        guard one.rest >= rules.flickRest || flicked.map({ $0.way == way && now - $0.at < 2.5 && ($0.isBack || $0.at > lost) }) == true || now - ready.at < 0.35 && abs(one.from.y - ready.y) < size * 0.5 else { return nil }
+        since = nil
+        if way < 0 { falling = (now, one.from.y, one.peak); return nil }
+        flicked = (way, one.from.y, now, one.peak, false)
         return way
     }
 
@@ -418,6 +449,8 @@ public struct HandMind {
             if let old = ear, now - old.seen > 0.5 { ear = nil }
             return false
         }
+        // The hand that pushes up and down beside the head listens to nobody.
+        if let flicked, now - flicked.at < 2 { ear = (now, now, true); return false }
         if ear == nil { ear = (now, now, false) }
         ear!.seen = now
         return !ear!.isDone && now - ear!.since < 1.6 || fired?.hold == .ear
