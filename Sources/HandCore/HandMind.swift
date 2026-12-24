@@ -88,7 +88,7 @@ public struct HandMind {
     private var since: (shape: Hold, at: Double)?
     private var fired: (hold: Hold, seen: Double)?
     /// The open hand that has done something counts no more, unless something comes that it can stop.
-    private var stillStops = false
+    private var stillStops = false, droppedAt: Double?
     private mutating func spend(at now: Double) { (fired, stillStops) = ((.palm, now), true) }
     private var lastGood = -1.0, lastPlace: (spot: Spot, at: Double)?, speed = 0.0
     private var pointer = Spot(0.5, 0.5), aim = Aim()
@@ -156,9 +156,11 @@ public struct HandMind {
         } == true
         let isAtEar = hearsAt(hand, face, at: now)
         // Which of them is being held, and for how long already.
-        let holds: Hold? = isOnLips ? .lips : isAtEar && !isArmed && !isBusy ? .ear : shape == .palm ? .palm : shape == .point && !isArmed && !isBusy ? .point
+        let holds: Hold? = isOnLips ? .lips : isAtEar && !isArmed && !isBusy && !(stopsFirst && shape == .palm) ? .ear : shape == .palm ? .palm : shape == .point && !isArmed && !isBusy ? .point
             : shape == .thumbUp && !isBusy && !off.contains(.thumb) ? .thumbUp : shape == .thumbDown && !isBusy && !off.contains(.thumb) ? .thumbDown : nil
         // An open hand that did something else, or was only there: once there is something to stop, it stops that all the same.
+        // The one that has just dropped something is open for that, but not for long.
+        if let at = droppedAt, now - at > 1 { (stillStops, droppedAt) = (true, nil) }
         if stopsFirst, stillStops, fired?.hold == .palm { (fired, stillStops) = (nil, false) }
         // The finger may hide the mouth for a moment: it is still the same "hush".
         if let fired, holds == fired.hold || fired.hold == .lips && shape == .point || fired.hold == .ear && isAtEar { self.fired!.seen = now }
@@ -192,7 +194,7 @@ public struct HandMind {
             if let thumb = hand[.thumbTip], let index = hand[.indexTip], thumb.away(from: index) > hand.size * 0.42 {
                 opened = opened ?? now
                 lastGood = now
-                if now - opened! >= 0.09 { letGo(&events, at: now); (opened, fired, stand, windowRests) = (nil, (.palm, now), nil, now + 1); stillStops = false }
+                if now - opened! >= 0.09 { letGo(&events, at: now); (opened, fired, stand, windowRests) = (nil, (.palm, now), nil, now + 1); (stillStops, droppedAt) = (false, now) }
             } else { opened = nil; if now - lastGood > rules.forgives { putAway(&events) } }
             return events
         }

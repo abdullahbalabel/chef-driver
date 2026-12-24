@@ -226,6 +226,15 @@ final class HandTests: XCTestCase {
             _ = play(first, mind: &mind); mind.stopsFirst = true
             XCTAssertEqual(play([(.palm, first.last!.1, 2)], mind: &mind, from: 3), [.stop])
         }
+        // The hand that drops something while he works stays open a moment for that, and then it is a stop.
+        mind = HandMind(); mind.stopsFirst = true
+        let carried = play([(.point, here, 0.6), (.pinch, here, 0.8), (.pinch, Spot(1.3, 0.6), 0.5), (.palm, Spot(1.3, 0.6), 0.8)], mind: &mind)
+        XCTAssertFalse(names(carried).contains("stop"))
+        XCTAssertEqual(names(play([(.palm, Spot(1.3, 0.6), 1.5)], mind: &mind, from: 2.7)), ["stop"])
+        // Beside the head.
+        let face = Face(mouth: Spot(0.8, 0.55), width: 0.35)
+        mind = HandMind(); mind.stopsFirst = true
+        XCTAssertEqual(names(play([(.palm, Spot(1.02, 0.55), 1.5)], face: face, mind: &mind)), ["stop"])
     }
 
     func testThumbs() {
