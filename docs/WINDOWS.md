@@ -83,7 +83,8 @@ Not there yet: apps that run as administrator, and working behind the lock scree
 ## The hand
 
 `Hands\HandCamera.cs` opens the camera (Media Foundation through WinRT, pictures in memory only) and `HandLooker.cs` finds the hands and
-the face in each picture with ONNX Runtime, on the processor: about 6 ms for a picture with one hand, 13 ms when the head counts too.
+the face in each picture with ONNX Runtime, on the processor: about 7 ms for a picture with one hand, 14 ms when the head counts too. A hand that seems closed is looked at once more from a little
+further away, because the tip of a finger that points out of a fist is near the edge of the first look.
 What they mean is decided by `HandCore`, the same Swift code with the same times and distances as on the Mac, in `chef-hands.exe`. It is a
 process of its own, so that a palm stops Chef also while the engine is busy or starts again, and it gets numbers, never a picture.
 `HandControl.cs` does what comes back: pointer, clicks, windows, sound, Chef.

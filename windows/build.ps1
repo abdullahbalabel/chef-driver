@@ -27,6 +27,7 @@ Assert-Success 'dotnet publish'
 $target = New-Item -ItemType Directory -Force (Join-Path $out 'engine')
 Copy-Item $engine, (Join-Path $bin 'chef-hands.exe') $target
 Get-ChildItem $runtime -Filter *.dll | Where-Object Name -notin 'swiftRemoteMirror.dll', 'swiftDistributed.dll', 'swift_Differentiation.dll', 'vccorlib140.dll', 'concrt140.dll' | Copy-Item -Destination $target
+Remove-Item (Join-Path $out '*.lib') # for programs in C++ only
 Copy-Item "$root\LICENSE" $out -ErrorAction SilentlyContinue
 
 if ($Trial) { Set-Content (Join-Path $out 'trial.txt') 'A copy to try out. It keeps its own settings in %APPDATA%\Chef Driver trial.'; $out; return }

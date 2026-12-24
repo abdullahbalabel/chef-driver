@@ -154,6 +154,13 @@ public partial class LanguageTests
             Show(withHand.Window);
             LookTests.Pump(200);
             Check(withHand.Window, "hand");
+            foreach (var part in new[] { 1, 2 })
+            {
+                All(withHand.Window).OfType<ScrollViewer>().First(s => s.ScrollableHeight > 0).ScrollToVerticalOffset(part * 800);
+                LookTests.Pump(Moment);
+                Check(withHand.Window, "hand " + (part + 2));
+            }
+            All(withHand.Window).OfType<ScrollViewer>().First(s => s.ScrollableHeight > 0).ScrollToTop();
             withHand.Window.Height = 900;
             foreach (var id in HandLesson.Ids)
             {
