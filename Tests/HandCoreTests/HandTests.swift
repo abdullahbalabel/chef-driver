@@ -279,6 +279,95 @@ final class HandTests: XCTestCase {
         XCTAssertEqual(names(play([(.other, here, 0.6), (.palm, above(0.6), 0.1), (.palm, above(0.6), 1.6)], mind: &mind)), ["maximize"])
     }
 
+    /// The wrist stays and the fingers go over: 0 is an upright hand, 1 one whose fingers point to the side and a little down.
+    private func bent(_ part: Double, at place: Spot = Spot(1.1, 0.8)) -> Hand {
+        var one = hand(.palm, at: place, size: 0.28)
+        let turn = part * 1.85
+        for finger in Finger.allCases {
+            let base = one[finger.joints[0]]!, low = place + (base - place) * (1 - 0.4 * part)
+            for joint in finger.joints {
+                let d = one[joint]! - base
+                one.spots[joint] = low + Spot(d.x * cos(turn) + d.y * sin(turn), d.y * cos(turn) - d.x * sin(turn))
+            }
+        }
+        return one
+    }
+    /// Again and again from the wrist: quickly there and slowly back.
+    private func flips(up: Bool, there: Double, back: Double, stay: Double = 0.2, rest: Double = 0.1, count: Int = 5, rate: Double = 30, mind: inout HandMind) -> [HandEvent] {
+        var found: [HandEvent] = []
+        let whole = there + stay + back + rest
+        for i in 0..<Int((0.5 + whole * Double(count)) * rate) {
+            let t = Double(i) / rate - 0.5, part = t.truncatingRemainder(dividingBy: whole)
+            let gone = t < 0 ? 0 : part < there ? part / there : part < there + stay ? 1 : max(0, 1 - (part - there - stay) / back)
+            found += mind.see([bent(up ? 1 - gone : gone)], at: Double(i) / rate)
+        }
+        return found
+    }
+
+    func testPushesFromTheWrist() {
+        for up in [true, false] {
+            for (there, back, rate) in [(0.2, 0.6, 30.0), (0.15, 0.5, 30), (0.2, 0.8, 30), (0.2, 0.6, 15)] {
+                var mind = HandMind()
+                XCTAssertEqual(ways(flips(up: up, there: there, back: back, rate: rate, mind: &mind)), Array(repeating: up ? 1 : -1, count: 5), "\(up) \(there) \(back) \(rate)")
+            }
+            // Slowly there and back: that is only a hand that moves.
+            var mind = HandMind()
+            XCTAssertEqual(ways(flips(up: up, there: 0.7, back: 0.7, mind: &mind)), [], "slowly")
+        }
+    }
+
+    func testTwoUpAndThenTwoDownFromTheWrist() {
+        // (until when, how far over): two quick ones up, a rest up there, and two quick ones down with a slow way in between.
+        let keys: [(Double, Double)] = [(0.6, 1), (0.8, 0), (1.05, 0), (1.7, 1), (1.8, 1), (2.0, 0), (3.2, 0), (3.4, 1), (3.65, 1), (4.35, 0), (4.6, 0), (4.8, 1), (5.4, 1)]
+        for rate in [15.0, 24, 30] {
+            var mind = HandMind(), found: [HandEvent] = []
+            for i in 0..<Int(5.4 * rate) {
+                let t = Double(i) / rate, k = keys.firstIndex { $0.0 > t } ?? keys.count - 1
+                let u = k == 0 ? 1 : (t - keys[k - 1].0) / (keys[k].0 - keys[k - 1].0), from = k == 0 ? 1 : keys[k - 1].1
+                found += mind.see([bent(from + (keys[k].1 - from) * u * u * (3 - 2 * u))], at: t)
+            }
+            XCTAssertEqual(ways(found), [1, 1, -1, -1], "\(rate)")
+        }
+    }
+
+    func testTheWayBackFromTheWristIsNeverAPush() {
+        for up in [true, false] { for stay in [0.1, 0.4, 0.8] { for back in [0.35, 0.5] { for rate in [24.0, 30] {
+            var mind = HandMind()
+            XCTAssertEqual(ways(flips(up: up, there: 0.17, back: back, stay: stay, rest: 0.4, count: 3, rate: rate, mind: &mind)), Array(repeating: up ? 1 : -1, count: 3), "\(up) \(stay) \(back) \(rate)")
+        } } } }
+    }
+
+    func testAHandThatComesOrGoesWithALooseWristPushesNothing() {
+        // The end of being raised, seen only when the fingers go up.
+        var mind = HandMind(), found: [HandEvent] = []
+        for i in 0..<30 { found += mind.see([bent(max(0, 1 - Double(i) / 5), at: Spot(1.1, 0.8 + max(0, 0.08 - Double(i) * 0.016)))], at: Double(i) / 30) }
+        XCTAssertEqual(ways(found), [], "raised")
+        // Taken down in half a second, and the wrist gives way first.
+        for loose in [0.4, 0.6] { for down in [0.4, 0.5, 0.6] {
+            mind = HandMind(); found = []
+            for i in 0..<60 {
+                let t = max(0, Double(i) / 30 - 0.7), part = min(1, t / down), low = 0.7 + part * 0.6
+                found += low > 1.2 ? mind.see([], at: Double(i) / 30) : mind.see([bent(min(1, t / 0.2) * loose, at: Spot(1.1, low))], at: Double(i) / 30)
+            }
+            XCTAssertEqual(ways(found), [], "taken down, \(loose) \(down)")
+        } }
+    }
+
+    func testAHandThatOpensOrClosesQuicklyPushesNothing() {
+        // The fingers roll in, and out again, in a tenth of a second.
+        let open = hand(.palm, at: here), closed = hand(.other, at: here)
+        for opens in [true, false] {
+            var mind = HandMind(), found: [HandEvent] = []
+            for i in 0..<60 {
+                let part = max(0, min(1, (Double(i) - 20) / 4)), to = opens ? part : 1 - part
+                var one = open
+                for joint in Joint.allCases { one.spots[joint] = closed[joint]! + (open[joint]! - closed[joint]!) * to }
+                found += mind.see([one], at: Double(i) / 30)
+            }
+            XCTAssertEqual(ways(found), [], "opens: \(opens)")
+        }
+    }
+
     func testUpAndDownInTurn() {
         for way in [1, -1] {
             var mind = HandMind(), steps: [(HandShape?, Spot, Double)] = [(.palm, here, 0.5)]

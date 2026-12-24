@@ -59,6 +59,8 @@ public struct HandMind {
         public var swipeFrom = 1.4, swipeWithin = 0.4
         /// And up or down, in one stroke: how far, how fast at its best, and how long the hand stands there before the first one.
         public var flickFrom = 0.7, flickSpeed = 3.8, flickRest = 0.15
+        /// The same when only the fingers go up or down and the wrist stays: the way back is as far, and a lot slower.
+        public var flipFrom = 1.0, flipSpeed = 7.0
         /// How long a fist or an open hand has to be there before it opens or closes, and how long it is held after that. Back within that time: nothing.
         public var holdBefore = 0.3, holdWindow = 1.0
         public init() {}
@@ -106,12 +108,13 @@ public struct HandMind {
     private var ear: (since: Double, seen: Double, isDone: Bool)?
     /// The open hand or the fist that stands there, and what it is turning into.
     private var stand: (isOpen: Bool, held: Double, seen: Double)?, turning: (isOpen: Bool, since: Double, seen: Double, at: Spot)?, windowRests = -9.0
-    private var lifts: [(spot: Spot, at: Double)] = [], rested: (since: Double, seen: Double)?, falling: (since: Double, from: Double, peak: Double)?
+    /// Where the finger tips are, and the palm.
+    private var lifts: [(spot: Spot, palm: Double, at: Double)] = [], ends = Spot(0, 0), rested: (since: Double, seen: Double)?, falling: (since: Double, from: Double, palm: Double, peak: Double, isFlip: Bool)?
     /// The last push up or down: how fast it was, and whether the hand is back from it. And the way the hand is on now.
     private var flicked: (way: Int, from: Double, at: Double, peak: Double, isBack: Bool)?
-    private var stroke: (way: Int, from: Spot, rest: Double, peak: Double, isDone: Bool)?, openAt = -9.0, restSize = 0.0
+    private var stroke: (way: Int, from: Spot, since: Double, palm: Double, rest: Double, peak: Double, isBack: Bool, isDone: Bool)?, openAt = -9.0, restSize = 0.0
     /// Where the hand stood before it began to move.
-    private var ready = (at: -9.0, y: 0.0), lost = -9.0
+    private var ready = (at: -9.0, y: 0.0), lost = -9.0, seenSince = -9.0
     /// Since when the fingers that hold something are clearly apart.
     private var opened: Double?
 
@@ -151,8 +154,9 @@ public struct HandMind {
             let v = place.away(from: last.spot) / hand.size / (now - last.at)
             speed += (v - speed) * 0.5
             // Another hand, and not this one that moved.
-            if kept == nil, v > 20, place.away(from: last.spot) > max(restSize, hand.size) * 2.2 { (lifts, stroke, falling, rested, flicked) = ([], nil, nil, nil, nil) }
+            if kept == nil, v > 20, place.away(from: last.spot) > max(restSize, hand.size) * 2.2 { (lifts, stroke, falling, rested, flicked, seenSince) = ([], nil, nil, nil, nil, now) }
         } else { (speed, pushes) = (0, []) }
+        if now - (lastPlace?.at ?? -9) > 0.3 { seenSince = now }
         lastPlace = (place, now)
         shape = hand.shape(pinched: pinch != nil, follows: isArmed)
 
@@ -300,55 +304,71 @@ public struct HandMind {
         return nil
     }
 
-    /// An open hand pushed up or down. What counts is one stroke, from where it began to where the hand turns or rests, however short the time
-    /// between two of them is. The way back of a push is none: it comes at once, or more slowly than the push itself.
-    private mutating func flick(_ hand: Hand, _ place: Spot, isBusy: Bool, at now: Double) -> Int? {
+    /// An open hand pushed up or down, with the whole arm or only from the wrist: so it is the finger tips that count. What counts is one stroke,
+    /// from where it began to where the hand turns or rests, however short the time between two of them is. The way back of a push is none: it
+    /// comes at once, or more slowly than the push itself.
+    private mutating func flick(_ hand: Hand, _ palm: Spot, isBusy: Bool, at now: Double) -> Int? {
         let isOpen = shape == .palm || hand.isOpen && shape != .pinch
         if isOpen { openAt = now }
         // In the middle of a push the fingers may be unclear or out of the picture for a moment.
         guard !off.contains(.flick), !stopsFirst, !isBusy, !isArmed, now >= windowRests, pinch == nil, stroke != nil || shape != .point, now - openAt <= (stroke == nil ? 0.12 : 0.3) else {
             (stroke, falling, lifts, rested) = (nil, nil, [], nil)
+            // No open hand for a second: nothing is on its way back any more.
+            if now - openAt > 1 { flicked = nil }
             return nil
         }
+        let tips = Finger.allCases.compactMap { hand[$0.joints[3]] }
+        // Fingers that aren't seen, or that are rolled in, are where they were on the hand.
+        if tips.count >= 3, !hand.isFist || lifts.isEmpty { ends = tips.reduce(Spot(0, 0), +) * (1 / Double(tips.count)) - palm } else if lifts.isEmpty { return nil }
+        let place = palm + ends
         // The hand looks smaller while it swings: the size of the resting hand is the measure.
-        if speed < 1.2 || lifts.isEmpty { restSize = hand.size }
-        let size = max(restSize, hand.size * 0.7)
+        if lifts.isEmpty { restSize = hand.size }
+        let size = max(restSize, hand.size)
         if let last = lifts.last, now - last.at > 0.3 { (stroke, falling, rested) = (nil, nil, nil) }
-        lifts.append((place, now))
+        lifts.append((place, palm.y, now))
         lifts.removeAll { now - $0.at > 0.3 }
         guard let old = lifts.last(where: { now - $0.at >= 0.06 }) else { return nil }
         let v = (old.spot.y - place.y) / size / (now - old.at), way = v > 0 ? 1 : -1, isMoving = abs(v) > 1.4
         // A hand that is taken down doesn't stop on its way: only one that ends its push still open, and in the picture, has pushed.
         if let down = falling {
-            if now - down.since > 0.45 { falling = nil } else if v > -1.8, isOpen, place.y < 1 {
-                (falling, flicked) = (nil, (-1, down.from, now, down.peak, false))
+            // From the wrist: the palm has to stay where it is.
+            if now - down.since > 0.45 || down.isFlip && abs(palm.y - down.palm) >= size * 0.65 { falling = nil } else if v > -1.8 || down.isFlip && now - down.since >= 0.09, isOpen || down.isFlip, palm.y < 1 {
+                (falling, flicked) = (nil, (-1, down.from, now, max(down.peak, stroke?.way == -1 ? stroke!.peak : 0), false))
+                if stroke?.way == 1 { stroke!.isBack = true }
                 return -1
             }
         }
-        if !isMoving {
+        if isMoving, stroke?.way != way {
+            // It began at the last place before it moved this way.
+            let from = lifts.filter { now - $0.at < 0.2 }.max { ($0.spot.y - $1.spot.y) * Double(way) < 0 } ?? old
+            stroke = (way, from.spot, now, from.palm, rested.map { now - $0.seen < 0.25 ? $0.seen - $0.since : 0 } ?? 0, 0, flicked.map { $0.way == -way && !$0.isBack } == true, false)
+            rested = nil
+            if stroke!.rest >= rules.flickRest { ready = (now, from.spot.y) }
+        }
+        // Back where the push began.
+        if let old = flicked, now - old.at > 10 || (place.y - old.from) * Double(old.way) > -size * 0.4 { flicked!.isBack = true }
+        guard isMoving else {
+            // A hand that rests bent over looks small: that is no measure for the way back.
+            if flicked?.isBack != false || hand.size > restSize { restSize = hand.size }
             rested = rested.map { now - $0.seen < 0.12 ? ($0.since, now) : (old.at, now) } ?? (old.at, now)
             if let rested, now - rested.since > 0.05 { stroke = nil }
-            // Back where the push began, slowly.
-            if let old = flicked, now - old.at > 10 || (place.y - old.from) * Double(old.way) > -size * 0.4 { flicked!.isBack = true }
             return nil
         }
-        if stroke?.way != way {
-            // It began at the last place before it moved this way.
-            let from = lifts.filter { now - $0.at < 0.2 }.max { ($0.spot.y - $1.spot.y) * Double(way) < 0 }?.spot ?? old.spot
-            stroke = (way, from, rested.map { now - $0.seen < 0.25 ? $0.seen - $0.since : 0 } ?? 0, 0, false)
-            rested = nil
-            if stroke!.rest >= rules.flickRest { ready = (now, from.y) }
-        }
         stroke!.peak = max(stroke!.peak, abs(v))
-        guard !hand.isFist, let one = stroke, !one.isDone, one.peak >= rules.flickSpeed else { return nil }
-        let gone = (place - one.from) * (1 / size)
-        guard abs(gone.y) >= rules.flickFrom, abs(gone.x) < abs(gone.y) * 0.6 else { return nil }
+        if stroke!.isDone, flicked?.way == way { flicked!.peak = max(flicked!.peak, stroke!.peak) }
+        guard !hand.isFist, let one = stroke, !one.isDone else { return nil }
+        let gone = (place - one.from) * (1 / size), isFlip = abs(palm.y - one.palm) < size * 0.5
+        if isFlip {
+            // The hand goes nowhere, so no rest is needed. But it was there before, and the fingers are still straight.
+            guard isOpen, one.since - seenSince >= 0.2, one.peak >= rules.flipSpeed, abs(gone.y) >= rules.flipFrom, abs(gone.x) < abs(gone.y) * 1.15 else { return nil }
+        } else { guard one.peak >= rules.flickSpeed, abs(gone.y) >= rules.flickFrom, abs(gone.x) < abs(gone.y) * 0.6 else { return nil } }
         stroke!.isDone = true
-        if let last = flicked, last.way == -way, !last.isBack, one.rest < 0.33 || one.peak < last.peak * 0.75 { flicked!.isBack = true; return nil }
-        // The first one is by a hand that stood there, not one that is just raised. It may swing back a little before. In a row it needs no rest.
-        guard one.rest >= rules.flickRest || flicked.map({ $0.way == way && now - $0.at < 2.5 && ($0.isBack || $0.at > lost) }) == true || now - ready.at < 0.35 && abs(one.from.y - ready.y) < size * 0.5 else { return nil }
+        if one.isBack, let last = flicked, one.rest < 0.33 || one.peak < last.peak * (isFlip ? 0.6 : 0.75) { flicked!.isBack = true; return nil }
+        // The first one of the whole arm is by a hand that stood there, not one that is just raised. It may swing back a little before. In a row
+        // it needs no rest.
+        guard isFlip || one.rest >= rules.flickRest || flicked.map({ $0.way == way && now - $0.at < 2.5 && ($0.isBack || $0.at > lost) }) == true || now - ready.at < 0.35 && abs(one.from.y - ready.y) < size * 0.5 else { return nil }
         since = nil
-        if way < 0 { falling = (now, one.from.y, one.peak); return nil }
+        if way < 0 { falling = (now, one.from.y, one.palm, one.peak, isFlip); return nil }
         flicked = (way, one.from.y, now, one.peak, false)
         return way
     }
