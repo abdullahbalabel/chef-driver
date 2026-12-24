@@ -225,7 +225,7 @@ final class HandTargets {
     private func nearest(to point: CGPoint) -> Found? {
         // On this app's own window or menu the place itself is meant.
         if isOwn(point) { return nil }
-        var best: (found: Found, away: Double)?
+        var best: (found: Found, away: CGFloat)?
         for (dx, dy) in [(0, 0), (0, -22), (0, 22), (-26, 0), (26, 0), (-34, -30), (34, -30), (-34, 30), (34, 30)] as [(CGFloat, CGFloat)] {
             guard let found = thing(at: CGPoint(x: point.x + dx, y: point.y + dy)) else { continue }
             guard let f = found.frame else { continue }
