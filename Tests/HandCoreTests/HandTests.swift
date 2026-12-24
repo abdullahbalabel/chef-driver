@@ -622,7 +622,7 @@ final class HandTests: XCTestCase {
         _ = here.take(true, at: 0)
         XCTAssertEqual((0..<10).compactMap { here.take(true, at: 600 + Double($0) * 0.5) }.count, 1)
         here = Presence()
-        XCTAssertNil((0..<100).compactMap { here.take($0 % 5 == 0, at: Double($0)) }.first, "a face that is lost now and then")
+        XCTAssertEqual((0..<100).compactMap { here.take($0 % 5 == 0, at: Double($0)) }.count, 0, "a face that is lost now and then")
     }
 
     func testThePalmStopsOnceAndAgainAfterItWasAway() {
