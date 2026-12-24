@@ -100,7 +100,7 @@ After a task that went well, say "save it as Monthly invoices" (احفظها ب�
 Settings > Routines has a card for each one: its name and steps, an on/off switch, when it runs (only when you ask, daily, weekly or monthly), what it may do without asking, and its records: when it ran, what came of each step, and what was approved.
 
 - **Schedule.** Chef Driver has to be open and the screen unlocked. A time that passed is made up for within 12 hours, otherwise the records say it was missed.
-- **Sending and paying.** "Stop and ask me" is the default. "Go ahead within limits" needs the people who may receive something and the highest amount, with its currency. The app itself checks both on the screen, not the model. Anything else, or something it can't read there, stops and asks. Deleting and passwords always ask.
+- **Sending and paying.** "Stop and ask me" is the default. "Go ahead within limits" needs the people who may receive something and the highest amount, with its currency. The app itself checks both on the screen, not the model. The currency has to be certain there: "SAR", "ر.س" or "ريال سعودي", but not "ريال", "$" or "£" alone, which could be another one. Anything else, or something it can't read there, stops and asks. Deleting and passwords always ask.
 
 ### Answers to look at
 

@@ -128,6 +128,7 @@ All notable changes to Chef Driver are listed here. The format follows [Keep a C
 
 ### Fixed
 
+- A routine that may pay within a limit asks whenever the currency isn't certain. "جنيه إسترليني" counted as Egyptian pounds and "ريال عماني" as Saudi riyals, one of several totals was enough, and dinars were not seen as money when he was asked to send them.
 - Teams: every agent has a part of the screen that fits it (halves, a half and two quarters, quarters or columns), and his window stays there. One that is maximized, minimized, moved or made full screen goes back, unless you did that yourself. On the Mac the tiling of macOS does it; keys that move windows or go to another desktop are refused.
 - Teams on Windows: with several windows of one browser, what an agent typed could end up in a teammate's window.
 - Teams on the Mac: with any model but Claude the agents didn't know that they were a team, and looked for each other in WhatsApp. An agent also stays in his own program now.
