@@ -13,10 +13,19 @@ final class LanguageTests: XCTestCase {
 
     /// The names of what can be chosen, and what stands under them.
     private var words: [String] {
-        SettingsTab.allCases.flatMap { [$0.title, $0.tagline] } + SetupStep.allCases.flatMap { [$0.title, $0.text] } + PermissionKind.allCases.flatMap { [$0.displayName, $0.purpose] }
-            + MouseSpeed.allCases.map(\.displayName) + ProviderImageMode.allCases.map(\.displayName) + VoiceAccuracy.allCases.map(\.shownName) + HandLesson.allCases.flatMap { [$0.title, $0.how] }
-            + ["low", "medium", "high", "xhigh", "max"].map(AppSettings.effortName) + ModelPreset.all.map(\.shownNote).filter { !$0.isEmpty }
-            + [VoiceModelState.notDownloaded, .notLoaded, .downloading(0.4), .preparing, .ready].map(\.shownText)
+        // One after the other: all in one expression is too much for an older compiler.
+        var all: [String] = SettingsTab.allCases.flatMap { [$0.title, $0.tagline] }
+        all += SetupStep.allCases.flatMap { [$0.title, $0.text] }
+        all += PermissionKind.allCases.flatMap { [$0.displayName, $0.purpose] }
+        all += MouseSpeed.allCases.map(\.displayName)
+        all += ProviderImageMode.allCases.map(\.displayName)
+        all += VoiceAccuracy.allCases.map(\.shownName)
+        all += HandLesson.allCases.flatMap { [$0.title, $0.how] }
+        all += ["low", "medium", "high", "xhigh", "max"].map(AppSettings.effortName)
+        all += ModelPreset.all.map(\.shownNote).filter { !$0.isEmpty }
+        let states: [VoiceModelState] = [.notDownloaded, .notLoaded, .downloading(0.4), .preparing, .ready]
+        all += states.map(\.shownText)
+        return all
     }
 
     func testEveryNameHasBothLanguagesAndNeverBothAtOnce() {
