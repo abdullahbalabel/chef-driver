@@ -17,12 +17,13 @@ internal static class WindowsEars
     private static readonly SemaphoreSlim gate = new(1, 1);
 
     public static bool IsHere => installed.Value.Length > 0;
+    public static bool OnlyEnglish => installed.Value.Select(r => r.Culture.TwoLetterISOLanguageName).Distinct().ToList() is ["en"];
     public static string Title
     {
         get
         {
             var tongues = installed.Value.Select(r => r.Culture.TwoLetterISOLanguageName).Distinct().ToList();
-            return tongues is ["en"] ? "Windows (English only)" : "Windows";
+            return tongues is ["en"] ? L("Windows (English only)", "ويندوز (إنجليزي بس)") : L("Windows", "ويندوز");
         }
     }
 

@@ -19,7 +19,7 @@ internal sealed class LookChoice : Grid
         calm.Wear(_ => calm.Child = Calm(), Skin.Shown);
         List<Action> marks = [];
         var column = 0;
-        foreach (var (id, title, detail, picture) in new[] { ("classic", "Playful", "Chef sits on your screen and opens a bubble.", Playful()), ("calm", "Calm", "One quiet bar above the taskbar.", calm) })
+        foreach (var (id, title, detail, picture) in new[] { ("classic", L("Playful", "مرح"), L("Chef sits on your screen and opens a bubble.", "شيف قاعد على شاشتك وبيفتح فقاعة."), Playful()), ("calm", L("Calm", "هادي"), L("One quiet bar above the taskbar.", "شريط واحد هادي فوق شريط المهام."), calm) })
         {
             ColumnDefinitions.Add(new());
             var name = Glow.Text(title, 15, FontWeights.SemiBold);
@@ -32,7 +32,7 @@ internal sealed class LookChoice : Grid
                 var (isOn, skin) = (settings.Style == id, Skin.Now(pane));
                 skin.Pane(pane, 20, isOn);
                 pane.Effect = isOn ? skin.Shine(22, 0.22) : null;
-                Glow.Named(card, title + (isOn ? ", chosen" : ""));
+                Glow.Named(card, title + (isOn ? L(", chosen", "، مختار") : ""));
             }
             marks.Add(Mark);
             pane.Wear(_ => Mark());
@@ -47,7 +47,7 @@ internal sealed class LookChoice : Grid
     {
         var desk = new Grid { Height = 112 };
         foreach (var part in parts) desk.Children.Add(part);
-        return new() { CornerRadius = new(13), Background = new LinearGradientBrush(Color.FromRgb(0x3B, 0x46, 0x50), Color.FromRgb(0x1F, 0x26, 0x2C), 60), Child = desk, ClipToBounds = true };
+        return new() { CornerRadius = new(13), Background = new LinearGradientBrush(Color.FromRgb(0x3B, 0x46, 0x50), Color.FromRgb(0x1F, 0x26, 0x2C), 60), Child = desk, ClipToBounds = true, FlowDirection = FlowDirection.LeftToRight };
     }
 
     private Border Playful() => Desk(

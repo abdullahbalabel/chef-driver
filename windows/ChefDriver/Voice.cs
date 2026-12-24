@@ -21,7 +21,7 @@ internal static class VoiceModel
     ];
     /// What the settings offer: the recommended one, or what Windows brings. Whisper isn't a choice of its own: it listens for
     /// his name and shows the words while somebody speaks, and reads everything where the recommended one isn't set up.
-    public static (string id, string title)[] Choices => [(EgyptianEars.Id, EgyptianEars.IsHere ? "Egyptian (recommended)" : "Recommended"), .. WindowsEars.IsHere ? [(WindowsEars.Id, WindowsEars.Title)] : Array.Empty<(string, string)>()];
+    public static (string id, string title)[] Choices => [(EgyptianEars.Id, EgyptianEars.IsHere ? L("Egyptian (recommended)", "المصري (الأفضل)") : L("Recommended", "الأفضل")), .. WindowsEars.IsHere ? [(WindowsEars.Id, WindowsEars.Title)] : Array.Empty<(string, string)>()];
     public static string Chosen(string id) => IsWindows(id) ? id : EgyptianEars.Id;
     public static bool IsWindows(string id) => id == WindowsEars.Id && WindowsEars.IsHere;
     public static bool IsEgyptian(string id) => !IsWindows(id) && EgyptianEars.IsHere;
@@ -47,6 +47,8 @@ internal static class VoiceModel
 
     /// What the settings show: "Ready", "Downloading… 42%"…
     public static string State { get; private set; } = "";
+    /// The same in the language of the interface.
+    public static string Shown => !IsArabic ? State : State switch { "Ready" => "جاهز", "Preparing…" => "بجهّزه…", "Not downloaded" => "مش متنزّل", _ => State.Replace("Downloading…", "بنزّل موديل السمع…").Replace("Couldn't get it: ", "ما عرفتش أنزّله: ") };
     public static bool Busy { get; private set; }
     public static event Action? Changed;
     private static void Say(string state, bool busy) { (State, Busy) = (state, busy); Changed?.Invoke(); }
@@ -122,7 +124,7 @@ internal static class VoiceModel
             }
             sum = Convert.ToHexStringLower(hash.GetHashAndReset());
         }
-        if (sum != kind.Sha256) { File.Delete(part); throw new InvalidDataException("the download was damaged. Please try again."); }
+        if (sum != kind.Sha256) { File.Delete(part); throw new InvalidDataException(L("the download was damaged. Please try again.", "التنزيل وصل تالف. جرّب تاني.")); }
         File.Move(part, PathOf(kind), true);
     }
 }
@@ -650,10 +652,10 @@ internal sealed class MicrophoneInput : IDisposable
 
     public MicrophoneInput(Piece hear)
     {
-        if (waveInGetNumDevs() == 0) throw new InvalidOperationException("No microphone was found. Connect one, or choose one in Windows Settings > System > Sound.");
+        if (waveInGetNumDevs() == 0) throw new InvalidOperationException(L("No microphone was found. Connect one, or choose one in Windows Settings > System > Sound.", "مفيش ميكروفون. وصّل واحد، أو اختاره من إعدادات ويندوز: النظام، ثم الصوت."));
         var format = new Format { tag = 1, channels = 1, rate = Listener.Rate, bytes = Listener.Rate * 2, align = 2, bits = 16 };
         var problem = waveInOpen(out device, uint.MaxValue, format, filled.SafeWaitHandle.DangerousGetHandle(), 0, 0x50000);
-        if (problem != 0) throw new InvalidOperationException($"Windows couldn't open the microphone ({problem}). Another app may be using it, or it is turned off in Privacy settings.");
+        if (problem != 0) throw new InvalidOperationException(L($"Windows couldn't open the microphone ({problem}). Another app may be using it, or it is turned off in Privacy settings.", $"ويندوز ما عرفش يفتح الميكروفون ({problem}). ممكن برنامج تاني بيستخدمه، أو يكون مقفول من إعدادات الخصوصية."));
         var size = Marshal.SizeOf<Header>();
         memory = Marshal.AllocHGlobal(Buffers * (size + Samples * 2));
         for (var i = 0; i < Buffers; i++)
@@ -844,14 +846,14 @@ internal sealed class Speaker : IDisposable
                 if (!GoesOn()) return;
                 if (i == 0) Began();
                 using var sound = new MemoryStream(bytes).AsRandomAccessStream();
-                if (!await Play(sound, type, text, mine, GoesOn)) throw new InvalidDataException("its sound can't be played");
+                if (!await Play(sound, type, text, mine, GoesOn)) throw new InvalidDataException(L("its sound can't be played", "صوته ما بيشتغلش"));
             }
         }
         catch (Exception e) // whatever it is, the user is told why nobody speaks
         {
             if (!GoesOn()) return; // he was told to be quiet
             waiting.Clear();
-            Failed(e is OperationCanceledException ? "it took too long" : e.Message);
+            Failed(e is OperationCanceledException ? L("it took too long", "اتأخر قوي") : e.Message);
         }
         finally { asking = null; try { stop.Cancel(); } catch (AggregateException) { } }
     }

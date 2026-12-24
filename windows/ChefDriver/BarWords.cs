@@ -1,9 +1,9 @@
 namespace ChefDriver;
 
-/// The calm bar's own words, in Arabic for people who speak or write Arabic to Chef.
+/// The words of the bar and the bubble in Arabic, by their English: the moment they show is kept in English, and some of it comes from the engine.
 internal static class BarWords
 {
-    /// `BarLanguage` is "ar", "en" or "auto": the language the user last used with him.
+    /// `BarLanguage` is "ar", "en" or, before it was settled, "auto": the language the user last used with him. What is shown goes by `Words.IsArabic`.
     public static bool Arabic(SettingsStore settings) => settings.BarLanguage switch
     {
         "ar" => true, "en" => false,
@@ -17,18 +17,33 @@ internal static class BarWords
     public static string Problem(string text, bool inArabic)
     {
         if (!inArabic || text.Length == 0 || text.Any(c => c is >= '\u0621' and <= '\u064A')) return text;
-        if (arabic.TryGetValue(text, out var known)) return known;
+        if (arabic.TryGetValue(text, out var known) || learnt.TryGetValue(text, out known)) return known;
         foreach (var (start, words) in problems) if (text.StartsWith(start, StringComparison.Ordinal)) return words;
         if (text.StartsWith(NoPlan, StringComparison.Ordinal)) return "ما عرفتش أحط خطة للشغل ده. " + Problem(text[NoPlan.Length..], true);
         return "حصلت مشكلة. التفاصيل: " + text;
     }
 
+    /// The engine sends the Arabic beside each of its own sentences; it is found again when the same text is shown.
+    public static void Learn(string english, string arabic)
+    {
+        if (english.Length == 0) return;
+        if (learnt.Count > 200) learnt.Clear();
+        learnt[english] = arabic;
+    }
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> learnt = new();
+
+    /// What he is doing. A step that has no Arabic is shown as work, not in English.
+    public static string Step(string text, string? told, bool inArabic) => !inArabic ? text : told ?? (Of(text, true) is var known && known != text || !text.Any(char.IsLetter) || Look.Direction(text) == System.Windows.FlowDirection.RightToLeft ? known : "شغال على الخطوة دي");
+
+    /// Chef and his teammates have a name in Arabic too, for the screen.
+    public static string Name(string name, bool inArabic) => !inArabic ? name : name switch { "Chef" => "شيف", "Basil" => "ريحان", "Pepper" => "فلفل", "Mango" => "مانجا", "Olive" => "زيتون", _ => name };
+
     private const string NoPlan = "I couldn't plan this: ";
     private static readonly (string start, string words)[] problems =
     [
-        ("Chef's engine (", "فيه ملف ناقص من برنامج Chef. نزّل البرنامج تاني."),
-        ("Chef's engine keeps stopping", "Chef بيقف كل شوية. اقفله وافتحه تاني."),
-        ("Chef's engine stopped", "Chef وقف واشتغل تاني. اطلب مني مرة كمان."),
+        ("Chef's engine (", "فيه ملف ناقص من برنامج شيف. نزّل البرنامج تاني."),
+        ("Chef's engine keeps stopping", "شيف بيقف كل شوية. اقفله وافتحه تاني."),
+        ("Chef's engine stopped", "شيف وقف واشتغل تاني. اطلب مني مرة كمان."),
         ("I'm still busy", "لسه شغال على مهمة تانية."),
         ("This PC is locked", "الجهاز مقفول. افتحه واطلب مني تاني."),
         ("The shortcut ", "اختصار الكيبورد مستخدم في برنامج تاني. اختار غيره من الإعدادات، أو دوس عليا."),
@@ -79,7 +94,7 @@ internal static class BarWords
         ["The microphone waits for “Hey Chef”"] = "الميكروفون مستني «يا شيف»",
         ["The microphone is on"] = "الميكروفون شغال",
         ["Work as a team"] = "اشتغلوا فريق",
-        ["Model"] = "الموديل",
+        ["Model"] = "الموديل", ["Needs your OK"] = "مستني موافقتك", ["One question"] = "سؤال واحد", ["Say yes or no."] = "قول أيوه أو لا",
         ["Start"] = "ابدأ",
         ["Leave it"] = "سيبها",
         ["That's right"] = "تمام",
@@ -100,7 +115,7 @@ internal static class BarWords
         ["Open"] = "افتح",
         ["Best choice"] = "الأفضل",
         ["Close"] = "اقفل",
-        ["Saved in Pictures › Chef"] = "اتحفظت في الصور › Chef",
+        ["Saved in Pictures › Chef"] = "اتحفظت في الصور، فولدر Chef",
         ["Worked out here"] = "محسوبة هنا",
         ["Read from a picture of the screen, so please check"] = "مقرية من صورة الشاشة، راجعها",
         ["Source"] = "المصدر",
@@ -112,7 +127,7 @@ internal static class BarWords
     /// Texts that carry something else ("Downloading… 42%") stay as they are.
     /// "I heard: …. The word is:"
     public const string HeardInstead = "I heard: ", SayThis = ". The word is:";
-    public static string Of(string text, bool inArabic) => inArabic && text.StartsWith(HeardInstead) && text.EndsWith(SayThis) ? $"سمعت «{text[HeardInstead.Length..^SayThis.Length]}». الكلمة هي:" : inArabic && arabic.TryGetValue(text, out var known) ? known : text;
+    public static string Of(string text, bool inArabic) => inArabic && text.StartsWith(HeardInstead) && text.EndsWith(SayThis) ? $"سمعت «{text[HeardInstead.Length..^SayThis.Length]}». الكلمة هي:" : inArabic && (arabic.TryGetValue(text, out var known) || learnt.TryGetValue(text, out known)) ? known : text;
 
     /// What the speech model is doing before it can listen.
     public static string Preparing(string text, bool inArabic) => inArabic ? text.Replace("Downloading the voice model", "بنزّل موديل السمع").Replace("Downloading", "بنزّل موديل السمع").Replace("Preparing", "بجهّز السمع") : text;

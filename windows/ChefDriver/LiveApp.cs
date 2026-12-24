@@ -157,13 +157,13 @@ internal sealed partial class ChefApp
         lastTrouble = new(kind, kind == LiveTrouble.PlanLimit ? live?.BackAt : null);
         WishFirst();
         if (!settings.LocalVoiceHelps) { OnlyWritten(); return; }
-        var line = LivePane.Why(kind, BarWords.Arabic(settings), now: true, withServer: settings.ServerHelps);
+        var line = LivePane.Why(kind, IsArabic, now: true, withServer: settings.ServerHelps);
         var today = $"{DateTime.Now:yyyy-MM-dd} {line}";
         if (today == noticed && kind is LiveTrouble.DayLimit) return;
         if (live is { OnlySpeaks: true } && !toldToday.Add(today)) return; // he only wanted to answer: once a day is enough
         noticed = today;
         panel.Say(line);
-        SayHere(line);
+        SayHere(LivePane.Why(kind, BarWords.Speaks(settings), now: true, withServer: settings.ServerHelps));
     }
 
     /// Why an answer is only written now, for a moment: the bar says it.

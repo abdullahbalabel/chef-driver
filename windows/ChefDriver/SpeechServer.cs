@@ -65,15 +65,15 @@ internal sealed partial record SpeechServer(string Address, string Model, string
     /// The sound of a text.
     public async Task<(byte[] sound, string type)> Say(string text, CancellationToken stop)
     {
-        if (Address.Length == 0) throw new InvalidOperationException("no address");
+        if (Address.Length == 0) throw new InvalidOperationException(L("no address", "مفيش عنوان"));
         var ask = new JsonObject { ["input"] = text, ["response_format"] = "wav" };
         if (Model.Length > 0) ask["model"] = Model;
         if (Voice.Length > 0) ask["voice"] = Voice;
         using var answer = await web.PostAsJsonAsync(Address + "/audio/speech", ask, stop);
-        if (!answer.IsSuccessStatusCode) throw new HttpRequestException($"it answered {(int)answer.StatusCode}");
+        if (!answer.IsSuccessStatusCode) throw new HttpRequestException(L($"it answered {(int)answer.StatusCode}", $"رد برقم {(int)answer.StatusCode}"));
         var sound = await answer.Content.ReadAsByteArrayAsync(stop);
         var type = answer.Content.Headers.ContentType?.MediaType ?? "";
-        if (sound.Length < 100 || type.Contains("json") || type.StartsWith("text/")) throw new HttpRequestException("it sent no sound");
+        if (sound.Length < 100 || type.Contains("json") || type.StartsWith("text/")) throw new HttpRequestException(L("it sent no sound", "ما بعتش صوت"));
         return (sound, type.StartsWith("audio/") ? type : "audio/wav");
     }
 
@@ -82,10 +82,10 @@ internal sealed partial record SpeechServer(string Address, string Model, string
 
     public async Task<Offer> Look()
     {
-        if (Address.Length == 0) return new([], [], "Enter the address of the server, for example http://127.0.0.1:8000/v1");
+        if (Address.Length == 0) return new([], [], L("Enter the address of the server, for example http://127.0.0.1:8000/v1", "اكتب عنوان السيرفر، مثلًا http://127.0.0.1:8000/v1"));
         var (models, voices) = (Get("/models"), Get("/audio/voices"));
         try { return new([.. List(await models, "models").Where(m => !Hears().IsMatch(m.id))], List(await voices, "voices")); }
-        catch (Exception e) when (e is HttpRequestException or OperationCanceledException) { return new([], [], "Nothing answers at this address. Is the server on, and this PC in the same network?"); }
+        catch (Exception e) when (e is HttpRequestException or OperationCanceledException) { return new([], [], L("Nothing answers at this address. Is the server on, and this PC in the same network?", "محدش بيرد على العنوان ده. السيرفر شغال؟ والجهازين على نفس الشبكة؟")); }
         async Task<JsonNode?> Get(string path)
         {
             using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(12));
@@ -140,19 +140,19 @@ internal static class SpeechPane
             box.LostKeyboardFocus += (_, _) => Use();
             box.KeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Return) Use(); };
             place.Tag = box;
-            place.Content = Glow.Field(box, title, 330, "The server's own");
+            place.Content = Glow.Field(box, title, 330, L("The server's own", "بتاع السيرفر نفسه"));
         }
         void Show(SpeechServer.Offer offer)
         {
-            Choose(model, "Model", offer.Models, () => settings.SpeechModel, v => settings.SpeechModel = v);
-            Choose(voice, "Voice of the server", offer.Voices, () => settings.SpeechVoice, v => settings.SpeechVoice = v);
+            Choose(model, L("Model", "الموديل"), offer.Models, () => settings.SpeechModel, v => settings.SpeechModel = v);
+            Choose(voice, L("Voice of the server", "صوت السيرفر"), offer.Voices, () => settings.SpeechVoice, v => settings.SpeechVoice = v);
         }
         void Look() => looking = Ask();
         async Task Ask()
         {
             var mine = ++asked;
             trying = false;
-            state.Text = "Asking the server…";
+            state.Text = L("Asking the server…", "بسأل السيرفر…");
             var offer = await SpeechServer.Of(settings).Look();
             if (mine != asked) return;
             if (offer.Problem is null && (settings.SpeechModel.Length == 0 && offer.Models.Count > 0 || settings.SpeechVoice.Length == 0 && offer.Voices.Count > 0))
@@ -161,7 +161,7 @@ internal static class SpeechPane
                 if (settings.SpeechVoice.Length == 0 && offer.Voices.Count > 0) settings.SpeechVoice = offer.Voices[0].id;
                 keep();
             }
-            if (!trying) state.Text = offer.Problem is { } problem ? "✗ " + problem : "✓ The server answers" + (offer.Voices.Count > 0 ? $" and has {offer.Voices.Count} voices." : ". It has no list of voices: type the name of one.");
+            if (!trying) state.Text = offer.Problem is { } problem ? "✗ " + problem : L("✓ The server answers", "✓ السيرفر بيرد") + (offer.Voices.Count > 0 ? L($" and has {offer.Voices.Count} voices.", $"، وعنده {offer.Voices.Count} صوت.") : L(". It has no list of voices: type the name of one.", "، بس معندوش قايمة أصوات: اكتب اسم الصوت."));
             Show(offer);
         }
 
@@ -171,7 +171,7 @@ internal static class SpeechPane
         {
             var text = address.Text.Trim();
             var whole = SpeechServer.Whole(text);
-            if (text.Length > 0 && whole.Length == 0) { asked++; state.Text = "✗ This is no address. It looks like http://127.0.0.1:8000/v1"; return null; }
+            if (text.Length > 0 && whole.Length == 0) { asked++; state.Text = L("✗ This is no address. It looks like http://127.0.0.1:8000/v1", "✗ ده مش عنوان. شكله المفروض يكون http://127.0.0.1:8000/v1"); return null; }
             address.Text = whole;
             if (whole == settings.SpeechAddress) return false;
             // Another server has other names.
@@ -182,10 +182,10 @@ internal static class SpeechPane
         }
         address.LostKeyboardFocus += (_, _) => Move();
         address.KeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Return) Move(); };
-        var test = Glow.Button("Try it", async () =>
+        var test = Glow.Button(L("Try it", "جرّبه"), async () =>
         {
             if (Move() is null) return;
-            (trying, state.Text) = (true, "Making the sound…");
+            (trying, state.Text) = (true, L("Making the sound…", "بجهّز الصوت…"));
             // A server that was only just entered: first its names for the model and the voice.
             if (settings.SpeechModel.Length == 0 || settings.SpeechVoice.Length == 0) await looking;
             if (!trying) return;
@@ -196,20 +196,20 @@ internal static class SpeechPane
             Quiet();
             trial.Stop();
             trial.Server = () => SpeechServer.Of(settings);
-            trial.Began = () => Tell($"✓ It speaks, {clock.Elapsed.TotalSeconds:0.0} seconds after it was asked.");
-            trial.Failed = why => Tell("✗ The server didn't speak: " + why);
+            trial.Began = () => Tell(L($"✓ It speaks, {clock.Elapsed.TotalSeconds:0.0} seconds after it was asked.", $"✓ بيتكلم، بعد {clock.Elapsed.TotalSeconds:0.0} ثانية من الطلب."));
+            trial.Failed = why => Tell(L("✗ The server didn't speak: ", "✗ السيرفر ما اتكلمش: ") + why);
             trial.Say(arabic ? "أهلا بيك. ده الصوت اللي هتسمعه لما الشغل يخلص." : "Hello. This is the voice you will hear when the work is done.");
         });
-        var again = Glow.Button("Check again", () => { if (Move() == false) Look(); });
+        var again = Glow.Button(L("Check again", "راجع تاني"), () => { if (Move() == false) Look(); });
         rows.Unloaded += (_, _) => Trial?.Stop();
         Show(new([], []));
         Look();
         foreach (var row in new FrameworkElement[]
         {
-            Glow.Row("Address of the server", Glow.Field(address, "Address of the server", 330, "http://127.0.0.1:8000/v1")),
-            state, Glow.Row("Model", model), Glow.Row("Voice of the server", voice),
+            Glow.Row(L("Address of the server", "عنوان السيرفر"), Glow.Field(address, L("Address of the server", "عنوان السيرفر"), 330, "http://127.0.0.1:8000/v1")),
+            state, Glow.Row(L("Model", "الموديل"), model), Glow.Row(L("Voice of the server", "صوت السيرفر"), voice),
             new StackPanel { Orientation = Orientation.Horizontal, Children = { test, new Border { Width = 10 }, again } },
-            Glow.Text("Any server that reads aloud the way OpenAI's does (/v1/audio/speech). Only the text of what Chef says goes to this address. When it doesn't answer, the answer stays written and Chef's bar says so.", 12, opacity: 0.6),
+            Glow.Text(L("Any server that reads aloud the way OpenAI's does (/v1/audio/speech). Only the text of what Chef says goes to this address. When it doesn't answer, the answer stays written and Chef's bar says so.", "أي سيرفر صوت بيشتغل بنفس طريقة OpenAI. اللي بيروح للعنوان ده هو كلام شيف المكتوب بس. لو السيرفر ما ردش، الإجابة بتفضل مكتوبة وشريط شيف بيقول لك."), 12, opacity: 0.6),
         }) { row.Margin = new(0, rows.Children.Count == 0 ? 0 : 13, 0, 0); rows.Children.Add(row); }
         return rows;
     }

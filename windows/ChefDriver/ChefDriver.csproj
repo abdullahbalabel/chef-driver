@@ -31,6 +31,7 @@
     <Resource Include="Assets\chef.png" />
     <Content Include="Ears\egyptian-ears.py" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="Hands\models\*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="..\..\assets\hands\*" Link="Hands\films\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="Live\*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <EmbeddedResource Include="Chef.hlsl" LogicalName="Chef.hlsl" />
     <Using Remove="System.Windows.Forms" />

@@ -59,10 +59,10 @@ internal static class ClaudeSignIn
     /// The button and the line under it, for Settings and Setup. `ask`: look again whether he is signed in.
     public static FrameworkElement Row(string claude, Action ask)
     {
-        const string first = "Opens Claude's page in your browser. Agree there, and Chef goes on by himself.", waits = "Waiting for you in the browser. Nothing there? Press the button again.", again = "That didn't work. Press the button to try again.";
+        string first = L("Opens Claude's page in your browser. Agree there, and Chef goes on by himself.", "بيفتح صفحة Claude في المتصفح. وافق هناك، وشيف بيكمّل لوحده."), waits = L("Waiting for you in the browser. Nothing there? Press the button again.", "مستنيك في المتصفح. مفيش حاجة هناك؟ دوس على الزرار تاني."), again = L("That didn't work. Press the button to try again.", "ما نفعتش. دوس على الزرار وجرّب تاني.");
         var line = Glow.Text(Busy ? waits : failed ? again : first, 12, opacity: 0.6);
         line.Margin = new(0, 8, 0, 0);
-        var button = Glow.Button("Sign in", async () =>
+        var button = Glow.Button(L("Sign in", "سجّل الدخول"), async () =>
         {
             line.Text = waits;
             if (await Start(claude) is null) return;

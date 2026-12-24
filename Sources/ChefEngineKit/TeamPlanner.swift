@@ -14,7 +14,7 @@ extension Engine {
         } catch is CancellationError {
             // The user stopped it, or wants something else by now.
         } catch {
-            host.notify("plan", ["error": error.localizedDescription])
+            host.notify("plan", ["error": error.localizedDescription, "text": error.localizedDescription, "arabic": InArabic.problem(error.localizedDescription)])
             controller.teamNotPlanned(task, problem: error.localizedDescription)
         }
     }

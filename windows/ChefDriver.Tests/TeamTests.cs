@@ -26,14 +26,12 @@ public class TeamTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void TheButtonCountsForOneTaskAndTheOldSwitchForNone()
+    public void TheOldSwitchesTurnNoTeamOnAndTheOneForBothIsKept()
     {
         var old = System.Text.Json.JsonSerializer.Deserialize<SettingsStore>("""{"TeamMode":true,"TeamNext":true}""")!;
-        Assert.False(old.SplitsAlone || old.TeamNext);
-        old.TeamNext = true;
-        Assert.DoesNotContain("TeamNext", System.Text.Json.JsonSerializer.Serialize(old));
-        Assert.True(old.TakeTeamNext());
-        Assert.False(old.TakeTeamNext());
+        Assert.False(old.SplitsAlone);
+        old.SplitsAlone = true;
+        Assert.True(System.Text.Json.JsonSerializer.Deserialize<SettingsStore>(System.Text.Json.JsonSerializer.Serialize(old))!.SplitsAlone);
     }
 
     [Fact]

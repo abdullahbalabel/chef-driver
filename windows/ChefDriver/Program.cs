@@ -39,7 +39,7 @@ internal sealed partial class ChefApp : Application
     private int? firstAction;
     private bool greeted;
     private int engineFailures;
-    private static string Title => SettingsStore.Trial ? "Chef Driver trial" : "Chef Driver";
+    private static string Title => SettingsStore.Trial ? L("Chef Driver trial", "شيف درايفر، نسخة التجربة") : L("Chef Driver", "شيف درايفر");
 
     [STAThread]
     private static int Main(string[] args)
@@ -52,7 +52,7 @@ internal sealed partial class ChefApp : Application
         if (task is null && Option("--hear") is null && Option("--wake-bench") is null && Option("--ears") is null && !first)
         {
             // Already running: bring its bubble up. A trial copy says so when it is the installed app that runs.
-            if (SettingsStore.Trial && Another()) MessageBox.Show("Chef Driver is already open. Quit it first: right-click Chef and choose “Quit Chef Driver”. Then open this trial copy again.", "Chef Driver trial");
+            if (SettingsStore.Trial && Another()) { Words.Use(BarWords.Arabic(SettingsStore.Load())); MessageBox.Show(L("Chef Driver is already open. Quit it first: right-click Chef and choose “Quit Chef Driver”. Then open this trial copy again.", "شيف درايفر مفتوح بالفعل. اقفله الأول: كليك يمين على شيف واختار «اقفل شيف». وبعدها افتح نسخة التجربة تاني."), L("Chef Driver trial", "شيف درايفر، نسخة التجربة")); }
             else show.Set();
             return 0;
         }
@@ -85,6 +85,8 @@ internal sealed partial class ChefApp : Application
 
     protected override void OnStartup(StartupEventArgs e)
     {
+        Words.Settle(settings);
+        LanguageChanged += Reworded;
         SpeechPane.Quiet = Hush;
         FurRenderer.Prewarm();
         desktop = new Desktop();
@@ -92,7 +94,8 @@ internal sealed partial class ChefApp : Application
         overlay.Dress(settings);
         panel = Front.Make(settings);
         (panel.Submit, panel.Stop, panel.NewConversation, panel.ClearScreen, panel.OpenSettings, panel.Quit, panel.ModelChoices) = (Submit, () => StopWork(), () => engine.Send("newConversation"), ClearScreen, () => OpenSettings(), () => Quit(0), ModelChoices);
-        (panel.Talk, panel.Team, panel.ReturnFocus, panel.Typing) = (ToggleTalk, _ => { }, () => desktop.FocusTarget(), () => { WarmBrain(); if (busy && (!panel.IsAsking || team is not null) && !panel.AsksValue) Hold(20); });
+        if (task is null && hear is null && bench is null) MakeHand();
+        (panel.Talk, panel.Team, panel.ReturnFocus, panel.Typing) = (ToggleTalk, _ => settingsWindow?.TeamChanged(), () => desktop.FocusTarget(), () => { WarmBrain(); if (busy && (!panel.IsAsking || team is not null) && !panel.AsksValue) Hold(20); });
         (panel.GoOn, panel.LeaveIt) = (GoOn, () => { engine.Send("forgetPlace"); panel.Steps(null); });
         desktop.AskValue = (question, guess) => { Log("value", question); return Dispatcher.InvokeAsync(() => AskValue(question, guess)).Task.Unwrap(); };
         Microsoft.Win32.SystemEvents.PowerModeChanged += OnPower;
@@ -105,7 +108,7 @@ internal sealed partial class ChefApp : Application
         watcher = new InputWatcher
         {
             TookOver = () => Dispatcher.BeginInvoke(DispatcherPriority.Send, () => Hands(true)), Idle = () => Dispatcher.BeginInvoke(DispatcherPriority.Send, () => Hands(false)),
-            DoubleEscape = () => Dispatcher.BeginInvoke(() => StopWork()),
+            DoubleEscape = () => Dispatcher.BeginInvoke(() => { hand?.CallOff(); if (busy || team is not null || sending || Speaking || panel.IsAsking) StopWork(); }),
         };
         Stage.Untouched = () => watcher.Untouched;
         Stage.Unpressed = () => watcher.Unpressed;
@@ -154,6 +157,9 @@ internal sealed partial class ChefApp : Application
                 Submit(text);
                 return (++sentTasks, null);
             }).Task,
+            Answer = (yes, id) => Dispatcher.InvokeAsync(() => AnswerFromOutside(yes, id)).Task,
+            Listen = () => Dispatcher.InvokeAsync(ListenForAWhile).Task,
+            CloseCard = () => Dispatcher.InvokeAsync(CloseCard).Task,
             Stop = () => Dispatcher.BeginInvoke(() => StopWork()),
             Status = () => Dispatcher.InvokeAsync(() =>
             {
@@ -161,11 +167,80 @@ internal sealed partial class ChefApp : Application
                 if (sentTask is not null) status["task"] = sentTask;
                 if (sentReply is not null) status["reply"] = sentReply;
                 if (sentError is not null) status["error"] = sentError;
+                var now = ChefNow();
+                if (now.Doing.Length > 0) status["now"] = now.Doing;
+                if (now.Listens.Length > 0) status["listens"] = now.Listens;
+                if (now.Asks.Length > 0) (status["asks"], status["ask_id"]) = (now.Asks, now.Id);
                 return status;
             }).Task,
         };
         connector.Use(settings.Connector ? settings.ConnectorPort : null);
         return connector.Problem;
+    }
+
+    // The hand in front of the camera, and other apps, see and do the same things of his
+
+    private HandControl? hand;
+    private string doing = "";
+
+    private void MakeHand()
+    {
+        if (HandLine.Find() is not { } path) return; // an old or broken copy: then there is no hand anywhere
+        hand = new HandControl(settings, new HandLink
+        {
+            Now = ChefNow, Stop = () => StopWork(), Answer = AnswerFromOutside, Listen = ListenForAWhile, CloseCard = CloseCard, ShowPage = () => OpenSettings("Hand"),
+            Submit = text => { if (Working || Desktop.Locked()) return false; Submit(text); return true; },
+            IsBusy = () => watcher.Untouched < 700,
+        }, path);
+        (panel.Hand, panel.RefusesHand) = (hand.Toggle, hand.RefuseRisk);
+        hand.Changed += ShowHand;
+        Microsoft.Win32.SystemEvents.DisplaySettingsChanged += OnDisplay;
+    }
+
+    private void OnDisplay(object? sender, EventArgs e) => Dispatcher.BeginInvoke(() => hand?.Tune());
+
+    /// While it is on, that shows in the bar and on the icon beside the clock, and the keyboard and mouse are watched so that they come first.
+    private void ShowHand()
+    {
+        var isOn = hand?.IsOn == true;
+        panel.HandIsOn = isOn;
+        watcher.Active = busy || isOn;
+        ShowTray();
+    }
+
+    private HandLink.State ChefNow() => new(busy || team is not null || sending, panel.IsAsking ? panel.AsksAboutPlan ? "plan" : "risk" : panel.AsksValue ? "value" : "",
+        panel.IsAsking ? askings.ToString(System.Globalization.CultureInfo.InvariantCulture) : "", busy || team is not null ? doing : "", listener is null ? "" : awake ? "awake" : "name", Speaking);
+
+    /// A yes or no that didn't come from the user's mouse or voice: to the plan, or a no to a risky step. `id` is the question that was seen, so that an
+    /// answer never lands on the next one.
+    private bool AnswerFromOutside(bool yes, string id)
+    {
+        if (!panel.IsAsking || id != askings.ToString(System.Globalization.CultureInfo.InvariantCulture) || yes && !panel.AsksAboutPlan) return false;
+        Hush();
+        panel.Answer(yes);
+        team?.Release();
+        return true;
+    }
+
+    /// Asked for with a hand at the ear, or by another app. Nobody clicked, so nobody would think of closing it again: it closes by itself (`WatchTalk`).
+    private bool ListenForAWhile()
+    {
+        if (Desktop.Locked()) return false;
+        lastWords = Environment.TickCount64;
+        if (listener is null || settings.AlwaysListen && !awake) ToggleTalk();
+        return listener is not null;
+    }
+
+    private bool CloseCard() { if (answer is not { IsOpen: true }) return false; answer.Close(); return true; }
+
+    /// Another language was chosen: what is open is written again.
+    private void Reworded()
+    {
+        if (panel is CalmBar bar) bar.ShowTone(); else panel = Front.Make(settings, panel);
+        ShowModel();
+        ShowTray();
+        settingsWindow?.Reword();
+        setup?.Reword();
     }
 
     /// Between two turns the engine is idle for a moment, which is not the end.
@@ -180,24 +255,56 @@ internal sealed partial class ChefApp : Application
 
     private void MakeTray()
     {
-        using var picture = new System.Drawing.Bitmap(GetResourceStream(new Uri("pack://application:,,,/ChefDriver;component/Assets/chef.png")).Stream);
-        using var small = new System.Drawing.Bitmap(picture, 32, 32);
         var menu = new Forms.ContextMenuStrip();
         menu.Items.Add("Ask Chef", null, (_, _) => panel.Open(focus: true));
         menu.Items.Add("New conversation", null, (_, _) => { panel.Forget(); engine.Send("newConversation"); });
         var ears = new Forms.ToolStripMenuItem("Listen for “Hey Chef”", null, (_, _) => { settings.AlwaysListen = !settings.AlwaysListen; settings.Save(); UseListening(); });
         menu.Items.Add(ears);
+        Forms.ToolStripMenuItem? hands = hand is null ? null : new("", null, (_, _) => hand.Toggle()) { Tag = "" };
+        if (hands is not null) menu.Items.Add(hands);
         menu.Opening += (_, _) =>
         {
             ears.Checked = settings.AlwaysListen;
-            foreach (var item in menu.Items.OfType<Forms.ToolStripMenuItem>()) item.Text = BarWords.Of((string)(item.Tag ??= item.Text!), settings.Style == "calm" && BarWords.Arabic(settings));
+            menu.RightToLeft = IsArabic ? Forms.RightToLeft.Yes : Forms.RightToLeft.No;
+            foreach (var item in menu.Items.OfType<Forms.ToolStripMenuItem>()) item.Text = BarWords.Of((string)(item.Tag ??= item.Text!), IsArabic);
+            if (hands is not null) (hands.Text, hands.Checked) = (Front.HandName(hand!.IsOn), hand.IsOn);
         };
         menu.Items.Add("Clear the card and drawings", null, (_, _) => ClearScreen());
         menu.Items.Add("Settings…", null, (_, _) => OpenSettings());
         menu.Items.Add(new Forms.ToolStripSeparator());
         menu.Items.Add("Quit Chef Driver", null, (_, _) => Quit(0));
-        tray = new Forms.NotifyIcon { Icon = System.Drawing.Icon.FromHandle(small.GetHicon()), Text = Title, Visible = true, ContextMenuStrip = menu };
+        tray = new Forms.NotifyIcon { ContextMenuStrip = menu };
+        ShowTray();
+        tray.Visible = true;
         tray.MouseClick += (_, e) => { if (e.Button == Forms.MouseButtons.Left) panel.Open(focus: true); };
+    }
+
+    private readonly Dictionary<bool, System.Drawing.Icon> icons = [];
+    /// With a green point while the camera follows the hand.
+    private System.Drawing.Icon TrayIcon(bool withHand)
+    {
+        if (icons.TryGetValue(withHand, out var known)) return known;
+        using var picture = new System.Drawing.Bitmap(GetResourceStream(new Uri("pack://application:,,,/ChefDriver;component/Assets/chef.png")).Stream);
+        using var small = new System.Drawing.Bitmap(picture, 32, 32);
+        if (withHand)
+        {
+            using var draw = System.Drawing.Graphics.FromImage(small);
+            draw.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            using System.Drawing.SolidBrush edge = new(System.Drawing.Color.FromArgb(26, 26, 26)), green = new(System.Drawing.Color.FromArgb(70, 210, 100));
+            draw.FillEllipse(edge, 16, 16, 16, 16);
+            draw.FillEllipse(green, 18, 18, 12, 12);
+        }
+        return icons[withHand] = System.Drawing.Icon.FromHandle(small.GetHicon());
+    }
+
+    private void ShowTray()
+    {
+        if (tray is null) return;
+        var withHand = hand?.IsOn == true;
+        tray.Icon = TrayIcon(withHand);
+        var text = listener is null ? Title : awake ? L($"{Title}: listening to you", $"{Title}: سامعك") : L($"{Title}: the microphone waits for “Hey Chef”", $"{Title}: الميكروفون مستني «يا شيف»");
+        if (withHand) text = L($"{Title}: the camera follows your hand", $"{Title}: الكاميرا متابعة إيدك");
+        tray.Text = text;
     }
 
     private void StartEngine()
@@ -267,6 +374,7 @@ internal sealed partial class ChefApp : Application
     private void OnEvent(string name, JsonObject p)
     {
         var text = (string?)p["text"] ?? "";
+        if (name is not "approval" && p["arabic"] is JsonValue both && both.TryGetValue<string>(out var told)) BarWords.Learn(text, told);
         if (name is not ("providers" or "models" or "routines" or "routed" or "named" or "order" or "approval" or "hints")) Log(name, p.ToJsonString());
         switch (name)
         {
@@ -311,7 +419,7 @@ internal sealed partial class ChefApp : Application
             case "routineDue": StartDueRoutine((string)p["routine"]!, (string?)p["name"] ?? ""); break;
             case "notStarted": preparing = false; if (!busy) { desktop.End(); panel.OfferToKeep(false); } break;
             case "activity": if (text.Length > 0 && held == 0) panel.Status(text, (string?)p["arabic"]); break;
-            case "taskStarted": chefWorked = true; firstAction = null; panel.Steps(null); break;
+            case "taskStarted": doing = text; chefWorked = true; firstAction = null; panel.Steps(null); break;
             case "plan": team?.Planned(p); break;
             case "teamGoesOn": if (team is null) StartTeam(text, false, goesOn: true); break;
             case "metrics": firstAction ??= (int?)p["firstActionMs"]; break;
@@ -360,7 +468,8 @@ internal sealed partial class ChefApp : Application
         busy = now;
         preparing = false;
         if (!now) idleSince = Environment.TickCount64;
-        watcher.Active = now;
+        if (now) watcher.Renew();
+        watcher.Active = now || hand?.IsOn == true;
         Tell("busy", new() { ["busy"] = now });
         if (!now) { held = 0; _ = AnswerIsNext(); }
         if (!now) desktop.End();
@@ -400,6 +509,7 @@ internal sealed partial class ChefApp : Application
     private async void StartTeam(string text, bool spoken, bool goesOn = false, bool asked = false)
     {
         if (EngineClient.FindEngine() is null) return;
+        doing = text;
         teamWords = (text, spoken ? Environment.TickCount64 : -60000);
         var mine = team = new Team(settings, engine, overlay, on => panel.PassThrough(on), step => { if (team is not null) panel.Status(step); },
             async (question, arabic) => { Feel(Mood.Asking); try { return await AskUser(question, arabic); } finally { Feel(Mood.Focused); } }, (who, what) => Log(who, what)) { Rows = (rows, planning) => { if (team is not null) panel.Crew(rows, planning); } };
@@ -486,7 +596,7 @@ internal sealed partial class ChefApp : Application
     {
         if (busy || team is not null) { panel.Finish(PanelState.Trouble, "Something needs attention", "I'm still busy with another task."); return; }
         outside = sending;
-        if (bySchedule) spokenTask = false; else settings.TakeTeamNext();
+        if (bySchedule) spokenTask = false;
         (preparing, stopped) = (true, false);
         overlay.ClearDrawings();
         overlay.Pace = Overlay.PaceOf(settings.MouseSpeed);
@@ -565,8 +675,8 @@ internal sealed partial class ChefApp : Application
         }
         overlay.ClearDrawings();
         overlay.Pace = Overlay.PaceOf(settings.MouseSpeed);
-        // One agent, unless a team was asked for: in words, with the button (for one task), or once and for all in Settings.
-        var asked = !busy && settings.TakeTeamNext() || asTeam || ChefDriver.Team.IsWanted(text);
+        // One agent, unless a team was asked for: in words, or with the one switch for it in the bar and in Settings.
+        var asked = asTeam || ChefDriver.Team.IsWanted(text);
         if (!busy && (asked || settings.SplitsAlone)) StartTeam(text, spoken, asked: asked); else SubmitToOne(text, spoken);
     }
 
@@ -769,7 +879,7 @@ internal sealed partial class ChefApp : Application
         awake = on;
         panel.Ears(listener is null ? Hearing.Off : on ? Hearing.Listening : Hearing.Waiting);
         LiveMayHear();
-        if (tray is not null) tray.Text = listener is null ? Title : on ? Title + ": listening to you" : Title + ": the microphone waits for “Hey Chef”";
+        ShowTray();
     }
 
     /// `byUser`: with his name or a click. A "wait" to nobody by name, or a question of his own, wakes him too, but opens no line to anywhere.
@@ -1019,7 +1129,7 @@ internal sealed partial class ChefApp : Application
     // Models
 
     private JsonObject? Provider(string id) => providers.FirstOrDefault(p => (string?)p["id"] == id);
-    private static string ShortTitle(JsonObject p) => ((string?)p["title"] ?? "").Split(" (")[0];
+    private static string ShortTitle(JsonObject p) => ProviderWords.Short(p);
     private string ModelOf(string id) => settings.Models.GetValueOrDefault(id) is { Length: > 0 } m ? m : (string?)Provider(id)?["defaultModel"] ?? "";
 
     /// "Claude Opus 5.6" for "opus"; other providers' models go by their id.
@@ -1052,7 +1162,7 @@ internal sealed partial class ChefApp : Application
         ShowModel();
     }
 
-    private SettingsHost Host => new() { Settings = settings, Engine = engine, Providers = () => providers, Reconfigure = Reconfigure, UseShortcut = UseShortcut, UseConnector = UseConnector, UseListening = UseListening, UseVoice = UseVoice, UseLook = UseLook, UseCard = () => { answer?.Dress(); if (!settings.ShowDrawings) overlay.ClearDrawings(); }, RunRoutine = (id, name) => RunRoutine(id, name) };
+    private SettingsHost Host => new() { Settings = settings, Engine = engine, Providers = () => providers, Reconfigure = Reconfigure, UseShortcut = UseShortcut, UseConnector = UseConnector, UseListening = UseListening, UseVoice = UseVoice, UseLook = UseLook, UseCard = () => { answer?.Dress(); if (!settings.ShowDrawings) overlay.ClearDrawings(); }, RunRoutine = (id, name) => RunRoutine(id, name), Hand = hand, ShowTeam = () => panel.Refresh() };
 
     /// The user chose another look, or how the calm one looks. Whatever is going on goes on in it.
     private void UseLook()
@@ -1074,6 +1184,7 @@ internal sealed partial class ChefApp : Application
             settingsWindow.Window.Closed += (_, _) => settingsWindow = null;
             settingsWindow.Window.Show();
         }
+        else if (page is not null) settingsWindow.Show(page);
         settingsWindow.Window.Activate();
     }
 
@@ -1096,6 +1207,9 @@ internal sealed partial class ChefApp : Application
     private void Quit(int code)
     {
         watcher.Active = false;
+        Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= OnDisplay;
+        LanguageChanged -= Reworded;
+        hand?.Dispose();
         microphone?.Dispose();
         live?.Dispose();
         if (tray is not null) tray.Visible = false;

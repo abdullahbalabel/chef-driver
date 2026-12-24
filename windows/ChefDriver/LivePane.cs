@@ -68,43 +68,41 @@ internal static class LivePane
         {
             more.Children.Clear();
             var mine = ++asked;
-            if (settings.VoiceServer == SpeechServer.Id) { more.Children.Add(Small("You are heard on this PC. Your server reads aloud what Chef says.")); More(SpeechPane.Rows(settings, Keep)); return; }
-            if (settings.VoiceServer != LiveVoice.Id) { more.Children.Add(Small("Everything is heard and said on this PC.")); return; }
-            var privacy = Glow.Text(Privacy, 13, FontWeights.Medium);
-            var arabic = Glow.Text(PrivacyArabic, 13, FontWeights.Medium);
-            (privacy.TextWrapping, arabic.TextWrapping, arabic.FlowDirection) = (TextWrapping.Wrap, TextWrapping.Wrap, FlowDirection.RightToLeft);
-            var state = Small("Asking Codex…");
-            var voice = new Glow.Menu("Voice", [("", "As in ChatGPT")], settings.LiveVoiceName, v => { settings.LiveVoiceName = v; Keep(); });
+            if (settings.VoiceServer == SpeechServer.Id) { more.Children.Add(Small(L("You are heard on this PC. Your server reads aloud what Chef says.", "بيسمعك على الجهاز ده. والسيرفر بتاعك بيقول كلام شيف بصوته."))); More(SpeechPane.Rows(settings, Keep)); return; }
+            if (settings.VoiceServer != LiveVoice.Id) { more.Children.Add(Small(L("Everything is heard and said on this PC.", "السمع والكلام كله على الجهاز ده."))); return; }
+            var privacy = Glow.Text(L(Privacy, PrivacyArabic), 13, FontWeights.Medium);
+            var state = Small(L("Asking Codex…", "بسأل Codex…"));
+            var voice = new Glow.Menu(L("Voice", "الصوت"), [("", L("As in ChatGPT", "زي اللي في ChatGPT"))], settings.LiveVoiceName, v => { settings.LiveVoiceName = v; Keep(); });
             var today = Small(Today(settings));
-            var credits = Glow.Switch("Go on with my ChatGPT credits", "After the plan's limit the live voice spends the credits you bought from ChatGPT. Off: it waits until the limit is back.", settings.LiveCredits, v => { settings.LiveCredits = v; Keep(); });
+            var credits = Glow.Switch(L("Go on with my ChatGPT credits", "كمّل برصيدي في ChatGPT"), L("After the plan's limit the live voice spends the credits you bought from ChatGPT. Off: it waits until the limit is back.", "بعد ما حد الاشتراك يخلص، الصوت الحي بيصرف من الرصيد اللي اشتريته من ChatGPT. لو مقفول: بيستنى لحد ما الحد يرجع."), settings.LiveCredits, v => { settings.LiveCredits = v; Keep(); });
             credits.Visibility = settings.LiveCredits ? Visibility.Visible : Visibility.Collapsed;
             var helper = new ContentControl { Focusable = false };
             void Helper() => (helper.Content, helper.Visibility) = settings.LocalVoiceHelps && settings.ServerHelps ? (SpeechPane.Rows(settings, Keep), Visibility.Visible) : (null, Visibility.Collapsed);
             Helper();
             foreach (var row in new FrameworkElement[]
             {
-                privacy, arabic, state, Glow.Row("Voice", voice),
-                Glow.Row("At most, a day", Glow.Choice("At most, a day", [(5, "5 min"), (15, "15 min"), (30, "30 min"), (60, "60 min")], settings.LiveMinutes, v => { settings.LiveMinutes = v; Keep(); today.Text = Today(settings); })),
+                privacy, state, Glow.Row(L("Voice", "الصوت"), voice),
+                Glow.Row(L("At most, a day", "أقصى وقت في اليوم"), Glow.Choice(L("At most, a day", "أقصى وقت في اليوم"), [(5, L("5 min", "5 دقايق")), (15, L("15 min", "15 دقيقة")), (30, L("30 min", "30 دقيقة")), (60, L("60 min", "ساعة"))], settings.LiveMinutes, v => { settings.LiveMinutes = v; Keep(); today.Text = Today(settings); })),
                 today,
-                Glow.Row("When it can't speak", Glow.Choice("When it can't speak", [("", "Only write"), ("local", "This PC's voice"), (SpeechServer.Id, "My voice server")], !settings.LocalVoiceHelps ? "" : settings.ServerHelps ? SpeechServer.Id : "local", v => { (settings.LocalVoiceHelps, settings.ServerHelps) = (v.Length > 0, v == SpeechServer.Id); Keep(); Helper(); })),
-                Small("For example when the limit of your ChatGPT plan is used up. The bar then says why, and when it is back."),
+                Glow.Row(L("When it can't speak", "لما ما يقدرش يتكلم"), Glow.Choice(L("When it can't speak", "لما ما يقدرش يتكلم"), [("", L("Only write", "يكتب بس")), ("local", L("This PC's voice", "صوت الجهاز ده")), (SpeechServer.Id, L("My voice server", "سيرفر الصوت بتاعي"))], !settings.LocalVoiceHelps ? "" : settings.ServerHelps ? SpeechServer.Id : "local", v => { (settings.LocalVoiceHelps, settings.ServerHelps) = (v.Length > 0, v == SpeechServer.Id); Keep(); Helper(); })),
+                Small(L("For example when the limit of your ChatGPT plan is used up. The bar then says why, and when it is back.", "مثلًا لما حد اشتراكك في ChatGPT يخلص. الشريط بيقول لك السبب وهيرجع إمتى.")),
                 helper,
                 credits,
-                Small("It opens after “Hey Chef” or a click on the microphone, and closes after a silence. A line in Chef's bar shows when your voice leaves this PC. “Stop”, “wait”, “no” and “go on” are always heard here, and so is the word for paying and deleting."),
+                Small(L("It opens after “Hey Chef” or a click on the microphone, and closes after a silence. A line in Chef's bar shows when your voice leaves this PC. “Stop”, “wait”, “no” and “go on” are always heard here, and so is the word for paying and deleting.", "بيتفتح بعد «يا شيف» أو لما تدوس على الميكروفون، وبيقفل بعد السكوت. سطر في شريط شيف بيبيّن إمتى صوتك بيخرج من الجهاز. «وقف» و«استنى» و«لأ» و«كمّل» دايمًا بتتسمع هنا، وكمان كلمة الدفع والحذف.")),
             }) More(row);
             var account = await Look(connect ?? (async () => await CodexLink.Open()));
             if (mine != asked) return;
-            state.Text = account.Missing is { } missing ? Why(missing, false, false) + "\n" + Why(missing, true, false)
-                : "Codex is ready, signed in with ChatGPT" + (account.Plan.Length > 0 ? " " + char.ToUpperInvariant(account.Plan[0]) + account.Plan[1..] : "") + (account.Limits.Used is { } used ? $". {used}% of its limit is used" + (account.Limits.BackAt is { } back ? $", back at {LiveSign.Clock(back, false, DateTimeOffset.Now)}." : ".") : ".");
+            state.Text = account.Missing is { } missing ? Why(missing, IsArabic, false)
+                : L("Codex is ready, signed in with ChatGPT", "Codex جاهز، ومسجل دخول بحساب ChatGPT") + (account.Plan.Length > 0 ? " " + char.ToUpperInvariant(account.Plan[0]) + account.Plan[1..] : "") + (account.Limits.Used is { } used ? L($". {used}% of its limit is used", $". استخدمت {used}% من الحد") + (account.Limits.BackAt is { } back ? L(", back at ", "، وبيرجع ") + LiveSign.Clock(back, IsArabic, DateTimeOffset.Now) + "." : ".") : ".");
             credits.Visibility = settings.LiveCredits || account.Limits.HasCredits ? Visibility.Visible : Visibility.Collapsed;
-            if (account.Voices is { Count: > 0 } voices) voice.Fill([("", "As in ChatGPT" + (voices.FirstOrDefault(v => v.id == account.Chosen).name is { } own ? $" ({own})" : "")), .. voices], settings.LiveVoiceName);
+            if (account.Voices is { Count: > 0 } voices) voice.Fill([("", L("As in ChatGPT", "زي اللي في ChatGPT") + (voices.FirstOrDefault(v => v.id == account.Chosen).name is { } own ? $" ({own})" : "")), .. voices], settings.LiveVoiceName);
         }
 
         Fill();
-        yield return card("Who talks with you", [
-            Glow.Row("Voice", Glow.Choice("Who talks with you", [("local", "This PC"), (SpeechServer.Id, "My voice server"), (LiveVoice.Id, "ChatGPT live voice")], settings.VoiceServer, v => { settings.VoiceServer = v; Keep(); Fill(); })),
+        yield return card(L("Who talks with you", "مين بيكلمك"), [
+            Glow.Row(L("Voice", "الصوت"), Glow.Choice(L("Who talks with you", "مين بيكلمك"), [("local", L("This PC", "الجهاز ده")), (SpeechServer.Id, L("My voice server", "سيرفر الصوت بتاعي")), (LiveVoice.Id, L("ChatGPT live voice", "صوت ChatGPT الحي"))], settings.VoiceServer, v => { settings.VoiceServer = v; Keep(); Fill(); })),
             more]);
     }
 
-    private static string Today(SettingsStore settings) => $"Used today: {new LiveUse(SettingsStore.Folder).Minutes} of {settings.LiveMinutes} minutes.";
+    private static string Today(SettingsStore settings) => L($"Used today: {new LiveUse(SettingsStore.Folder).Minutes} of {settings.LiveMinutes} minutes.", $"استخدمت النهارده {new LiveUse(SettingsStore.Folder).Minutes} من {settings.LiveMinutes} دقيقة.");
 }

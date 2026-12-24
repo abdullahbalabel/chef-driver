@@ -61,6 +61,12 @@ internal sealed class Connector : IDisposable
     public required Func<string, Task<(int id, string? refusal)>> Submit { get; init; }
     public required Func<Task<JsonObject>> Status { get; init; }
     public required Action Stop { get; init; }
+    /// A yes or no to the question with this number. False: it isn't there any more, or only the user may say this.
+    public Func<bool, string, Task<bool>> Answer { get; init; } = (_, _) => Task.FromResult(false);
+    /// Opens his microphone, as a click on it does. False while the PC is locked.
+    public Func<Task<bool>> Listen { get; init; } = () => Task.FromResult(false);
+    /// Takes the answer card off the screen. False when there is none.
+    public Func<Task<bool>> CloseCard { get; init; } = () => Task.FromResult(false);
     public string? Problem { get; private set; }
     public int? Port { get; private set; }
     private TcpListener? door;
@@ -77,15 +83,15 @@ internal sealed class Connector : IDisposable
             door = new TcpListener(IPAddress.Loopback, number) { ExclusiveAddressUse = true };
             door.Start();
             ConnectorToken.Current(); // the file has to be there for the first app that reads it
-            _ = Listen(door);
+            _ = Accept(door);
         }
-        catch (Exception e) when (e is SocketException or ArgumentOutOfRangeException) { (door, Problem) = (null, "Another app uses this port. Choose a different number."); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { door?.Stop(); (door, Problem) = (null, "The secret token could not be saved: " + e.Message); }
+        catch (Exception e) when (e is SocketException or ArgumentOutOfRangeException) { (door, Problem) = (null, L("Another app uses this port. Choose a different number.", "فيه برنامج تاني بيستخدم الرقم ده. اختار رقم غيره.")); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { door?.Stop(); (door, Problem) = (null, L("The secret token could not be saved: ", "ما عرفتش أحفظ الكود السري: ") + e.Message); }
     }
 
     public void Dispose() => door?.Stop();
 
-    private async Task Listen(TcpListener listener)
+    private async Task Accept(TcpListener listener)
     {
         while (true)
         {
@@ -115,19 +121,19 @@ internal sealed class Connector : IDisposable
             var n = await stream.ReadAsync(piece, cancel);
             if (n == 0) return;
             data.Write(piece, 0, n);
-            if (data.Length > 65536) { await Answer(stream, 413, Error("request too large"), cancel); return; }
+            if (data.Length > 65536) { await Reply(stream, 413, Error("request too large"), cancel); return; }
         }
         var lines = Encoding.UTF8.GetString(data.GetBuffer(), 0, head).Split("\r\n");
         var first = lines[0].Split(' ', StringSplitOptions.RemoveEmptyEntries);
         var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var line in lines.Skip(1)) if (line.IndexOf(':') is > 0 and var colon) headers[line[..colon]] = line[(colon + 1)..].Trim();
-        if (first.Length < 2 || !int.TryParse(headers.GetValueOrDefault("content-length", "0"), out var length) || length < 0) { await Answer(stream, 400, Error("bad request"), cancel); return; }
-        if (length > 262_144) { await Answer(stream, 413, Error("request too large"), cancel); return; }
+        if (first.Length < 2 || !int.TryParse(headers.GetValueOrDefault("content-length", "0"), out var length) || length < 0) { await Reply(stream, 400, Error("bad request"), cancel); return; }
+        if (length > 262_144) { await Reply(stream, 413, Error("request too large"), cancel); return; }
         // Before anything else is read: only a request addressed to this PC, with the secret, is answered (web pages and
         // rebinding tricks can't send the secret).
         var host = headers.GetValueOrDefault("host", "").Split(':')[0].ToLowerInvariant();
-        if (host is not ("127.0.0.1" or "localhost")) { await Answer(stream, 403, Error("forbidden"), cancel); return; }
-        if (headers.GetValueOrDefault("authorization", "") is not ['B', 'e', 'a', 'r', 'e', 'r', ' ', .. var secret] || !ConnectorToken.Matches(secret)) { await Answer(stream, 401, Error("missing or wrong token"), cancel); return; }
+        if (host is not ("127.0.0.1" or "localhost")) { await Reply(stream, 403, Error("forbidden"), cancel); return; }
+        if (headers.GetValueOrDefault("authorization", "") is not ['B', 'e', 'a', 'r', 'e', 'r', ' ', .. var secret] || !ConnectorToken.Matches(secret)) { await Reply(stream, 401, Error("missing or wrong token"), cancel); return; }
         while (data.Length < head + 4 + length)
         {
             var n = await stream.ReadAsync(piece, cancel);
@@ -135,7 +141,7 @@ internal sealed class Connector : IDisposable
             data.Write(piece, 0, n);
         }
         var (status, answer) = await Handle(first[0], first[1].Split('?')[0], Encoding.UTF8.GetString(data.GetBuffer(), head + 4, length));
-        await Answer(stream, status, answer, cancel);
+        await Reply(stream, status, answer, cancel);
     }
 
     private async Task<(int, JsonObject)> Handle(string method, string path, string body)
@@ -151,10 +157,18 @@ internal sealed class Connector : IDisposable
                 if (string.IsNullOrEmpty(task)) return (400, Error("send JSON like {\"task\": \"open Edge\"}"));
                 var (id, refusal) = await Submit(task);
                 return refusal is null ? (202, new() { ["accepted"] = true, ["task_id"] = id }) : (409, new() { ["accepted"] = false, ["error"] = refusal });
+            case ("POST", "/v1/answer"):
+                var (yes, question) = ((string?)null, (string?)null);
+                try { if (JsonNode.Parse(body) is JsonObject given) (yes, question) = (Text(given["answer"]), Text(given["ask_id"])); } catch (JsonException) { }
+                if (yes is not ("yes" or "no") || question is null) return (400, Error("send JSON like {\"answer\": \"yes\", \"ask_id\": \"…\"}"));
+                return await Answer(yes == "yes", question) ? (200, new() { ["answered"] = true }) : (409, new() { ["answered"] = false, ["error"] = "there is no plan to agree to; a risky step is answered by the user on the PC" });
+            case ("POST", "/v1/listen"): return await Listen() ? (200, new() { ["listening"] = true }) : (409, new() { ["listening"] = false, ["error"] = "the PC is locked, or its microphone can't be used" });
+            case ("POST", "/v1/card/close"): return (200, new() { ["closed"] = await CloseCard() });
             default: return (404, Error("unknown endpoint"));
         }
     }
 
+    private static string? Text(JsonNode? node) => node is JsonValue v && v.TryGetValue<string>(out var text) ? text : null;
     private static JsonObject Error(string text) => new() { ["error"] = text };
 
     private static JsonObject Manifest() => new()
@@ -164,13 +178,16 @@ internal sealed class Connector : IDisposable
         ["auth"] = "Authorization: Bearer <token> (copy it in Settings > Connections)",
         ["endpoints"] = new JsonArray(
             new JsonObject { ["method"] = "POST", ["path"] = "/v1/tasks", ["body"] = "{\"task\": \"plain-language instruction\"}", ["returns"] = "202 {task_id}, or 409 when busy" },
-            new JsonObject { ["method"] = "GET", ["path"] = "/v1/status", ["returns"] = "{state, busy, task_id, task, reply, error}; state is idle, starting, thinking, acting, confirming, paused or error" },
-            new JsonObject { ["method"] = "POST", ["path"] = "/v1/stop", ["returns"] = "stops the current task" }),
+            new JsonObject { ["method"] = "GET", ["path"] = "/v1/status", ["returns"] = "{state, busy, task_id, task, reply, error, now, listens, asks, ask_id}; state is idle, starting, thinking, acting, confirming, paused or error; now is the running task; listens is awake or name while the microphone is on; asks is plan (see /v1/answer), risk or value (only the user answers those, on the PC)" },
+            new JsonObject { ["method"] = "POST", ["path"] = "/v1/stop", ["returns"] = "stops the current task" },
+            new JsonObject { ["method"] = "POST", ["path"] = "/v1/answer", ["body"] = "{\"answer\": \"yes\", \"ask_id\": \"from the status\"}", ["returns"] = "starts or drops the plan he asks about; a risky step can only be answered with no; 409 otherwise" },
+            new JsonObject { ["method"] = "POST", ["path"] = "/v1/listen", ["returns"] = "opens the microphone, as a click on it does; it closes again when nothing is said" },
+            new JsonObject { ["method"] = "POST", ["path"] = "/v1/card/close", ["returns"] = "takes the answer card off the screen" }),
         ["mcp"] = "Run `ChefDriver.exe --mcp-stdio` as an MCP server to use the same three actions as tools: run_task, get_status, stop_task.",
         ["notes"] = "Risky steps (sending, paying, deleting) still ask the user for approval on the PC.",
     };
 
-    private static async Task Answer(Stream stream, int status, JsonObject answer, CancellationToken cancel)
+    private static async Task Reply(Stream stream, int status, JsonObject answer, CancellationToken cancel)
     {
         var body = Encoding.UTF8.GetBytes(answer.ToJsonString(Plain));
         var head = $"HTTP/1.1 {status} {(HttpStatusCode)status}\r\nContent-Type: application/json\r\nContent-Length: {body.Length}\r\nConnection: close\r\n\r\n";

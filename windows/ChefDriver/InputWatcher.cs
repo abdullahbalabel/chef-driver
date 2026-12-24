@@ -4,7 +4,7 @@ using System.Runtime.InteropServices;
 namespace ChefDriver;
 
 /// Notices the person at the computer taking the mouse or keyboard while Chef works, and Escape pressed twice.
-/// Listens only while `Active`; input made by programs (Chef's own included) doesn't count. What is typed is not kept.
+/// Listens only while `Active` (he works, or the hand in front of the camera is on); input made by programs (Chef's own included) doesn't count. What is typed is not kept.
 internal sealed class InputWatcher
 {
     public required Action TookOver { get; init; }
@@ -67,6 +67,9 @@ internal sealed class InputWatcher
             });
         }
     }
+
+    /// A task begins while this listens already (the hand is on): what the person did before counts no more.
+    public void Renew() => thread.BeginInvoke(() => { (taken, travel, lastX) = (false, 0, int.MinValue); idle.Change(Timeout.Infinite, Timeout.Infinite); });
 
     private nint Key(int code, nint w, nint l)
     {

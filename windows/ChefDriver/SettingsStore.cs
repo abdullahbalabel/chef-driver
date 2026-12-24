@@ -50,12 +50,8 @@ internal sealed class SettingsStore
     /// instant, fast, balanced or deliberate.
     public string MouseSpeed { get; set; } = "balanced";
     public string Shortcut { get; set; } = Shortcuts.All[0].name;
-    /// A task that can be split may go to several agents without being asked for. (`TeamMode` was the old name: a button switched it on for good.)
+    /// Work as a team: a task that can be split goes to several agents. One switch, in the bar and in the settings. (`TeamMode` was an old name.)
     public bool SplitsAlone { get; set; }
-    /// The team button: for the next task only, so it is never saved.
-    [System.Text.Json.Serialization.JsonIgnore] public bool TeamNext { get; set; }
-    /// A task begins: whether the button was pressed for it. It goes off again.
-    public bool TakeTeamNext() { var was = TeamNext; TeamNext = false; return was; }
     /// Agents of a team get columns of the screen.
     public bool SplitScreen { get; set; } = true;
     /// The agent borrows the mouse and keyboard only for moments.
@@ -71,7 +67,7 @@ internal sealed class SettingsStore
     public string Tone { get; set; } = "system";
     /// How much of what is behind it shows through the calm bar: none, little or more.
     public string SeeThrough { get; set; } = "little";
-    /// The calm bar's own words: auto (as the user writes and speaks), ar or en.
+    /// The language of the whole interface, ar or en; auto until it was settled the first time (`Words.Settle`).
     public string BarLanguage { get; set; } = "auto";
     /// What the user last wrote or said was Arabic; null before the first time.
     public bool? WroteArabic { get; set; }

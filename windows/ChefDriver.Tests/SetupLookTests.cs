@@ -13,7 +13,7 @@ namespace ChefDriver.Tests;
 public class SetupLookTests
 {
     private static readonly (string name, string style, string tone)[] looks = [("classic", "classic", "system"), ("calm-dark", "calm", "dark"), ("calm-light", "calm", "light")];
-    private static readonly string[] steps = ["Hello", "Look", "Brain", "Voice", "Ready"], pages = ["General", "Look", "Behavior", "Routines", "Agents", "Voice", "Connections", "Permissions"];
+    private static readonly string[] steps = ["Hello", "Look", "Brain", "Voice", "Ready"], pages = ["General", "Look", "Behavior", "Hand", "Routines", "Agents", "Voice", "Connections", "Permissions"];
 
     private static SettingsHost Host(string style, string tone, string form = "ring", string provider = "claude", bool still = true)
     {

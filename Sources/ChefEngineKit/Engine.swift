@@ -302,7 +302,7 @@ public final class Engine: AgentUI {
             let status = await ClaudeCLI.status(override: settings.claudePath)
             (ok, text) = (status.isInstalled && status.loggedIn, status.detail ?? (status.loggedIn ? "Signed in" : "Not signed in"))
         }
-        host.notify("testResult", ["ok": ok, "text": text])
+        host.notify("testResult", ["ok": ok, "text": text, "arabic": InArabic.problem(text)])
     }
 
     /// Whether Claude Code is there and signed in, for Setup and Settings.
@@ -311,7 +311,7 @@ public final class Engine: AgentUI {
         var params: [String: Any] = ["installed": status.isInstalled, "signedIn": status.loggedIn]
         if let v = status.cliPath { params["path"] = v }
         if let v = status.version { params["version"] = v }
-        if let v = status.detail { params["text"] = v }
+        if let v = status.detail { (params["text"], params["arabic"]) = (v, InArabic.problem(v)) }
         host.notify("claudeStatus", params)
     }
 
@@ -325,7 +325,7 @@ public final class Engine: AgentUI {
             }
             host.notify("models", ["provider": settings.provider, "models": models])
         } catch {
-            host.notify("models", ["provider": settings.provider, "models": [String](), "error": error.localizedDescription])
+            host.notify("models", ["provider": settings.provider, "models": [String](), "error": error.localizedDescription, "text": error.localizedDescription, "arabic": InArabic.problem(error.localizedDescription)])
         }
     }
 
@@ -342,15 +342,18 @@ public final class Engine: AgentUI {
         case .paused: params["phase"] = "paused"
         case .error(let text):
             params["phase"] = "error"
-            params["text"] = text
+            (params["text"], params["arabic"]) = (text, InArabic.problem(text))
         }
         host.notify("phase", params)
     }
 
     public func agentActivity(_ text: String?) { host.notify("activity", Self.both(text ?? "")) }
     public func agentSaid(_ text: String) { understanding.said(text); host.notify("said", ["text": text]) }
-    public func agentError(_ text: String) { host.notify("error", ["text": text]) }
+    public func agentError(_ text: String) { host.notify("error", Self.wrong(text)) }
     public func agentTaskStarted(_ instruction: String) { executor.taskStarted(); host.notify("taskStarted", ["text": instruction]) }
+
+    /// What went wrong, for an interface in either language.
+    private static func wrong(_ text: String) -> [String: Any] { ["text": text, "arabic": InArabic.problem(text)] }
 
     /// The sentence, and its Arabic when it is one of the app's own.
     private static func both(_ text: String) -> [String: Any] {

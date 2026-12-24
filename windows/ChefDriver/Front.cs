@@ -41,6 +41,7 @@ internal abstract class Front
         /// The task that just ended can be kept as a routine.
         public bool CanKeep;
         public LiveSign Live;
+        public bool HandIsOn;
     }
     protected readonly record struct Line(string Text, bool Mine);
 
@@ -62,11 +63,18 @@ internal abstract class Front
     public Action? Talk { get => talk; set { talk = value; Lay(); } }
     /// Switches working as a team; null hides the button.
     public Action<bool>? Team { get => team; set { team = value; Lay(); } }
+    /// Switches the hand in front of the camera on or off; null hides the button.
+    public Action? Hand { get => hand; set { hand = value; Lay(); } }
+    /// A hand in the air pressed the button of a risky step.
+    public Action RefusesHand { get; set; } = () => { };
+    /// Whether the hand is on, which has to be seen all the time.
+    public bool HandIsOn { get => now.HandIsOn; set { if (now.HandIsOn == value) return; now.HandIsOn = value; Lay(); } }
 
     protected readonly SettingsStore settings;
     protected readonly Moment now;
     protected Action? talk;
     protected Action<bool>? team;
+    protected Action? hand;
 
     /// `before`: the look that was there until now. It has to be closed with `Leave`.
     protected Front(SettingsStore settings, Front? before)
@@ -75,7 +83,7 @@ internal abstract class Front
         now = before?.now ?? new();
         if (before is null) return;
         (Submit, Stop, NewConversation, ClearScreen, OpenSettings, Quit, Typing, ModelChoices, ReturnFocus) = (before.Submit, before.Stop, before.NewConversation, before.ClearScreen, before.OpenSettings, before.Quit, before.Typing, before.ModelChoices, before.ReturnFocus);
-        (talk, team) = (before.talk, before.team);
+        (talk, team, hand, RefusesHand) = (before.talk, before.team, before.hand, before.RefusesHand);
         (GoOn, LeaveIt) = (before.GoOn, before.LeaveIt);
     }
 
@@ -102,6 +110,25 @@ internal abstract class Front
     public abstract void Leave();
     protected virtual bool HasKeyboard => false;
     protected virtual void HearingChanged() { }
+
+    /// One of the app's own texts, in the language of the interface.
+    protected static string T(string text) => BarWords.Of(text, IsArabic);
+    internal static string HandName(bool isOn) => isOn ? L("Stop using my hand", "وقّف إشارات الإيد") : L("Use my hand as the mouse", "إيدي بدل الماوس");
+    /// A switch that is also in the settings was changed there.
+    public void Refresh() => Lay();
+    /// Work as a team without asking: the same switch as in the settings.
+    protected void SwitchTeam() { settings.SplitsAlone = !settings.SplitsAlone; settings.Save(); team?.Invoke(settings.SplitsAlone); Lay(); }
+    /// What the button to agree does. A finger in the air may have meant something else: a risky step it can't approve.
+    protected void Agree() { if (HandActs.IsHand && !AsksAboutPlan) RefusesHand(); else Answer(true); }
+
+    /// The text in its own direction, but starting where the lines of the interface start.
+    protected static void Turn(System.Windows.FrameworkElement e, string text)
+    {
+        var direction = text.Any(char.IsLetter) ? Look.Direction(text) : Side;
+        e.FlowDirection = direction;
+        var side = direction == Side ? System.Windows.TextAlignment.Left : System.Windows.TextAlignment.Right;
+        if (e is TextBlock block) block.TextAlignment = side; else if (e is TextBox box) box.TextAlignment = side;
+    }
 
     // The conversation
 
@@ -270,8 +297,8 @@ internal abstract class Front
     /// How the question can be answered by voice: with this word, or with a plain yes. The word is only ever shown, never said.
     public void Word(string? arabic, string? english)
     {
-        now.Word = arabic is null ? null : BarWords.Speaks(settings) ? arabic : $"{arabic}  ·  {english}";
-        now.WordHint = arabic is null ? "Say yes or no: “أيوه” أو “لا”" : "To approve by voice, say this word:";
+        now.Word = arabic is null ? null : IsArabic || BarWords.Speaks(settings) ? arabic : english ?? arabic;
+        now.WordHint = arabic is null ? "Say yes or no." : "To approve by voice, say this word:";
         Lay();
     }
 
@@ -317,7 +344,7 @@ internal abstract class Front
     // Menus
 
     protected static ContextMenu MakeMenu(System.Windows.UIElement target, System.Windows.Controls.Primitives.PlacementMode place) => new()
-    { PlacementTarget = target, Placement = place, FontFamily = Glow.Display, FontSize = 13 };
+    { PlacementTarget = target, Placement = place, FontFamily = Glow.Display, FontSize = 13, FlowDirection = Side };
 
     protected static void Item(ContextMenu menu, string title, Action act, bool isChecked = false)
     {
@@ -326,16 +353,15 @@ internal abstract class Front
         menu.Items.Add(item);
     }
 
-    private string Named(string title) => BarWords.Of(title, settings.Style == "calm" && BarWords.Arabic(settings));
-
     protected void ShowMenu(System.Windows.UIElement at)
     {
         var menu = MakeMenu(at, System.Windows.Controls.Primitives.PlacementMode.MousePoint);
-        Item(menu, Named("New conversation"), () => { Forget(); NewConversation(); });
-        Item(menu, Named("Clear the card and drawings"), () => ClearScreen());
-        Item(menu, Named("Settings…"), () => OpenSettings());
+        Item(menu, T("New conversation"), () => { Forget(); NewConversation(); });
+        Item(menu, T("Clear the card and drawings"), () => ClearScreen());
+        if (hand is not null) Item(menu, HandName(now.HandIsOn), () => hand());
+        Item(menu, T("Settings…"), () => OpenSettings());
         menu.Items.Add(new Separator());
-        Item(menu, Named("Quit Chef Driver"), () => Quit());
+        Item(menu, T("Quit Chef Driver"), () => Quit());
         menu.IsOpen = true;
     }
 
@@ -344,7 +370,7 @@ internal abstract class Front
         var menu = MakeMenu(at, place);
         foreach (var (title, current, pick) in ModelChoices()) Item(menu, title, pick, current);
         menu.Items.Add(new Separator());
-        Item(menu, Named("Other models…"), () => OpenSettings());
+        Item(menu, T("Other models…"), () => OpenSettings());
         menu.IsOpen = true;
     }
 }

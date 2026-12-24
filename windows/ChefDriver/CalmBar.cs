@@ -19,7 +19,7 @@ internal sealed class CalmBar : Front
     /// What the bar holds at the moment. `Refresh` brings it up to date without building it again.
     private sealed record Layer(FrameworkElement Root, double Width, Action Refresh);
 
-    private const double Side = 40, Below = 40, Gap = 12;
+    private const double Below = 40, Gap = 12;
 
     private readonly Window window = Look.Floating(true), shade = Look.Floating(false);
     private readonly nint handle, shadeHandle;
@@ -41,7 +41,7 @@ internal sealed class CalmBar : Front
     private View view;
     private Layer? layer;
     private bool arabic, typing, withField;
-    private (bool talk, bool team) tools;
+    private (bool talk, bool team, bool hand, bool isOn) tools;
     private int quiet, crewSize;
     private int? stepCount;
     private Native.RECT placedIn;
@@ -57,7 +57,6 @@ internal sealed class CalmBar : Front
 
         input = new TextBox { FontSize = 14.5, Background = Brushes.Transparent, BorderThickness = new(0), Padding = new(0, 2, 0, 3), TextWrapping = TextWrapping.Wrap, MaxHeight = 126, Foreground = tone.Ink, CaretBrush = tone.Ink, SelectionBrush = tone.Accent,
             VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, MaxLength = 8000, VerticalAlignment = VerticalAlignment.Center, FocusVisualStyle = null };
-        Glow.Named(input, "Ask Chef");
         placeholder.Foreground = tone.Soft;
         input.TextChanged += (_, _) =>
         {
@@ -231,7 +230,6 @@ internal sealed class CalmBar : Front
 
     // What to show
 
-    private string T(string text) => BarWords.Of(text, arabic);
     private string Waits => BarWords.Preparing(now.Preparing, arabic);
     private bool Listening => now.Hearing == Hearing.Listening;
 
@@ -246,17 +244,20 @@ internal sealed class CalmBar : Front
         : now.State is PanelState.Done or PanelState.Stopped ? View.Done
         : View.Idle;
 
+    private (bool, bool, bool, bool) Tools => (talk is not null, team is not null, hand is not null, hand is not null && now.HandIsOn);
+
     protected override void Lay()
     {
         if (handle == 0) return; // still being built
-        var (next, language) = (Now(), BarWords.Arabic(settings));
+        var (next, language) = (Now(), IsArabic);
         var needsField = next is View.Type or View.Value || next is View.Work or View.Team or View.Ask or View.Agree or View.Told or View.Trouble && typing;
-        if (next != view || language != arabic || needsField != withField || next is View.Team or View.Plan && now.Crew.Count != crewSize || next is View.Told or View.Agree or View.Work && now.Steps?.Steps.Count != stepCount || tools != (talk is not null, team is not null) || layer is null)
+        if (next != view || language != arabic || needsField != withField || next is View.Team or View.Plan && now.Crew.Count != crewSize || next is View.Told or View.Agree or View.Work && now.Steps?.Steps.Count != stepCount || tools != Tools || layer is null)
         {
-            tools = (talk is not null, team is not null);
+            tools = Tools;
             (view, arabic, withField, crewSize, stepCount) = (next, language, needsField, now.Crew.Count, now.Steps?.Steps.Count);
             Change(Build(next));
         }
+        Glow.Named(input, T("Ask Chef"));
         placeholder.Text = now.Preparing.Length > 0 ? Waits : T(AsksValue ? "Say it, or write it" : IsAsking ? "Or tell Chef what to do instead…" : now.Busy ? "Add to the task…" : "What should I do?");
         if (input.Text.Length == 0) Turn(input, placeholder.Text);
         Turn(placeholder, placeholder.Text);
@@ -333,15 +334,6 @@ internal sealed class CalmBar : Front
 
     // Pieces
 
-    /// The text in its own direction, but starting where the bar's lines start.
-    private void Turn(FrameworkElement e, string text)
-    {
-        var direction = text.Any(char.IsLetter) ? Look.Direction(text) : arabic ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
-        e.FlowDirection = direction;
-        var side = direction == FlowDirection.RightToLeft == arabic ? TextAlignment.Left : TextAlignment.Right;
-        if (e is TextBlock block) block.TextAlignment = side; else if (e is TextBox box) box.TextAlignment = side;
-    }
-
     private TextBlock Words(double size, Brush brush, bool bold = false, bool wraps = false) => new()
     { FontSize = size, Foreground = brush, FontWeight = bold ? FontWeights.SemiBold : FontWeights.Normal, TextWrapping = wraps ? TextWrapping.Wrap : TextWrapping.NoWrap, TextTrimming = wraps ? TextTrimming.None : TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
 
@@ -399,6 +391,15 @@ internal sealed class CalmBar : Front
             button.ToolTip = T(now.Hearing switch { Hearing.Waiting => "The microphone waits for “Hey Chef”", Hearing.Listening => "Stop listening", _ => "Talk to Chef" });
             Glow.Named(button, (string)button.ToolTip);
         });
+    }
+
+    /// The hand in front of the camera: green and always there while it is on.
+    private Button? HandSign(bool onlyWhenOn = false)
+    {
+        if (hand is null || onlyWhenOn && !now.HandIsOn) return null;
+        var button = Sign("", HandName(now.HandIsOn), () => hand?.Invoke(), out _);
+        ((Border)button.Content).Child = HandSigns.Make("palm", 15, now.HandIsOn ? tone.Accent : tone.Soft);
+        return button;
     }
 
     private Button Halt()
@@ -466,13 +467,13 @@ internal sealed class CalmBar : Front
         {
             if (team is not null)
             {
-                crew = Sign("\uE716", T("Work as a team"), () => { settings.TeamNext = !settings.TeamNext; team(settings.TeamNext); Lay(); }, out var sign);
-                teamRefresh = () => sign.Foreground = settings.TeamNext ? tone.Accent : tone.Soft;
+                crew = Sign("\uE716", T("Work as a team"), SwitchTeam, out var sign);
+                teamRefresh = () => { sign.Foreground = settings.SplitsAlone ? tone.Accent : tone.Soft; crew.ToolTip = settings.SplitsAlone ? L("Work as a team: on", "اشتغلوا فريق: شغّال") : L("Work as a team: off", "اشتغلوا فريق: مقفول"); };
             }
             model = Sign("\uE9E9", T("Model") + ": " + now.Model, () => ShowModels(model!, System.Windows.Controls.Primitives.PlacementMode.Top), out _);
         }
         if (typing || had) window.Dispatcher.BeginInvoke(() => { if (window.IsActive) Keyboard.Focus(input); }, DispatcherPriority.Input);
-        return Row(view == View.Type ? new Orb(tone, tone.Accent, calm) : null, field, crew, model, mic);
+        return Row(view == View.Type ? new Orb(tone, tone.Accent, calm) : null, field, crew, model, view == View.Type ? HandSign() : null, mic);
     }
     private Action micRefresh = () => { }, teamRefresh = () => { };
 
@@ -527,7 +528,7 @@ internal sealed class CalmBar : Front
         var (mic, refresh) = Microphone();
         var dot = new Ellipse { Width = 7, Height = 7, VerticalAlignment = VerticalAlignment.Center, Margin = new(10, 2, -3, 0) };
         var middle = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Children = { name, dot, hint } };
-        return (Stack(Row(new Orb(tone, tone.Accent, calm), middle, mic)), double.NaN, () =>
+        return (Stack(Row(new Orb(tone, tone.Accent, calm), middle, HandSign(onlyWhenOn: true), mic)), double.NaN, () =>
         {
             Put(name, T("Chef"));
             var live = now.Live.Shows;
@@ -598,9 +599,9 @@ internal sealed class CalmBar : Front
         var last = Words(13, tone.Soft, wraps: true);
         (last.MaxHeight, last.LineHeight, last.Margin, last.TextTrimming) = (60, 20, new(33, 4, 4, 0), TextTrimming.CharacterEllipsis);
         var (mic, refresh) = Microphone(withLine: false);
-        return (Stack(Row(new Orb(tone, tone.Accent, calm) { Spins = true }, step, clock, mic, Halt()), last, steps), 370, () =>
+        return (Stack(Row(new Orb(tone, tone.Accent, calm) { Spins = true }, step, clock, HandSign(onlyWhenOn: true), mic, Halt()), last, steps), 370, () =>
         {
-            var doing = arabic && now.StatusArabic is not null ? now.StatusArabic : T(now.Status);
+            var doing = BarWords.Step(now.Status, now.StatusArabic, arabic);
             var place = HasSteps ? now.Steps : null;
             steps.Visibility = place is null ? Visibility.Collapsed : Visibility.Visible;
             if (place is not null) steps.Show(place.Steps.Count, place.At, calm);
@@ -617,7 +618,7 @@ internal sealed class CalmBar : Front
     private (FrameworkElement, double, Action) PlanOf()
     {
         var title = Words(14.5, tone.Ink, bold: true);
-        return (Stack(Row(null, title, Halt()), Numbered(now.Crew.Select(one => ($"{one.Name}: {one.Job}", one.Job)))), 390, () => Put(title, BarWords.TeamPlan(now.Crew.Count, arabic)));
+        return (Stack(Row(null, title, Halt()), Numbered(now.Crew.Select(one => ($"{BarWords.Name(one.Name, arabic)}: {one.Job}", one.Job)))), 390, () => Put(title, BarWords.TeamPlan(now.Crew.Count, arabic)));
     }
 
     /// The steps he is going to take. `asks`: he waits for a yes, or for a change.
@@ -631,7 +632,7 @@ internal sealed class CalmBar : Front
         var byVoice = Row(null, hint, voice);
         byVoice.Margin = new(0, 9, 0, 0);
         var all = Stack(Row(null, title, asks ? null : Halt()), Numbered(steps.Select(s => (s.Text, s.Text))));
-        if (asks) { all.Children.Add(Buttons(Answering(T("Start"), true, () => Answer(true)), Answering(T("Cancel"), false, () => Answer(false)))); all.Children.Add(byVoice); }
+        if (asks) { all.Children.Add(Buttons(Answering(T("Start"), true, Agree), Answering(T("Cancel"), false, () => Answer(false)))); all.Children.Add(byVoice); }
         return (all, 370, () =>
         {
             Put(title, BarWords.PlanTitle(steps.Count, arabic));
@@ -728,18 +729,18 @@ internal sealed class CalmBar : Front
             var name = Words(13, tone.Ink, bold: true);
             var doing = Words(12.5, tone.Soft);
             var track = new ThinTrack(tone.Track, colour, 54);
-            (name.Text, name.Margin, doing.Margin, track.Margin) = (one.Name, new(9, 0, 9, 0), new(0, 1, 10, 0), new(0));
+            (name.Text, name.Margin, doing.Margin, track.Margin) = (BarWords.Name(one.Name, arabic), new(9, 0, 9, 0), new(0, 1, 10, 0), new(0));
             table.RowDefinitions.Add(new() { Height = new(27) });
             foreach (var (part, column) in new (UIElement, int)[] { (orb, 0), (name, 1), (doing, 2), (track, 3) }) { Grid.SetRow(part, rows.Count); Grid.SetColumn(part, column); table.Children.Add(part); }
             rows.Add(t =>
             {
                 orb.Spins = !t.Over;
                 if (t.Over) orb.Fill(1);
-                Put(doing, t.Over ? T(t.Failed ? "didn't finish" : "is done") : arabic && t.DoingArabic is not null ? t.DoingArabic : T(t.Doing.Length > 0 ? t.Doing : "Thinking…"));
+                Put(doing, t.Over ? T(t.Failed ? "didn't finish" : "is done") : t.Doing.Length > 0 ? BarWords.Step(t.Doing, t.DoingArabic, arabic) : T("Thinking…"));
                 track.Show(!t.Over, calm);
             });
         }
-        return (Stack(Row(null, title, clock, mic, Halt()), table), 400, () =>
+        return (Stack(Row(null, title, clock, HandSign(onlyWhenOn: true), mic, Halt()), table), 400, () =>
         {
             Put(title, BarWords.TeamAtWork(now.Crew.Count, arabic));
             clock.Text = Clock;
@@ -761,7 +762,7 @@ internal sealed class CalmBar : Front
         voices.Add(voice);
         var byVoice = Row(null, or, voice);
         byVoice.Margin = new(0, 9, 0, 0);
-        return (Stack(question, card, Buttons(Answering(T("Continue"), true, () => Answer(true)), Answering(T("Cancel"), false, () => Answer(false))), byVoice), 350, () =>
+        return (Stack(question, card, Buttons(Answering(T("Continue"), true, Agree), Answering(T("Cancel"), false, () => Answer(false))), byVoice), 350, () =>
         {
             Put(question, arabic && now.QuestionArabic is not null ? now.QuestionArabic : now.Question);
             var hears = now.Hearing != Hearing.Off && now.WordHint is not null;

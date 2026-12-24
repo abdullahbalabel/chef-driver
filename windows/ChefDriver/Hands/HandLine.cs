@@ -50,6 +50,8 @@ internal sealed class HandLine(string path) : IDisposable
         {
             if (what == "rules" && more is not null) { rules ??= []; foreach (var (key, value) in more) rules[key] = value?.DeepClone(); }
             if (ended || IsOver) return null;
+            // It begins when it is needed, and knows nothing yet that could be put away.
+            if (process is null && what is "rules" or "reset" or "free") return null;
             try
             {
                 if (process is null) { Begin(); if (process is null || IsOver) return null; }
@@ -78,6 +80,9 @@ internal sealed class HandLine(string path) : IDisposable
         try { if (!old.HasExited) old.Kill(); } catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { }
         old.Dispose();
     }
+
+    /// The hand is off for a while: the process begins again when it is needed.
+    public void Sleep() { lock (gate) End(); }
 
     public void Dispose() { lock (gate) { ended = true; End(); } }
 

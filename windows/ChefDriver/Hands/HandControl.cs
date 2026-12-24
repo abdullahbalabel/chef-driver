@@ -202,7 +202,7 @@ internal sealed class HandControl : IDisposable
             eyes.Stop();
             // The models stay a moment, for whoever turns it on again.
             await Task.Delay(TimeSpan.FromMinutes(2));
-            if (mine == turns) await Task.Run(eyes.Release);
+            if (mine == turns) await Task.Run(() => { eyes.Release(); line.Sleep(); });
             return;
         }
         try

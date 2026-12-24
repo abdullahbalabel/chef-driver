@@ -61,7 +61,7 @@ public class LookTests
         var done = screen.Value.InvokeAsync(() =>
         {
             try { work(); }
-            finally { foreach (var left in Application.Current.Windows.Cast<Window>().ToList()) left.Close(); }
+            finally { foreach (var left in Application.Current.Windows.Cast<Window>().ToList()) left.Close(); Words.Use(false); }
         });
         Assert.True(((IAsyncResult)done.Task).AsyncWaitHandle.WaitOne(TimeSpan.FromSeconds(60)), "the windows took too long");
         done.Task.GetAwaiter().GetResult();
@@ -278,10 +278,11 @@ public class LookTests
         Environment.SetEnvironmentVariable("CHEF_SETTINGS_DIR", Path.Combine(Path.GetTempPath(), "chef-look-tests"));
         OnScreenThread(() =>
         {
-            foreach (var (style, tone, arabic) in new[] { ("calm", "light", false), ("calm", "dark", true), ("classic", "system", false) })
+            foreach (var (style, tone, arabic) in new[] { ("calm", "light", false), ("calm", "dark", true), ("classic", "system", false), ("classic", "system", true) })
             {
                 var before = Application.Current.Windows.Count;
-                var bar = Front.Make(new SettingsStore { Style = style, Tone = tone, BarLanguage = arabic ? "ar" : "en" });
+                Words.Use(arabic);
+                var bar = Front.Make(new SettingsStore { Style = style, Tone = tone });
                 (bar.Talk, bar.Team, bar.ModelTitle) = (() => { }, _ => { }, "Fastest");
                 var count = Application.Current.Windows.Count;
                 Window Holder() => Application.Current.Windows.Cast<Window>().Skip(before).MaxBy(w => Says(w).Count())!;
@@ -291,10 +292,10 @@ public class LookTests
                     bar.Live(sign);
                     Pump(700);
                     var all = string.Join("\n", Says(Holder()));
-                    var words = sign.Words(style == "calm" && arabic);
+                    var words = sign.Words(arabic);
                     if (sign.Shows) Assert.Contains(words, all); else Assert.DoesNotContain(new LiveSign(LiveState.On, false, 3, 60).Words(arabic), all);
                     Assert.Equal(count, Application.Current.Windows.Count);
-                    Save(Holder(), $"live-{style}-{tone}-{name}");
+                    Save(Holder(), $"live-{style}-{tone}-{(arabic ? "ar" : "en")}-{name}");
                 }
                 LiveSign quiet = new(LiveState.On, false, 3, 60), hears = quiet with { Hears = true }, opening = quiet with { State = LiveState.Opening };
                 if (style == "calm") Check("rest", quiet); // the other look has only Chef then
@@ -324,7 +325,8 @@ public class LookTests
         OnScreenThread(() =>
         {
             var app = Application.Current;
-            var settings = new SettingsStore { Style = "calm", Tone = "light", BarLanguage = "auto", AgentForm = "arrow" };
+            var settings = new SettingsStore { Style = "calm", Tone = "light", AgentForm = "arrow" };
+            Words.Use(true);
             var bar = Front.Make(settings);
             Window Holder() => app.Windows.Cast<Window>().First(w => w.Height == 620);
             static IEnumerable<FrameworkElement> Texts(DependencyObject o) => o is UIElement { Visibility: not Visibility.Visible } and not Window ? [] : Enumerable.Range(0, VisualTreeHelper.GetChildrenCount(o)).SelectMany(i => Texts(VisualTreeHelper.GetChild(o, i))).Concat(o is System.Windows.Controls.TextBlock { Text.Length: > 0 } or System.Windows.Controls.TextBox { Text.Length: > 0 } ? [(FrameworkElement)o] : []);
@@ -383,7 +385,8 @@ public class LookTests
             foreach (var tone in new[] { "dark", "light" })
             {
                 var arabic = tone == "dark";
-                var settings = new SettingsStore { Style = "calm", Tone = tone, BarLanguage = arabic ? "ar" : "en", AlwaysListen = arabic };
+                Words.Use(arabic);
+                var settings = new SettingsStore { Style = "calm", Tone = tone, AlwaysListen = arabic };
                 var bar = Front.Make(settings);
                 (bar.Talk, bar.Team, bar.ModelTitle) = (() => { }, _ => { }, "Fastest");
                 Assert.IsType<CalmBar>(bar);

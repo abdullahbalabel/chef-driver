@@ -176,6 +176,29 @@ internal static class Glow
         return Named(row, title);
     }
 
+    /// How much of something: a line with a knob, and what its two ends mean.
+    public static FrameworkElement Slide(string title, double value, double least, double most, string less, string more, Action<double> changed)
+    {
+        var slide = Named(new Slider { Minimum = least, Maximum = most, Value = value, SmallChange = (most - least) / 20, LargeChange = (most - least) / 5, IsMoveToPointEnabled = true, Width = 190, Template = slider, FocusVisualStyle = focusRing, VerticalAlignment = VerticalAlignment.Center, Margin = new(10, 0, 10, 0) }, title);
+        slide.Wear(s => (slide.Background, slide.Foreground, slide.BorderBrush) = (s.Fill(0.16), s.IsCalm ? s.Ink() : Brushes.White, Look.Brush(s.Colour)));
+        slide.ValueChanged += (_, e) => changed(Math.Round(e.NewValue, 2));
+        TextBlock from = Text(less, 12, opacity: 0.6), to = Text(more, 12, opacity: 0.6);
+        from.VerticalAlignment = to.VerticalAlignment = VerticalAlignment.Center;
+        return Row(title, new StackPanel { Orientation = Orientation.Horizontal, Children = { from, slide, to } });
+    }
+    private static readonly ControlTemplate slider = (ControlTemplate)System.Windows.Markup.XamlReader.Parse("""
+        <ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" TargetType="Slider">
+          <Grid Background="Transparent" Height="26">
+            <Border Height="5" CornerRadius="2.5" Background="{TemplateBinding Background}" VerticalAlignment="Center"/>
+            <Track x:Name="PART_Track">
+              <Track.DecreaseRepeatButton><RepeatButton Command="Slider.DecreaseLarge" Focusable="False"><RepeatButton.Template><ControlTemplate TargetType="RepeatButton"><Grid Background="Transparent"><Border Height="5" CornerRadius="2.5" VerticalAlignment="Center" Background="{Binding BorderBrush, RelativeSource={RelativeSource AncestorType=Slider}}"/></Grid></ControlTemplate></RepeatButton.Template></RepeatButton></Track.DecreaseRepeatButton>
+              <Track.IncreaseRepeatButton><RepeatButton Command="Slider.IncreaseLarge" Focusable="False"><RepeatButton.Template><ControlTemplate TargetType="RepeatButton"><Grid Background="Transparent"/></ControlTemplate></RepeatButton.Template></RepeatButton></Track.IncreaseRepeatButton>
+              <Track.Thumb><Thumb Width="20" Height="20"><Thumb.Template><ControlTemplate TargetType="Thumb"><Ellipse Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Slider}}"/></ControlTemplate></Thumb.Template></Thumb></Track.Thumb>
+            </Track>
+          </Grid>
+        </ControlTemplate>
+        """);
+
     // Rows and choices
 
     /// Name on the left, the control at the right edge.
@@ -241,6 +264,7 @@ internal static class Glow
     {
         private readonly TextBlock label = new() { FontSize = 13, FontWeight = FontWeights.Medium, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 300, VerticalAlignment = VerticalAlignment.Center };
         private readonly Popup popup;
+        private readonly Border pane;
         private readonly StackPanel list = new();
         private readonly string title;
         private readonly Action<string> changed;
@@ -256,7 +280,7 @@ internal static class Glow
             void Paint() => face.Background = Skin.Now(this).Fill(IsMouseOver ? 0.14 : 0.08);
             MouseEnter += (_, _) => Paint();
             MouseLeave += (_, _) => Paint();
-            var pane = new Border { BorderThickness = new(1), Padding = new(5), Margin = new(14, 4, 14, 20),
+            pane = new Border { BorderThickness = new(1), Padding = new(5), Margin = new(14, 4, 14, 20),
                 Child = new ScrollViewer { Content = list, MaxHeight = 330, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, Focusable = false },
                 Effect = new DropShadowEffect { BlurRadius = 20, ShadowDepth = 6, Direction = 270, Opacity = 0.5 } };
             popup = new Popup { PlacementTarget = this, Placement = PlacementMode.Bottom, StaysOpen = false, AllowsTransparency = true, Child = pane, PopupAnimation = PopupAnimation.Fade };
@@ -281,13 +305,14 @@ internal static class Glow
         public void Fill(IReadOnlyList<(string id, string name)> options, string chosen)
         {
             (this.options, this.chosen) = (options, chosen);
-            label.Text = options.FirstOrDefault(o => o.id == chosen).name ?? (chosen.Length > 0 ? chosen : "Choose…");
+            label.Text = options.FirstOrDefault(o => o.id == chosen).name ?? (chosen.Length > 0 ? chosen : L("Choose…", "اختار…"));
             AutomationProperties.SetName(this, $"{title}: {label.Text}");
         }
 
         public void Open()
         {
             list.Children.Clear();
+            pane.FlowDirection = Side; // it is no part of the window's own tree
             var skin = Skin.Now(this);
             Button? current = null;
             foreach (var (id, name) in options)
@@ -342,7 +367,7 @@ internal static class Glow
         var words = new TextBox { Text = text, IsReadOnly = true, FontFamily = new("Cascadia Mono, Consolas"), FontSize = 12, Background = Brushes.Transparent, BorderThickness = new(0), TextWrapping = TextWrapping.Wrap };
         words.Wear(s => words.Foreground = s.Ink(0.85));
         var sign = Icon("\uE8C8", 13, s => s.Ink(0.8));
-        var copy = Click(sign, "Copy", async () =>
+        var copy = Click(sign, L("Copy", "انسخ"), async () =>
         {
             try { Clipboard.SetText(text); } catch (System.Runtime.InteropServices.COMException) { return; }
             sign.Text = "\uE73E";
@@ -353,6 +378,7 @@ internal static class Glow
         copy.Margin = new(10, 1, 0, 0);
         DockPanel.SetDock(copy, Dock.Right);
         var pane = new Border { CornerRadius = new(10), Padding = new(12, 9, 12, 9), Child = new DockPanel { Children = { copy, words } } };
+        pane.FlowDirection = FlowDirection.LeftToRight;
         return pane.Wear(s => pane.Background = s.Fill(0.06));
     }
 
@@ -385,8 +411,14 @@ internal static class Glow
             return button;
         }
         var corner = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
-            Children = { Corner("\uE921", "Minimize", null, () => window.WindowState = WindowState.Minimized), Corner("\uE8BB", "Close", Color.FromRgb(0xC4, 0x2B, 0x1C), window.Close) } };
-        window.Content = new Grid { Children = { page, corner } };
+            Children = { Corner("\uE921", "", null, () => window.WindowState = WindowState.Minimized), Corner("\uE8BB", "", Color.FromRgb(0xC4, 0x2B, 0x1C), window.Close) } };
+        var whole = new Grid { Children = { page, corner } };
+        window.Content = whole;
+        // From right to left the corner is on the left, as in Windows' own Arabic windows.
+        void Reword() { whole.FlowDirection = Side; Named(corner.Children[0], L("Minimize", "نزّله")); Named(corner.Children[1], L("Close", "اقفل")); }
+        Reword();
+        LanguageChanged += Reword;
+        window.Closed += (_, _) => LanguageChanged -= Reword;
         Skin.Follow(window, settings);
         return window;
     }

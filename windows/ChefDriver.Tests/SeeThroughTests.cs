@@ -32,7 +32,7 @@ public class SeeThroughTests
         {
             foreach (var (level, tone) in new[] { ("little", "dark"), ("more", "dark"), ("little", "light") })
             {
-                var bar = new CalmBar(new SettingsStore { Style = "calm", Tone = tone, SeeThrough = level, BarLanguage = "ar" });
+                var bar = new CalmBar(new SettingsStore { Style = "calm", Tone = tone, SeeThrough = level });
                 bar.Asked("هات فواتير ديسمبر");
                 bar.Busy(true);
                 bar.Status("Read “costs.xlsx” in Excel", "بقرا “costs.xlsx” في الإكسيل");
