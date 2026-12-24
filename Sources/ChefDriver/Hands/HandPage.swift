@@ -70,6 +70,8 @@ final class HandModel: ObservableObject {
 /// Settings > Hand: the camera, what can be tried, and what is switched off.
 struct HandPage: View {
     @ObservedObject var model = HandModel.shared
+    /// The film that is shown, if one is.
+    @State private var shown: HandLesson?
     @Environment(\.skin) private var skin
     private let green = Color(nsColor: HandOverlay.green)
 
@@ -88,6 +90,12 @@ struct HandPage: View {
                 small(L("The picture of the camera is read on this Mac as it comes, and is neither kept nor sent.\(model.isOn ? "" : " While you try, nothing is pressed on your Mac.")", "صورة الكاميرا بتتحلل على جهازك لحظة بلحظة، وما بتتحفظش ولا بتتبعت.\(model.isOn ? "" : " وفي التجربة مفيش حاجة بتتضغط في جهازك.")"))
             }
             Section {
+                if HandFilms.folder != nil {
+                    HStack(spacing: 12) {
+                        Button { shown = .point } label: { Label(L("Show me how", "وريني إزاي"), systemImage: "play.fill") }.buttonStyle(GlowButtonStyle())
+                        small(L("A short film of every gesture. Or click the round sign beside one of them.", "فيلم قصير لكل حركة. أو دوس على العلامة المدورة جنب أي حركة."))
+                    }
+                }
                 ForEach(HandLesson.allCases) { lesson($0) }
             } header: { Text(L("Gestures", "الحركات")) }
             Section {
@@ -97,8 +105,14 @@ struct HandPage: View {
                 row(L("Listen while I point", "اسمعني وأنا بشاور"), L("Point at something and say “open this”. Your words and the name of that thing go to Chef, who does it.", "شاور على حاجة وقول «افتح ده». كلامك واسم الحاجة دي بيروحوا لشيف عشان ينفّذ."), Binding(get: { model.usesVoice }, set: { model.voice($0) }))
             } header: { Text(L("Pointer and voice", "المؤشر والصوت")) }
         }
+        .sheet(isPresented: Binding(get: { shown != nil }, set: { if !$0 { shown = nil } })) { Dressed { HandTutorial(lesson: $shown, turned: model.scrollsBack).padding(24).frame(width: 760) } }
         // A moment later the camera's view has its window, or has none any more.
-        .onAppear { DispatchQueue.main.async { Hands.shared?.pageMoved() } }
+        .onAppear {
+            DispatchQueue.main.async { Hands.shared?.pageMoved() }
+            #if DEBUG
+            shown = ProcessInfo.processInfo.environment["HANDS_FILM"].flatMap(HandLesson.init)
+            #endif
+        }
         .onDisappear { model.practise(false); DispatchQueue.main.async { Hands.shared?.pageMoved() } }
     }
 
@@ -168,8 +182,11 @@ struct HandPage: View {
     private func lesson(_ lesson: HandLesson) -> some View {
         let isDone = model.done.contains(lesson)
         return HStack(spacing: 12) {
-            Image(systemName: isDone ? "checkmark" : lesson.sign).font(.system(size: 14, weight: .semibold)).foregroundStyle(isDone ? .black : skin.accentWords)
-                .frame(width: 34, height: 34).background(isDone ? green : skin.colour.opacity(0.14), in: Circle())
+            Button { if HandFilms.folder != nil { shown = lesson } } label: {
+                Image(systemName: isDone ? "checkmark" : lesson.sign).font(.system(size: 14, weight: .semibold)).foregroundStyle(isDone ? .black : skin.accentWords)
+                    .frame(width: 34, height: 34).background(isDone ? green : skin.colour.opacity(0.14), in: Circle()).contentShape(Circle())
+            }
+            .buttonStyle(.plain).help(L("Show me how", "وريني إزاي")).accessibilityLabel(L("Show me: \(lesson.title)", "وريني: \(lesson.title)")).accessibilityValue(isDone ? L("Done", "اتعملت") : "")
             words(lesson.title, lesson.how)
             if lesson.isExtra {
                 Spacer(minLength: 8)

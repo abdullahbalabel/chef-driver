@@ -82,6 +82,9 @@ cp "$ICON_CACHE" "$APP_DIR/Contents/Resources/AppIcon.icns"
 # The page that carries the live voice, the same as on Windows.
 mkdir -p "$APP_DIR/Contents/Resources/Live"
 cp "$ROOT/windows/ChefDriver/Live/live.js" "$ROOT/windows/ChefDriver/Live/live-worklet.js" "$APP_DIR/Contents/Resources/Live/"
+# The films of the gestures, for Settings > Hand.
+mkdir -p "$APP_DIR/Contents/Resources/Hands"
+cp "$ROOT"/assets/hands/*.mp4 "$ROOT"/assets/hands/*.jpg "$ROOT"/assets/hands/CREDITS.txt "$APP_DIR/Contents/Resources/Hands/"
 printf 'APPL????' > "$APP_DIR/Contents/PkgInfo"
 
 cat > "$APP_DIR/Contents/Info.plist" <<PLIST

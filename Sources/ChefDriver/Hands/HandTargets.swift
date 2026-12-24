@@ -241,15 +241,17 @@ final class HandTargets {
         return Found(frame: nil, target: .init(kind: "place", name: "", app: owner.app, window: owner.window, x: Int(point.x), y: Int(point.y)))
     }
 
-    private struct Layer { var pid: pid_t, level: Int, app: String, window: String }
+    struct Layer { var pid: pid_t, level: Int, app = "", window = "", isWhole = false }
     /// The windows that are there, from the top. Up to the menu bar, and open menus (101): what is above lies over everything and only shows
     /// something, like the ring of the hand.
     private func layers(at point: CGPoint) -> [Layer] {
-        (CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []).compactMap { one in
+        var display = CGDirectDisplayID(), count: UInt32 = 0
+        let screen = CGGetDisplaysWithPoint(point, 1, &display, &count) == .success && count > 0 ? CGDisplayBounds(display) : nil
+        return (CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []).compactMap { one in
             guard let pid = one[kCGWindowOwnerPID as String] as? pid_t, let level = one[kCGWindowLayer as String] as? Int, level < 26 || level == 101,
                   pid == getpid() || one[kCGWindowAlpha as String] as? Double ?? 1 > 0.05,
                   let frame = (one[kCGWindowBounds as String] as? NSDictionary).flatMap({ CGRect(dictionaryRepresentation: $0) }), frame.contains(point) else { return nil }
-            return Layer(pid: pid, level: level, app: one[kCGWindowOwnerName as String] as? String ?? "", window: one[kCGWindowName as String] as? String ?? "")
+            return Layer(pid: pid, level: level, app: one[kCGWindowOwnerName as String] as? String ?? "", window: one[kCGWindowName as String] as? String ?? "", isWhole: screen.map(frame.contains) ?? false)
         }
     }
     /// The Dock has a clear window over the whole screen, and the menu bar is one of the system: neither is what somebody works in.
@@ -257,7 +259,9 @@ final class HandTargets {
 
     /// The app whose window is on top there. None on this app's own.
     private func owner(of point: CGPoint) -> Layer? { layers(at: point).first { !Self.isCover($0) }.flatMap { $0.pid == getpid() ? nil : $0 } }
-    private func isOwn(_ point: CGPoint) -> Bool { layers(at: point).first { !Self.isCover($0) }?.pid == getpid() }
+    private func isOwn(_ point: CGPoint) -> Bool { Self.isOwn(layers(at: point), me: getpid(), isCover: Self.isCover) }
+    /// Also under a clear window that another app keeps over the whole screen, but not under a menu or a small window of another app.
+    static func isOwn(_ layers: [Layer], me: pid_t, isCover: (Layer) -> Bool) -> Bool { layers.first { $0.pid == me || !($0.level > 0 && $0.isWhole) && !isCover($0) }?.pid == me }
 
     private func ask(_ pid: pid_t, _ point: CGPoint) -> (found: AXUIElement?, isSlow: Bool) {
         // This app never asks itself from here: its windows are locked while they are drawn, and both sides would wait for each other for good.
