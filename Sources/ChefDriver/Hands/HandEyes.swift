@@ -88,6 +88,7 @@ final class HandEyes: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
             guard isWanted else { throw Trouble.notWanted }
             _ = mind.reset(); head = HeadMind(); lastFace = nil
             tune()
+            trace = !practises && HandKeep.store.bool(forKey: "traces") ? HandTrace() : nil
             let screen = CGDisplayBounds(CGMainDisplayID()).size
             if screen.height > 0 { mind.screen = screen.width / screen.height }
             if again, session.isRunning { session.stopRunning() }
@@ -97,7 +98,8 @@ final class HandEyes: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
     }
 
     /// Whoever calls this puts everything away himself: no more events come.
-    func stop() { isWanted = false; queue.async { if !self.isWanted, self.session.isRunning { self.session.stopRunning() }; _ = self.mind.reset() } }
+    func stop() { isWanted = false; queue.async { if !self.isWanted, self.session.isRunning { self.session.stopRunning() }; _ = self.mind.reset(); if !self.isWanted { self.trace = nil } } }
+    private var trace: HandTrace?
     func forget() { queue.async { _ = self.mind.reset() } }
 
     func captureOutput(_ output: AVCaptureOutput, didOutput sample: CMSampleBuffer, from connection: AVCaptureConnection) {
@@ -139,6 +141,10 @@ final class HandEyes: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
         mind.stopsFirst = !practises && stopsFirst
         let isBusy = !practises && Self.usesKeysOrMouse
         let events = mind.see(found, face: face?.0, width: width, isBusy: isBusy, at: now)
+        #if DEBUG
+        if trace == nil, ProcessInfo.processInfo.environment["HANDS_TRACE"] != nil { trace = HandTrace() }
+        #endif
+        trace?.add(found, face: face?.0, width: width, isBusy: isBusy, stops: mind.stopsFirst, shape: mind.shape, events: events, at: now)
         #if DEBUG
         if ProcessInfo.processInfo.environment["HANDS_EACH"] != nil {
             for one in found.isEmpty ? [Hand([:])] : found { print(String(format: "%.2f", now), one.spots.isEmpty ? "none" : one.shape().rawValue, "spots", one.spots.count, one[.wrist] == nil ? "NO-WRIST" : "", String(format: "size %.2f", one.size), "tip", one[.indexTip].map { String(format: "%.2f,%.2f", $0.x, $0.y) } ?? "-", "straight", one.straight, "turn", turn.rawValue, mind.isArmed ? "ARMED" : "") }

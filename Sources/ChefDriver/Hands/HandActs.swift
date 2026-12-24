@@ -92,6 +92,32 @@ struct HandLink {
     }
 }
 
+/// Where the fingers were, as numbers and never a picture, to find out why a gesture isn't seen. Off, unless it is asked for:
+/// `defaults write app.chefdriver.hands traces -bool true`. It stays on this Mac, and begins again each time the hand is switched on.
+final class HandTrace {
+    static let file = HandDiary.folder.appendingPathComponent("trace.txt")
+    private var lines: [String] = [], size = 0, to: FileHandle?
+    init?() {
+        try? FileManager.default.removeItem(at: Self.file)
+        guard FileManager.default.createFile(atPath: Self.file.path, contents: nil, attributes: [.posixPermissions: 0o600]) else { return nil }
+        to = try? FileHandle(forWritingTo: Self.file)
+    }
+    deinit { write(); try? to?.close() }
+    private func write() { guard !lines.isEmpty else { return }; try? to?.write(contentsOf: Data((lines.joined(separator: "\n") + "\n").utf8)); lines = [] }
+
+    /// Time | width | busy, stops | mouth and width of the face | shape | events | each hand: joint:x,y
+    func add(_ hands: [Hand], face: HandCore.Face?, width: Double, isBusy: Bool, stops: Bool, shape: HandShape, events: [HandEvent], at now: Double) {
+        guard size < 8_000_000 else { return }
+        func short(_ v: Double) -> String { String(format: "%.4f", v) }
+        let all = hands.map { one in one.spots.sorted { $0.key.rawValue < $1.key.rawValue }.map { "\($0.key.rawValue):\(short($0.value.x)),\(short($0.value.y))" }.joined(separator: " ") }
+        let names = events.compactMap { event -> String? in if case .moved = event { return nil }; return String("\(event)".prefix(24)) }.joined(separator: ";")
+        let line = [String(format: "%.3f", now), short(width), (isBusy ? "b" : "") + (stops ? "s" : ""), face.map { "\(short($0.mouth.x)),\(short($0.mouth.y)),\(short($0.width))" } ?? "", shape.rawValue, names].joined(separator: "|") + "|" + all.joined(separator: "|")
+        size += line.utf8.count + 1
+        lines.append(line)
+        if lines.count >= 15 { write() }
+    }
+}
+
 /// How often each gesture came, and which of them were wrong. Times and names only: no pictures and no words.
 final class HandDiary {
     /// A rehearsal is not a day of his.
